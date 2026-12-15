@@ -30,27 +30,26 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Mapped worldgen/noise chunk-provider cluster from bytecode/signatures:
-  - `xa` WorldProvider (`b()` -> `yf` overworld, dim map 0->rh,-1->wd->qn,- 1->ay->jd)
-  - `yf` overworld chunk provider (implements `cl`), `qn` nether, `jd` sky
-  - `uf` NoiseGeneratorOctaves (Random,int), `am` NoiseGeneratorPerlin (Random), `df` base, `fv` cave/gen candidate, `kd` biome
-- Implemented `melon-core::noise::{PerlinNoise, OctaveNoise}` using verified `JavaRandom`.
-- **Parity evidence (real reference jar):** reflection harness (`javac/java` against b1.7.3 client jar) extracted reference outputs for `am`/`uf` (seeds 12345/99); 5 Rust tests match exactly (`crates/core/tests/noise_ref.rs`).
+- Mapped worldgen/noise provider cluster (`xa/rh/wd/ay/yf/qn/jd/uf/am/df/fv/kd`) and verified yf noise init sequence against real Beta 1.7.3 jar via reflection.
+- Implemented `melon-core::noise::{PerlinNoise, OctaveNoise}` with JavaRandom; 6 reference tests match jar outputs (am/uf/fill + yf constructor sequence).
+- Added deterministic seeded simple terrain generator (`Chunk::generate_simple_terrain`, NOT Beta parity) built on verified noise primitives.
+- Integrated seeded terrain into offline flow:
+  - world-save temp-dir roundtrip test saves/loads seeded chunk via level.dat+region (`world_save` integration)
+  - loopback 127.0.0.1 session sends real compressed MapChunk for seeded terrain and client inflates/verifies (`server_session` integration)
 
 ## Build/test evidence (latest)
-- `cargo test -p melon-core --test noise_ref` - PASS (exit 0, 2026-12-15): 5 passed (reference-jar parity vectors).
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **39 unit tests + 8 integration tests passed, 0 failed**.
-  - integration: loopback packet harness, noise reference parity, server session (real compressed MapChunk over 127.0.0.1), world save/load (level.dat+region) temp-dir roundtrip
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **40 unit tests + 11 integration tests passed, 0 failed** (+ 2 doc-tests).
+  - integration: loopback packet harness (1), noise reference parity vs real jar (6), server session flat+seeded loopback (2), world save/load flat+seeded (2)
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool/reflection evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
-- Noise fill methods only partially validated (2D/3D cases tested); full Beta terrain generator (`yf`) not implemented.
+- `generate_simple_terrain` is deterministic but NOT Beta 1.7.3 terrain parity (no biomes/caves/ores/features/water/lakes/bedrock patterns).
+- Noise fill methods only partially validated; full `yf` terrain shape/carving/population not implemented.
 - RegionFile/chunk schema minimal and not verified against original Beta worlds.
-- No real Beta terrain generation, lighting propagation, physics/entities/blocks/items/crafting.
-- Mojang online authentication unavailable (deferred by GOAL.md).
+- No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Extract more reference vectors for `uf`/`am` and implement/verify the missing fill semantics used by `yf` (octave scale/amplitude behavior).
-2. Map `yf` (ChunkProviderGenerate) bytecode enough to implement a minimal deterministic terrain shape pass for flat/early worldgen.
-3. Integrate deterministic generated chunk into loopback server session and world-save tests.
+1. Extract reference vectors for `yf` full chunk generation (shape/noise field) by reflection/harness where possible; map `yf.a(double[],...)`/`b(int,int)` bytecode.
+2. Implement Beta-like terrain density/height pass (starting from `yf` logic) with fixed-seed parity tests.
+3. Expand packet coverage and loopback session toward actual movement/chunk streaming.

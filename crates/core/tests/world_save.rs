@@ -55,3 +55,31 @@ fn save_and_load_minimal_world() {
 
     fs::remove_dir_all(&base).unwrap();
 }
+
+#[test]
+fn save_and_load_seeded_simple_terrain_world() {
+    let base = temp_dir("world_seeded1");
+    if base.exists() { fs::remove_dir_all(&base).unwrap(); }
+    let region_dir = base.join("region");
+    fs::create_dir_all(&region_dir).unwrap();
+
+    let mut chunk = Chunk::new(0, 0);
+    chunk.generate_simple_terrain(12345).unwrap();
+    // save
+    let mut region = RegionFile::new();
+    region.write_chunk_nbt(0, 0, &chunk.to_nbt(0, true), 1).unwrap();
+    region.save(&region_dir.join("r.0.0.mcr")).unwrap();
+
+    // load
+    let loaded_region = RegionFile::load(&region_dir.join("r.0.0.mcr")).unwrap();
+    let tag = loaded_region.read_chunk_nbt(0,0).unwrap().expect("chunk");
+    let loaded = Chunk::from_nbt(&tag).unwrap();
+    assert_eq!(loaded, chunk);
+
+    // determinism: regenerate and compare
+    let mut chunk2 = Chunk::new(0,0);
+    chunk2.generate_simple_terrain(12345).unwrap();
+    assert_eq!(loaded.blocks, chunk2.blocks);
+
+    fs::remove_dir_all(&base).unwrap();
+}

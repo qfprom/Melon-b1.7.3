@@ -204,6 +204,41 @@ impl Chunk {
         Ok(())
     }
 
+    /// Deterministic seeded simple terrain (NOT Beta parity). Uses reference-verified
+    /// JavaRandom + OctaveNoise primitives to produce height-varied terrain for tests.
+    pub fn generate_simple_terrain(&mut self, seed: i64) -> Result<()> {
+        use crate::java_random::JavaRandom;
+        use crate::noise::OctaveNoise;
+        let mut rand = JavaRandom::new(seed);
+        // Use a small octave stack (deterministic, not yf's full stack).
+        let height_noise = OctaveNoise::new(&mut rand, 4);
+        let detail_noise = OctaveNoise::new(&mut rand, 4);
+        for x in 0..CHUNK_SIZE_X {
+            for z in 0..CHUNK_SIZE_Z {
+                let wx = (self.x * 16 + x as i32) as f64;
+                let wz = (self.z * 16 + z as i32) as f64;
+                let h = (height_noise.noise2(wx * 0.1, wz * 0.1) * 4.0
+                    + detail_noise.noise2(wx * 0.5, wz * 0.5) * 1.5
+                    + 64.0) as i32;
+                let h = h.clamp(1, 120) as usize;
+                for y in 0..CHUNK_SIZE_Y {
+                    let id = if y == 0 { 7 }
+                        else if y < h.saturating_sub(3) { 1 }
+                        else if y < h { 3 }
+                        else if y == h { 2 }
+                        else { 0 };
+                    self.set_block_id(x,y,z,id)?;
+                    self.set_block_meta(x,y,z,0)?;
+                    self.set_block_light(x,y,z,0)?;
+                    let sky = if y > h { 15 } else { 0 };
+                    self.set_sky_light(x,y,z,sky)?;
+                }
+                self.set_height(x,z,(h as u8).saturating_add(1))?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn to_map_chunk_packet(&self) -> Result<crate::packets::Packet> {
         let raw = self.build_raw_payload();
         let compressed = deflate_zlib(&raw)?;
@@ -390,5 +425,18 @@ mod tests {
         let back = crate::nbt::read_gzip(&gz).unwrap();
         let decoded = Chunk::from_nbt(&back).unwrap();
         assert_eq!(decoded, c);
+    }
+
+    #[test]
+    fn simple_terrain_is_deterministic() {
+        let mut a = Chunk::new(3, -2);
+        let mut b = Chunk::new(3, -2);
+        a.generate_simple_terrain(12345).unwrap();
+        b.generate_simple_terrain(12345).unwrap();
+        assert_eq!(a, b);
+        // different seed should differ (very likely)
+        let mut c = Chunk::new(3, -2);
+        c.generate_simple_terrain(54321).unwrap();
+        assert_ne!(a.blocks, c.blocks);
     }
 }

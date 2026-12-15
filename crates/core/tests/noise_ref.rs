@@ -52,3 +52,26 @@ fn perlin_fill3d_matches_beta_reference() {
     let expected = [0.5391911701151042,-0.19957964087779057,0.23739197543367618,-0.3113332458964192,0.15432712086821887,-0.29130078006406784,-0.09083386632456064,-0.44593489057919844];
     for (i,(a,b)) in out.iter().zip(expected.iter()).enumerate() { assert!((a-b).abs()<1e-10, "idx {i} got {a} expected {b}"); }
 }
+
+#[test]
+fn yf_noise_init_sequence_matches_beta_reference() {
+    // Matches yf(fd,long) constructor noise initialization order from real b1.7.3 jar
+    // (reflection: new yf(null, 12345L), then sample each uf field at (1,2)).
+    let mut r = JavaRandom::new(12345);
+    let k = OctaveNoise::new(&mut r, 16);
+    let l = OctaveNoise::new(&mut r, 16);
+    let m = OctaveNoise::new(&mut r, 8);
+    let n = OctaveNoise::new(&mut r, 4);
+    let o = OctaveNoise::new(&mut r, 4);
+    let a = OctaveNoise::new(&mut r, 10);
+    let b = OctaveNoise::new(&mut r, 16);
+    let c = OctaveNoise::new(&mut r, 8);
+    approx(k.noise2(1.0, 2.0), 15686.115544334536);
+    approx(l.noise2(1.0, 2.0), -505.7122908274014);
+    approx(m.noise2(1.0, 2.0), -9.665334712761545);
+    approx(n.noise2(1.0, 2.0), 5.127439981110797);
+    approx(o.noise2(1.0, 2.0), 2.4244131602574397);
+    approx(a.noise2(1.0, 2.0), 11.346526316265596);
+    approx(b.noise2(1.0, 2.0), -11075.34440803503);
+    approx(c.noise2(1.0, 2.0), 19.89865773992738);
+}

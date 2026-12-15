@@ -64,6 +64,58 @@ pub fn generate_minable(blocks: &mut [u8], rand: &mut JavaRandom, ore_id: u8, si
     true
 }
 
+/// Simplified lake generator (dj/WorldGenLakes), NOT bytecode-faithful.
+/// Places a small bounded liquid blob.
+pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
+    if y <= 0 || y >= 127 { return false; }
+    let rx = 4 + rand.next_i32_bound(3);
+    let ry = 2 + rand.next_i32_bound(2);
+    let rz = 4 + rand.next_i32_bound(3);
+    for dx in -rx..=rx {
+        for dy in -ry..=ry {
+            for dz in -rz..=rz {
+                let bx = x + dx;
+                let by = y + dy;
+                let bz = z + dz;
+                if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+                let dist = (dx*dx) as f64 / ((rx*rx) as f64) + (dy*dy) as f64 / ((ry*ry) as f64) + (dz*dz) as f64 / ((rz*rz) as f64);
+                if dist <= 1.0 {
+                    let idx = ((bz * 16 + bx) * 128 + by) as usize;
+                    let id = blocks[idx];
+                    if id == 0 || id == 1 || id == 2 || id == 3 || id == 12 || id == 13 {
+                        blocks[idx] = liquid_id;
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Populate yf-style features in partial bytecode order (simplified).
+/// Not parity: missing many features, feature algorithms simplified, single-chunk bounded.
+pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32) {
+    // water lake (dj, uu.C still water id 9), chance 1/4
+    if rand.next_i32_bound(4) == 0 {
+        let x = rand.next_i32_bound(16) + 8;
+        let y = rand.next_i32_bound(128);
+        let z = rand.next_i32_bound(16) + 8;
+        // local coords only (chunk-bounded)
+        if x < 16 && z < 16 { generate_lake(blocks, rand, 9, x, y, z); }
+    }
+    // lava lake (dj, uu.E still lava id 11), chance 1/8
+    if rand.next_i32_bound(8) == 0 {
+        let x = rand.next_i32_bound(16) + 8;
+        let y_rand = rand.next_i32_bound(120) + 8;
+        let y = rand.next_i32_bound(y_rand);
+        let z = rand.next_i32_bound(16) + 8;
+        if (y < 64 || rand.next_i32_bound(10) == 0) && x < 16 && z < 16 {
+            generate_lake(blocks, rand, 11, x, y, z);
+        }
+    }
+    populate_ores(blocks, rand, base_x, base_z);
+}
+
 /// Populate ores for a chunk (mapped counts/ranges from yf.a(cl,int,int) bytecode; minable bytecode-mapped, chunk-bounded).
 pub fn populate_ores(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32) {
     let _ = (base_x, base_z);

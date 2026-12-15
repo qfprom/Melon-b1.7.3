@@ -256,7 +256,7 @@ impl Chunk {
         let r1 = (rand.next_long() / 2) * 2 + 1;
         let r2 = (rand.next_long() / 2) * 2 + 1;
         rand.set_seed(((self.x as i64).wrapping_mul(r1)).wrapping_add((self.z as i64).wrapping_mul(r2)) ^ seed);
-        crate::populate::populate_ores(&mut blocks, &mut rand, self.x * 16, self.z * 16);
+        crate::populate::populate_chunk(&mut blocks, &mut rand, self.x * 16, self.z * 16);
         self.blocks = blocks;
         for x in 0..CHUNK_SIZE_X {
             for z in 0..CHUNK_SIZE_Z {

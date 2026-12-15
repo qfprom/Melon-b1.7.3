@@ -140,6 +140,17 @@ fn biome_source_sample_chunk_returns_real_temps_and_biome_blocks() {
 }
 
 #[test]
+fn populate_chunk_is_deterministic() {
+    let mut a = vec![1u8; 16*128*16];
+    let mut b = vec![1u8; 16*128*16];
+    let mut r1 = melon_core::java_random::JavaRandom::new(12345);
+    let mut r2 = melon_core::java_random::JavaRandom::new(12345);
+    melon_core::populate::populate_chunk(&mut a, &mut r1, 0, 0);
+    melon_core::populate::populate_chunk(&mut b, &mut r2, 0, 0);
+    assert_eq!(a,b);
+}
+
+#[test]
 fn ore_population_runs_deterministically() {
     // counts/ranges mapped from yf; minable shape simplified (NOT parity)
     let mut a = vec![1u8; 16*128*16];

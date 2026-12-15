@@ -1,0 +1,9 @@
+Compiled from "SourceFile"
+public class gr {
+  public static java.util.List a;
+  public java.lang.String b;
+  public java.lang.String c;
+  public java.lang.String d;
+  public gr(java.lang.String, java.lang.String);
+  static {};
+}

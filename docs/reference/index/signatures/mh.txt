@@ -1,0 +1,6 @@
+Compiled from "SourceFile"
+public class mh {
+  public final java.lang.String a;
+  public final java.lang.Throwable b;
+  public mh(java.lang.String, java.lang.Throwable);
+}

@@ -1,0 +1,24 @@
+Compiled from "SourceFile"
+public class ob {
+  protected final net.minecraft.client.Minecraft a;
+  public boolean b;
+  public ob(net.minecraft.client.Minecraft);
+  public void a(fd);
+  public void a(int, int, int, int);
+  public boolean b(int, int, int, int);
+  public void c(int, int, int, int);
+  public void a();
+  public void a(float);
+  public float b();
+  public boolean a(gs, fd, iz);
+  public void a(gs);
+  public void c();
+  public boolean d();
+  public void b(gs);
+  public boolean a(gs, fd, iz, int, int, int, int);
+  public gs b(fd);
+  public void a(gs, sn);
+  public void b(gs, sn);
+  public iz a(int, int, int, boolean, gs);
+  public void a(int, gs);
+}

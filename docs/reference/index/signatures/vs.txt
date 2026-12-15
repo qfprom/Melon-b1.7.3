@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class vs extends aw {
+  protected float[] g;
+  protected float[] h;
+  protected float[] i;
+  protected float[] j;
+  private int k;
+  public vs();
+  public void a();
+}

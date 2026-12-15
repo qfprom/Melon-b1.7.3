@@ -1,0 +1,15 @@
+Compiled from "SourceFile"
+public class py {
+  public float a;
+  private double f;
+  public int b;
+  public float c;
+  public float d;
+  public float e;
+  private long g;
+  private long h;
+  private long i;
+  private double j;
+  public py(float);
+  public void a();
+}

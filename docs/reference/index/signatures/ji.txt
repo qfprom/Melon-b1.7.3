@@ -1,0 +1,37 @@
+Compiled from "SourceFile"
+public class ji {
+  public static boolean a;
+  private java.util.HashMap b;
+  private java.util.HashMap c;
+  private java.util.HashMap d;
+  private java.nio.IntBuffer e;
+  private java.nio.ByteBuffer f;
+  private java.util.List g;
+  private java.util.Map h;
+  private kv i;
+  private boolean j;
+  private boolean k;
+  private ik l;
+  private java.awt.image.BufferedImage m;
+  public ji(ik, kv);
+  public int[] a(java.lang.String);
+  private int[] b(java.awt.image.BufferedImage);
+  private int[] a(java.awt.image.BufferedImage, int[]);
+  public int b(java.lang.String);
+  private java.awt.image.BufferedImage c(java.awt.image.BufferedImage);
+  public int a(java.awt.image.BufferedImage);
+  public void a(java.awt.image.BufferedImage, int);
+  public void a(int[], int, int, int);
+  public void a(int);
+  public int a(java.lang.String, java.lang.String);
+  public ek a(java.lang.String, nf);
+  public void c(java.lang.String);
+  public void a(aw);
+  public void a();
+  private int a(int, int);
+  private int b(int, int);
+  public void b();
+  private java.awt.image.BufferedImage a(java.io.InputStream);
+  public void b(int);
+  static {};
+}

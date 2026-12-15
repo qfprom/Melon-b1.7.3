@@ -1,0 +1,31 @@
+Compiled from "SourceFile"
+public class da extends ub {
+  protected net.minecraft.client.Minecraft b;
+  public int c;
+  public int d;
+  protected java.util.List e;
+  public boolean f;
+  protected sj g;
+  public du h;
+  private ke a;
+  public da();
+  public void a(int, int, float);
+  protected void a(char, int);
+  public static java.lang.String d();
+  protected void a(int, int, int);
+  protected void b(int, int, int);
+  protected void a(ke);
+  public void a(net.minecraft.client.Minecraft, int, int);
+  public void b();
+  public void e();
+  public void f();
+  public void g();
+  public void a();
+  public void h();
+  public void i();
+  public void a(int);
+  public void b(int);
+  public boolean c();
+  public void a(boolean, int);
+  public void j();
+}

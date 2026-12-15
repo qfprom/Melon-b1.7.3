@@ -1,0 +1,17 @@
+Compiled from "SourceFile"
+public class vu extends ub {
+  private net.minecraft.client.Minecraft a;
+  private int b;
+  private int c;
+  private java.lang.String d;
+  private java.lang.String e;
+  private ny f;
+  private long g;
+  private bb h;
+  private boolean i;
+  public vu(net.minecraft.client.Minecraft);
+  public void a(ny);
+  public void b(ny);
+  private void b();
+  public void a();
+}

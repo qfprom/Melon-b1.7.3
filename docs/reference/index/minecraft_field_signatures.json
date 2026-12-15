@@ -1,0 +1,126 @@
+{
+  "ob": {
+    "file": "docs\\reference\\index\\signatures\\ob.txt",
+    "ok": true
+  },
+  "cx": {
+    "file": "docs\\reference\\index\\signatures\\cx.txt",
+    "ok": true
+  },
+  "py": {
+    "file": "docs\\reference\\index\\signatures\\py.txt",
+    "ok": true
+  },
+  "fd": {
+    "file": "docs\\reference\\index\\signatures\\fd.txt",
+    "ok": true
+  },
+  "n": {
+    "file": "docs\\reference\\index\\signatures\\n.txt",
+    "ok": true
+  },
+  "dc": {
+    "file": "docs\\reference\\index\\signatures\\dc.txt",
+    "ok": true
+  },
+  "ls": {
+    "file": "docs\\reference\\index\\signatures\\ls.txt",
+    "ok": true
+  },
+  "dn": {
+    "file": "docs\\reference\\index\\signatures\\dn.txt",
+    "ok": true
+  },
+  "gr": {
+    "file": "docs\\reference\\index\\signatures\\gr.txt",
+    "ok": true
+  },
+  "ji": {
+    "file": "docs\\reference\\index\\signatures\\ji.txt",
+    "ok": true
+  },
+  "sj": {
+    "file": "docs\\reference\\index\\signatures\\sj.txt",
+    "ok": true
+  },
+  "da": {
+    "file": "docs\\reference\\index\\signatures\\da.txt",
+    "ok": true
+  },
+  "mk": {
+    "file": "docs\\reference\\index\\signatures\\mk.txt",
+    "ok": true
+  },
+  "px": {
+    "file": "docs\\reference\\index\\signatures\\px.txt",
+    "ok": true
+  },
+  "cz": {
+    "file": "docs\\reference\\index\\signatures\\cz.txt",
+    "ok": true
+  },
+  "vu": {
+    "file": "docs\\reference\\index\\signatures\\vu.txt",
+    "ok": true
+  },
+  "uq": {
+    "file": "docs\\reference\\index\\signatures\\uq.txt",
+    "ok": true
+  },
+  "fh": {
+    "file": "docs\\reference\\index\\signatures\\fh.txt",
+    "ok": true
+  },
+  "vf": {
+    "file": "docs\\reference\\index\\signatures\\vf.txt",
+    "ok": true
+  },
+  "kv": {
+    "file": "docs\\reference\\index\\signatures\\kv.txt",
+    "ok": true
+  },
+  "yo": {
+    "file": "docs\\reference\\index\\signatures\\yo.txt",
+    "ok": true
+  },
+  "vy": {
+    "file": "docs\\reference\\index\\signatures\\vy.txt",
+    "ok": true
+  },
+  "ik": {
+    "file": "docs\\reference\\index\\signatures\\ik.txt",
+    "ok": true
+  },
+  "nl": {
+    "file": "docs\\reference\\index\\signatures\\nl.txt",
+    "ok": true
+  },
+  "xi": {
+    "file": "docs\\reference\\index\\signatures\\xi.txt",
+    "ok": true
+  },
+  "vs": {
+    "file": "docs\\reference\\index\\signatures\\vs.txt",
+    "ok": true
+  },
+  "cg": {
+    "file": "docs\\reference\\index\\signatures\\cg.txt",
+    "ok": true
+  },
+  "nb": {
+    "file": "docs\\reference\\index\\signatures\\nb.txt",
+    "ok": true
+  },
+  "gs": {
+    "file": "docs\\reference\\index\\signatures\\gs.txt",
+    "ok": true
+  },
+  "mh": {
+    "file": "docs\\reference\\index\\signatures\\mh.txt",
+    "ok": true
+  },
+  "pd": {
+    "file": "docs\\reference\\index\\signatures\\pd.txt",
+    "ok": true
+  }
+}

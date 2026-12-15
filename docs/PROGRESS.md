@@ -29,6 +29,11 @@
 - Implemented headless `melon-server` bootstrap: loads/creates `server.properties`, runs bounded tick loop (`--ticks N` smoke mode), logs startup/stop.
 - Added/updated targeted unit tests for config parsing and tick clock.
 
+## Completed this continuation (latest batch)
+- Extracted `javap -private` signatures for Minecraft-referenced obfuscated classes (`ob,cx,py,fd,n,dc,ls,dn,gr,ji,sj,da,mk,px,cz,vu,uq,fh,vf,kv,yo,vy,ik,nl,xi,vs,cg,nb,gs,mh,pd`) into `docs/reference/index/signatures/` with summary `docs/reference/index/minecraft_field_summary.json`.
+- Added hypothesis-level role classifications for those classes in `docs/reference/CLASS_MAPPING.md` (evidence: signatures/field context only).
+- Added shared math primitives in `melon-core` (`BlockPos`, `ChunkPos` with euclidean chunk coord conversion, `Vec3d`) with unit tests.
+
 ## Build/test evidence (latest)
 - `cargo check --workspace` - PASS (exit 0, 2026-12-15)
 - `cargo test --workspace` - PASS (exit 0, 2026-12-15): melon-core 2 passed, 0 failed; client/server bin test targets 0 tests; doc-tests 0.
@@ -38,7 +43,7 @@
 - Reference classes are mostly obfuscated (675 default package) and not yet mapped.
 
 ## Next exact action
-1. Generate signatures for Minecraft-referenced obfuscated classes (`fd`,`dc`,`da`,`gr`,`px`,`dn`,`ob`,`ji`,`ls`,`mk`,`gs`,`nb`,`cx`,`py`,`vu`,`uq`,`fh`,`vf`,`kv`) and classify them by role.
-2. Build a first real class-mapping batch for core data structures (likely NBT/math/util/packet-related) using string/signature evidence.
-3. Implement M1 server console/config polish + graceful shutdown signal handling and start protocol/data-type primitives in `melon-core` with tests.
+1. Use string/signature index to identify NBT/packet/world/chunk candidate classes (inspect signatures for top candidates like `fd`, `gs`, `ls`, and packet/NBT-named string hits).
+2. Implement core data primitives needed everywhere (NBT/value model or at least packet byte buffer + var/UTF read-write matching Beta semantics) with tests.
+3. Continue M1 server runtime polish (graceful shutdown signal, CLI flags) and keep expanding class mapping ledger with evidence.
 

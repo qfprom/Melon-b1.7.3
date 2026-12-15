@@ -30,3 +30,41 @@ From `net.minecraft.client.Minecraft` (javap, private):
 - Field-type candidates worth chasing next: `fd` (world-like), `dc` (player/entity-like), `da` (screen/gui), `gr` (render global), `px` (game settings), `dn` (session), `ob` (timer), `ji` (texture/render engine), `ls` (player controller), `mk` (font renderer), `cz`/`nb` (minecraft dir/data), `gs` (world metadata/progress).
 
 These are hypotheses from signatures/naming context only; they must be confirmed before being marked DOCUMENTED/VERIFIED.
+
+## Minecraft-referenced obfuscated class signatures (2026-12-15, hypothesis-level)
+
+Source: `javap -private` signatures in `docs/reference/index/signatures/*.txt` (generated). Roles are hypotheses from signatures/field context only; not verified behavior.
+
+| Class | Decl / extends | Fields | Methods | Role hypothesis | Status |
+|---|---|---:|---:|---|---|
+| `ob` | `public class ob {` | 2 | 19 | Timer/tick accumulator candidate (used by Minecraft as `ob c`) | INDEXED |
+| `cx` | `public class cx {` | 1 | 2 | OS/side enum-like helper candidate (`a(String)` returns `cx`) | INDEXED |
+| `py` | `public class py {` | 10 | 2 | Network/session helper candidate (used by Minecraft as `T`) | INDEXED |
+| `fd` | `public class fd implements xp {` | 44 | 154 | World/level candidate (very large API, implements `xp`, has Random/byte arrays/entity lists) | INDEXED |
+| `n` | `public class n implements pm {` | 46 | 34 | Player/command sender related candidate (implements `pm`) | INDEXED |
+| `dc` | `public class dc extends gs {` | 5 | 25 | Client player entity candidate (`extends gs`, used as `h`) | INDEXED |
+| `ls` | `public abstract class ls extends sn {` | 53 | 58 | EntityLiving base candidate (`abstract extends sn`, many motion/combat fields) | INDEXED |
+| `dn` | `public class dn {` | 4 | 9 | Session/user candidate (username/session/token-like strings) | INDEXED |
+| `gr` | `public class gr {` | 4 | 1 | Render global/world renderer candidate (small surface in signature; needs deeper inspection) | INDEXED |
+| `ji` | `public class ji {` | 13 | 20 | Texture/render engine candidate | INDEXED |
+| `sj` | `public class sj {` | 4 | 7 | Sound manager candidate (field name `q` in Minecraft) | INDEXED |
+| `da` | `public class da extends ub {` | 8 | 20 | GuiScreen candidate (`extends ub`) | INDEXED |
+| `mk` | `public class mk implements yb {` | 5 | 6 | Font renderer candidate (used as font field `s`) | INDEXED |
+| `px` | `public class px {` | 39 | 17 | Game settings/options candidate (many primitive fields) | INDEXED |
+| `cz` | `public class cz extends java.lang.Thread {` | 3 | 7 | Background thread / resource download candidate (`extends Thread`, file/io) | INDEXED |
+| `vu` | `public class vu extends ub {` | 9 | 5 | GUI/overlay screen candidate (`extends ub`) | INDEXED |
+| `uq` | `public class uq extends ub {` | 11 | 11 | GUI screen candidate (`extends ub`, random) | INDEXED |
+| `fh` | `public class fh extends ko {` | 12 | 7 | Player controller/movement helper candidate (`extends ko`) | INDEXED |
+| `vf` | `public class vf {` | 7 | 2 | In-game HUD/UI helper candidate | INDEXED |
+| `kv` | `public class kv {` | 40 | 13 | Achievement/stat manager candidate (file/io) | INDEXED |
+| `yo` | `public class yo {` | 9 | 13 | World storage/save handler candidate (file/io/random) | INDEXED |
+| `vy` | `public class vy {` | 5 | 4 | OpenGL/display helper candidate (LWJGL references) | INDEXED |
+| `ik` | `public class ik {` | 7 | 4 | Resource/helper candidate (file/io) | INDEXED |
+| `nl` | `public interface nl {` | 0 | 9 | Progress/loading callback interface candidate (`IProgressUpdate`-like) | INDEXED |
+| `xi` | `public class xi {` | 4 | 15 | World metadata/storage helper candidate (file/io) | INDEXED |
+| `vs` | `public class vs extends aw {` | 5 | 2 | OS/enum helper candidate (`extends aw`) | INDEXED |
+| `cg` | `public class cg extends aw {` | 4 | 2 | OS/enum helper candidate (`extends aw`) | INDEXED |
+| `nb` | `public class nb extends ti {` | 8 | 51 | World provider/dimension/helper candidate (`extends ti`, many world-related methods) | INDEXED |
+| `gs` | `public abstract class gs extends ls {` | 32 | 67 | Entity base candidate (`abstract extends ls`, used widely for entity/player) | INDEXED |
+| `mh` | `public class mh {` | 2 | 1 | Crash report / unexpected throwable wrapper candidate | INDEXED |
+| `pd` | `public final class pd extends java.lang.Enum {` | 6 | 3 | Enum candidate (difficulty/game type/etc., `extends Enum`) | INDEXED |

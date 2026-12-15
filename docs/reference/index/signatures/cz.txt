@@ -1,0 +1,13 @@
+Compiled from "SourceFile"
+public class cz extends java.lang.Thread {
+  public java.io.File a;
+  private net.minecraft.client.Minecraft b;
+  private boolean c;
+  public cz(java.io.File, net.minecraft.client.Minecraft);
+  public void run();
+  public void a();
+  private void a(java.io.File, java.lang.String);
+  private void a(java.net.URL, java.lang.String, long, int);
+  private void a(java.net.URL, java.io.File, long);
+  public void b();
+}

@@ -246,6 +246,46 @@ impl Default for StopFlag {
     fn default() -> Self { Self::new() }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct BlockPos {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+}
+
+impl BlockPos {
+    pub const fn new(x: i32, y: i32, z: i32) -> Self { Self { x, y, z } }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ChunkPos {
+    pub x: i32,
+    pub z: i32,
+}
+
+impl ChunkPos {
+    pub const fn new(x: i32, z: i32) -> Self { Self { x, z } }
+
+    pub fn from_block(x: i32, z: i32) -> Self {
+        Self { x: x.div_euclid(16), z: z.div_euclid(16) }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Vec3d {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+impl Vec3d {
+    pub const fn new(x: f64, y: f64, z: f64) -> Self { Self { x, y, z } }
+
+    pub fn add(self, other: Self) -> Self {
+        Self::new(self.x + other.x, self.y + other.y, self.z + other.z)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,6 +341,21 @@ mod tests {
         let ticks = clock.advance(start + Duration::from_secs(10), 5);
         assert_eq!(ticks, 5);
         assert_eq!(clock.tick(), 5);
+    }
+
+    #[test]
+    fn chunk_pos_from_block_uses_euclidean_division() {
+        assert_eq!(ChunkPos::from_block(0, 0), ChunkPos::new(0, 0));
+        assert_eq!(ChunkPos::from_block(15, -1), ChunkPos::new(0, -1));
+        assert_eq!(ChunkPos::from_block(-1, -16), ChunkPos::new(-1, -1));
+        assert_eq!(ChunkPos::from_block(-17, 32), ChunkPos::new(-2, 2));
+    }
+
+    #[test]
+    fn vec3d_add_works() {
+        let a = Vec3d::new(1.0, 2.0, 3.0);
+        let b = Vec3d::new(-1.5, 0.5, 4.0);
+        assert_eq!(a.add(b), Vec3d::new(-0.5, 2.5, 7.0));
     }
 }
 

@@ -1,0 +1,12 @@
+Compiled from "SourceFile"
+public class vf {
+  public jg a;
+  public int b;
+  public int c;
+  public int d;
+  public int e;
+  public bt f;
+  public sn g;
+  public vf(int, int, int, int, bt);
+  public vf(sn);
+}

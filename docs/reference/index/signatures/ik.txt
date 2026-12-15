@@ -1,0 +1,14 @@
+Compiled from "SourceFile"
+public class ik {
+  private java.util.List b;
+  private i c;
+  public i a;
+  private java.util.Map d;
+  private net.minecraft.client.Minecraft e;
+  private java.io.File f;
+  private java.lang.String g;
+  public ik(net.minecraft.client.Minecraft, java.io.File);
+  public boolean a(i);
+  public void a();
+  public java.util.List b();
+}

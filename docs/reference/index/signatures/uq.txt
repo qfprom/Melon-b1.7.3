@@ -1,0 +1,26 @@
+Compiled from "SourceFile"
+public class uq extends ub {
+  private static bb d;
+  private java.util.List e;
+  private java.util.Random f;
+  private net.minecraft.client.Minecraft g;
+  public java.lang.String a;
+  private int h;
+  private java.lang.String i;
+  private int j;
+  private boolean l;
+  public float b;
+  float c;
+  public uq(net.minecraft.client.Minecraft);
+  public void a(float, boolean, int, int);
+  private void a(int, int);
+  private void a(float, int, int);
+  private void b(float, int, int);
+  private void a(int, int, int, float);
+  public void a();
+  public void b();
+  public void a(java.lang.String);
+  public void b(java.lang.String);
+  public void c(java.lang.String);
+  static {};
+}

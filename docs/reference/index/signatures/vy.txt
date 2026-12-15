@@ -1,0 +1,12 @@
+Compiled from "SourceFile"
+public class vy {
+  private java.awt.Component c;
+  private org.lwjgl.input.Cursor d;
+  public int a;
+  public int b;
+  private int e;
+  public vy(java.awt.Component);
+  public void a();
+  public void b();
+  public void c();
+}

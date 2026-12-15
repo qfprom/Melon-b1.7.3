@@ -1,0 +1,22 @@
+Compiled from "SourceFile"
+public class xi {
+  private java.util.Map a;
+  private java.util.Map b;
+  private boolean c;
+  private cj d;
+  public xi(gr, java.io.File);
+  public void a(vr, int);
+  private void a(java.util.Map, vr, int);
+  public java.util.Map a();
+  public void a(java.util.Map);
+  public void b(java.util.Map);
+  public void c(java.util.Map);
+  public static java.util.Map a(java.lang.String);
+  public static java.lang.String a(java.lang.String, java.lang.String, java.util.Map);
+  public boolean a(ny);
+  public boolean b(ny);
+  public int a(vr);
+  public void b();
+  public void c();
+  public void d();
+}

@@ -1,0 +1,830 @@
+[
+  {
+    "class": "ob",
+    "decl": "public class ob {",
+    "extends": null,
+    "implements": [],
+    "field_count": 2,
+    "method_count": 19,
+    "hints": [],
+    "sample_methods": [
+      "public ob(net.minecraft.client.Minecraft)",
+      "public void a(fd)",
+      "public void a(int, int, int, int)",
+      "public boolean b(int, int, int, int)",
+      "public void c(int, int, int, int)",
+      "public void a()",
+      "public void a(float)",
+      "public float b()"
+    ],
+    "sample_fields": [
+      "protected final net.minecraft.client.Minecraft a",
+      "public boolean b"
+    ]
+  },
+  {
+    "class": "cx",
+    "decl": "public class cx {",
+    "extends": null,
+    "implements": [],
+    "field_count": 1,
+    "method_count": 2,
+    "hints": [],
+    "sample_methods": [
+      "public cx()",
+      "public boolean a()"
+    ],
+    "sample_fields": [
+      "private static boolean a"
+    ]
+  },
+  {
+    "class": "py",
+    "decl": "public class py {",
+    "extends": null,
+    "implements": [],
+    "field_count": 10,
+    "method_count": 2,
+    "hints": [
+      "math/entity?"
+    ],
+    "sample_methods": [
+      "public py(float)",
+      "public void a()"
+    ],
+    "sample_fields": [
+      "public float a",
+      "private double f",
+      "public int b",
+      "public float c",
+      "public float d",
+      "public float e",
+      "private long g",
+      "private long h",
+      "private long i",
+      "private double j"
+    ]
+  },
+  {
+    "class": "fd",
+    "decl": "public class fd implements xp {",
+    "extends": null,
+    "implements": [
+      "xp"
+    ],
+    "field_count": 44,
+    "method_count": 154,
+    "hints": [
+      "random",
+      "math/entity?",
+      "byte-array"
+    ],
+    "sample_methods": [
+      "public xv a()",
+      "public fd(wt, java.lang.String, xa, long)",
+      "public fd(fd, xa)",
+      "public fd(wt, java.lang.String, long)",
+      "public fd(wt, java.lang.String, long, xa)",
+      "protected cl b()",
+      "protected void c()",
+      "public void d()"
+    ],
+    "sample_fields": [
+      "public boolean a",
+      "private java.util.List C",
+      "public java.util.List b",
+      "private java.util.List D",
+      "private java.util.TreeSet E",
+      "private java.util.Set F",
+      "public java.util.List c",
+      "private java.util.List G",
+      "public java.util.List d",
+      "public java.util.List e"
+    ]
+  },
+  {
+    "class": "n",
+    "decl": "public class n implements pm {",
+    "extends": null,
+    "implements": [
+      "pm"
+    ],
+    "field_count": 46,
+    "method_count": 34,
+    "hints": [
+      "math/entity?"
+    ],
+    "sample_methods": [
+      "public n(net.minecraft.client.Minecraft, ji)",
+      "private void g()",
+      "public void a(fd)",
+      "public void a()",
+      "public void a(bt, yn, float)",
+      "public java.lang.String b()",
+      "public java.lang.String c()",
+      "private void b(int, int, int)"
+    ],
+    "sample_fields": [
+      "public java.util.List a",
+      "private fd k",
+      "private ji l",
+      "private java.util.List m",
+      "private dk[] n",
+      "private dk[] o",
+      "private int p",
+      "private int q",
+      "private int r",
+      "private int s"
+    ]
+  },
+  {
+    "class": "dc",
+    "decl": "public class dc extends gs {",
+    "extends": "gs",
+    "implements": [],
+    "field_count": 5,
+    "method_count": 25,
+    "hints": [],
+    "sample_methods": [
+      "public dc(net.minecraft.client.Minecraft, fd, gr, int)",
+      "public void b(double, double, double)",
+      "public void f_()",
+      "public void o()",
+      "public void o_()",
+      "public void a(int, boolean)",
+      "public void b(nu)",
+      "public void a(nu)"
+    ],
+    "sample_fields": [
+      "public uo a",
+      "protected net.minecraft.client.Minecraft b",
+      "private cu bN",
+      "private cu bO",
+      "private cu bP"
+    ]
+  },
+  {
+    "class": "ls",
+    "decl": "public abstract class ls extends sn {",
+    "extends": "sn",
+    "implements": [],
+    "field_count": 53,
+    "method_count": 58,
+    "hints": [
+      "math/entity?"
+    ],
+    "sample_methods": [
+      "public ls(fd)",
+      "protected void b()",
+      "public boolean e(sn)",
+      "public java.lang.String q_()",
+      "public boolean h_()",
+      "public boolean i_()",
+      "public float w()",
+      "public int e()"
+    ],
+    "sample_fields": [
+      "public int E",
+      "public float F",
+      "public float G",
+      "public float H",
+      "public float I",
+      "protected float J",
+      "protected float K",
+      "protected float L",
+      "protected float M",
+      "protected boolean N"
+    ]
+  },
+  {
+    "class": "dn",
+    "decl": "public class dn {",
+    "extends": null,
+    "implements": [],
+    "field_count": 4,
+    "method_count": 9,
+    "hints": [
+      "random"
+    ],
+    "sample_methods": [
+      "public dn(fd, ji)",
+      "public void a(xw)",
+      "public void a()",
+      "public void a(sn, float)",
+      "public void b(sn, float)",
+      "public void a(fd)",
+      "public void a(int, int, int, int, int)",
+      "public void a(int, int, int, int)"
+    ],
+    "sample_fields": [
+      "protected fd a",
+      "private java.util.List[] b",
+      "private ji c",
+      "private java.util.Random d"
+    ]
+  },
+  {
+    "class": "gr",
+    "decl": "public class gr {",
+    "extends": null,
+    "implements": [],
+    "field_count": 4,
+    "method_count": 1,
+    "hints": [],
+    "sample_methods": [
+      "public gr(java.lang.String, java.lang.String)"
+    ],
+    "sample_fields": [
+      "public static java.util.List a",
+      "public java.lang.String b",
+      "public java.lang.String c",
+      "public java.lang.String d"
+    ]
+  },
+  {
+    "class": "ji",
+    "decl": "public class ji {",
+    "extends": null,
+    "implements": [],
+    "field_count": 13,
+    "method_count": 20,
+    "hints": [],
+    "sample_methods": [
+      "public ji(ik, kv)",
+      "public int[] a(java.lang.String)",
+      "private int[] b(java.awt.image.BufferedImage)",
+      "private int[] a(java.awt.image.BufferedImage, int[])",
+      "public int b(java.lang.String)",
+      "private java.awt.image.BufferedImage c(java.awt.image.BufferedImage)",
+      "public int a(java.awt.image.BufferedImage)",
+      "public void a(java.awt.image.BufferedImage, int)"
+    ],
+    "sample_fields": [
+      "public static boolean a",
+      "private java.util.HashMap b",
+      "private java.util.HashMap c",
+      "private java.util.HashMap d",
+      "private java.nio.IntBuffer e",
+      "private java.nio.ByteBuffer f",
+      "private java.util.List g",
+      "private java.util.Map h",
+      "private kv i",
+      "private boolean j"
+    ]
+  },
+  {
+    "class": "sj",
+    "decl": "public class sj {",
+    "extends": null,
+    "implements": [],
+    "field_count": 4,
+    "method_count": 7,
+    "hints": [],
+    "sample_methods": [
+      "public sj(kv, java.lang.String, ji)",
+      "public void a(java.lang.String, int, int, int)",
+      "public void b(java.lang.String, int, int, int)",
+      "public void a(java.lang.String, int, int, int, boolean)",
+      "public int a(java.lang.String)",
+      "public void a(java.lang.String, int, int, int, int)",
+      "public int a(java.lang.String, int)"
+    ],
+    "sample_fields": [
+      "private int[] b",
+      "public int a",
+      "private int c",
+      "private java.nio.IntBuffer d"
+    ]
+  },
+  {
+    "class": "da",
+    "decl": "public class da extends ub {",
+    "extends": "ub",
+    "implements": [],
+    "field_count": 8,
+    "method_count": 20,
+    "hints": [],
+    "sample_methods": [
+      "public da()",
+      "public void a(int, int, float)",
+      "protected void a(char, int)",
+      "public static java.lang.String d()",
+      "protected void a(int, int, int)",
+      "protected void b(int, int, int)",
+      "protected void a(ke)",
+      "public void a(net.minecraft.client.Minecraft, int, int)"
+    ],
+    "sample_fields": [
+      "protected net.minecraft.client.Minecraft b",
+      "public int c",
+      "public int d",
+      "protected java.util.List e",
+      "public boolean f",
+      "protected sj g",
+      "public du h",
+      "private ke a"
+    ]
+  },
+  {
+    "class": "mk",
+    "decl": "public class mk implements yb {",
+    "extends": null,
+    "implements": [
+      "yb"
+    ],
+    "field_count": 5,
+    "method_count": 6,
+    "hints": [],
+    "sample_methods": [
+      "public mk(net.minecraft.client.Minecraft)",
+      "public void a(java.lang.String)",
+      "public void b(java.lang.String)",
+      "public void c(java.lang.String)",
+      "public void d(java.lang.String)",
+      "public void a(int)"
+    ],
+    "sample_fields": [
+      "private java.lang.String a",
+      "private net.minecraft.client.Minecraft b",
+      "private java.lang.String c",
+      "private long d",
+      "private boolean e"
+    ]
+  },
+  {
+    "class": "px",
+    "decl": "public class px {",
+    "extends": null,
+    "implements": [],
+    "field_count": 39,
+    "method_count": 17,
+    "hints": [
+      "random",
+      "math/entity?"
+    ],
+    "sample_methods": [
+      "public px(net.minecraft.client.Minecraft)",
+      "public void a()",
+      "public void a(float)",
+      "private float d(float)",
+      "private void e(float)",
+      "private void f(float)",
+      "private void g(float)",
+      "private void a(float, int)"
+    ],
+    "sample_fields": [
+      "public static boolean a",
+      "public static int b",
+      "private net.minecraft.client.Minecraft j",
+      "private float k",
+      "public ra c",
+      "private int l",
+      "private sn m",
+      "private cu n",
+      "private cu o",
+      "private cu p"
+    ]
+  },
+  {
+    "class": "cz",
+    "decl": "public class cz extends java.lang.Thread {",
+    "extends": "java.lang.Thread",
+    "implements": [],
+    "field_count": 3,
+    "method_count": 7,
+    "hints": [
+      "thread",
+      "file/io"
+    ],
+    "sample_methods": [
+      "public cz(java.io.File, net.minecraft.client.Minecraft)",
+      "public void run()",
+      "public void a()",
+      "private void a(java.io.File, java.lang.String)",
+      "private void a(java.net.URL, java.lang.String, long, int)",
+      "private void a(java.net.URL, java.io.File, long)",
+      "public void b()"
+    ],
+    "sample_fields": [
+      "public java.io.File a",
+      "private net.minecraft.client.Minecraft b",
+      "private boolean c"
+    ]
+  },
+  {
+    "class": "vu",
+    "decl": "public class vu extends ub {",
+    "extends": "ub",
+    "implements": [],
+    "field_count": 9,
+    "method_count": 5,
+    "hints": [],
+    "sample_methods": [
+      "public vu(net.minecraft.client.Minecraft)",
+      "public void a(ny)",
+      "public void b(ny)",
+      "private void b()",
+      "public void a()"
+    ],
+    "sample_fields": [
+      "private net.minecraft.client.Minecraft a",
+      "private int b",
+      "private int c",
+      "private java.lang.String d",
+      "private java.lang.String e",
+      "private ny f",
+      "private long g",
+      "private bb h",
+      "private boolean i"
+    ]
+  },
+  {
+    "class": "uq",
+    "decl": "public class uq extends ub {",
+    "extends": "ub",
+    "implements": [],
+    "field_count": 11,
+    "method_count": 11,
+    "hints": [
+      "random"
+    ],
+    "sample_methods": [
+      "public uq(net.minecraft.client.Minecraft)",
+      "public void a(float, boolean, int, int)",
+      "private void a(int, int)",
+      "private void a(float, int, int)",
+      "private void b(float, int, int)",
+      "private void a(int, int, int, float)",
+      "public void a()",
+      "public void b()"
+    ],
+    "sample_fields": [
+      "private static bb d",
+      "private java.util.List e",
+      "private java.util.Random f",
+      "private net.minecraft.client.Minecraft g",
+      "public java.lang.String a",
+      "private int h",
+      "private java.lang.String i",
+      "private int j",
+      "private boolean l",
+      "public float b"
+    ]
+  },
+  {
+    "class": "fh",
+    "decl": "public class fh extends ko {",
+    "extends": "ko",
+    "implements": [],
+    "field_count": 12,
+    "method_count": 7,
+    "hints": [],
+    "sample_methods": [
+      "public fh()",
+      "public fh(float)",
+      "public fh(float, float)",
+      "public void a(float, float, float, float, float, float)",
+      "public void b(float, float, float, float, float, float)",
+      "public void a(float)",
+      "public void b(float)"
+    ],
+    "sample_fields": [
+      "public ps a",
+      "public ps b",
+      "public ps c",
+      "public ps d",
+      "public ps e",
+      "public ps f",
+      "public ps g",
+      "public ps h",
+      "public ps i",
+      "public boolean j"
+    ]
+  },
+  {
+    "class": "vf",
+    "decl": "public class vf {",
+    "extends": null,
+    "implements": [],
+    "field_count": 7,
+    "method_count": 2,
+    "hints": [],
+    "sample_methods": [
+      "public vf(int, int, int, int, bt)",
+      "public vf(sn)"
+    ],
+    "sample_fields": [
+      "public jg a",
+      "public int b",
+      "public int c",
+      "public int d",
+      "public int e",
+      "public bt f",
+      "public sn g"
+    ]
+  },
+  {
+    "class": "kv",
+    "decl": "public class kv {",
+    "extends": null,
+    "implements": [],
+    "field_count": 40,
+    "method_count": 13,
+    "hints": [
+      "file/io"
+    ],
+    "sample_methods": [
+      "public kv(net.minecraft.client.Minecraft, java.io.File)",
+      "public kv()",
+      "public java.lang.String a(int)",
+      "public java.lang.String b(int)",
+      "public void a(int, int)",
+      "public void a(ht, float)",
+      "public void a(ht, int)",
+      "public float a(ht)"
+    ],
+    "sample_fields": [
+      "private static final java.lang.String[] J",
+      "private static final java.lang.String[] K",
+      "private static final java.lang.String[] L",
+      "private static final java.lang.String[] M",
+      "public float a",
+      "public float b",
+      "public float c",
+      "public boolean d",
+      "public int e",
+      "public boolean f"
+    ]
+  },
+  {
+    "class": "yo",
+    "decl": "public class yo {",
+    "extends": null,
+    "implements": [],
+    "field_count": 9,
+    "method_count": 13,
+    "hints": [
+      "file/io",
+      "random"
+    ],
+    "sample_methods": [
+      "public yo()",
+      "public void a(kv)",
+      "private void d()",
+      "public void a()",
+      "public void b()",
+      "public void a(java.lang.String, java.io.File)",
+      "public void b(java.lang.String, java.io.File)",
+      "public void c(java.lang.String, java.io.File)"
+    ],
+    "sample_fields": [
+      "private static paulscode.sound.SoundSystem a",
+      "private hr b",
+      "private hr c",
+      "private hr d",
+      "private int e",
+      "private kv f",
+      "private static boolean g",
+      "private java.util.Random h",
+      "private int i"
+    ]
+  },
+  {
+    "class": "vy",
+    "decl": "public class vy {",
+    "extends": null,
+    "implements": [],
+    "field_count": 5,
+    "method_count": 4,
+    "hints": [
+      "lwjgl"
+    ],
+    "sample_methods": [
+      "public vy(java.awt.Component)",
+      "public void a()",
+      "public void b()",
+      "public void c()"
+    ],
+    "sample_fields": [
+      "private java.awt.Component c",
+      "private org.lwjgl.input.Cursor d",
+      "public int a",
+      "public int b",
+      "private int e"
+    ]
+  },
+  {
+    "class": "ik",
+    "decl": "public class ik {",
+    "extends": null,
+    "implements": [],
+    "field_count": 7,
+    "method_count": 4,
+    "hints": [
+      "file/io"
+    ],
+    "sample_methods": [
+      "public ik(net.minecraft.client.Minecraft, java.io.File)",
+      "public boolean a(i)",
+      "public void a()",
+      "public java.util.List b()"
+    ],
+    "sample_fields": [
+      "private java.util.List b",
+      "private i c",
+      "public i a",
+      "private java.util.Map d",
+      "private net.minecraft.client.Minecraft e",
+      "private java.io.File f",
+      "private java.lang.String g"
+    ]
+  },
+  {
+    "class": "nl",
+    "decl": "public interface nl {",
+    "extends": null,
+    "implements": [],
+    "field_count": 0,
+    "method_count": 9,
+    "hints": [],
+    "sample_methods": [
+      "public abstract java.lang.String a()",
+      "public abstract wt a(java.lang.String, boolean)",
+      "public abstract java.util.List b()",
+      "public abstract void c()",
+      "public abstract ei b(java.lang.String)",
+      "public abstract void c(java.lang.String)",
+      "public abstract void a(java.lang.String, java.lang.String)",
+      "public abstract boolean a(java.lang.String)"
+    ],
+    "sample_fields": []
+  },
+  {
+    "class": "xi",
+    "decl": "public class xi {",
+    "extends": null,
+    "implements": [],
+    "field_count": 4,
+    "method_count": 15,
+    "hints": [
+      "file/io"
+    ],
+    "sample_methods": [
+      "public xi(gr, java.io.File)",
+      "public void a(vr, int)",
+      "private void a(java.util.Map, vr, int)",
+      "public java.util.Map a()",
+      "public void a(java.util.Map)",
+      "public void b(java.util.Map)",
+      "public void c(java.util.Map)",
+      "public static java.util.Map a(java.lang.String)"
+    ],
+    "sample_fields": [
+      "private java.util.Map a",
+      "private java.util.Map b",
+      "private boolean c",
+      "private cj d"
+    ]
+  },
+  {
+    "class": "vs",
+    "decl": "public class vs extends aw {",
+    "extends": "aw",
+    "implements": [],
+    "field_count": 5,
+    "method_count": 2,
+    "hints": [],
+    "sample_methods": [
+      "public vs()",
+      "public void a()"
+    ],
+    "sample_fields": [
+      "protected float[] g",
+      "protected float[] h",
+      "protected float[] i",
+      "protected float[] j",
+      "private int k"
+    ]
+  },
+  {
+    "class": "cg",
+    "decl": "public class cg extends aw {",
+    "extends": "aw",
+    "implements": [],
+    "field_count": 4,
+    "method_count": 2,
+    "hints": [],
+    "sample_methods": [
+      "public cg()",
+      "public void a()"
+    ],
+    "sample_fields": [
+      "protected float[] g",
+      "protected float[] h",
+      "protected float[] i",
+      "protected float[] j"
+    ]
+  },
+  {
+    "class": "nb",
+    "decl": "public class nb extends ti {",
+    "extends": "ti",
+    "implements": [],
+    "field_count": 8,
+    "method_count": 51,
+    "hints": [
+      "random"
+    ],
+    "sample_methods": [
+      "public nb(net.minecraft.client.Minecraft, java.lang.String, int)",
+      "public void a()",
+      "public void a(nz)",
+      "public void a(nd)",
+      "public void a(so)",
+      "public void a(fa)",
+      "public void a(vt)",
+      "public void a(gj)"
+    ],
+    "sample_fields": [
+      "private boolean d",
+      "private pf e",
+      "public java.lang.String a",
+      "private net.minecraft.client.Minecraft f",
+      "private mm g",
+      "private boolean h",
+      "public hc b",
+      "java.util.Random c"
+    ]
+  },
+  {
+    "class": "gs",
+    "decl": "public abstract class gs extends ls {",
+    "extends": "ls",
+    "implements": [],
+    "field_count": 32,
+    "method_count": 67,
+    "hints": [
+      "math/entity?"
+    ],
+    "sample_methods": [
+      "public gs(fd)",
+      "protected void b()",
+      "public void w_()",
+      "protected boolean y()",
+      "protected void r()",
+      "public void u_()",
+      "public void s_()",
+      "public void t_()"
+    ],
+    "sample_fields": [
+      "public ix c",
+      "public dw d",
+      "public dw e",
+      "public byte f",
+      "public int g",
+      "public float h",
+      "public float i",
+      "public boolean j",
+      "public int k",
+      "public java.lang.String l"
+    ]
+  },
+  {
+    "class": "mh",
+    "decl": "public class mh {",
+    "extends": null,
+    "implements": [],
+    "field_count": 2,
+    "method_count": 1,
+    "hints": [],
+    "sample_methods": [
+      "public mh(java.lang.String, java.lang.Throwable)"
+    ],
+    "sample_fields": [
+      "public final java.lang.String a",
+      "public final java.lang.Throwable b"
+    ]
+  },
+  {
+    "class": "pd",
+    "decl": "public final class pd extends java.lang.Enum {",
+    "extends": "java.lang.Enum",
+    "implements": [],
+    "field_count": 6,
+    "method_count": 3,
+    "hints": [],
+    "sample_methods": [
+      "public static pd[] values()",
+      "public static pd valueOf(java.lang.String)",
+      "private pd(java.lang.String, int)"
+    ],
+    "sample_fields": [
+      "public static final pd a",
+      "public static final pd b",
+      "public static final pd c",
+      "public static final pd d",
+      "public static final pd e",
+      "private static final pd[] f"
+    ]
+  }
+]

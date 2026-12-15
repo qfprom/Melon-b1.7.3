@@ -1,0 +1,33 @@
+Compiled from "SourceFile"
+public class dc extends gs {
+  public uo a;
+  protected net.minecraft.client.Minecraft b;
+  private cu bN;
+  private cu bO;
+  private cu bP;
+  public dc(net.minecraft.client.Minecraft, fd, gr, int);
+  public void b(double, double, double);
+  public void f_();
+  public void o();
+  public void o_();
+  public void a(int, boolean);
+  public void b(nu);
+  public void a(nu);
+  public void r();
+  public void a(yk);
+  public void a(lw);
+  public void a(int, int, int);
+  public void a(sk);
+  public void a(az);
+  public void b(sn, int);
+  public int s();
+  public void a(java.lang.String);
+  public boolean t();
+  public void d_(int);
+  public void p_();
+  public void v();
+  public void b(java.lang.String);
+  public void a(vr, int);
+  private boolean d(int, int, int);
+  protected boolean c(double, double, double);
+}

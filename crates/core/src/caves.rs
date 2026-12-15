@@ -1,7 +1,11 @@
 use crate::java_random::JavaRandom;
 
+fn floor_f64(v: f64) -> i32 {
+    let i = v as i32;
+    if v < (i as f64) { i - 1 } else { i }
+}
+
 /// Base map generator (mapped from fv / MapGenBase).
-/// Not fully parity-validated; range/seed structure mapped from bytecode.
 pub struct MapGenBase {
     pub range: i32,
     pub rand: JavaRandom,
@@ -13,9 +17,8 @@ impl MapGenBase {
     }
 }
 
-/// Cave generator (mapped from sq / MapGenCaves), partial.
-/// Main entry/seed/range structure mapped from fv/sq bytecode.
-/// Inner tunnel carving (11-arg method) is simplified (NOT parity).
+/// Cave generator (mapped from sq / MapGenCaves).
+/// Main structure and 11-arg tunnel method are bytecode-mapped. Not yet real-jar reference-validated.
 pub struct MapGenCaves {
     pub base: MapGenBase,
 }
@@ -69,39 +72,158 @@ impl MapGenCaves {
                 if self.base.rand.next_i32_bound(10) == 0 {
                     radius *= self.base.rand.next_f32() * self.base.rand.next_f32() * 3.0 + 1.0;
                 }
-                self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, radius, yaw, pitch);
+                self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, radius, yaw, pitch, 0, 0, 1.0);
                 t += 1;
             }
             i += 1;
         }
     }
 
-    /// Mapped from sq.a(int,int,byte[],double,double,double) -> delegates to 11-arg.
+    /// Mapped from sq.a(int,int,byte[],double,double,double)
     fn carve_room(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8], x: f64, y: f64, z: f64) {
         let r = 1.0 + self.base.rand.next_f32() * 6.0;
-        self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, r, 0.0, 0.0);
+        self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, r, 0.0, 0.0, -1, 0, 0.5);
     }
 
-    /// Simplified tunnel carve (NOT full sq 11-arg bytecode parity).
-    /// Removes stone/dirt/grass to air in a small ellipsoid around the center.
-    fn carve_tunnel(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8], x: f64, y: f64, z: f64, radius: f32, _yaw: f32, _pitch: f32) {
-        let r = (radius * 2.0) as i32 + 1;
-        let min_x = ((x as i32 - r) - chunk_x * 16).max(0);
-        let max_x = ((x as i32 + r) - chunk_x * 16).min(15);
-        let min_y = ((y as i32 - r).max(1)).min(126);
-        let max_y = ((y as i32 + r).max(1)).min(126);
-        let min_z = ((z as i32 - r) - chunk_z * 16).max(0);
-        let max_z = ((z as i32 + r) - chunk_z * 16).min(15);
-        for bx in min_x..=max_x {
-            for bz in min_z..=max_z {
-                for by in min_y..=max_y {
-                    let idx = ((bz * 16 + bx) * 128 + by) as usize;
-                    let id = blocks[idx];
-                    if id == 1 || id == 2 || id == 3 || id == 13 { // stone/dirt/grass/gravel
-                        blocks[idx] = 0;
-                    }
-                }
+    /// Mapped from sq.a(int,int,byte[],double,double,double,float,float,float,int,int,double) (11-arg).
+    fn carve_tunnel(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8], mut x: f64, mut y: f64, mut z: f64,
+        radius: f32, mut yaw: f32, mut pitch: f32, mut pos: i32, mut max_pos: i32, vert_scale: f64)
+    {
+        let center_x = (chunk_x * 16 + 8) as f64;
+        let center_z = (chunk_z * 16 + 8) as f64;
+        let mut f21 = 0.0f32;
+        let mut f22 = 0.0f32;
+        let mut local_rand = JavaRandom::new(self.base.rand.next_long());
+
+        if max_pos <= 0 {
+            let r = self.base.range * 16 - 16;
+            max_pos = r - local_rand.next_i32_bound(r / 4);
+        }
+        let mut is_room = false;
+        if pos == -1 {
+            pos = max_pos / 2;
+            is_room = true;
+        }
+        let split = local_rand.next_i32_bound(max_pos / 2) + max_pos / 4;
+        let steep = local_rand.next_i32_bound(6) == 0;
+
+        while pos < max_pos {
+            let horiz = 1.5 + ( (pos as f32) * std::f32::consts::PI / (max_pos as f32) ).sin() * radius * 1.0;
+            let vert = (horiz as f64) * vert_scale;
+            let cos_pitch = pitch.cos();
+            let sin_pitch = pitch.sin();
+            x += (yaw.cos() * cos_pitch) as f64;
+            y += sin_pitch as f64;
+            z += (yaw.sin() * cos_pitch) as f64;
+
+            if steep { pitch *= 0.92; } else { pitch *= 0.7; }
+            pitch += f22 * 0.1;
+            yaw += f21 * 0.1;
+            f22 *= 0.9;
+            f21 *= 0.75;
+            f22 += (local_rand.next_f32() - local_rand.next_f32()) * local_rand.next_f32() * 2.0;
+            f21 += (local_rand.next_f32() - local_rand.next_f32()) * local_rand.next_f32() * 4.0;
+
+            if !is_room && pos == split && radius > 1.0 {
+                // split into two branches
+                let r1 = local_rand.next_f32() * 0.5 + 0.5;
+                self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, r1, yaw - 1.5707964, pitch / 3.0, pos, max_pos, 1.0);
+                let r2 = local_rand.next_f32() * 0.5 + 0.5;
+                self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, r2, yaw + 1.5707964, pitch / 3.0, pos, max_pos, 1.0);
+                return;
             }
+            if !is_room && local_rand.next_i32_bound(4) == 0 {
+                pos += 1;
+                continue;
+            }
+
+            let dx = x - center_x;
+            let dz = z - center_z;
+            let remain = (max_pos - pos) as f64;
+            let max_dist = (radius + 2.0 + 16.0) as f64;
+            if dx*dx + dz*dz - remain*remain > max_dist*max_dist {
+                return;
+            }
+            if x < center_x - 16.0 - (horiz as f64)*2.0 || z < center_z - 16.0 - (horiz as f64)*2.0 || x > center_x + 16.0 + (horiz as f64)*2.0 || z > center_z + 16.0 + (horiz as f64)*2.0 {
+                pos += 1;
+                continue;
+            }
+
+            let mut min_x = floor_f64(x - horiz as f64) - chunk_x * 16 - 1;
+            let mut max_x = floor_f64(x + horiz as f64) - chunk_x * 16 + 1;
+            let mut min_y = floor_f64(y - vert) - 1;
+            let mut max_y = floor_f64(y + vert) + 1;
+            let mut min_z = floor_f64(z - horiz as f64) - chunk_z * 16 - 1;
+            let mut max_z = floor_f64(z + horiz as f64) - chunk_z * 16 + 1;
+            if min_x < 0 { min_x = 0; }
+            if max_x > 16 { max_x = 16; }
+            if min_y < 1 { min_y = 1; }
+            if max_y > 120 { max_y = 120; }
+            if min_z < 0 { min_z = 0; }
+            if max_z > 16 { max_z = 16; }
+
+            let mut hit_water = false;
+            let mut bx = min_x;
+            while !hit_water && bx < max_x {
+                let mut bz = min_z;
+                while !hit_water && bz < max_z {
+                    let mut by = max_y + 1;
+                    while !hit_water && by >= min_y - 1 {
+                        if by >= 0 && by < 128 {
+                            let idx = (bx * 16 + bz) * 128 + by;
+                            let id = blocks[idx as usize];
+                            if id == 8 || id == 9 { hit_water = true; } // water B/C
+                            if by != min_y - 1 && bx != min_x && bx != max_x - 1 && bz != min_z && bz != max_z - 1 {
+                                by = min_y;
+                            }
+                        }
+                        by -= 1;
+                    }
+                    bz += 1;
+                }
+                bx += 1;
+            }
+            if hit_water {
+                pos += 1;
+                continue;
+            }
+
+            bx = min_x;
+            while bx < max_x {
+                let dxn = ((bx + chunk_x * 16) as f64 + 0.5 - x) / (horiz as f64);
+                let mut bz = min_z;
+                while bz < max_z {
+                    let dzn = ((bz + chunk_z * 16) as f64 + 0.5 - z) / (horiz as f64);
+                    let mut idx = (bx * 16 + bz) * 128 + max_y;
+                    let mut hit_grass = false;
+                    if dxn*dxn + dzn*dzn < 1.0 {
+                        let mut by = max_y - 1;
+                        while by >= min_y {
+                            let dynv = ((by as f64) + 0.5 - y) / vert;
+                            if dynv > -0.7 && dxn*dxn + dynv*dynv + dzn*dzn < 1.0 {
+                                let id = blocks[idx as usize];
+                                if id == 2 { hit_grass = true; } // grass v
+                                if id == 1 || id == 3 || id == 2 { // stone u, dirt w, grass v
+                                    if by < 10 {
+                                        blocks[idx as usize] = 10; // lava D
+                                    } else {
+                                        blocks[idx as usize] = 0;
+                                        if hit_grass && blocks[(idx - 1) as usize] == 3 {
+                                            blocks[(idx - 1) as usize] = 2; // grass on top of dirt
+                                        }
+                                    }
+                                }
+                            }
+                            idx -= 1;
+                            by -= 1;
+                        }
+                    }
+                    bz += 1;
+                }
+                bx += 1;
+            }
+            if is_room { break; }
+            pos += 1;
         }
     }
 }

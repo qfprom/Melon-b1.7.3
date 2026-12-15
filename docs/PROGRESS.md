@@ -42,11 +42,12 @@
   - includes worldgen density reference (close) + shape deterministic + beta-shape loopback MapChunk session
 
 ## Current blockers
-- Cave pass wired (fv/sq main structure mapped) but inner 11-arg tunnel/room carve is simplified (NOT parity). No ravines/water-lava caves specifics validated.
+- Cave carver (sq/fv) 11-arg tunnel method is bytecode-mapped but NOT real-jar reference-validated (fd/world dependency for harness). Needs reference harness or chunk-vs-jar comparison.
+- No ravines, ores, trees/features/population passes. No lighting propagation.
 - kd biome lookup bytecode-mapped but not real-jar-executed reference-validated (kd clinit depends on uu). Humidity formula bytecode-mapped but not jar-hash-validated.
-- No ores/trees/features/population passes. No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
+- No physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Replace simplified cave carve with bytecode-mapped sq 11-arg tunnel logic (or validated subset) and add reference checks.
-2. Add ore/tree/population passes (basic) and integrate full terrain generation into loopback/world-save flow.
+1. Add ore/population passes (mapped from yf post-gen: dirt/gravel/coal/iron/gold/diamond/etc) and/or ravine pass; add deterministic tests.
+2. Build a reference comparison for carved chunks against real Beta world chunk data where possible.
 3. Continue protocol/gameplay parity (movement/entity/chunk streaming) with offline tests.

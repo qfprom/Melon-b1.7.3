@@ -124,7 +124,7 @@ Notes:
 | `cc` | 2D simplex noise (grad table f/g constants) | SimplexNoise2D | INVESTIGATING | used by ug; hash-validated via ug reference case |
 | `kd` | biome class; static biome instances a..m; fields p/q top/filler bytes, temp/humidity-ish ints; clinit sets default p=grass,q=dirt and desert/ice-desert sand | Biome | INVESTIGATING | biome selection a(float,float) bytecode-mapped in Rust; top/filler wired (desert/ice=sand). not jar-exec validated (clinit depends on uu) |
 | `fv` | base map gen/carver; range=8; seeded by world seed then per-chunk (x*r1+z*r2)^worldSeed | caves::MapGenBase | INVESTIGATING | bytecode-mapped structure; used by yf as u |
-| `sq` | extends fv; cave carver; main method picks count/tunnels/rooms | caves::MapGenCaves | INVESTIGATING | main method structure mapped; 11-arg tunnel carve simplified (NOT parity) |
+| `sq` | extends fv; cave carver; main method picks count/tunnels/rooms | caves::MapGenCaves | INVESTIGATING | main method + 11-arg tunnel/room carve bytecode-mapped; deterministic smoke test; not real-jar reference-validated |
 | `lm` | fields `byte[] b`, `wi e/f/g`, `byte[] h` (heightmap), `int j,k` chunk coords, `Map l`, `List[] m` entities; ctor(fd,int,int), get/set block/light/entity methods | Chunk (confirmed by structure) | INVESTIGATING |
 | `wi` | `byte[] a`, ctor(int/byte[]), `a(x,y,z)` get nibble, `a(x,y,z,v)` set nibble; bytecode shows index `(x<<11 | z<<7 | y)` nibble packing | NibbleArray (confirmed by bytecode) | INVESTIGATING |
 | `eb` | enum with 2 values and int field | EnumSkyBlock (Sky/Block light) candidate | INDEXED |

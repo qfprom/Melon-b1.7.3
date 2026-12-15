@@ -952,6 +952,12 @@ pub fn generate_tall_grass_world(world: &mut crate::world::World, rand: &mut Jav
 }
 
 
+fn is_liquid_id(id: u8) -> bool { matches!(id, 8|9|10|11) }
+fn is_solid_like_for_lake(id: u8) -> bool {
+    // Approx of ln.a() for dj border safety check (not full material parity).
+    !matches!(id, 0|6|8|9|10|11|18|20|26|27|28|31|32|37|38|39|40|50|51|59|63|64|65|66|71|72|75|76|77|78|83)
+}
+
 fn generate_lake_world(world: &mut crate::world::World, rand: &mut JavaRandom, liquid_id: u8, x: i32, mut y: i32, z: i32) -> bool {
     let x0 = x - 8; let z0 = z - 8;
     // dj: move y down while position is air
@@ -970,13 +976,46 @@ fn generate_lake_world(world: &mut crate::world::World, rand: &mut JavaRandom, l
             if dx*dx+dy*dy+dz*dz < 1.0 { mask[((px*16+pz)*8+py) as usize]=true; }
         }}}
     }
+    // dj border safety checks (bytecode-mapped structure, material checks approximated by IDs).
     for px in 0..16i32 { for pz in 0..16i32 { for py in 0..8i32 {
         let m = mask[((px*16+pz)*8+py) as usize];
+        let border = !m && (
+            (px < 15 && mask[(((px+1)*16+pz)*8+py) as usize]) ||
+            (px > 0 && mask[(((px-1)*16+pz)*8+py) as usize]) ||
+            (pz < 15 && mask[((px*16+(pz+1))*8+py) as usize]) ||
+            (pz > 0 && mask[((px*16+(pz-1))*8+py) as usize]) ||
+            (py < 7 && mask[((px*16+pz)*8+(py+1)) as usize]) ||
+            (py > 0 && mask[((px*16+pz)*8+(py-1)) as usize])
+        );
+        if border {
+            let wx=x0+px; let wy=y+py; let wz=z0+pz;
+            let id = world.get_block(wx,wy,wz).unwrap_or(0);
+            if py >= 4 && is_liquid_id(id) { return false; }
+            if py < 4 && !is_solid_like_for_lake(id) && id != liquid_id { return false; }
+        }
+    }}}
+
+    // Place liquid/air (dj: y>=4 -> air, else liquid id a)
+    for px in 0..16i32 { for pz in 0..16i32 { for py in 0..8i32 {
+        if !mask[((px*16+pz)*8+py) as usize] { continue; }
         let wx=x0+px; let wy=y+py; let wz=z0+pz;
         if wy < 0 || wy >= 128 { continue; }
-        if m {
-            let id = world.get_block(wx,wy,wz).unwrap_or(0);
-            if id==0 || id==1 || id==2 || id==3 || id==8 || id==9 || id==10 || id==11 { world.set_block(wx,wy,wz, if py >= 4 { 0 } else { liquid_id }, 0); }
+        world.set_block(wx,wy,wz, if py >= 4 { 0 } else { liquid_id }, 0);
+    }}}
+
+    // dj post-pass: if mask true at y>=4 and below is dirt and sky light > 0, convert below to grass.
+    for px in 0..16i32 { for pz in 0..16i32 { for py in 4..8i32 {
+        if !mask[((px*16+pz)*8+py) as usize] { continue; }
+        let wx=x0+px; let wy=y+py; let wz=z0+pz;
+        if world.get_block(wx,wy-1,wz).unwrap_or(0) == 3 {
+            let cx = if wx >= 0 { wx / 16 } else { (wx - 15) / 16 };
+            let cz = if wz >= 0 { wz / 16 } else { (wz - 15) / 16 };
+            let lx = (wx - cx*16) as usize;
+            let lz = (wz - cz*16) as usize;
+            let sky_ok = world.chunks.get(&(cx,cz))
+                .and_then(|c| if wy>=0 && wy<128 { c.get_sky_light(lx, wy as usize, lz).ok() } else { None })
+                .unwrap_or(15) > 0;
+            if sky_ok { world.set_block(wx,wy-1,wz,2,0); }
         }
     }}}
     true

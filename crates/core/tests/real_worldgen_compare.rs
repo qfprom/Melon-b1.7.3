@@ -8,22 +8,34 @@ fn gen_chunk_blocks(seed:i64, cx:i32, cz:i32) -> Vec<u8> {
     use melon_core::worldgen::{BetaTerrainGenerator, BiomeSource, biome_from_climate};
     use melon_core::caves::MapGenCaves;
     use melon_core::java_random::JavaRandom;
+    use melon_core::world::{World, Chunk};
+    // world-aware generation: terrain+caves for 3x3, then populate center chunk with cross-chunk features
+    let mut world = World::new();
+    for dx in -1..=1 { for dz in -1..=1 {
+        let x = cx+dx; let z = cz+dz;
+        let biome_source = BiomeSource::new(seed);
+        let (temps, hums, top, fill) = biome_source.sample_chunk(x,z);
+        let mut terrain = BetaTerrainGenerator::new(seed);
+        let mut blocks = terrain.generate_shape(x,z,&temps,&hums);
+        terrain.generate_surface(x,z,&mut blocks,&top,&fill);
+        let mut caves = MapGenCaves::new();
+        caves.generate(seed,x,z,&mut blocks);
+        let mut chunk = Chunk::new(x,z);
+        chunk.blocks = blocks;
+        world.chunks.insert((x,z), chunk);
+    }}
+    // populate center chunk only (neighbors present for cross-chunk placement)
     let biome_source = BiomeSource::new(seed);
-    let (temps, hums, top, fill) = biome_source.sample_chunk(cx,cz);
+    let (temps, hums, _top, _fill) = biome_source.sample_chunk(cx,cz);
     let mut terrain = BetaTerrainGenerator::new(seed);
-    let mut blocks = terrain.generate_shape(cx,cz,&temps,&hums);
-    terrain.generate_surface(cx,cz,&mut blocks,&top,&fill);
-    let mut caves = MapGenCaves::new();
-    caves.generate(seed,cx,cz,&mut blocks);
-    let mut metas = vec![0u8; blocks.len()];
     let mut rand = JavaRandom::new(seed);
     let r1 = (rand.next_long() / 2) * 2 + 1;
     let r2 = (rand.next_long() / 2) * 2 + 1;
     rand.set_seed(((cx as i64).wrapping_mul(r1)).wrapping_add((cz as i64).wrapping_mul(r2)) ^ seed);
     let center = 8*16+8;
     let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
-    melon_core::populate::populate_chunk(&mut blocks, &mut metas, &mut rand, cx*16, cz*16, biome, terrain.tree_density_noise(cx as f64 * 0.5, cz as f64 * 0.5));
-    blocks
+    melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise(cx as f64 * 0.5, cz as f64 * 0.5));
+    world.chunks[&(cx,cz)].blocks.clone()
 }
 
 #[test]

@@ -92,16 +92,40 @@ impl BigTree {
         self.place_line(world, [x,y0,z], [x,y1,z], 17);
     }
 
-    /// ih.a(int,int,int,float,byte,int) - leaf cluster placement (TODO faithful port).
-    fn place_leaf_cluster(&mut self, _world: &mut World, _x:i32,_y:i32,_z:i32,_radius:f32,_axis:i8,_limit:i32) {
-        // TODO: port bytecode-accurate disk/sphere leaf placement.
+    /// ih.a(int,int,int,float,byte,int) - leaf cluster placement (bytecode-mapped).
+    fn place_leaf_cluster(&mut self, world: &mut World, x:i32,y:i32,z:i32,radius:f32,axis:i8,_block_id:i32) {
+        let r = (radius as f64 + 0.618) as i32;
+        let b1 = A[axis as usize] as i32;
+        let b2 = A[(axis as i32 + 3) as usize] as i32;
+        let center = [x,y,z];
+        let mut p = [0i32;3];
+        let mut n1 = -r;
+        while n1 <= r {
+            p[b1 as usize] = center[b1 as usize] + n1;
+            let mut n2 = -r;
+            while n2 <= r {
+                let d = (((n1.abs() as f64) + 0.5).powi(2) + ((n2.abs() as f64) + 0.5).powi(2)).sqrt();
+                if d > (radius as f64) {
+                    n2 += 1;
+                    continue;
+                }
+                p[b2 as usize] = center[b2 as usize] + n2;
+                p[axis as usize] = center[axis as usize];
+                let id = world.get_block(p[0],p[1],p[2]).unwrap_or(0);
+                if id == 0 || id == 18 {
+                    world.set_block(p[0],p[1],p[2],18,0);
+                }
+                n2 += 1;
+            }
+            n1 += 1;
+        }
     }
 
     /// ih.b() - place all foliage nodes.
     fn place_foliage(&mut self, world: &mut World) {
         let nodes = self.o_nodes.clone();
         for n in nodes {
-            self.place_leaf_cluster(world, n[0], n[1], n[2], -1.0, 0, 0); // TODO real args
+            self.place_leaf_node(world, n[0], n[1], n[2]);
         }
     }
 
@@ -160,26 +184,46 @@ impl BigTree {
         (y as f64) >= (self.e_height as f64) * 0.2
     }
 
-    /// Temporary placement approximation (NOT ih b/c/d). Uses mapped trunk line placer.
-    /// TODO: replace with faithful ih.a/b/c/d using leaf_radius/should_place_leaf.
+    /// ih.b(int) - foliage radius for leaf layer offset.
+    fn foliage_radius(&self, i: i32) -> f32 {
+        if i < 0 || i >= self.n_leaf_distance_limit { return -1.0; }
+        if i == 0 || i == self.n_leaf_distance_limit - 1 { return 2.0; }
+        3.0
+    }
+
+    /// ih.a(int,int,int) - place leaf clusters around node.
+    fn place_leaf_node(&mut self, world: &mut World, x:i32,y:i32,z:i32) {
+        let mut yy = y;
+        let end = y + self.n_leaf_distance_limit;
+        while yy < end {
+            let r = self.foliage_radius(yy - y);
+            self.place_leaf_cluster(world, x, yy, z, r, 1, 18);
+            yy += 1;
+        }
+    }
+
+    /// Temporary placement approximation (NOT faithful ih.a/b/d). Uses mapped trunk/leaf helpers.
+    /// TODO: replace with faithful ih.a() node generation and full b/c/d.
     fn place_approx(&mut self, world: &mut World) {
         let [x,y,z] = self.d_base;
         let h = self.e_height.max(5);
-        // trunk via mapped line placer (ih.c partial)
         self.f_trunk_height = self.f_trunk_height.max(1).min(h);
+        // trunk via mapped line placer (ih.c partial)
         self.place_trunk(world);
-        // simple canopy
-        let leaf_start = y + h - 3;
-        for ly in leaf_start..=(y+h) {
-            let r = if ly >= y+h-1 { 2 } else { 3 };
-            for dx in -r..=r { for dz in -r..=r {
-                if dx*dx + dz*dz > r*r + 2 { continue; }
-                let bx=x+dx; let by=ly; let bz=z+dz;
-                if by < 0 || by >= 128 { continue; }
-                let id = world.get_block(bx,by,bz).unwrap_or(0);
-                if id == 0 || id == 18 { world.set_block(bx,by,bz,18,0); }
-            }}
+        // approximate node list (NOT ih.a() faithful)
+        self.o_nodes.clear();
+        let top = y + h;
+        self.o_nodes.push([x, top - self.n_leaf_distance_limit, z, y + self.f_trunk_height]);
+        // a few side nodes
+        let side_count = 2 + (self.rand.next_i32_bound(3));
+        for _ in 0..side_count {
+            let dy = y + self.f_trunk_height + self.rand.next_i32_bound((h - self.f_trunk_height).max(1));
+            let ox = x + self.rand.next_i32_bound(5) - 2;
+            let oz = z + self.rand.next_i32_bound(5) - 2;
+            self.o_nodes.push([ox, dy, oz, dy]);
         }
+        // place foliage via mapped b()/a(int,int,int)/a(...)
+        self.place_foliage(world);
     }
 }
 

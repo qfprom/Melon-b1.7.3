@@ -1097,14 +1097,18 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     }
 
     // flowers/tallgrass (cross-chunk) - partial yf order
-    let flower_count = match biome { crate::worldgen::BetaBiome::Forest=>2, crate::worldgen::BetaBiome::Rainforest=>4, crate::worldgen::BetaBiome::SeasonalForest=>3, crate::worldgen::BetaBiome::Swampland=>2, _=>0 };
+    // yf yellow flower (uu.ae=37, be): forest(d)=2, seasonal forest(c)=4, taiga(g)=2, plains(i)=3
+    let flower_count = match biome { crate::worldgen::BetaBiome::Forest=>2, crate::worldgen::BetaBiome::SeasonalForest=>4, crate::worldgen::BetaBiome::Taiga=>2, crate::worldgen::BetaBiome::Plains=>3, _=>0 };
     for _ in 0..flower_count {
         let fx = base_x + rand.next_i32_bound(16) + 8; let fy = rand.next_i32_bound(128); let fz = base_z + rand.next_i32_bound(16) + 8;
         generate_flowers_world(world, rand, 37, fx, fy, fz);
     }
-    let tallgrass_count = match biome { crate::worldgen::BetaBiome::Forest=>2, crate::worldgen::BetaBiome::Rainforest=>10, crate::worldgen::BetaBiome::SeasonalForest=>10, crate::worldgen::BetaBiome::Taiga=>1, crate::worldgen::BetaBiome::Plains=>10, _=>0 };
+    // yf tall grass (uu.Y=31, ap): forest(d)=2, rainforest(a)=10, seasonal(c)=2, taiga(g)=1, plains(i)=10
+    let tallgrass_count = match biome { crate::worldgen::BetaBiome::Forest=>2, crate::worldgen::BetaBiome::Rainforest=>10, crate::worldgen::BetaBiome::SeasonalForest=>2, crate::worldgen::BetaBiome::Taiga=>1, crate::worldgen::BetaBiome::Plains=>10, _=>0 };
     for _ in 0..tallgrass_count {
-        let mut meta=1u8; if biome==crate::worldgen::BetaBiome::Plains && rand.next_i32_bound(3)!=0 { meta=2; }
+        let mut meta=1u8; // 1=normal tall grass
+        // yf: if biome == kd.a (rainforest) and rand.nextInt(3) != 0: meta=2 (fern)
+        if biome==crate::worldgen::BetaBiome::Rainforest && rand.next_i32_bound(3)!=0 { meta=2; }
         let gx=base_x + rand.next_i32_bound(16)+8; let gy=rand.next_i32_bound(128); let gz=base_z+rand.next_i32_bound(16)+8;
         generate_tall_grass_world(world, rand, 31, meta, gx, gy, gz);
     }
@@ -1230,11 +1234,12 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
 
     // Yellow flower pass (be/WorldGenFlowers, uu.ae=37). Bytecode-mapped attempt shape.
     // Biome count mapping is approximate (kd field identity not fully resolved).
+    // yf yellow flower (uu.ae=37, be): forest(d)=2, seasonal forest(c)=4, taiga(g)=2, plains(i)=3
     let flower_count = match biome {
         crate::worldgen::BetaBiome::Forest => 2,
-        crate::worldgen::BetaBiome::Rainforest => 4,
-        crate::worldgen::BetaBiome::SeasonalForest => 3,
-        crate::worldgen::BetaBiome::Swampland => 2,
+        crate::worldgen::BetaBiome::SeasonalForest => 4,
+        crate::worldgen::BetaBiome::Taiga => 2,
+        crate::worldgen::BetaBiome::Plains => 3,
         _ => 0,
     };
     for _ in 0..flower_count {
@@ -1245,18 +1250,20 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
     }
 
     // Tall grass / dead bush pass (ap, uu.Y block 31 meta varies). Bytecode-mapped shape.
+    // yf tall grass (uu.Y=31, ap): forest(d)=2, rainforest(a)=10, seasonal(c)=2, taiga(g)=1, plains(i)=10
     let tallgrass_count = match biome {
         crate::worldgen::BetaBiome::Forest => 2,
         crate::worldgen::BetaBiome::Rainforest => 10,
-        crate::worldgen::BetaBiome::SeasonalForest => 10,
+        crate::worldgen::BetaBiome::SeasonalForest => 2,
         crate::worldgen::BetaBiome::Taiga => 1,
         crate::worldgen::BetaBiome::Plains => 10,
         _ => 0,
     };
     for _ in 0..tallgrass_count {
-        let mut meta: u8 = 1; // normal tall grass
-        if biome == crate::worldgen::BetaBiome::Plains && rand.next_i32_bound(3) != 0 {
-            meta = 2; // fern-like variant (bytecode: i3=2 when not rand(3)==0)
+        let mut meta: u8 = 1; // 1=normal tall grass
+        // yf: if biome == kd.a (rainforest) and rand.nextInt(3) != 0: meta=2 (fern)
+        if biome == crate::worldgen::BetaBiome::Rainforest && rand.next_i32_bound(3) != 0 {
+            meta = 2;
         }
         let gx = rand.next_i32_bound(16) + 8;
         let gy = rand.next_i32_bound(128);

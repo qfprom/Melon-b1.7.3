@@ -11,6 +11,7 @@ pub struct BigTree {
     m_height_limit: i32,
     g_width_scale: f64,
     n_leaf_distance_limit: i32,
+    o_nodes: Vec<[i32;4]>,
 }
 
 impl BigTree {
@@ -23,6 +24,7 @@ impl BigTree {
             m_height_limit: 12,
             g_width_scale: 1.0,
             n_leaf_distance_limit: 4,
+            o_nodes: Vec::new(),
         }
     }
 
@@ -145,16 +147,14 @@ impl BigTree {
         (y as f64) >= (self.e_height as f64) * 0.2
     }
 
-    /// Temporary placement approximation (NOT ih b/c/d). Keeps trunk/leaves bigger than normal tree.
+    /// Temporary placement approximation (NOT ih b/c/d). Uses mapped trunk line placer.
     /// TODO: replace with faithful ih.a/b/c/d using leaf_radius/should_place_leaf.
     fn place_approx(&mut self, world: &mut World) {
         let [x,y,z] = self.d_base;
         let h = self.e_height.max(5);
-        // trunk
-        for dy in 0..h {
-            let yy = y + dy;
-            if yy >= 0 && yy < 128 { world.set_block(x,yy,z,17,0); }
-        }
+        // trunk via mapped line placer (ih.c partial)
+        self.f_trunk_height = self.f_trunk_height.max(1).min(h);
+        self.place_trunk(world);
         // simple canopy
         let leaf_start = y + h - 3;
         for ly in leaf_start..=(y+h) {

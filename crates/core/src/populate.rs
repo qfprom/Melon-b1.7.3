@@ -103,7 +103,7 @@ pub fn generate_lake(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom,
     let mut x = x - 8;
     let mut z = z - 8;
     // dj adjusts y down while in air (approx local check)
-    while y > 5 && x >= 0 && x < 16 && z >= 0 && z < 16 && blocks[((z*16+x)*128 + y as i32) as usize] == 0 { y -= 1; }
+    while y > 0 && x >= 0 && x < 16 && z >= 0 && z < 16 && blocks[((z*16+x)*128 + y as i32) as usize] == 0 { y -= 1; }
     y -= 4;
     if y <= 4 || y >= 120 { return false; }
     let mut mask = [false; 2048];
@@ -955,7 +955,7 @@ pub fn generate_tall_grass_world(world: &mut crate::world::World, rand: &mut Jav
 fn generate_lake_world(world: &mut crate::world::World, rand: &mut JavaRandom, liquid_id: u8, x: i32, mut y: i32, z: i32) -> bool {
     let x0 = x - 8; let z0 = z - 8;
     // dj: move y down while position is air
-    while y > 5 && world.get_block(x,y,z).unwrap_or(0) == 0 { y -= 1; }
+    while y > 0 && world.get_block(x,y,z).unwrap_or(0) == 0 { y -= 1; }
     y -= 4;
     if y <= 4 || y >= 120 { return false; }
     let mut mask = [false; 2048];

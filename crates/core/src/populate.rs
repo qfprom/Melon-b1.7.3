@@ -198,27 +198,48 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
 }
 
 /// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
-/// Places a small cobblestone/mossy room. Spawners/chests/loot not implemented.
+/// Has er-like size selection and exposure-count gate (approx), places cobble/mossy room.
+/// Spawners/chests/loot not implemented. Chunk-bounded.
 pub fn generate_dungeon(blocks: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
     let size_x = rand.next_i32_bound(2) + 2;
     let size_z = rand.next_i32_bound(2) + 2;
-    // simplified: do not perform full exposure/validity scan like er; just place room.
+    // Approximate er validity scan: count floor-level wall openings to air.
+    let mut openings = 0;
+    let mut dx = -size_x - 1;
+    while dx <= size_x + 1 {
+        let mut dy = -1;
+        while dy <= 4 + 1 {
+            let mut dz = -size_z - 1;
+            while dz <= size_z + 1 {
+                let bx = x + dx; let by = y + dy; let bz = z + dz;
+                if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { return false; }
+                let id = blocks[((bz * 16 + bx) * 128 + by) as usize];
+                let solid = id != 0 && id != 8 && id != 9 && id != 10 && id != 11;
+                if (dy == -1 || dy == 4 + 1) && !solid { return false; }
+                if (dx == -size_x - 1 || dx == size_x + 1 || dz == -size_z - 1 || dz == size_z + 1)
+                    && dy == 0 && id == 0 && blocks[((bz * 16 + bx) * 128 + (by + 1)) as usize] == 0 {
+                    openings += 1;
+                }
+                dz += 1;
+            }
+            dy += 1;
+        }
+        dx += 1;
+    }
+    if openings < 1 || openings > 5 { return false; }
+
     for dx in (-size_x - 1)..=(size_x + 1) {
         for dy in -1..=4 {
             for dz in (-size_z - 1)..=(size_z + 1) {
-                let bx = x + dx;
-                let by = y + dy;
-                let bz = z + dz;
-                if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+                let bx = x + dx; let by = y + dy; let bz = z + dz;
                 let idx = ((bz * 16 + bx) * 128 + by) as usize;
                 let is_wall = dx == -size_x - 1 || dx == size_x + 1 || dz == -size_z - 1 || dz == size_z + 1;
                 if dy == -1 {
-                    // floor: cobble or mossy
-                    blocks[idx] = if rand.next_i32_bound(4) == 0 { 48 } else { 4 }; // mossy cobble / cobble
+                    blocks[idx] = if rand.next_i32_bound(4) == 0 { 48 } else { 4 };
                 } else if dy == 4 {
                     blocks[idx] = if is_wall { 4 } else { 0 };
                 } else if is_wall {
-                    blocks[idx] = 4;
+                    if blocks[idx] == 0 { /* keep opening */ } else { blocks[idx] = 4; }
                 } else {
                     blocks[idx] = 0;
                 }
@@ -247,6 +268,15 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let z = rand.next_i32_bound(16) + 8;
         if (y < 64 || rand.next_i32_bound(10) == 0) && x < 16 && z < 16 {
             generate_lake(blocks, rand, 11, x, y, z);
+        }
+    }
+    // dungeons (er) - simplified, count/range approx from yf (8 attempts)
+    for _ in 0..8 {
+        let x = rand.next_i32_bound(16) + 8;
+        let y = rand.next_i32_bound(128);
+        let z = rand.next_i32_bound(16) + 8;
+        if x < 16 && z < 16 {
+            let _ = generate_dungeon(blocks, rand, x, y, z);
         }
     }
     populate_ores(blocks, rand, base_x, base_z);

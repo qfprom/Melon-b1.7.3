@@ -274,8 +274,10 @@ impl BigTree {
                         p_mid[1] = (p1[1] as f64 - d22) as i32;
                     }
                     if self.check_line(world, p_mid, p1) == -1 {
-                        nodes.push([x, y, z, p_mid[1]]);
-                        n_count += 1;
+                        if (n_count as usize) < nodes.capacity() {
+                            nodes.push([x, y, z, p_mid[1]]);
+                            n_count += 1;
+                        }
                     }
                 }
                 j += 1;

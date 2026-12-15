@@ -1,0 +1,16 @@
+﻿[workspace]
+members = [
+  "crates/core",
+  "crates/client",
+  "crates/server",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+authors = ["Melon b1.7.3 contributors"]
+
+[workspace.dependencies]
+melon-core = { path = "crates/core" }

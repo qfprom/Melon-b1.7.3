@@ -131,6 +131,46 @@ impl BigTree {
         }
     }
 
+    /// ih.a(int) - leaf radius factor for layer y.
+    fn leaf_radius(&self, y: i32) -> f32 {
+        if (y as f64) < (self.e_height as f64) * 0.3 {
+            return -1.618;
+        }
+        let half = (self.e_height as f32) / 2.0;
+        let dist = half - (y as f32);
+        let v = if dist == 0.0 {
+            half
+        } else if dist.abs() >= half {
+            0.0
+        } else {
+            ((half as f64).powi(2) - (dist as f64).abs().powi(2)).sqrt() as f32
+        };
+        v * 0.5
+    }
+
+    /// ih.c(int)
+    fn should_place_leaf(&self, y: i32) -> bool {
+        (y as f64) >= (self.e_height as f64) * 0.2
+    }
+
+    /// ih.b(int) - foliage radius for leaf layer offset.
+    fn foliage_radius(&self, i: i32) -> f32 {
+        if i < 0 || i >= self.n_leaf_distance_limit { return -1.0; }
+        if i == 0 || i == self.n_leaf_distance_limit - 1 { return 2.0; }
+        3.0
+    }
+
+    /// ih.a(int,int,int) - place leaf clusters around node.
+    fn place_leaf_node(&mut self, world: &mut World, x:i32,y:i32,z:i32) {
+        let mut yy = y;
+        let end = y + self.n_leaf_distance_limit;
+        while yy < end {
+            let r = self.foliage_radius(yy - y);
+            self.place_leaf_cluster(world, x, yy, z, r, 1, 18);
+            yy += 1;
+        }
+    }
+
     /// ih.b() - place all foliage nodes.
     fn place_foliage(&mut self, world: &mut World) {
         let nodes = self.o_nodes.clone();
@@ -171,59 +211,19 @@ impl BigTree {
         let d1 = (diff[other_b as usize] as f64) / (diff[max_axis as usize] as f64);
         let mut p = [0i32;3];
         let mut i = 0i32;
-        let end = diff[max_axis as usize] + step;
-        while i != end {
+        let endv = diff[max_axis as usize] + step;
+        while i != endv {
             p[max_axis as usize] = from[max_axis as usize] + i;
-            p[other_a as usize] = (from[other_a as usize] as f64 + (i as f64) * d0) as i32;
-            p[other_b as usize] = (from[other_b as usize] as f64 + (i as f64) * d1) as i32;
+            p[other_a as usize] = Self::floor_d((from[other_a as usize] as f64) + (i as f64) * d0);
+            p[other_b as usize] = Self::floor_d((from[other_b as usize] as f64) + (i as f64) * d1);
             let id = world.get_block(p[0],p[1],p[2]).unwrap_or(0);
             // ih treats 0 (air) and 18 (leaves) as passable; others block
             if id != 0 && id != 18 {
-                return i; // approx
+                break;
             }
             i += step;
         }
-        -1
-    }
-
-    /// ih.a(int) - leaf radius factor for layer y.
-    fn leaf_radius(&self, y: i32) -> f32 {
-        if (y as f64) < (self.e_height as f64) * 0.3 {
-            return -1.618;
-        }
-        let half = (self.e_height as f32) / 2.0;
-        let dist = half - (y as f32);
-        let v = if dist == 0.0 {
-            half
-        } else if dist.abs() >= half {
-            0.0
-        } else {
-            ((half as f64).powi(2) - (dist as f64).abs().powi(2)).sqrt() as f32
-        };
-        v * 0.5
-    }
-
-    /// ih.c(int)
-    fn should_place_leaf(&self, y: i32) -> bool {
-        (y as f64) >= (self.e_height as f64) * 0.2
-    }
-
-    /// ih.b(int) - foliage radius for leaf layer offset.
-    fn foliage_radius(&self, i: i32) -> f32 {
-        if i < 0 || i >= self.n_leaf_distance_limit { return -1.0; }
-        if i == 0 || i == self.n_leaf_distance_limit - 1 { return 2.0; }
-        3.0
-    }
-
-    /// ih.a(int,int,int) - place leaf clusters around node.
-    fn place_leaf_node(&mut self, world: &mut World, x:i32,y:i32,z:i32) {
-        let mut yy = y;
-        let end = y + self.n_leaf_distance_limit;
-        while yy < end {
-            let r = self.foliage_radius(yy - y);
-            self.place_leaf_cluster(world, x, yy, z, r, 1, 18);
-            yy += 1;
-        }
+        if i == endv { -1 } else { i.abs() }
     }
 
     fn floor_d(v: f64) -> i32 { let i=v as i32; if v < i as f64 { i-1 } else { i } }

@@ -30,23 +30,23 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Verified critical Beta packet layouts from `javap -c` bytecode (read/write methods) and signatures: `lz`(0 keepalive), `nz`(1 login), `mp`(2 handshake), `pe`(3 chat), `hg`(4 time), `rc`(6 spawn position), `eu`(8 health), `ox`(9 respawn), `ig`(10 flying base), `af`(11 position), `vh`(12 look), `ev`(13 pos+look), `yr`(255 disconnect).
-- Updated `melon-core::packets` with bytecode-verified encode/decode for those packets and added roundtrip tests.
+- Verified critical Beta packet layouts from `javap -c` bytecode and implemented encode/decode for ids 0,1,2,3,4,6,8,9,10-13,255.
+- Added `Packet::write_to/read_from` (TCP stream framing for implemented packets) and an offline loopback TCP harness test (`crates/core/tests/loopback_packets.rs`, 127.0.0.1) exchanging handshake/login/chat/spawn/disconnect.
 - Added `ByteBuf::read_java_utf_max` for Beta string max-length enforcement.
 - Kept packet registry evidence in `docs/reference/index/packet_registry.json` (57 IDs).
 
 ## Build/test evidence (latest)
-- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **22 passed, 0 failed** (packet roundtrips incl. movement/time/health/spawn/login/handshake/chat/disconnect + NBT + ByteBuf/UTF + config/tick/coord/vec3 tests).
+- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **22 unit tests + 1 integration test passed, 0 failed** (includes offline loopback TCP packet harness + packet roundtrips + NBT + ByteBuf/UTF + config/tick/coord/vec3).
 - `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke.
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
 - Remaining 44 packet classes not yet field-verified/implemented.
-- No socket framing / loopback protocol harness yet.
+- Socket protocol harness exists only for a few packet types; no full login/world/chunk/entity sync.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Verify/implement next critical packets for login/world/chunk/entity flow (ids 5,7,14-18,20-25,29-34,40,50-54,104-106) using bytecode/signatures.
-2. Add packet stream framing + offline loopback TCP harness tests (client/server handshake over 127.0.0.1).
-3. Continue mapping/implementing core world/chunk/entity classes (`fd`,`gs`,`ls`,`nb`) and begin chunk/block data model.
+1. Verify/implement next critical packets for login/world/chunk/entity/inventory flow (IDs 5,7,14-18,20-25,29-34,40,50-54,104-106) from bytecode.
+2. Expand loopback harness into a minimal server accept/login/session loop.
+3. Continue mapping/implementing core world/chunk/entity classes (`fd`,`gs`,`ls`,`nb`) and begin shared chunk/block data model.

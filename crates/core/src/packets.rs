@@ -139,6 +139,60 @@ impl Packet {
             _ => Err(crate::MelonError::Parse(format!("unsupported/unknown packet id: {id}"))),
         }
     }
+
+    pub fn write_to<W: std::io::Write>(&self, w: &mut W) -> Result<()> {
+        let mut buf = ByteBuf::new();
+        self.write(&mut buf)?;
+        w.write_all(buf.as_slice())?;
+        Ok(())
+    }
+
+    pub fn read_from<R: std::io::Read>(r: &mut R) -> Result<Self> {
+        let mut id = [0u8; 1];
+        r.read_exact(&mut id)?;
+        let mut buf = ByteBuf::new();
+        buf.write_u8(id[0]);
+        // Read payload based on known fixed/variable layouts for implemented packets.
+        read_payload_into(&mut buf, r, id[0])?;
+        let mut full = ByteBuf::from_vec(buf.into_inner());
+        Self::read(&mut full)
+    }
+}
+
+fn read_u8<R: std::io::Read>(r: &mut R) -> Result<u8> { let mut b=[0u8;1]; r.read_exact(&mut b)?; Ok(b[0]) }
+fn read_i8<R: std::io::Read>(r: &mut R) -> Result<i8> { Ok(read_u8(r)? as i8) }
+fn read_bool<R: std::io::Read>(r: &mut R) -> Result<bool> { Ok(read_u8(r)? != 0) }
+fn read_u16<R: std::io::Read>(r: &mut R) -> Result<u16> { let mut b=[0u8;2]; r.read_exact(&mut b)?; Ok(u16::from_be_bytes(b)) }
+fn read_i16<R: std::io::Read>(r: &mut R) -> Result<i16> { Ok(read_u16(r)? as i16) }
+fn read_i32<R: std::io::Read>(r: &mut R) -> Result<i32> { let mut b=[0u8;4]; r.read_exact(&mut b)?; Ok(i32::from_be_bytes(b)) }
+fn read_i64<R: std::io::Read>(r: &mut R) -> Result<i64> { let mut b=[0u8;8]; r.read_exact(&mut b)?; Ok(i64::from_be_bytes(b)) }
+fn read_f32<R: std::io::Read>(r: &mut R) -> Result<f32> { let mut b=[0u8;4]; r.read_exact(&mut b)?; Ok(f32::from_be_bytes(b)) }
+fn read_f64<R: std::io::Read>(r: &mut R) -> Result<f64> { let mut b=[0u8;8]; r.read_exact(&mut b)?; Ok(f64::from_be_bytes(b)) }
+fn read_java_utf<R: std::io::Read>(r: &mut R) -> Result<String> {
+    let len = read_u16(r)? as usize;
+    let mut bytes = vec![0u8; len];
+    r.read_exact(&mut bytes)?;
+    crate::binio::decode_java_modified_utf8(&bytes)
+}
+
+fn read_payload_into<R: std::io::Read>(buf: &mut ByteBuf, r: &mut R, id: u8) -> Result<()> {
+    match id {
+        0 => {}
+        1 => { buf.write_i32(read_i32(r)?); let s=read_java_utf(r)?; buf.write_java_utf(&s)?; buf.write_i64(read_i64(r)?); buf.write_i8(read_i8(r)?); }
+        2 => { let s=read_java_utf(r)?; buf.write_java_utf(&s)?; }
+        3 => { let s=read_java_utf(r)?; buf.write_java_utf(&s)?; }
+        4 => { buf.write_i64(read_i64(r)?); }
+        6 => { buf.write_i32(read_i32(r)?); buf.write_i32(read_i32(r)?); buf.write_i32(read_i32(r)?); }
+        8 => { buf.write_i16(read_i16(r)?); }
+        9 => { buf.write_i8(read_i8(r)?); }
+        10 => { buf.write_bool(read_bool(r)?); }
+        11 => { buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_bool(read_bool(r)?); }
+        12 => { buf.write_f32(read_f32(r)?); buf.write_f32(read_f32(r)?); buf.write_bool(read_bool(r)?); }
+        13 => { buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f32(read_f32(r)?); buf.write_f32(read_f32(r)?); buf.write_bool(read_bool(r)?); }
+        255 => { let s=read_java_utf(r)?; buf.write_java_utf(&s)?; }
+        _ => return Err(crate::MelonError::Parse(format!("unsupported/unknown packet id: {id}"))),
+    }
+    Ok(())
 }
 
 #[cfg(test)]

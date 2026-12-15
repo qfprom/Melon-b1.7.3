@@ -102,8 +102,10 @@ fn run_protocol_smoke(cfg: &ServerConfig) -> melon_core::Result<()> {
     let login = Packet::read_from(&mut stream)?;
     log_info!("server", "recv {:?}", login);
     Packet::Login { protocol_version: 14, username: "".into(), map_seed: 0, dimension: 0 }.write_to(&mut stream)?;
+    Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }.write_to(&mut stream)?;
     Packet::SpawnPosition { x: 0, y: 64, z: 0 }.write_to(&mut stream)?;
     Packet::PlayerPositionLook { x: 0.0, y: 65.62, stance: 67.24, z: 0.0, yaw: 0.0, pitch: 0.0, on_ground: false }.write_to(&mut stream)?;
+    Packet::BlockChange { x: 0, y: 64, z: 0, block_type: 1, block_metadata: 0 }.write_to(&mut stream)?;
     Packet::KeepAlive.write_to(&mut stream)?;
     let ka = Packet::read_from(&mut stream)?;
     log_info!("server", "recv {:?}", ka);

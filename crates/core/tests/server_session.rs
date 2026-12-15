@@ -14,16 +14,17 @@ fn minimal_headless_server_session_loopback() {
         stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         stream.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
 
-        // Minimal session: handshake + login, then keepalive roundtrip, then disconnect.
+        // Minimal session: handshake + login, chunk setup, keepalive roundtrip, disconnect.
         let hs = Packet::read_from(&mut stream).expect("server read handshake");
-        // Beta server would usually send handshake response '-' for offline mode; we send handshake.
         Packet::Handshake { username_or_hash: "-".into() }.write_to(&mut stream).expect("server write handshake");
         let login = Packet::read_from(&mut stream).expect("server read login");
         Packet::Login { protocol_version: 14, username: "".into(), map_seed: 97123456, dimension: 0 }
             .write_to(&mut stream).expect("server write login");
+        Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }.write_to(&mut stream).expect("server write prechunk");
         Packet::SpawnPosition { x: 0, y: 64, z: 0 }.write_to(&mut stream).expect("server write spawn");
         Packet::PlayerPositionLook { x: 0.0, y: 65.62, stance: 67.24, z: 0.0, yaw: 0.0, pitch: 0.0, on_ground: false }
             .write_to(&mut stream).expect("server write poslook");
+        Packet::BlockChange { x: 0, y: 64, z: 0, block_type: 1, block_metadata: 0 }.write_to(&mut stream).expect("server write blockchange");
         Packet::KeepAlive.write_to(&mut stream).expect("server write keepalive");
         let client_keepalive = Packet::read_from(&mut stream).expect("server read keepalive");
         Packet::Disconnect { reason: "Loopback session complete".into() }.write_to(&mut stream).expect("server write disconnect");
@@ -39,8 +40,10 @@ fn minimal_headless_server_session_loopback() {
     Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 0, dimension: 0 }
         .write_to(&mut client).expect("client write login");
     let login_resp = Packet::read_from(&mut client).expect("client read login");
+    let prechunk = Packet::read_from(&mut client).expect("client read prechunk");
     let spawn = Packet::read_from(&mut client).expect("client read spawn");
     let poslook = Packet::read_from(&mut client).expect("client read poslook");
+    let block = Packet::read_from(&mut client).expect("client read blockchange");
     let keepalive = Packet::read_from(&mut client).expect("client read keepalive");
     Packet::KeepAlive.write_to(&mut client).expect("client write keepalive");
     let disconnect = Packet::read_from(&mut client).expect("client read disconnect");
@@ -51,8 +54,10 @@ fn minimal_headless_server_session_loopback() {
     assert_eq!(hs_resp, Packet::Handshake { username_or_hash: "-".into() });
     assert_eq!(login, Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 0, dimension: 0 });
     assert_eq!(login_resp, Packet::Login { protocol_version: 14, username: "".into(), map_seed: 97123456, dimension: 0 });
+    assert_eq!(prechunk, Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true });
     assert_eq!(spawn, Packet::SpawnPosition { x: 0, y: 64, z: 0 });
     assert_eq!(poslook, Packet::PlayerPositionLook { x: 0.0, y: 65.62, stance: 67.24, z: 0.0, yaw: 0.0, pitch: 0.0, on_ground: false });
+    assert_eq!(block, Packet::BlockChange { x: 0, y: 64, z: 0, block_type: 1, block_metadata: 0 });
     assert_eq!(keepalive, Packet::KeepAlive);
     assert_eq!(client_keepalive, Packet::KeepAlive);
     assert_eq!(disconnect, Packet::Disconnect { reason: "Loopback session complete".into() });

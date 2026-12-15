@@ -54,6 +54,34 @@ pub enum Packet {
         pitch: f32,
         on_ground: bool,
     },
+    PreChunk { // 50 (se)
+        chunk_x: i32,
+        chunk_z: i32,
+        load: bool,
+    },
+    MapChunk { // 51 (ef) - compressed payload bytes as sent on wire
+        x: i32,
+        y: i16,
+        z: i32,
+        x_size_minus1: u8,
+        y_size_minus1: u8,
+        z_size_minus1: u8,
+        compressed_data: Vec<u8>,
+    },
+    MultiBlockChange { // 52 (wu)
+        chunk_x: i32,
+        chunk_z: i32,
+        coords: Vec<i16>,
+        types: Vec<u8>,
+        metadata: Vec<u8>,
+    },
+    BlockChange { // 53 (tv)
+        x: i32,
+        y: i8,
+        z: i32,
+        block_type: i8,
+        block_metadata: i8,
+    },
     Disconnect { // 255 (yr)
         reason: String,
     },
@@ -74,6 +102,10 @@ impl Packet {
             Packet::PlayerPosition { .. } => 11,
             Packet::PlayerLook { .. } => 12,
             Packet::PlayerPositionLook { .. } => 13,
+            Packet::PreChunk { .. } => 50,
+            Packet::MapChunk { .. } => 51,
+            Packet::MultiBlockChange { .. } => 52,
+            Packet::BlockChange { .. } => 53,
             Packet::Disconnect { .. } => 255,
         }
     }
@@ -105,6 +137,28 @@ impl Packet {
                 buf.write_f64(*x); buf.write_f64(*y); buf.write_f64(*stance); buf.write_f64(*z);
                 buf.write_f32(*yaw); buf.write_f32(*pitch); buf.write_bool(*on_ground);
             }
+            Packet::PreChunk { chunk_x, chunk_z, load } => {
+                buf.write_i32(*chunk_x); buf.write_i32(*chunk_z); buf.write_bool(*load);
+            }
+            Packet::MapChunk { x, y, z, x_size_minus1, y_size_minus1, z_size_minus1, compressed_data } => {
+                buf.write_i32(*x); buf.write_i16(*y); buf.write_i32(*z);
+                buf.write_u8(*x_size_minus1); buf.write_u8(*y_size_minus1); buf.write_u8(*z_size_minus1);
+                buf.write_i32(compressed_data.len() as i32);
+                buf.write_bytes(compressed_data);
+            }
+            Packet::MultiBlockChange { chunk_x, chunk_z, coords, types, metadata } => {
+                if coords.len() != types.len() || types.len() != metadata.len() {
+                    return Err(crate::MelonError::Parse("MultiBlockChange arrays length mismatch".into()));
+                }
+                buf.write_i32(*chunk_x); buf.write_i32(*chunk_z);
+                buf.write_i16(coords.len() as i16);
+                for c in coords { buf.write_i16(*c); }
+                buf.write_bytes(types);
+                buf.write_bytes(metadata);
+            }
+            Packet::BlockChange { x, y, z, block_type, block_metadata } => {
+                buf.write_i32(*x); buf.write_i8(*y); buf.write_i32(*z); buf.write_i8(*block_type); buf.write_i8(*block_metadata);
+            }
             Packet::Disconnect { reason } => buf.write_java_utf(reason)?,
         }
         Ok(())
@@ -135,6 +189,25 @@ impl Packet {
                 x: buf.read_f64()?, y: buf.read_f64()?, stance: buf.read_f64()?, z: buf.read_f64()?,
                 yaw: buf.read_f32()?, pitch: buf.read_f32()?, on_ground: buf.read_bool()?,
             }),
+            50 => Ok(Packet::PreChunk { chunk_x: buf.read_i32()?, chunk_z: buf.read_i32()?, load: buf.read_bool()? }),
+            51 => {
+                let x = buf.read_i32()?; let y = buf.read_i16()?; let z = buf.read_i32()?;
+                let x_size_minus1 = buf.read_u8()?; let y_size_minus1 = buf.read_u8()?; let z_size_minus1 = buf.read_u8()?;
+                let len = buf.read_i32()?;
+                if len < 0 { return Err(crate::MelonError::Parse(format!("negative MapChunk compressed size: {len}"))); }
+                let compressed_data = buf.read_bytes(len as usize)?;
+                Ok(Packet::MapChunk { x, y, z, x_size_minus1, y_size_minus1, z_size_minus1, compressed_data })
+            }
+            52 => {
+                let chunk_x = buf.read_i32()?; let chunk_z = buf.read_i32()?;
+                let count = buf.read_u16()? as usize;
+                let mut coords = Vec::with_capacity(count);
+                for _ in 0..count { coords.push(buf.read_i16()?); }
+                let types = buf.read_bytes(count)?;
+                let metadata = buf.read_bytes(count)?;
+                Ok(Packet::MultiBlockChange { chunk_x, chunk_z, coords, types, metadata })
+            }
+            53 => Ok(Packet::BlockChange { x: buf.read_i32()?, y: buf.read_i8()?, z: buf.read_i32()?, block_type: buf.read_i8()?, block_metadata: buf.read_i8()? }),
             255 => Ok(Packet::Disconnect { reason: buf.read_java_utf_max(100)? }),
             _ => Err(crate::MelonError::Parse(format!("unsupported/unknown packet id: {id}"))),
         }
@@ -152,7 +225,6 @@ impl Packet {
         r.read_exact(&mut id)?;
         let mut buf = ByteBuf::new();
         buf.write_u8(id[0]);
-        // Read payload based on known fixed/variable layouts for implemented packets.
         read_payload_into(&mut buf, r, id[0])?;
         let mut full = ByteBuf::from_vec(buf.into_inner());
         Self::read(&mut full)
@@ -189,6 +261,25 @@ fn read_payload_into<R: std::io::Read>(buf: &mut ByteBuf, r: &mut R, id: u8) -> 
         11 => { buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_bool(read_bool(r)?); }
         12 => { buf.write_f32(read_f32(r)?); buf.write_f32(read_f32(r)?); buf.write_bool(read_bool(r)?); }
         13 => { buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f32(read_f32(r)?); buf.write_f32(read_f32(r)?); buf.write_bool(read_bool(r)?); }
+        50 => { buf.write_i32(read_i32(r)?); buf.write_i32(read_i32(r)?); buf.write_bool(read_bool(r)?); }
+        51 => {
+            let x=read_i32(r)?; let y=read_i16(r)?; let z=read_i32(r)?;
+            let xs=read_u8(r)?; let ys=read_u8(r)?; let zs=read_u8(r)?;
+            let len=read_i32(r)?;
+            if len < 0 { return Err(crate::MelonError::Parse(format!("negative MapChunk compressed size: {len}"))); }
+            let mut data=vec![0u8; len as usize]; r.read_exact(&mut data)?;
+            buf.write_i32(x); buf.write_i16(y); buf.write_i32(z);
+            buf.write_u8(xs); buf.write_u8(ys); buf.write_u8(zs);
+            buf.write_i32(len); buf.write_bytes(&data);
+        }
+        52 => {
+            let cx=read_i32(r)?; let cz=read_i32(r)?; let count=read_u16(r)? as usize;
+            buf.write_i32(cx); buf.write_i32(cz); buf.write_u16(count as u16);
+            for _ in 0..count { buf.write_i16(read_i16(r)?); }
+            let mut types=vec![0u8;count]; r.read_exact(&mut types)?; buf.write_bytes(&types);
+            let mut meta=vec![0u8;count]; r.read_exact(&mut meta)?; buf.write_bytes(&meta);
+        }
+        53 => { buf.write_i32(read_i32(r)?); buf.write_i8(read_i8(r)?); buf.write_i32(read_i32(r)?); buf.write_i8(read_i8(r)?); buf.write_i8(read_i8(r)?); }
         255 => { let s=read_java_utf(r)?; buf.write_java_utf(&s)?; }
         _ => return Err(crate::MelonError::Parse(format!("unsupported/unknown packet id: {id}"))),
     }
@@ -208,31 +299,29 @@ mod tests {
         assert_eq!(r.remaining(), 0);
     }
 
-    #[test]
-    fn keepalive_roundtrip() { roundtrip(Packet::KeepAlive); }
-    #[test]
-    fn login_roundtrip() {
+    #[test] fn keepalive_roundtrip() { roundtrip(Packet::KeepAlive); }
+    #[test] fn login_roundtrip() {
         roundtrip(Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 123456789, dimension: 0 });
     }
-    #[test]
-    fn handshake_roundtrip() { roundtrip(Packet::Handshake { username_or_hash: "-".into() }); }
-    #[test]
-    fn chat_roundtrip() { roundtrip(Packet::Chat { message: "hello melon".into() }); }
-    #[test]
-    fn time_roundtrip() { roundtrip(Packet::TimeUpdate { time: 12345 }); }
-    #[test]
-    fn spawn_position_roundtrip() { roundtrip(Packet::SpawnPosition { x: 1, y: 64, z: -2 }); }
-    #[test]
-    fn health_roundtrip() { roundtrip(Packet::UpdateHealth { health: 20 }); }
-    #[test]
-    fn respawn_roundtrip() { roundtrip(Packet::Respawn { dimension: 0 }); }
-    #[test]
-    fn player_packets_roundtrip() {
+    #[test] fn handshake_roundtrip() { roundtrip(Packet::Handshake { username_or_hash: "-".into() }); }
+    #[test] fn chat_roundtrip() { roundtrip(Packet::Chat { message: "hello melon".into() }); }
+    #[test] fn time_roundtrip() { roundtrip(Packet::TimeUpdate { time: 12345 }); }
+    #[test] fn spawn_position_roundtrip() { roundtrip(Packet::SpawnPosition { x: 1, y: 64, z: -2 }); }
+    #[test] fn health_roundtrip() { roundtrip(Packet::UpdateHealth { health: 20 }); }
+    #[test] fn respawn_roundtrip() { roundtrip(Packet::Respawn { dimension: 0 }); }
+    #[test] fn player_packets_roundtrip() {
         roundtrip(Packet::PlayerOnGround { on_ground: true });
         roundtrip(Packet::PlayerPosition { x: 1.0, y: 2.0, stance: 3.62, z: 4.0, on_ground: false });
         roundtrip(Packet::PlayerLook { yaw: 90.0, pitch: -45.0, on_ground: true });
         roundtrip(Packet::PlayerPositionLook { x: 1.0, y: 2.0, stance: 3.62, z: 4.0, yaw: 90.0, pitch: -45.0, on_ground: true });
     }
-    #[test]
-    fn disconnect_roundtrip() { roundtrip(Packet::Disconnect { reason: "Server closed".into() }); }
+    #[test] fn prechunk_roundtrip() { roundtrip(Packet::PreChunk { chunk_x: 1, chunk_z: -2, load: true }); }
+    #[test] fn block_change_roundtrip() { roundtrip(Packet::BlockChange { x: 10, y: 64, z: -5, block_type: 3, block_metadata: 2 }); }
+    #[test] fn multiblock_change_roundtrip() {
+        roundtrip(Packet::MultiBlockChange { chunk_x: 0, chunk_z: 0, coords: vec![1,2], types: vec![3,4], metadata: vec![0,1] });
+    }
+    #[test] fn mapchunk_roundtrip() {
+        roundtrip(Packet::MapChunk { x: 0, y: 0, z: 0, x_size_minus1: 15, y_size_minus1: 127, z_size_minus1: 15, compressed_data: vec![1,2,3,4] });
+    }
+    #[test] fn disconnect_roundtrip() { roundtrip(Packet::Disconnect { reason: "Server closed".into() }); }
 }

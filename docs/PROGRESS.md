@@ -30,27 +30,28 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Verified critical Beta packet layouts from `javap -c` bytecode and implemented encode/decode for ids 0,1,2,3,4,6,8,9,10-13,255.
-- Added offline loopback harness tests (127.0.0.1): `loopback_packets.rs` and `server_session.rs` (minimal headless server session: accept+handshake+login+spawn+poslook+keepalive roundtrip+disconnect).
-- Added `melon-server --protocol-smoke` mode.
-- Started shared world/chunk model from reference bytecode/signatures:
-  - `lm` (Chunk) / `wi` (NibbleArray) / `eb` (sky/block light enum candidate) / `fd` (World candidate) indexed.
-  - Confirmed NibbleArray index formula by bytecode: `(x<<11 | z<<7 | y)` with low/high nibble packing.
-  - Implemented `melon-core::world::{NibbleArray, Chunk}` (Beta 16x128x16 block/meta/sky/blocklight/heightmap storage, get/set, simple heightmap recalc) with 3 tests.
+- Verified/implemented additional chunk/world-flow packets from bytecode:
+  - `se` (50 PreChunk): int x, int z, bool load
+  - `ef` (51 MapChunk): int x, short y, int z, 3 size bytes, int compressedLen, compressed bytes (wire format; deflate inflate/deflate not yet implemented)
+  - `wu` (52 MultiBlockChange): chunkX/Z, short count, coords shorts[], type bytes[], metadata bytes[]
+  - `tv` (53 BlockChange): int x, byte y, int z, byte type, byte metadata
+- Extended offline loopback server session (127.0.0.1) to include PreChunk + BlockChange in login flow; updated `melon-server --protocol-smoke`.
+- Continued shared world/chunk model (`melon-core::world` NibbleArray/Chunk) with 3 tests.
 
 ## Build/test evidence (latest)
-- `cargo test -p melon-core world::` - PASS (exit 0, 2026-12-15): 3 passed.
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): core unit tests + 2 loopback integration tests pass; server binary compiles.
-- `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke.
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **29 unit tests + 2 integration tests passed, 0 failed**.
+  - includes loopback TCP session with handshake/login/prechunk/spawn/poslook/blockchange/keepalive/disconnect
+  - includes packet roundtrips for ids 0,1,2,3,4,6,8,9,10-13,50-53,255
+  - includes NBT, binio, world chunk/nibble, config/tick/coord tests
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
-- No real world generation, lighting propagation, persistence region IO, or gameplay simulation.
-- Remaining 44 packet classes not yet field-verified/implemented.
+- MapChunk deflate compression/decompression not implemented (wire payload passthrough only).
+- No real world generation, lighting propagation, region persistence, physics/entities/blocks/items/crafting.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Verify/implement next critical packets for world/chunk/login flow (IDs 5,7,18,50,51,52,53) and chunk payload encoding.
-2. Implement chunk serialization-compatible primitives and a minimal flat world generator for offline tests.
-3. Extend loopback server session to send pre-chunk/chunk data and keepalive on 127.0.0.1.
+1. Add deflate/zlib support path for MapChunk (or minimal implementation) and implement chunk-to-packet encoding.
+2. Implement minimal flat world generator + server-side chunk send on loopback login.
+3. Verify/implement next critical packets (IDs 5,7,14-18,20-25,29-34,40,54,104-106) from bytecode.

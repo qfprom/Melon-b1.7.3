@@ -42,11 +42,12 @@
   - includes worldgen density reference (close) + shape deterministic + beta-shape loopback MapChunk session
 
 ## Current blockers
-- Ore/population pass added (dirt/gravel/coal/iron/gold/redstone/diamond/lapis counts/ranges mapped from yf) but minable shape and populate order are simplified (NOT parity). No lakes/dungeons/trees/flowers/reeds/pumpkins/snow/clay.
-- Cave carver (sq/fv) 11-arg tunnel method is bytecode-mapped but NOT real-jar reference-validated.
+- fl (WorldGenMinable) is bytecode-mapped but single-chunk bounded (cross-chunk placements lost) and not real-jar reference-validated.
+- Populate still missing lakes/dungeons/clay/flowers/mushrooms/trees/reeds/pumpkins/snow/ice/cactus/liquid springs and full yf order parity.
+- Cave carver (sq/fv) bytecode-mapped but not real-jar reference-validated.
 - No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Add remaining yf populate features in order (water/lava lakes, dungeon, clay, flowers/mushrooms/trees/reeds/pumpkin, snow/ice) with mapped classes.
-2. Replace simplified minable with bytecode-mapped fl.
-3. Build real-jar/reference chunk comparison harness for worldgen outputs.
+1. Add yf populate features in bytecode order (water/lava lakes dj, dungeon er, clay ms, then flowers/trees/etc.) with mapped helpers.
+2. Add real-jar/reference chunk comparison harness for worldgen outputs.
+3. Continue protocol/gameplay parity (movement/entity/chunk streaming) with offline tests.

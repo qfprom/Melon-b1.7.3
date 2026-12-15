@@ -1,40 +1,70 @@
 use crate::java_random::JavaRandom;
 
-/// Simplified minable generator (inspired by fl/WorldGenMinable, NOT bytecode-faithful).
-/// Places `size` blocks of `ore_id` replacing stone (1) in a blob around center.
-pub fn generate_minable(blocks: &mut [u8], rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) {
-    // simplified ellipsoid/blob; real fl uses trig/ellipse path. Marked non-parity.
-    let r = ((size as f32).sqrt()) as i32 + 1;
-    let mut placed = 0;
-    let mut dy = -r;
-    while dy <= r && placed < size {
-        let mut dx = -r;
-        while dx <= r && placed < size {
-            let mut dz = -r;
-            while dz <= r && placed < size {
-                let bx = x + dx;
-                let by = y + dy;
-                let bz = z + dz;
-                if bx >= 0 && bx < 16 && bz >= 0 && bz < 16 && by >= 0 && by < 128 {
-                    let idx = ((bz * 16 + bx) * 128 + by) as usize;
-                    if blocks[idx] == 1 { // stone only
-                        // pseudo-random-ish shape
-                        if dx*dx + dy*dy + dz*dz <= r*r {
-                            blocks[idx] = ore_id;
-                            placed += 1;
-                        }
-                    }
-                }
-                dz += 1;
-            }
-            dx += 1;
-        }
-        dy += 1;
-    }
-    let _ = rand; // reserved for future parity
+fn floor_f64(v: f64) -> i32 {
+    let i = v as i32;
+    if v < (i as f64) { i - 1 } else { i }
 }
 
-/// Populate ores for a chunk (mapped counts/ranges from yf.a(cl,int,int) bytecode; minable shape simplified).
+/// Bytecode-mapped minable (fl / WorldGenMinable), single-chunk bounded.
+/// Original uses world.get/set; this clamps to chunk 0..16,0..128,0..16 so cross-chunk placement is lost.
+pub fn generate_minable(blocks: &mut [u8], rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {
+    let f = rand.next_f32() * std::f32::consts::PI;
+    let x0 = (x as f32 + 8.0 + (f.sin() * (size as f32)) / 8.0) as f64;
+    let x1 = (x as f32 + 8.0 - (f.sin() * (size as f32)) / 8.0) as f64;
+    let z0 = (z as f32 + 8.0 + (f.cos() * (size as f32)) / 8.0) as f64;
+    let z1 = (z as f32 + 8.0 - (f.cos() * (size as f32)) / 8.0) as f64;
+    let y0 = (y + rand.next_i32_bound(3) + 2) as f64;
+    let y1 = (y + rand.next_i32_bound(3) + 2) as f64;
+
+    let mut i = 0;
+    while i <= size {
+        let cx = x0 + (x1 - x0) * (i as f64) / (size as f64);
+        let cy = y0 + (y1 - y0) * (i as f64) / (size as f64);
+        let cz = z0 + (z1 - z0) * (i as f64) / (size as f64);
+        let spread = rand.next_f64() * (size as f64) / 16.0;
+        let r_xz = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let r_y = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+
+        let min_x = floor_f64(cx - r_xz / 2.0);
+        let min_y = floor_f64(cy - r_y / 2.0);
+        let min_z = floor_f64(cz - r_xz / 2.0);
+        let max_x = floor_f64(cx + r_xz / 2.0);
+        let max_y = floor_f64(cy + r_y / 2.0);
+        let max_z = floor_f64(cz + r_xz / 2.0);
+
+        let mut bx = min_x;
+        while bx <= max_x {
+            let dx = ((bx as f64) + 0.5 - cx) / (r_xz / 2.0);
+            if dx * dx < 1.0 {
+                let mut by = min_y;
+                while by <= max_y {
+                    let dy = ((by as f64) + 0.5 - cy) / (r_y / 2.0);
+                    if dx * dx + dy * dy < 1.0 {
+                        let mut bz = min_z;
+                        while bz <= max_z {
+                            let dz = ((bz as f64) + 0.5 - cz) / (r_xz / 2.0);
+                            if dx * dx + dy * dy + dz * dz < 1.0 {
+                                if bx >= 0 && bx < 16 && by >= 0 && by < 128 && bz >= 0 && bz < 16 {
+                                    let idx = ((bz * 16 + bx) * 128 + by) as usize;
+                                    if blocks[idx] == 1 { // stone only (uu.u)
+                                        blocks[idx] = ore_id;
+                                    }
+                                }
+                            }
+                            bz += 1;
+                        }
+                    }
+                    by += 1;
+                }
+            }
+            bx += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Populate ores for a chunk (mapped counts/ranges from yf.a(cl,int,int) bytecode; minable bytecode-mapped, chunk-bounded).
 pub fn populate_ores(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32) {
     let _ = (base_x, base_z);
     // dirt: 20 veins, size 32, y in 0..128

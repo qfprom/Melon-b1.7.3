@@ -587,20 +587,28 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
     if tree_count < 0 { tree_count = 0; }
     for _ in 0..tree_count {
         let big = rand.next_i32_bound(10) == 0; // kd.a(Random)
-        let x = rand.next_i32_bound(16);
-        let z = rand.next_i32_bound(16);
-        // find top solid/grass block (approx heightmap)
-        let mut y = 127i32;
-        while y > 0 {
-            let id = blocks[((z*16+x)*128+y) as usize];
-            if id != 0 { break; }
-            y -= 1;
-        }
-        let y = y + 1;
-        if x >= 0 && x < 16 && z >= 0 && z < 16 {
+        let x = rand.next_i32_bound(16) + 8; // yf: baseX + rand(16)+8
+        let z = rand.next_i32_bound(16) + 8;
+        // find top solid/grass block (approx heightmap) in local chunk coords if in-bounds
+        let lx = x;
+        let lz = z;
+        if lx >= 0 && lx < 16 && lz >= 0 && lz < 16 {
+            let mut y = 127i32;
+            while y > 0 {
+                let id = blocks[((lz*16+lx)*128+y) as usize];
+                if id != 0 { break; }
+                y -= 1;
+            }
+            let y = y + 1;
             // ih big tree not implemented; use yh for now (diverges if big==true)
             let _ = big;
-            let _ = generate_tree(blocks, metas, rand, x, y, z);
+            let _ = generate_tree(blocks, metas, rand, lx, y, lz);
+        } else {
+            // out of local chunk: still consume tree RNG by generating into a dummy buffer
+            let mut dummy_blocks = [0u8; 16*128*16];
+            let mut dummy_meta = [0u8; 16*128*16];
+            let _ = big;
+            let _ = generate_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8);
         }
     }
 
@@ -614,9 +622,9 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         _ => 0,
     };
     for _ in 0..flower_count {
-        let fx = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let fx = rand.next_i32_bound(16) + 8;
         let fy = rand.next_i32_bound(128);
-        let fz = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let fz = rand.next_i32_bound(16) + 8;
         generate_flowers(blocks, metas, rand, 37, fx, fy, fz);
     }
 
@@ -634,9 +642,9 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         if biome == crate::worldgen::BetaBiome::Plains && rand.next_i32_bound(3) != 0 {
             meta = 2; // fern-like variant (bytecode: i3=2 when not rand(3)==0)
         }
-        let gx = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let gx = rand.next_i32_bound(16) + 8;
         let gy = rand.next_i32_bound(128);
-        let gz = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let gz = rand.next_i32_bound(16) + 8;
         generate_tall_grass(blocks, metas, rand, 31, meta, gx, gy, gz);
     }
 
@@ -646,72 +654,72 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         _ => 0,
     };
     for _ in 0..dead_bush_count {
-        let dx = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let dx = rand.next_i32_bound(16) + 8;
         let dy = rand.next_i32_bound(128);
-        let dz = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let dz = rand.next_i32_bound(16) + 8;
         generate_tall_grass(blocks, metas, rand, 32, 0, dx, dy, dz); // dead bush id 32
     }
 
     // Red flower (uu.af=38), yf: rand.nextInt(2)==0
     if rand.next_i32_bound(2) == 0 {
-        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let x = rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
-        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
         generate_flowers(blocks, metas, rand, 38, x, y, z);
     }
     // Brown mushroom (uu.ag=39), yf: rand.nextInt(4)==0
     if rand.next_i32_bound(4) == 0 {
-        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let x = rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
-        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
         generate_flowers(blocks, metas, rand, 39, x, y, z);
     }
     // Red mushroom (uu.ah=40), yf: rand.nextInt(8)==0
     if rand.next_i32_bound(8) == 0 {
-        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let x = rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
-        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
         generate_flowers(blocks, metas, rand, 40, x, y, z);
     }
     // Reeds (ir, uu.aY=83), yf: 10 attempts
     for _ in 0..10 {
-        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let x = rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
-        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
         let _ = generate_reeds(blocks, metas, rand, x, y, z);
     }
 
     // Pumpkin (wx, uu.bb=86), yf: rand.nextInt(32)==0
     if rand.next_i32_bound(32) == 0 {
-        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let x = rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
-        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
         let _ = generate_pumpkin(blocks, metas, rand, x, y, z);
     }
 
     // Cactus (fx, uu.aW=81), yf: count 0, +10 if desert (kd.h). Biome mapping approximate.
     let cactus_count = if biome == crate::worldgen::BetaBiome::Desert { 10 } else { 0 };
     for _ in 0..cactus_count {
-        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let x = rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
-        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
         let _ = generate_cactus(blocks, metas, rand, x, y, z);
     }
 
     // Liquid springs (xo): water (uu.B=8) 50 attempts, lava (uu.D=10) 20 attempts.
     for _ in 0..50 {
-        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let x = rand.next_i32_bound(16) + 8;
         let ybound = rand.next_i32_bound(120) + 8;
         let y = rand.next_i32_bound(ybound);
-        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
         let _ = generate_liquid(blocks, metas, 8, x, y, z);
     }
     for _ in 0..20 {
-        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let x = rand.next_i32_bound(16) + 8;
         let y1 = rand.next_i32_bound(112) + 8;
         let y2 = rand.next_i32_bound(y1) + 8;
         let y = rand.next_i32_bound(y2);
-        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
         let _ = generate_liquid(blocks, metas, 10, x, y, z);
     }
 

@@ -1042,7 +1042,7 @@ fn generate_clay_world(world: &mut crate::world::World, rand: &mut JavaRandom, s
                             let dz=((bz as f64)+0.5-cz)/(r_xz/2.0);
                             if dx*dx+dy*dy+dz*dz < 1.0 {
                                 let id = world.get_block(bx,by,bz).unwrap_or(0);
-                                if id == 12 || id == 3 { world.set_block(bx,by,bz,82,0); } // sand/dirt like ms target
+                                if id == 12 { world.set_block(bx,by,bz,82,0); } // ms replaces sand (uu.F) only
                             }
                             bz+=1;
                         }

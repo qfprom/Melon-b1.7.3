@@ -1022,25 +1022,43 @@ fn generate_lake_world(world: &mut crate::world::World, rand: &mut JavaRandom, l
 }
 
 fn generate_dungeon_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
-    let size_x = rand.next_i32_bound(2)+2; let size_z = rand.next_i32_bound(2)+2;
-    let mut openings=0;
-    for dx in (-size_x-1)..=(size_x+1) { for dy in -1..=5 { for dz in (-size_z-1)..=(size_z+1) {
-        let bx=x+dx; let by=y+dy; let bz=z+dz;
-        if by<=0 || by>=127 { return false; }
-        let id=world.get_block(bx,by,bz).unwrap_or(0);
-        let solid = id!=0 && id!=8&&id!=9&&id!=10&&id!=11;
-        if (dy==-1 || dy==5) && !solid { return false; }
-        if (dx==-size_x-1 || dx==size_x+1 || dz==-size_z-1 || dz==size_z+1) && dy==0 && id==0 && world.get_block(bx,by+1,bz).unwrap_or(0)==0 { openings+=1; }
-    }}}
+    // er: sizeX=sizeZ=rand(2)+2, height=3 fixed
+    let size_x = rand.next_i32_bound(2) + 2;
+    let size_z = rand.next_i32_bound(2) + 2;
+    let height = 3i32;
+    let mut openings = 0;
+    for dx in (-size_x - 1)..=(size_x + 1) {
+        for dy in -1..=(height + 1) {
+            for dz in (-size_z - 1)..=(size_z + 1) {
+                let bx=x+dx; let by=y+dy; let bz=z+dz;
+                if by<=0 || by>=127 { return false; }
+                let id=world.get_block(bx,by,bz).unwrap_or(0);
+                let solid = id!=0 && id!=8&&id!=9&&id!=10&&id!=11;
+                if (dy==-1 || dy==height+1) && !solid { return false; }
+                if (dx==-size_x-1 || dx==size_x+1 || dz==-size_z-1 || dz==size_z+1) && dy==0 && id==0 && world.get_block(bx,by+1,bz).unwrap_or(0)==0 {
+                    openings += 1;
+                }
+            }
+        }
+    }
     if openings < 1 || openings > 5 { return false; }
-    for dx in (-size_x-1)..=(size_x+1) { for dy in -1..=4 { for dz in (-size_z-1)..=(size_z+1) {
-        let bx=x+dx; let by=y+dy; let bz=z+dz;
-        let is_wall = dx==-size_x-1||dx==size_x+1||dz==-size_z-1||dz==size_z+1;
-        if dy==-1 { world.set_block(bx,by,bz, if rand.next_i32_bound(4)==0 {48} else {4}, 0); }
-        else if dy==4 { world.set_block(bx,by,bz, if is_wall {4} else {0}, 0); }
-        else if is_wall { if world.get_block(bx,by,bz).unwrap_or(0)!=0 { world.set_block(bx,by,bz,4,0); } }
-        else { world.set_block(bx,by,bz,0,0); }
-    }}}
+    for dx in (-size_x - 1)..=(size_x + 1) {
+        let mut dy = height - 1;
+        while dy >= -1 {
+            for dz in (-size_z - 1)..=(size_z + 1) {
+                let bx=x+dx; let by=y+dy; let bz=z+dz;
+                let is_wall = dx==-size_x-1||dx==size_x+1||dz==-size_z-1||dz==size_z+1;
+                if dy == -1 {
+                    world.set_block(bx,by,bz, if rand.next_i32_bound(4)==0 {48} else {4}, 0);
+                } else if is_wall {
+                    if world.get_block(bx,by,bz).unwrap_or(0)!=0 { world.set_block(bx,by,bz,4,0); }
+                } else {
+                    world.set_block(bx,by,bz,0,0);
+                }
+            }
+            dy -= 1;
+        }
+    }
     true
 }
 

@@ -345,6 +345,46 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let _ = generate_clay(blocks, rand, 32, x, y, z);
     }
     populate_ores(blocks, rand, base_x, base_z);
+
+    // Simple plant pass (NOT yf parity): place flowers/mushrooms on grass.
+    // Real yf uses biome-dependent counts and specific feature classes (be/ge/ik etc.).
+    for _ in 0..2 {
+        let x = rand.next_i32_bound(16);
+        let z = rand.next_i32_bound(16);
+        let y = rand.next_i32_bound(128);
+        let idx = ((z * 16 + x) * 128 + y) as usize;
+        if y > 0 && y < 127 && blocks[idx] == 0 && blocks[idx - 1] == 2 {
+            blocks[idx] = 37; // yellow flower
+        }
+    }
+    for _ in 0..2 {
+        let x = rand.next_i32_bound(16);
+        let z = rand.next_i32_bound(16);
+        let y = rand.next_i32_bound(128);
+        let idx = ((z * 16 + x) * 128 + y) as usize;
+        if y > 0 && y < 127 && blocks[idx] == 0 && blocks[idx - 1] == 2 {
+            blocks[idx] = 38; // red flower
+        }
+    }
+    // mushrooms (rare, low light not modeled)
+    if rand.next_i32_bound(4) == 0 {
+        let x = rand.next_i32_bound(16);
+        let z = rand.next_i32_bound(16);
+        let y = rand.next_i32_bound(128);
+        let idx = ((z * 16 + x) * 128 + y) as usize;
+        if y > 0 && y < 127 && blocks[idx] == 0 && (blocks[idx - 1] == 2 || blocks[idx - 1] == 3) {
+            blocks[idx] = 39; // brown mushroom
+        }
+    }
+    if rand.next_i32_bound(8) == 0 {
+        let x = rand.next_i32_bound(16);
+        let z = rand.next_i32_bound(16);
+        let y = rand.next_i32_bound(128);
+        let idx = ((z * 16 + x) * 128 + y) as usize;
+        if y > 0 && y < 127 && blocks[idx] == 0 && (blocks[idx - 1] == 2 || blocks[idx - 1] == 3) {
+            blocks[idx] = 40; // red mushroom
+        }
+    }
 }
 
 /// Populate ores for a chunk (mapped counts/ranges from yf.a(cl,int,int) bytecode; minable bytecode-mapped, chunk-bounded).

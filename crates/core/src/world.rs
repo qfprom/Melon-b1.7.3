@@ -294,7 +294,8 @@ impl Chunk {
         // representative biome for chunk population (center column); NOT full per-column biome population.
         let center = 8 * 16 + 8;
         let biome = crate::worldgen::biome_from_climate(temps[center] as f32, hums[center] as f32);
-        let tree_noise = gen.tree_density_noise(self.x as f64 * 0.5, self.z as f64 * 0.5);
+        // yf populate: c.a(base_x*0.5, base_z*0.5) where base_x = chunkX*16
+        let tree_noise = gen.tree_density_noise((self.x * 16) as f64 * 0.5, (self.z * 16) as f64 * 0.5);
         // World-aware populate (cross-chunk capable). Neighbors may be absent.
         let mut world = World::new();
         let mut c = Chunk::new(self.x, self.z);

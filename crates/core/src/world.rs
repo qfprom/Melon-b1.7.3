@@ -262,6 +262,28 @@ impl Chunk {
         let biome = crate::worldgen::biome_from_climate(temps[center] as f32, hums[center] as f32);
         let tree_noise = gen.tree_density_noise(self.x as f64 * 0.5, self.z as f64 * 0.5);
         crate::populate::populate_chunk(&mut blocks, &mut metas, &mut rand, self.x * 16, self.z * 16, biome, tree_noise);
+        // Snow/ice post-pass (yf tail): per-column temperature check.
+        for x in 0..CHUNK_SIZE_X {
+            for z in 0..CHUNK_SIZE_Z {
+                let i2 = z + x * 16;
+                let mut topy = 127i32;
+                while topy > 0 { let id = blocks[((z*CHUNK_SIZE_X+x)*CHUNK_SIZE_Y + topy as usize)]; if id != 0 { break; } topy -= 1; }
+                let temp = temps[i2] - ((topy - 64) as f64 / 64.0) * 0.3;
+                if temp < 0.5 {
+                    let mut y = 127i32;
+                    while y > 0 { let id = blocks[((z*CHUNK_SIZE_X+x)*CHUNK_SIZE_Y + y as usize)]; if id != 0 { break; } y -= 1; }
+                    if y <= 0 || y >= 127 { continue; }
+                    let idx = ((z*CHUNK_SIZE_X+x)*CHUNK_SIZE_Y + y as usize);
+                    let above = ((z*CHUNK_SIZE_X+x)*CHUNK_SIZE_Y + (y as usize + 1));
+                    let id = blocks[idx];
+                    if id == 8 || id == 9 { blocks[idx]=79; metas[idx]=0; } // water -> ice
+                    else if blocks[above] == 0 && id != 0 && id != 79 && blocks[above] != 78 {
+                        // place snow if block below is solid (approx ln.c() && != ice)
+                        blocks[above] = 78; metas[above]=0;
+                    }
+                }
+            }
+        }
         self.blocks = blocks;
         for x in 0..CHUNK_SIZE_X {
             for z in 0..CHUNK_SIZE_Z {

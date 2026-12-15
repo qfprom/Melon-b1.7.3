@@ -307,6 +307,33 @@ pub fn generate_tall_grass(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaR
     true
 }
 
+/// Simplified big tree generator (ih/BigTree) - NOT bytecode-faithful.
+/// Real ih is complex branching tree; this is a temporary larger oak approximation.
+pub fn generate_big_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    // consume some RNG to reduce drift a bit (not faithful)
+    let height = rand.next_i32_bound(5) + 8;
+    if y < 1 || y + height + 2 > 128 { return false; }
+    let below = if x>=0&&x<16&&z>=0&&z<16 && y>0 { blocks[((z*16+x)*128 + (y-1)) as usize] } else { 0 };
+    if below != 2 && below != 3 { return false; }
+    // trunk
+    for ty in y..(y+height) {
+        if x>=0&&x<16&&z>=0&&z<16&&ty>=0&&ty<128 { let idx=((z*16+x)*128+ty) as usize; blocks[idx]=17; metas[idx]=0; }
+    }
+    // leaf ball
+    let ly0 = y + height - 3;
+    for ly in ly0..=(y+height) {
+        let r = if ly >= y+height-1 { 2 } else { 3 };
+        for dx in -r..=r { for dz in -r..=r {
+            if dx*dx + dz*dz > (r*r + 2) { continue; }
+            let bx=x+dx; let bz=z+dz; let by=ly;
+            if bx<0||bx>=16||bz<0||bz>=16||by<0||by>=128 { continue; }
+            let idx=((bz*16+bx)*128+by) as usize;
+            if blocks[idx]==0 { blocks[idx]=18; metas[idx]=0; }
+        }}
+    }
+    true
+}
+
 /// Bytecode-mapped normal tree generator (yh/WorldGenTrees), chunk-bounded.
 /// Places oak log (17) and leaves (18, meta 0). Shape follows yh checks/loops; cross-chunk edits ignored.
 pub fn generate_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
@@ -600,15 +627,16 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
                 y -= 1;
             }
             let y = y + 1;
-            // ih big tree not implemented; use yh for now (diverges if big==true)
-            let _ = big;
-            let _ = generate_tree(blocks, metas, rand, lx, y, lz);
+            if big {
+                let _ = generate_big_tree(blocks, metas, rand, lx, y, lz);
+            } else {
+                let _ = generate_tree(blocks, metas, rand, lx, y, lz);
+            }
         } else {
             // out of local chunk: still consume tree RNG by generating into a dummy buffer
             let mut dummy_blocks = [0u8; 16*128*16];
             let mut dummy_meta = [0u8; 16*128*16];
-            let _ = big;
-            let _ = generate_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8);
+            if big { let _ = generate_big_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8); } else { let _ = generate_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8); }
         }
     }
 

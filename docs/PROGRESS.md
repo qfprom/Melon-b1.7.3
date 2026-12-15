@@ -42,11 +42,11 @@
   - includes worldgen density reference (close) + shape deterministic + beta-shape loopback MapChunk session
 
 ## Current blockers
-- kd biome lookup mapped from bytecode and wired for top/filler, but not real-jar-executed reference-validated (kd clinit depends on uu). Biome-only surface (no biome-specific features).
-- Temp/humidity layout vs yf density indexing follows bytecode (possible original transpose quirk preserved); needs more parity evidence.
-- No caves/ores/trees/features/population passes. No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
+- Cave pass wired (fv/sq main structure mapped) but inner 11-arg tunnel/room carve is simplified (NOT parity). No ravines/water-lava caves specifics validated.
+- kd biome lookup bytecode-mapped but not real-jar-executed reference-validated (kd clinit depends on uu). Humidity formula bytecode-mapped but not jar-hash-validated.
+- No ores/trees/features/population passes. No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Add caves (sq/fv) pass mapping and minimal implementation with deterministic/reference checks.
+1. Replace simplified cave carve with bytecode-mapped sq 11-arg tunnel logic (or validated subset) and add reference checks.
 2. Add ore/tree/population passes (basic) and integrate full terrain generation into loopback/world-save flow.
 3. Continue protocol/gameplay parity (movement/entity/chunk streaming) with offline tests.

@@ -140,6 +140,21 @@ fn biome_source_sample_chunk_returns_real_temps_and_biome_blocks() {
 }
 
 #[test]
+fn cave_carver_runs_deterministically() {
+    // Not parity-validated; structure mapped from fv/sq main method, inner carve simplified.
+    let mut a = vec![1u8; 16*128*16];
+    let mut b = vec![1u8; 16*128*16];
+    let mut c1 = melon_core::caves::MapGenCaves::new();
+    let mut c2 = melon_core::caves::MapGenCaves::new();
+    c1.generate(12345, 0, 0, &mut a);
+    c2.generate(12345, 0, 0, &mut b);
+    assert_eq!(a, b);
+    // with this simplified carve some blocks may be removed depending on seed/position
+    let carved = a.iter().filter(|&&v| v == 0).count();
+    eprintln!("carved_air={carved}");
+}
+
+#[test]
 fn kd_biome_lookup_bytecode_cases() {
     use melon_core::worldgen::{biome_from_climate, BetaBiome};
     assert_eq!(biome_from_climate(0.05, 0.5), BetaBiome::Tundra);

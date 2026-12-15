@@ -13,6 +13,7 @@ pub mod region;
 pub mod java_random;
 pub mod noise;
 pub mod worldgen;
+pub mod caves;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

@@ -105,18 +105,35 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
         i += 1;
     }
 
-    // Simplified placement (original validates edge/liquid exposure and material rules).
-    for px in 0..16 {
-        for pz in 0..16 {
-            for py in 0..8 {
+    // Placement mapped from dj: y>=4 => air, else liquid.
+    for px in 0..16usize {
+        for pz in 0..16usize {
+            for py in 0..8usize {
                 if !mask[(px * 16 + pz) * 8 + py] { continue; }
                 let bx = x + px as i32;
                 let by = y + py as i32;
                 let bz = z + pz as i32;
                 if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
                 let idx = ((bz * 16 + bx) * 128 + by) as usize;
-                let is_top = py >= 4;
-                blocks[idx] = if is_top { 0 } else { liquid_id };
+                blocks[idx] = if py >= 4 { 0 } else { liquid_id };
+            }
+        }
+    }
+    // Grass conversion mapped from dj: if dirt below exposed mask column and sky-lit, turn to grass.
+    // Original uses world sky-light check (eb.a); we approximate with "air above".
+    for px in 0..16usize {
+        for pz in 0..16usize {
+            for py in 4..8usize {
+                if !mask[(px * 16 + pz) * 8 + py] { continue; }
+                let bx = x + px as i32;
+                let by = y + py as i32;
+                let bz = z + pz as i32;
+                if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+                let below = ((bz * 16 + bx) * 128 + (by - 1)) as usize;
+                let above = ((bz * 16 + bx) * 128 + by) as usize;
+                if blocks[below] == 3 && blocks[above] == 0 {
+                    blocks[below] = 2;
+                }
             }
         }
     }

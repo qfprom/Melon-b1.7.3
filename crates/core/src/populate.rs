@@ -388,6 +388,49 @@ fn select_tree(rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome) -> Tree
     }
 }
 
+/// World-aware birch-like tree (k) - bytecode-mapped shape close to yh, uses meta 2 (birch).
+fn generate_birch_tree_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    let h = rand.next_i32_bound(3) + 5; // k: nextInt(3)+5
+    if y < 1 || y + h + 1 > 128 { return false; }
+    let below = world.get_block(x, y-1, z).unwrap_or(0);
+    if below != 2 && below != 3 { return false; }
+    // space check (same structure as yh/k)
+    for yy in y..=(y+1+h) {
+        let mut r = 1i32;
+        if yy == y { r = 0; }
+        if yy >= y + 1 + h - 2 { r = 2; }
+        for xx in (x-r)..=(x+r) { for zz in (z-r)..=(z+r) {
+            if yy < 0 || yy >= 128 { return false; }
+            let id = world.get_block(xx,yy,zz).unwrap_or(1);
+            if id != 0 && id != 18 { return false; }
+        }}
+    }
+    world.set_block(x, y-1, z, 3, 0);
+    // leaves
+    let y0 = y + h - 3;
+    let y1 = y + h;
+    for ly in y0..=y1 {
+        let top_off = ly - (y + h);
+        let r = 1 - top_off / 2;
+        for xx in (x-r)..=(x+r) {
+            let dx = xx - x;
+            for zz in (z-r)..=(z+r) {
+                let dz = zz - z;
+                if dx.abs() == r && dz.abs() == r && (rand.next_i32_bound(2) == 0 || top_off == 0) { continue; }
+                let id = world.get_block(xx,ly,zz).unwrap_or(1);
+                if id == 0 || id == 18 { world.set_block(xx,ly,zz,18,2); }
+            }
+        }
+    }
+    // trunk
+    for i in 0..h {
+        let yy = y + i;
+        let id = world.get_block(x,yy,z).unwrap_or(1);
+        if id == 0 || id == 18 { world.set_block(x,yy,z,17,2); }
+    }
+    true
+}
+
 /// World-aware normal tree generator (yh), writes via world coords (cross-chunk).
 pub fn generate_tree_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
     let h = rand.next_i32_bound(3) + 4;
@@ -981,8 +1024,9 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
                 let mut bt = crate::big_tree::BigTree::new();
                 let _ = bt.generate(world, rand, x, y, z);
             }
-            // TODO: faithful k/pw/ws generators (forest/taiga). Selection RNG is now bytecode-mapped.
-            TreeKind::Normal | TreeKind::ForestK | TreeKind::TaigaPw | TreeKind::TaigaWs => {
+            TreeKind::ForestK => { let _ = generate_birch_tree_world(world, rand, x, y, z); }
+            // TODO: faithful pw/ws taiga generators. Selection RNG is now bytecode-mapped.
+            TreeKind::Normal | TreeKind::TaigaPw | TreeKind::TaigaWs => {
                 let _ = generate_tree_world(world, rand, x, y, z);
             }
         }

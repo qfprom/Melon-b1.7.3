@@ -88,7 +88,7 @@ Source: `javap -private` signatures.
 | `hn` | extends `ij`, byte[] payload | TagByteArray (id 7, confirmed) | INVESTIGATING |
 | `xb` | extends `ij`, String payload | TagString (id 8, confirmed) | INVESTIGATING |
 | `sp` | extends `ij`, List + element type byte | NBTTagList (id 9, confirmed) | INVESTIGATING |
-| `ki` | static packet registry maps/id sets, `a(int)`, `a(DataInputStream,boolean)`, `a(ki,DataOutputStream)`, read/write UTF string helpers, abstract `a(DataInputStream)`, `a(DataOutputStream)`, `a(ti)`, `a()` size | Packet base candidate | INVESTIGATING |
+| `ki` | static packet registry maps/id sets, `a(int)`, `a(DataInputStream,boolean)`, `a(ki,DataOutputStream)`, read/write UTF string helpers, abstract `a(DataInputStream)`, `a(DataOutputStream)`, `a(ti)`, `a()` size; static init registers 57 packet IDs (see `docs/reference/index/packet_registry.json`) | Packet base (registry confirmed by bytecode) | INVESTIGATING |
 | `a` | `extends ki`; fields `int a,b,c`; read/write/handle/size | Packet (3-int payload) candidate | INDEXED |
 | `pf` | socket/DataInputStream/DataOutputStream, packet queues, threads, `a(ki)` send, static counters/object | NetworkManager candidate | INVESTIGATING |
 | `ti` | packet handler type used by `ki.a(ti)` | NetHandler candidate | INDEXED |

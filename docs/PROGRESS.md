@@ -46,8 +46,21 @@
 - Reference classes are mostly obfuscated (675 default package) and not yet mapped.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
-## Next exact action
-1. Add gzip-compressed NBT stream helpers (equivalent to `as` CompressedStreamTools) when a local gzip solution is available; otherwise keep raw NBT and move on.
-2. Inspect `ki` packet registry/IDs (bytecode/constants) and scaffold packet decode/encode + framing primitives.
-3. Continue M1 server runtime (graceful shutdown/CLI) and begin offline loopback protocol harness.
+## Completed this continuation (latest batch)
+- Parsed `ki` static initializer bytecode (`javap -v -c`) and extracted 57 Beta packet ID->class registrations into `docs/reference/index/packet_registry.json` (evidence-backed).
+- Implemented initial `melon-core::packets` scaffold (PacketId/Packet enum for keepalive/login/handshake/chat/disconnect + ByteBuf encode/decode) with 5 roundtrip tests. Field layouts for these packets are initial and need field-level verification against decompiled packet classes.
 
+## Build/test evidence (latest)
+- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **17 passed, 0 failed** (packet roundtrips + NBT + ByteBuf/UTF + config/tick/coord/vec3 tests).
+- `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke.
+
+## Current blockers
+- No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
+- 675 default-package classes still unmapped/mostly unreviewed.
+- Packet field layouts need verification against reference class bytecode/decompilation.
+- Mojang online authentication unavailable (deferred by GOAL.md).
+
+## Next exact action
+1. Verify/implement field layouts for critical packets (0 keepalive,1 login,2 handshake,3 chat,4 time,5 entity equip,6 spawn pos,7 use entity,8 health,9 respawn,10 flying/player pos/look packets,255 kick) using javap signatures/bytecode.
+2. Build packet framing + offline loopback socket harness in `melon-server`/core tests.
+3. Continue mapping world/chunk/entity classes (`fd`,`gs`,`ls`,`nb`) and implement core world/chunk data structures.

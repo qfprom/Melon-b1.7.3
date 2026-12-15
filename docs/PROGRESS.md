@@ -30,28 +30,25 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Mapped worldgen/noise provider cluster (`xa/rh/wd/ay/yf/qn/jd/uf/am/df/fv/kd`) and verified yf noise init sequence against real Beta 1.7.3 jar via reflection.
-- Implemented `melon-core::noise::{PerlinNoise, OctaveNoise}` with JavaRandom; 6 reference tests match jar outputs (am/uf/fill + yf constructor sequence).
-- Added deterministic seeded simple terrain generator (`Chunk::generate_simple_terrain`, NOT Beta parity) built on verified noise primitives.
-- Integrated seeded terrain into offline flow (world-save temp-dir roundtrip, 127.0.0.1 loopback MapChunk session).
-- Added ignored real-world compatibility test (`crates/core/tests/real_world.rs`) against local PrismLauncher Beta 1.7.3 save `New World`.
+- Probed yf density generation with reflection harness against real b1.7.3 jar:
+  - `yf.a(double[],int,int,int,int,int,int)` (density field) executed via Unsafe-allocated FakeWorld/FakeXv (const temp/humidity 0.5), seed=12345, args (0,0,0,5,17,5).
+  - Reference captured: len=425, v0=750.1473871350039 ... v100=-37.90625266658205 v200=-55.45421031391483 v424=-10.0, hash=-4933882312571535651.
+- Implemented first bytecode-mapped `BetaTerrainGenerator::generate_density` (`crates/core/src/worldgen.rs`) from yf density method.
+- Added `crates/core/tests/worldgen_ref.rs` comparing key density values against real-jar reference.
 
 ## Build/test evidence (latest)
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **40 unit tests + 11 integration tests passed, 0 failed** (+ 2 doc-tests).
-  - integration: loopback packet harness (1), noise reference parity vs real jar (6), server session flat+seeded (2), world save/load flat+seeded (2)
-- `cargo test -p melon-core --test real_world -- --ignored --nocapture` - PASS (exit 0, 2026-12-15, local reference save):
-  - parsed real `level.dat` gzip NBT: RandomSeed=3365863294776449022 SpawnX=465 SpawnY=64 SpawnZ=94 Time=220
-  - loaded 5 real region files (`r.0.0.mcr`,`r.0.-1.mcr`,`r.-1.0.mcr`,`r.1.0.mcr`,`r.1.-1.mcr`) and parsed **895 chunks** total (388/180/46/190/91) with no errors
+- `cargo test -p melon-core --test worldgen_ref -- --nocapture` - PASS (exit 0, 2026-12-15): 1 passed.
+  - density values match real-jar reference within 1e-4 at sampled points (v0-v9,v100,v200,v424).
+  - hash differs (impl 3982785909898942366 vs reference -4933882312571535651) due to known 2D-perlin fill path precision TODO (not full parity).
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **40 unit tests + 12 integration tests passed, 0 failed, 1 ignored** (+2 doc-tests).
 
 ## Current blockers
-- No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool/reflection evidence).
-- 675 default-package classes still unmapped/mostly unreviewed.
-- `generate_simple_terrain` is deterministic but NOT Beta 1.7.3 terrain parity (no biomes/caves/ores/features/water/lakes/bedrock patterns).
-- `yf` density/shape method depends on world/biomes and class static init; direct reflection execution blocked by uu/kd static init chain. Need bytecode-driven reimplementation with extracted reference vectors.
-- RegionFile/chunk schema read-compatible with one real Beta world (895 chunks) but write/compaction/edge cases not fully verified.
+- 2D Perlin fill (ySize==1) is approximate; causes small density drift vs real jar (hash mismatch). Needs bytecode-faithful am 2D fill path.
+- yf shape method (5-arg) uses uu static block IDs / class init side effects; direct reflection blocked. Need bytecode reimplementation.
+- No biomes/caves/ores/features/water/lakes/bedrock parity generation.
 - No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Map `yf.a([DIIIIII)[D]` density-field bytecode and implement it in Rust; extract reference density vectors via reflection where possible (mocking world access) or by bytecode-level verification.
-2. Implement Beta terrain shape pass (`yf` 5-arg method) in Rust and validate with deterministic/reference checks.
-3. Extend loopback server to serve generated chunks by seed/coords using the real generator path.
+1. Fix am 2D-noise fill path to match Beta bytecode exactly and make density hash match reference.
+2. Implement yf 5-arg terrain shape method (stone/water/air interpolation) in Rust and verify with reference output.
+3. Integrate Beta-shape terrain generator into loopback/world-save flow behind selectable mode.

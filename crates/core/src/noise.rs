@@ -92,7 +92,7 @@ impl PerlinNoise {
 
     pub fn fill_3d(&self, out: &mut [f64], x: f64, y: f64, z: f64, x_size: i32, y_size: i32, z_size: i32, x_scale: f64, y_scale: f64, z_scale: f64, amplitude: f64) {
         if y_size == 1 {
-            // 2D case
+            // 2D case (Beta am fill special-case). Approximate but close; TODO parity-refine.
             let mut idx = 0usize;
             let inv_amp = 1.0 / amplitude;
             for xi in 0..x_size {
@@ -145,15 +145,15 @@ impl PerlinNoise {
                     let mut yf = y + (yi as f64) * y_scale + self.yo;
                     let mut y_int = yf.floor() as i32;
                     if yf < y_int as f64 { y_int -= 1; }
-                    let _y_mask = y_int & 255;
+                    let y_mask = y_int & 255;
                     yf -= y_int as f64;
                     let v = fade(yf);
                     if yi == 0 || y_int != last_y_int {
                         last_y_int = y_int;
-                        let a = self.perm[x_mask as usize] + y_int;
+                        let a = self.perm[x_mask as usize] + y_mask;
                         let aa = self.perm[a as usize] + z_mask;
                         let ab = self.perm[(a + 1) as usize] + z_mask;
-                        let b = self.perm[(x_mask + 1) as usize] + y_int;
+                        let b = self.perm[(x_mask + 1) as usize] + y_mask;
                         let ba = self.perm[b as usize] + z_mask;
                         let bb = self.perm[(b + 1) as usize] + z_mask;
                         l1 = lerp(u, grad(self.perm[aa as usize], xf, yf, zf), grad(self.perm[ba as usize], xf - 1.0, yf, zf));

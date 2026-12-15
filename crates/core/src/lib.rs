@@ -12,6 +12,7 @@ pub mod world;
 pub mod region;
 pub mod java_random;
 pub mod noise;
+pub mod worldgen;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";
@@ -366,6 +367,7 @@ mod tests {
         assert_eq!(a.add(b), Vec3d::new(-0.5, 2.5, 7.0));
     }
 }
+
 
 
 

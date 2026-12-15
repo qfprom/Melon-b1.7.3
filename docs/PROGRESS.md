@@ -30,23 +30,24 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Implemented minimal McRegion `.mcr` RegionFile read/write (`crates/core/src/region.rs`): 4KB location+timestamp headers, sector allocation, zlib-compressed chunk NBT write (type 2), read support for zlib(2)/gzip(1). Roundtrip test passes.
-- Added temp-dir world save/load integration test (`crates/core/tests/world_save.rs`): writes `level.dat` (gzip NBT Data compound) + `region/r.0.0.mcr` with flat chunk, reads back and verifies seed/chunk blocks.
-- Existing chunk/NBT/gzip/deflate/MapChunk/loopback session groundwork remains passing.
+- Implemented Java-compatible `java.util.Random` LCG in `melon-core::java_random::JavaRandom` (setSeed/nextInt/nextInt(bound)/nextLong/nextBoolean/nextFloat/nextDouble).
+- Verified against real Java reference values generated locally with Temurin JDK (`javac`+`java`, seed 12345/0/1 cases) in unit tests.
+- Minimal McRegion/level.dat persistence groundwork and loopback chunk login session remain passing.
 
 ## Build/test evidence (latest)
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **36 unit tests + 3 integration tests passed, 0 failed**.
+- `cargo test -p melon-core java_random::` - PASS (exit 0, 2026-12-15): 3 passed.
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **39 unit tests + 3 integration tests passed, 0 failed**.
   - integration: loopback packet harness, loopback server session with real compressed MapChunk, world save/load (level.dat + region) temp-dir roundtrip
-  - unit: packets/NBT/gzip/chunk NBT/region/MapChunk/deflate/world/chunk/binio/config/tick/coords
+  - unit includes java_random parity tests (Java-generated expected values), packets/NBT/gzip/chunk NBT/region/MapChunk/deflate/world/chunk/binio/config/tick/coords
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
-- RegionFile is minimal (no sector reuse/compaction, not verified against original Beta worlds yet).
+- RegionFile/chunk schema minimal and not verified against original Beta worlds.
 - No real Beta terrain generation, lighting propagation, physics/entities/blocks/items/crafting.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Verify RegionFile against real Beta 1.7.3 world format details (compression type, sector layout) and add load test against a reference-generated world if available.
-2. Implement deterministic noise/seed foundation (Java Random-compatible where needed) and start Beta terrain generation mapping.
-3. Continue packet coverage for entity/movement/inventory and expand server session toward actual gameplay.
+1. Map Beta noise/worldgen classes (fd/xa/ow/noise/perlin) from signatures/bytecode and implement deterministic noise + flat/early terrain generator foundation.
+2. Verify RegionFile/level.dat details against reference format and/or real Beta world if available.
+3. Continue packet coverage for movement/entity/inventory IDs (5,7,14-18,20-25,29-34,40,54,104-106) and expand offline loopback session toward gameplay.

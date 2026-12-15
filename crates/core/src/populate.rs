@@ -877,6 +877,17 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         generate_clay_world(world, rand, 32, x,y,z);
     }
 
+    // minable ores (yf order/counts/ranges) - cross-chunk
+    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 3, 32, x,y,z); } // dirt
+    for _ in 0..10 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 13, 32, x,y,z); } // gravel
+    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 16, 16, x,y,z); } // coal
+    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(64); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 15, 8, x,y,z); } // iron
+    for _ in 0..2 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(32); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 14, 8, x,y,z); } // gold
+    for _ in 0..8 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 73, 7, x,y,z); } // redstone
+    for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 56, 7, x,y,z); } // diamond
+    let y1 = rand.next_i32_bound(16); let y2 = rand.next_i32_bound(16); for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=y1+y2; let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 21, 6, x,y,z); } // lapis
+
+
     // trees/plants/etc follow (order still partial vs yf: ores should be here before trees)
     // trees only (cross-chunk) - rest still done by single-chunk path
     let i13 = ((tree_noise / 8.0 + rand.next_f64() * 4.0 + 4.0) / 3.0) as i32;
@@ -937,15 +948,6 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     for _ in 0..50 { let x=base_x+rand.next_i32_bound(16)+8; let r = rand.next_i32_bound(120)+8; let y=rand.next_i32_bound(r); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, 8, x,y,z); }
     for _ in 0..20 { let x=base_x+rand.next_i32_bound(16)+8; let r1 = rand.next_i32_bound(112)+8; let r2 = rand.next_i32_bound(r1)+8; let y=rand.next_i32_bound(r2); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, 10, x,y,z); }
 
-    // minable ores (yf order/counts/ranges) - cross-chunk
-    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 3, 32, x,y,z); } // dirt
-    for _ in 0..10 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 13, 32, x,y,z); } // gravel
-    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 16, 16, x,y,z); } // coal
-    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(64); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 15, 8, x,y,z); } // iron
-    for _ in 0..2 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(32); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 14, 8, x,y,z); } // gold
-    for _ in 0..8 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 73, 7, x,y,z); } // redstone
-    for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 56, 7, x,y,z); } // diamond
-    let y1 = rand.next_i32_bound(16); let y2 = rand.next_i32_bound(16); for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=y1+y2; let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 21, 6, x,y,z); } // lapis
 
     // Snow/ice post-pass (yf tail, approx). Uses biome heuristic (not full climate sampling).
     for dx in 0..16 { for dz in 0..16 {

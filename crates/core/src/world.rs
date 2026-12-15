@@ -54,6 +54,33 @@ pub struct Chunk {
     pub height_map: [u8; 256],
 }
 
+use std::collections::HashMap;
+
+pub struct World {
+    pub chunks: HashMap<(i32,i32), Chunk>,
+}
+
+impl World {
+    pub fn new() -> Self { Self { chunks: HashMap::new() } }
+    pub fn get_or_create_chunk(&mut self, cx:i32, cz:i32) -> &mut Chunk {
+        self.chunks.entry((cx,cz)).or_insert_with(|| Chunk::new(cx,cz))
+    }
+    pub fn get_block(&self, x:i32, y:i32, z:i32) -> Option<u8> {
+        if y < 0 || y >= 128 { return None; }
+        let cx = x.div_euclid(16); let cz = z.div_euclid(16);
+        let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
+        self.chunks.get(&(cx,cz)).and_then(|c| c.get_block_id(lx, y as usize, lz).ok())
+    }
+    pub fn set_block(&mut self, x:i32, y:i32, z:i32, id:u8, meta:u8) {
+        if y < 0 || y >= 128 { return; }
+        let cx = x.div_euclid(16); let cz = z.div_euclid(16);
+        let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
+        let c = self.chunks.entry((cx,cz)).or_insert_with(|| Chunk::new(cx,cz));
+        let _ = c.set_block_id(lx, y as usize, lz, id);
+        let _ = c.set_block_meta(lx, y as usize, lz, meta);
+    }
+}
+
 impl Chunk {
     pub fn new(x: i32, z: i32) -> Self {
         Self {

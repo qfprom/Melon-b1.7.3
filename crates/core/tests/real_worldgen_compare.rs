@@ -87,8 +87,10 @@ fn compare_generated_chunks_to_real_beta_world() {
 
     let samples = [(0,0),(1,0),(0,1),(2,2),(5,5),(8,8),(15,15),(4,4),(10,10),(12,3)];
     let mut total_same=0usize; let mut total=0usize; let mut total_real_nonair=0usize; let mut total_gen_nonair=0usize;
+    let mut found=0usize;
     for (x,z) in samples {
         let Some(real_tag) = region.read_chunk_nbt(x as i32, z as i32).unwrap() else { continue; };
+        found+=1;
         let real = Chunk::from_nbt(&real_tag).unwrap();
         let gen = gen_chunk_blocks(seed, real.x, real.z);
         let mut same=0usize; let mut real_nonair=0usize; let mut gen_nonair=0usize;
@@ -96,7 +98,7 @@ fn compare_generated_chunks_to_real_beta_world() {
         eprintln!("chunk ({},{}) match={}/{} real_nonair={} gen_nonair={}", real.x, real.z, same, real.blocks.len(), real_nonair, gen_nonair);
         total_same+=same; total+=real.blocks.len(); total_real_nonair+=real_nonair; total_gen_nonair+=gen_nonair;
     }
-    eprintln!("TOTAL match={}/{} real_nonair={} gen_nonair={}", total_same,total,total_real_nonair,total_gen_nonair);
+    eprintln!("TOTAL match={}/{} real_nonair={} gen_nonair={} found={}", total_same,total,total_real_nonair,total_gen_nonair,found);
     assert!(total>0);
 }
 

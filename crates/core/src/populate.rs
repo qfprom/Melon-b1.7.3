@@ -160,11 +160,7 @@ pub fn generate_lake(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom,
                 if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
                 let id = blocks[((bz * 16 + bx) * 128 + by) as usize];
                 if py >= 4 && is_liquid(id) { return false; }
-                if py < 4 && !is_liquid(id) && id != 0 && id != liquid_id {
-                    // original: material not solid and id != liquid => reject
-                    // approximation: reject obvious conflicting non-air non-stone/ground cases? keep conservative
-                    if id != 1 && id != 2 && id != 3 && id != 12 && id != 13 { return false; }
-                }
+                if py < 4 && !is_solid_like_for_lake(id) && id != liquid_id { return false; }
             }
         }
     }

@@ -638,6 +638,118 @@ pub fn generate_dungeon(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRand
 /// Populate yf-style features in partial bytecode order (simplified).
 /// Not parity: missing many features, feature algorithms simplified, single-chunk bounded.
 /// World-aware populate (partial): trees can cross chunk borders. Other features remain chunk-local.
+
+pub fn generate_reeds_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    for _ in 0..20 {
+        let bx = x + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let by = y;
+        let bz = z + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        if by <= 0 || by >= 126 { continue; }
+        if world.get_block(bx,by,bz).unwrap_or(1) != 0 { continue; }
+        let has_water = matches!(world.get_block(bx-1,by-1,bz), Some(8|9)) || matches!(world.get_block(bx+1,by-1,bz), Some(8|9)) || matches!(world.get_block(bx,by-1,bz-1), Some(8|9)) || matches!(world.get_block(bx,by-1,bz+1), Some(8|9));
+        if !has_water { continue; }
+        let r = rand.next_i32_bound(3) + 1; let h = 2 + rand.next_i32_bound(r);
+        for dy in 0..h { let yy=by+dy; if yy>=128 {break;} if world.get_block(bx,yy,bz).unwrap_or(1)==0 { world.set_block(bx,yy,bz,83,0);} }
+    }
+    true
+}
+pub fn generate_pumpkin_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    for _ in 0..64 {
+        let bx=x+rand.next_i32_bound(8)-rand.next_i32_bound(8);
+        let by=y+rand.next_i32_bound(4)-rand.next_i32_bound(4);
+        let bz=z+rand.next_i32_bound(8)-rand.next_i32_bound(8);
+        if by<=0||by>=127 { continue; }
+        if world.get_block(bx,by,bz).unwrap_or(1)!=0 { continue; }
+        if world.get_block(bx,by-1,bz).unwrap_or(0)!=2 { continue; }
+        world.set_block(bx,by,bz,86,(rand.next_i32_bound(4)&3) as u8);
+    }
+    true
+}
+pub fn generate_cactus_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    for _ in 0..10 {
+        let bx=x+rand.next_i32_bound(8)-rand.next_i32_bound(8);
+        let by=y+rand.next_i32_bound(4)-rand.next_i32_bound(4);
+        let bz=z+rand.next_i32_bound(8)-rand.next_i32_bound(8);
+        if by<=0||by>=126 { continue; }
+        if world.get_block(bx,by,bz).unwrap_or(1)!=0 { continue; }
+        let r = rand.next_i32_bound(3)+1; let h = 1 + rand.next_i32_bound(r);
+        for dy in 0..h {
+            let yy=by+dy; if yy<=0||yy>=127 { break; }
+            let below=world.get_block(bx,yy-1,bz).unwrap_or(0);
+            if below!=12 && below!=81 { break; }
+            if world.get_block(bx-1,yy,bz).unwrap_or(0)!=0 { break; }
+            if world.get_block(bx+1,yy,bz).unwrap_or(0)!=0 { break; }
+            if world.get_block(bx,yy,bz-1).unwrap_or(0)!=0 { break; }
+            if world.get_block(bx,yy,bz+1).unwrap_or(0)!=0 { break; }
+            world.set_block(bx,yy,bz,81,0);
+        }
+    }
+    true
+}
+pub fn generate_liquid_world(world: &mut crate::world::World, liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
+    if y<=0||y>=127 { return false; }
+    let cur = world.get_block(x,y,z).unwrap_or(0);
+    if cur != 0 && cur != 1 { return false; }
+    if world.get_block(x,y+1,z).unwrap_or(0) != 1 { return false; }
+    if world.get_block(x,y-1,z).unwrap_or(0) != 1 { return false; }
+    let mut stone_neighbors=0; let mut air_neighbors=0;
+    for (dx,dz) in [(-1,0),(1,0),(0,-1),(0,1)] {
+        let id=world.get_block(x+dx,y,z+dz).unwrap_or(0);
+        if id==1 { stone_neighbors+=1; }
+        if id==0 { air_neighbors+=1; }
+    }
+    if stone_neighbors==3 && air_neighbors==1 { world.set_block(x,y,z,liquid_id,0); return true; }
+    false
+}
+
+pub fn generate_minable_world(world: &mut crate::world::World, rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {
+    let f = rand.next_f32() * std::f32::consts::PI;
+    let x0 = (x as f32 + 8.0 + (f.sin() * (size as f32)) / 8.0) as f64;
+    let x1 = (x as f32 + 8.0 - (f.sin() * (size as f32)) / 8.0) as f64;
+    let z0 = (z as f32 + 8.0 + (f.cos() * (size as f32)) / 8.0) as f64;
+    let z1 = (z as f32 + 8.0 - (f.cos() * (size as f32)) / 8.0) as f64;
+    let y0 = (y + rand.next_i32_bound(3) + 2) as f64;
+    let y1 = (y + rand.next_i32_bound(3) + 2) as f64;
+    let mut i = 0;
+    while i <= size {
+        let cx = x0 + (x1 - x0) * (i as f64) / (size as f64);
+        let cy = y0 + (y1 - y0) * (i as f64) / (size as f64);
+        let cz = z0 + (z1 - z0) * (i as f64) / (size as f64);
+        let spread = rand.next_f64() * (size as f64) / 16.0;
+        let r_xz = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let r_y = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let min_x = floor_f64(cx - r_xz / 2.0);
+        let min_y = floor_f64(cy - r_y / 2.0);
+        let min_z = floor_f64(cz - r_xz / 2.0);
+        let max_x = floor_f64(cx + r_xz / 2.0);
+        let max_y = floor_f64(cy + r_y / 2.0);
+        let max_z = floor_f64(cz + r_xz / 2.0);
+        let mut bx=min_x;
+        while bx<=max_x {
+            let dx=((bx as f64)+0.5-cx)/(r_xz/2.0);
+            if dx*dx < 1.0 {
+                let mut by=min_y;
+                while by<=max_y {
+                    let dy=((by as f64)+0.5-cy)/(r_y/2.0);
+                    if dx*dx+dy*dy < 1.0 {
+                        let mut bz=min_z;
+                        while bz<=max_z {
+                            let dz=((bz as f64)+0.5-cz)/(r_xz/2.0);
+                            if dx*dx+dy*dy+dz*dz < 1.0 {
+                                if world.get_block(bx,by,bz).unwrap_or(0) == 1 { world.set_block(bx,by,bz,ore_id,0); }
+                            }
+                            bz+=1;
+                        }
+                    }
+                    by+=1;
+                }
+            }
+            bx+=1;
+        }
+        i+=1;
+    }
+    true
+}
 pub fn generate_flowers_world(world: &mut crate::world::World, rand: &mut JavaRandom, block_id: u8, x: i32, y: i32, z: i32) -> bool {
     for _ in 0..64 {
         let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
@@ -715,6 +827,28 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     if rand.next_i32_bound(2)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_flowers_world(world, rand, 38, x,y,z); }
     if rand.next_i32_bound(4)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_flowers_world(world, rand, 39, x,y,z); }
     if rand.next_i32_bound(8)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_flowers_world(world, rand, 40, x,y,z); }
+
+    // reeds (yf: 10 attempts)
+    for _ in 0..10 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_reeds_world(world, rand, x,y,z); }
+    // pumpkins (yf: rand(32)==0)
+    if rand.next_i32_bound(32)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_pumpkin_world(world, rand, x,y,z); }
+    // cactus (yf: desert only, 10 attempts)
+    if biome == crate::worldgen::BetaBiome::Desert {
+        for _ in 0..10 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_cactus_world(world, rand, x,y,z); }
+    }
+    // liquids (yf: 50 water springs, 20 lava springs) - simplified placement
+    for _ in 0..50 { let x=base_x+rand.next_i32_bound(16)+8; let r = rand.next_i32_bound(120)+8; let y=rand.next_i32_bound(r); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, 8, x,y,z); }
+    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16)+8; let r1 = rand.next_i32_bound(112)+8; let r2 = rand.next_i32_bound(r1)+8; let y=rand.next_i32_bound(r2); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, 10, x,y,z); }
+
+    // minable ores (yf order/counts/ranges) - cross-chunk
+    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 3, 32, x,y,z); } // dirt
+    for _ in 0..10 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 13, 32, x,y,z); } // gravel
+    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 16, 16, x,y,z); } // coal
+    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(64); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 15, 8, x,y,z); } // iron
+    for _ in 0..2 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(32); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 14, 8, x,y,z); } // gold
+    for _ in 0..8 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 73, 7, x,y,z); } // redstone
+    for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 56, 7, x,y,z); } // diamond
+    let y1 = rand.next_i32_bound(16); let y2 = rand.next_i32_bound(16); for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=y1+y2; let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 21, 6, x,y,z); } // lapis
 }
 
 pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome, tree_noise: f64) {

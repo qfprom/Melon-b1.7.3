@@ -79,6 +79,13 @@ impl World {
         let _ = c.set_block_id(lx, y as usize, lz, id);
         let _ = c.set_block_meta(lx, y as usize, lz, meta);
     }
+
+    pub fn generate_terrain_chunk(&mut self, seed:i64, cx:i32, cz:i32) -> Result<()> {
+        let mut c = Chunk::new(cx,cz);
+        c.generate_beta_shape(seed)?; // includes populate (single-chunk) for now
+        self.chunks.insert((cx,cz), c);
+        Ok(())
+    }
 }
 
 impl Chunk {

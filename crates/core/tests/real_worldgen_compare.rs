@@ -73,7 +73,7 @@ fn compare_generated_chunks_to_real_beta_world() {
         eprintln!("chunk0 stage shape nonair={shape_nonair} stone={shape_stone} caves nonair={caves_nonair} stone={caves_stone} pop nonair={pop_nonair} stone={pop_stone} real_nonair={} real_stone={}", real.blocks.iter().filter(|&&b| b!=0).count(), real.blocks.iter().filter(|&&b| b==1).count());
     }
 
-    let samples = [(0,0),(1,0),(0,1),(2,2),(5,5),(8,8),(15,15)];
+    let samples = [(0,0),(1,0),(0,1),(2,2),(5,5),(8,8),(15,15),(4,4),(10,10),(12,3)];
     let mut total_same=0usize; let mut total=0usize; let mut total_real_nonair=0usize; let mut total_gen_nonair=0usize;
     for (x,z) in samples {
         let Some(real_tag) = region.read_chunk_nbt(x as i32, z as i32).unwrap() else { continue; };

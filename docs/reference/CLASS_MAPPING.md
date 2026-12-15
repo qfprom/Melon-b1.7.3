@@ -126,3 +126,24 @@ Notes:
 | `kx` / `ok` / `uv` | "ChunkCache"/"ServerChunkCache"/"MultiplayerChunkCache" strings | Chunk provider/cache candidates | INDEXED |
 
 Rust implementation started: `melon-core::world::{NibbleArray, Chunk}` with Beta index formula `(y + (z<<7) + (x<<11))` and basic block/meta/light/heightmap access (tested). Full world simulation/lighting/generation not implemented.
+
+
+## Worldgen/noise cluster (2026-12-15, bytecode+reflection evidence)
+
+| Class | Evidence | Role hypothesis | Status |
+|---|---|---|---|
+| `xa` | abstract world provider; `b()` returns `new yf(world, seed)`; `a(int)` maps dim 0->rh, -1->wd, 1->ay | WorldProvider | INVESTIGATING |
+| `rh` | dim-0 provider (inherits xa.b()) | WorldProviderSurface | INDEXED |
+| `wd` | `b()` returns `new qn(world,seed)` | WorldProviderHell | INDEXED |
+| `ay` | `b()` returns `new jd(world,seed)` | WorldProviderSky | INDEXED |
+| `yf` | implements cl, Random+8x uf noise+fv+kd[] biomes, ctor(fd,long), generates chunks | Overworld ChunkProviderGenerate | INVESTIGATING |
+| `qn` | implements cl, Random+6x uf noise, hell shape | Nether ChunkProvider | INDEXED |
+| `jd` | implements cl, similar to yf | Sky ChunkProvider | INDEXED |
+| `uf` | extends df; ctor(Random,int octaves); has `am[]`; methods a(double,double) and fill methods | NoiseGeneratorOctaves | INVESTIGATING |
+| `am` | extends df; ctor(Random) sets xo/yo/zo from nextDouble*256, builds perm[512] via nextInt shuffle; a(double,double,double) | NoiseGeneratorPerlin | INVESTIGATING |
+| `df` | abstract base, empty ctor | NoiseGenerator | INDEXED |
+| `fv` | has `a(cl,fd,int,int,byte[])`/carves blocks | MapGenBase/Caves candidate | INDEXED |
+| `kd` | biome-like class referenced by yf/jd | Biome | INDEXED |
+
+Rust implementation started: `melon-core::noise::{PerlinNoise, OctaveNoise}` + `JavaRandom`.
+Parity evidence: reflection harness against real b1.7.3 jar produced reference outputs for am/uf (seed 12345/99); Rust tests match those outputs (5 tests).

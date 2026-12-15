@@ -30,24 +30,27 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Implemented Java-compatible `java.util.Random` LCG in `melon-core::java_random::JavaRandom` (setSeed/nextInt/nextInt(bound)/nextLong/nextBoolean/nextFloat/nextDouble).
-- Verified against real Java reference values generated locally with Temurin JDK (`javac`+`java`, seed 12345/0/1 cases) in unit tests.
-- Minimal McRegion/level.dat persistence groundwork and loopback chunk login session remain passing.
+- Mapped worldgen/noise chunk-provider cluster from bytecode/signatures:
+  - `xa` WorldProvider (`b()` -> `yf` overworld, dim map 0->rh,-1->wd->qn,- 1->ay->jd)
+  - `yf` overworld chunk provider (implements `cl`), `qn` nether, `jd` sky
+  - `uf` NoiseGeneratorOctaves (Random,int), `am` NoiseGeneratorPerlin (Random), `df` base, `fv` cave/gen candidate, `kd` biome
+- Implemented `melon-core::noise::{PerlinNoise, OctaveNoise}` using verified `JavaRandom`.
+- **Parity evidence (real reference jar):** reflection harness (`javac/java` against b1.7.3 client jar) extracted reference outputs for `am`/`uf` (seeds 12345/99); 5 Rust tests match exactly (`crates/core/tests/noise_ref.rs`).
 
 ## Build/test evidence (latest)
-- `cargo test -p melon-core java_random::` - PASS (exit 0, 2026-12-15): 3 passed.
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **39 unit tests + 3 integration tests passed, 0 failed**.
-  - integration: loopback packet harness, loopback server session with real compressed MapChunk, world save/load (level.dat + region) temp-dir roundtrip
-  - unit includes java_random parity tests (Java-generated expected values), packets/NBT/gzip/chunk NBT/region/MapChunk/deflate/world/chunk/binio/config/tick/coords
+- `cargo test -p melon-core --test noise_ref` - PASS (exit 0, 2026-12-15): 5 passed (reference-jar parity vectors).
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **39 unit tests + 8 integration tests passed, 0 failed**.
+  - integration: loopback packet harness, noise reference parity, server session (real compressed MapChunk over 127.0.0.1), world save/load (level.dat+region) temp-dir roundtrip
 
 ## Current blockers
-- No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
+- No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool/reflection evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
+- Noise fill methods only partially validated (2D/3D cases tested); full Beta terrain generator (`yf`) not implemented.
 - RegionFile/chunk schema minimal and not verified against original Beta worlds.
 - No real Beta terrain generation, lighting propagation, physics/entities/blocks/items/crafting.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Map Beta noise/worldgen classes (fd/xa/ow/noise/perlin) from signatures/bytecode and implement deterministic noise + flat/early terrain generator foundation.
-2. Verify RegionFile/level.dat details against reference format and/or real Beta world if available.
-3. Continue packet coverage for movement/entity/inventory IDs (5,7,14-18,20-25,29-34,40,54,104-106) and expand offline loopback session toward gameplay.
+1. Extract more reference vectors for `uf`/`am` and implement/verify the missing fill semantics used by `yf` (octave scale/amplitude behavior).
+2. Map `yf` (ChunkProviderGenerate) bytecode enough to implement a minimal deterministic terrain shape pass for flat/early worldgen.
+3. Integrate deterministic generated chunk into loopback server session and world-save tests.

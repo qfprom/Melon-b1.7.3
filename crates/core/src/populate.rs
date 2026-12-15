@@ -340,31 +340,31 @@ pub fn generate_tall_grass(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaR
     true
 }
 
-/// Simplified big tree generator (ih/BigTree) - NOT bytecode-faithful.
-/// Real ih is complex branching tree; this is a temporary larger oak approximation.
+/// Big tree generator (ih/BigTree) for chunk-local populate.
+/// Uses faithful-ish mapped BigTree logic by wrapping the chunk in a temporary World.
 pub fn generate_big_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
-    // consume some RNG to reduce drift a bit (not faithful)
-    let height = rand.next_i32_bound(5) + 8;
-    if y < 1 || y + height + 2 > 128 { return false; }
-    let below = if x>=0&&x<16&&z>=0&&z<16 && y>0 { blocks[((z*16+x)*128 + (y-1)) as usize] } else { 0 };
-    if below != 2 && below != 3 { return false; }
-    // trunk
-    for ty in y..(y+height) {
-        if x>=0&&x<16&&z>=0&&z<16&&ty>=0&&ty<128 { let idx=((z*16+x)*128+ty) as usize; blocks[idx]=17; metas[idx]=0; }
+    use crate::world::{World, Chunk, NibbleArray, CHUNK_BLOCK_COUNT};
+    let mut world = World::new();
+    let mut c = Chunk::new(0,0);
+    c.blocks = blocks.to_vec();
+    c.data = NibbleArray::new(CHUNK_BLOCK_COUNT);
+    // copy metas into nibble array
+    for xx in 0..16usize { for zz in 0..16usize { for yy in 0..128usize {
+        let idx = (zz*16+xx)*128+yy;
+        let m = metas[idx] & 0xF;
+        let _ = c.set_block_meta(xx,yy,zz,m);
+    }}}
+    world.chunks.insert((0,0), c);
+    let mut bt = crate::big_tree::BigTree::new();
+    let ok = bt.generate(&mut world, rand, x, y, z);
+    if let Some(c2) = world.chunks.remove(&(0,0)) {
+        blocks.copy_from_slice(&c2.blocks);
+        for xx in 0..16usize { for zz in 0..16usize { for yy in 0..128usize {
+            let idx = (zz*16+xx)*128+yy;
+            metas[idx] = c2.get_block_meta(xx,yy,zz).unwrap_or(0);
+        }}}
     }
-    // leaf ball
-    let ly0 = y + height - 3;
-    for ly in ly0..=(y+height) {
-        let r = if ly >= y+height-1 { 2 } else { 3 };
-        for dx in -r..=r { for dz in -r..=r {
-            if dx*dx + dz*dz > (r*r + 2) { continue; }
-            let bx=x+dx; let bz=z+dz; let by=ly;
-            if bx<0||bx>=16||bz<0||bz>=16||by<0||by>=128 { continue; }
-            let idx=((bz*16+bx)*128+by) as usize;
-            if blocks[idx]==0 { blocks[idx]=18; metas[idx]=0; }
-        }}
-    }
-    true
+    ok
 }
 
 /// World-aware normal tree generator (yh), writes via world coords (cross-chunk).

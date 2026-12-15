@@ -1,24 +1,84 @@
 ﻿use crate::java_random::JavaRandom;
-use crate::noise::OctaveNoise;
+use crate::noise::{OctaveNoise, OctaveSimplexNoise};
 
-/// Minimal biome source placeholder (NOT Beta xv/kd parity).
-/// Real Beta uses xv (BiomeSource) noise maps + kd biome lookup by temp/humidity.
-/// This currently returns constant plains-like climate and grass/dirt top/filler.
+/// Biome climate source mapped from xv (WorldChunkManager).
+/// Temperature/humidity noise generation is bytecode-mapped and real-jar hash-tested.
+/// Biome lookup (kd.a) is NOT fully mapped; currently uses plains grass/dirt top/filler.
 #[derive(Clone, Debug)]
 pub struct BiomeSource {
-    _seed: i64,
+    e: OctaveSimplexNoise, // temp noise (seed*9871, 4)
+    f: OctaveSimplexNoise, // humidity noise (seed*39811, 4)
+    g: OctaveSimplexNoise, // detail noise (seed*543321, 2)
 }
 
 impl BiomeSource {
-    pub fn new(seed: i64) -> Self { Self { _seed: seed } }
+    pub fn new(seed: i64) -> Self {
+        Self {
+            e: OctaveSimplexNoise::new(&mut JavaRandom::new(seed.wrapping_mul(9871)), 4),
+            f: OctaveSimplexNoise::new(&mut JavaRandom::new(seed.wrapping_mul(39811)), 4),
+            g: OctaveSimplexNoise::new(&mut JavaRandom::new(seed.wrapping_mul(543321)), 2),
+        }
+    }
+
+    /// Mapped from xv.a(double[], int x, int z, int xSize, int zSize) temperature formula.
+    /// Reference: seed=12345, x=0,z=0,16x16 => hash 303456976401926490.
+    pub fn get_temperatures(&self, x: i32, z: i32, x_size: i32, z_size: i32) -> Vec<f64> {
+        let n = (x_size * z_size) as usize;
+        let mut out = vec![0.0f64; n];
+        self.e.fill_2d(&mut out, x as f64, z as f64, x_size, z_size, 0.02500000037252903, 0.02500000037252903, 0.25);
+        let mut c = vec![0.0f64; n];
+        self.g.fill_2d(&mut c, x as f64, z as f64, x_size, z_size, 0.25, 0.25, 0.5882352941176471);
+        let mut idx = 0usize;
+        for _xi in 0..x_size {
+            for _zi in 0..z_size {
+                let d9 = c[idx] * 1.1 + 0.5;
+                let d11 = 0.01;
+                let d13 = 1.0 - d11;
+                let mut d15 = (out[idx] * 0.15 + 0.7) * d13 + d9 * d11;
+                d15 = 1.0 - (1.0 - d15) * (1.0 - d15);
+                if d15 < 0.0 { d15 = 0.0; }
+                if d15 > 1.0 { d15 = 1.0; }
+                out[idx] = d15;
+                idx += 1;
+            }
+        }
+        out
+    }
+
+    /// Mapped from xv humidity part of a(kd[],int,int,int,int).
+    /// Not yet real-jar hash-validated (kd biome lookup blocks easy harness).
+    pub fn get_humidities(&self, x: i32, z: i32, x_size: i32, z_size: i32) -> Vec<f64> {
+        let n = (x_size * z_size) as usize;
+        let mut out = vec![0.0f64; n];
+        self.f.fill_2d(&mut out, x as f64, z as f64, x_size, z_size, 0.05000000074505806, 0.05000000074505806, 0.3333333333333333);
+        let mut c = vec![0.0f64; n];
+        self.g.fill_2d(&mut c, x as f64, z as f64, x_size, z_size, 0.25, 0.25, 0.5882352941176471);
+        let mut idx = 0usize;
+        for _xi in 0..x_size {
+            for _zi in 0..z_size {
+                let d9 = c[idx] * 1.1 + 0.5;
+                let d11 = 0.002;
+                let d13 = 1.0 - d11;
+                let mut d17 = (out[idx] * 0.15 + 0.5) * d13 + d9 * d11;
+                if d17 < 0.0 { d17 = 0.0; }
+                if d17 > 1.0 { d17 = 1.0; }
+                out[idx] = d17;
+                idx += 1;
+            }
+        }
+        out
+    }
 
     /// Returns (temps, humidities, top_map, fill_map) for a 16x16 chunk.
-    /// Indexing matches yf: biome index = (x*16+z) in density context and (x+z*16) in surface.
-    /// NOTE: constant values; real xv noise/biome selection not implemented.
-    pub fn sample_chunk(&self, _cx: i32, _cz: i32) -> ([f64; 256], [f64; 256], [u8; 256], [u8; 256]) {
-        let temps = [0.5f64; 256];
-        let hums = [0.5f64; 256];
-        let top = [2u8; 256];  // grass
+    /// Temps/humidities are real xv-mapped noise. Biome top/filler is still plains placeholder.
+    pub fn sample_chunk(&self, cx: i32, cz: i32) -> ([f64; 256], [f64; 256], [u8; 256], [u8; 256]) {
+        let t = self.get_temperatures(cx * 16, cz * 16, 16, 16);
+        let h = self.get_humidities(cx * 16, cz * 16, 16, 16);
+        let mut temps = [0.5f64; 256];
+        let mut hums = [0.5f64; 256];
+        temps.copy_from_slice(&t);
+        hums.copy_from_slice(&h);
+        let top = [2u8; 256];  // grass (plains placeholder)
         let fill = [3u8; 256]; // dirt
         (temps, hums, top, fill)
     }
@@ -35,7 +95,7 @@ pub struct BetaTerrainGenerator {
     o: OctaveNoise, // 4
     a: OctaveNoise, // 10
     b: OctaveNoise, // 16
-    c: OctaveNoise, // 8
+    _c: OctaveNoise, // 8
     g: Vec<f64>,
     h: Vec<f64>,
     d: Vec<f64>,
@@ -55,7 +115,7 @@ impl BetaTerrainGenerator {
         let a = OctaveNoise::new(&mut rand, 10);
         let b = OctaveNoise::new(&mut rand, 16);
         let c = OctaveNoise::new(&mut rand, 8);
-        Self { k,l,m,n,o,a,b,c, g:Vec::new(),h:Vec::new(),d:Vec::new(),e:Vec::new(),f:Vec::new(), rand }
+        Self { k,l,m,n,o,a,b,_c:c, g:Vec::new(),h:Vec::new(),d:Vec::new(),e:Vec::new(),f:Vec::new(), rand }
     }
 
     /// Mapped from yf.a(double[], int x, int y, int z, int xSize, int ySize, int zSize)

@@ -101,11 +101,39 @@ fn yf_density_3d_fills_match_reference() {
 }
 
 #[test]
-fn biome_source_placeholder_returns_plains_defaults() {
+fn ug_2d_fill_matches_real_jar() {
+    use melon_core::java_random::JavaRandom;
+    use melon_core::noise::OctaveSimplexNoise;
+    let mut r = JavaRandom::new(12345i64.wrapping_mul(9871));
+    let e = OctaveSimplexNoise::new(&mut r, 4);
+    let mut a = vec![0.0f64; 25];
+    e.fill_2d(&mut a, 0.0,0.0,5,5, 0.02500000037252903, 0.02500000037252903, 0.25);
+    let refs = [0.8812710419662733,0.8749238963807826,0.8682507435254943,0.8615502118974232,0.8550981607408106,0.8457082428662746,0.8387417659078313,0.8314493071566955,0.8241505041619785,0.8171419089394358];
+    for i in 0..10 { let d=(a[i]-refs[i]).abs(); assert!(d<1e-6, "a{i} got {} exp {} diff {d}", a[i], refs[i]); }
+    let mut h:i64=0; for i in 0..25 { h=h.wrapping_mul(31).wrapping_add(a[i].to_bits() as i64); }
+    eprintln!("ahash={h} (ref -8479398478458545802)");
+    assert_eq!(h, -8479398478458545802i64);
+}
+
+#[test]
+fn xv_temperature_reference_seed_12345() {
+    let bs = melon_core::worldgen::BiomeSource::new(12345);
+    let t = bs.get_temperatures(0, 0, 16, 16);
+    let refs = [0.9717552588792141,0.9720350774810816,0.9720390970660173,0.9714644441457867,0.970509168896168,0.9695298697003424,0.9688454657519258,0.9691534719882036,0.969667851212375,0.9691561791217215];
+    for i in 0..10 { let d=(t[i]-refs[i]).abs(); assert!(d<1e-9, "t{i} got {} exp {} diff {d}", t[i], refs[i]); }
+    assert!((t[255]-0.9422750960366048).abs() < 1e-9);
+    let mut h:i64=0; for v in &t { h=h.wrapping_mul(31).wrapping_add(v.to_bits() as i64); }
+    eprintln!("thash={h} (ref 303456976401926490)");
+    assert_eq!(h, 303456976401926490i64);
+}
+
+#[test]
+fn biome_source_sample_chunk_returns_real_temps_and_plains_blocks() {
     let bs = melon_core::worldgen::BiomeSource::new(12345);
     let (temps, hums, top, fill) = bs.sample_chunk(0, 0);
-    assert!(temps.iter().all(|&v| (v - 0.5).abs() < 1e-9));
-    assert!(hums.iter().all(|&v| (v - 0.5).abs() < 1e-9));
+    // temps are real xv-mapped values (not constant placeholder)
+    assert!(temps.iter().any(|&v| (v - 0.5).abs() > 0.01));
+    assert!(hums.iter().all(|&v| v >= 0.0 && v <= 1.0));
     assert!(top.iter().all(|&v| v == 2));
     assert!(fill.iter().all(|&v| v == 3));
 }

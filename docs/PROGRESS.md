@@ -42,11 +42,11 @@
   - includes worldgen density reference (close) + shape deterministic + beta-shape loopback MapChunk session
 
 ## Current blockers
-- BiomeSource is a placeholder (constant plains temp/humidity 0.5, grass/dirt). Real xv/kd biome noise/lookup not implemented; yf shape/surface not biome-parity.
+- BiomeSource has real xv-mapped temperature/humidity noise (ug/cc simplex) but biome lookup/top-filler (kd.a by temp/humidity) is still plains placeholder.
 - Surface pass bytecode-mapped but not jar-reference-validated. No caves/ores/trees/features/population passes.
 - No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Implement minimal xv-like biome climate noise (temp/humidity arrays) and kd biome selection/top-filler mapping; reference-check against jar.
+1. Implement kd biome lookup (temp/humidity -> biome id/top/filler) from bytecode and add reference checks (or bytecode-derived table tests).
 2. Implement caves (sq/fv) and basic ore/tree population passes with reference checks.
 3. Integrate full terrain pass into loopback/world-save flow and compare against real Beta world chunks.

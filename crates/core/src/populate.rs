@@ -367,6 +367,27 @@ pub fn generate_big_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRan
     ok
 }
 
+#[derive(Clone, Copy, Debug)]
+enum TreeKind { Normal, Big, ForestK, TaigaPw, TaigaWs }
+
+/// Bytecode-mapped kd.a(Random) tree selection.
+/// base(kd): nextInt(10)==0 -> ih else yh
+/// yj Rainforest: nextInt(3)==0 -> ih else yh
+/// rb Forest: nextInt(5)==0 -> k else nextInt(3)==0 -> ih else yh
+/// g Taiga: nextInt(3)==0 -> pw else ws
+fn select_tree(rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome) -> TreeKind {
+    match biome {
+        crate::worldgen::BetaBiome::Rainforest => if rand.next_i32_bound(3) == 0 { TreeKind::Big } else { TreeKind::Normal },
+        crate::worldgen::BetaBiome::Forest => {
+            if rand.next_i32_bound(5) == 0 { TreeKind::ForestK }
+            else if rand.next_i32_bound(3) == 0 { TreeKind::Big }
+            else { TreeKind::Normal }
+        }
+        crate::worldgen::BetaBiome::Taiga => if rand.next_i32_bound(3) == 0 { TreeKind::TaigaPw } else { TreeKind::TaigaWs },
+        _ => if rand.next_i32_bound(10) == 0 { TreeKind::Big } else { TreeKind::Normal },
+    }
+}
+
 /// World-aware normal tree generator (yh), writes via world coords (cross-chunk).
 pub fn generate_tree_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
     let h = rand.next_i32_bound(3) + 4;
@@ -948,18 +969,22 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     }
     if tree_count < 0 { tree_count = 0; }
     for _ in 0..tree_count {
-        let big = rand.next_i32_bound(10) == 0;
+        let kind = select_tree(rand, biome);
         let x = base_x + rand.next_i32_bound(16) + 8;
         let z = base_z + rand.next_i32_bound(16) + 8;
         // find top
         let mut y = 127i32;
         while y > 0 { if world.get_block(x,y,z).unwrap_or(0) != 0 { break; } y -= 1; }
         let y = y + 1;
-        if big {
-            let mut bt = crate::big_tree::BigTree::new();
-            let _ = bt.generate(world, rand, x, y, z);
-        } else {
-            let _ = generate_tree_world(world, rand, x, y, z);
+        match kind {
+            TreeKind::Big => {
+                let mut bt = crate::big_tree::BigTree::new();
+                let _ = bt.generate(world, rand, x, y, z);
+            }
+            // TODO: faithful k/pw/ws generators (forest/taiga). Selection RNG is now bytecode-mapped.
+            TreeKind::Normal | TreeKind::ForestK | TreeKind::TaigaPw | TreeKind::TaigaWs => {
+                let _ = generate_tree_world(world, rand, x, y, z);
+            }
         }
     }
 
@@ -1065,7 +1090,7 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
     }
     if tree_count < 0 { tree_count = 0; }
     for _ in 0..tree_count {
-        let big = rand.next_i32_bound(10) == 0; // kd.a(Random)
+        let kind = select_tree(rand, biome);
         let x = rand.next_i32_bound(16) + 8; // yf: baseX + rand(16)+8
         let z = rand.next_i32_bound(16) + 8;
         // find top solid/grass block (approx heightmap) in local chunk coords if in-bounds
@@ -1079,16 +1104,19 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
                 y -= 1;
             }
             let y = y + 1;
-            if big {
-                let _ = generate_big_tree(blocks, metas, rand, lx, y, lz);
-            } else {
-                let _ = generate_tree(blocks, metas, rand, lx, y, lz);
+            match kind {
+                TreeKind::Big => { let _ = generate_big_tree(blocks, metas, rand, lx, y, lz); }
+                // TODO: faithful k/pw/ws generators (forest/taiga). Selection RNG is now bytecode-mapped.
+                TreeKind::Normal | TreeKind::ForestK | TreeKind::TaigaPw | TreeKind::TaigaWs => { let _ = generate_tree(blocks, metas, rand, lx, y, lz); }
             }
         } else {
             // out of local chunk: still consume tree RNG by generating into a dummy buffer
             let mut dummy_blocks = [0u8; 16*128*16];
             let mut dummy_meta = [0u8; 16*128*16];
-            if big { let _ = generate_big_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8); } else { let _ = generate_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8); }
+            match kind {
+                TreeKind::Big => { let _ = generate_big_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8); }
+                TreeKind::Normal | TreeKind::ForestK | TreeKind::TaigaPw | TreeKind::TaigaWs => { let _ = generate_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8); }
+            }
         }
     }
 

@@ -140,6 +140,21 @@ fn biome_source_sample_chunk_returns_real_temps_and_biome_blocks() {
 }
 
 #[test]
+fn ore_population_runs_deterministically() {
+    // counts/ranges mapped from yf; minable shape simplified (NOT parity)
+    let mut a = vec![1u8; 16*128*16];
+    let mut b = vec![1u8; 16*128*16];
+    let mut r1 = melon_core::java_random::JavaRandom::new(12345);
+    let mut r2 = melon_core::java_random::JavaRandom::new(12345);
+    melon_core::populate::populate_ores(&mut a, &mut r1, 0, 0);
+    melon_core::populate::populate_ores(&mut b, &mut r2, 0, 0);
+    assert_eq!(a,b);
+    let ores = a.iter().filter(|&&v| matches!(v,3|13|16|15|14|73|56|21)).count();
+    eprintln!("ore_blocks={ores}");
+    assert!(ores > 0);
+}
+
+#[test]
 fn cave_carver_runs_deterministically() {
     // Not parity-validated; structure mapped from fv/sq main method, inner carve simplified.
     let mut a = vec![1u8; 16*128*16];

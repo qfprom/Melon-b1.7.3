@@ -251,6 +251,12 @@ impl Chunk {
         // Cave pass (sq/fv) - structure mapped, inner carve simplified (NOT parity).
         let mut caves = crate::caves::MapGenCaves::new();
         caves.generate(seed, self.x, self.z, &mut blocks);
+        // Ore/population pass (partial): counts/ranges mapped from yf, minable shape simplified.
+        let mut rand = crate::java_random::JavaRandom::new(seed);
+        let r1 = (rand.next_long() / 2) * 2 + 1;
+        let r2 = (rand.next_long() / 2) * 2 + 1;
+        rand.set_seed(((self.x as i64).wrapping_mul(r1)).wrapping_add((self.z as i64).wrapping_mul(r2)) ^ seed);
+        crate::populate::populate_ores(&mut blocks, &mut rand, self.x * 16, self.z * 16);
         self.blocks = blocks;
         for x in 0..CHUNK_SIZE_X {
             for z in 0..CHUNK_SIZE_Z {

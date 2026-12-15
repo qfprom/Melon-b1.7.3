@@ -301,6 +301,40 @@ impl Chunk {
         Ok(())
     }
 
+    /// Simple lighting pass (NOT full Beta parity).
+    /// Top-down sky light and basic block-light flood fill.
+    pub fn recalc_basic_lighting(&mut self) -> Result<()> {
+        // sky light top-down
+        for x in 0..CHUNK_SIZE_X {
+            for z in 0..CHUNK_SIZE_Z {
+                let mut sky: u8 = 15;
+                for y in (0..CHUNK_SIZE_Y).rev() {
+                    let id = self.get_block_id(x,y,z)?;
+                    let opacity = match id { 0 => 0, 18 => 1, 8|9|79 => 2, _ => 15 }; // rough
+                    if opacity >= 15 { sky = 0; }
+                    else if opacity > 0 { sky = sky.saturating_sub(opacity); }
+                    self.set_sky_light(x,y,z,sky)?;
+                    let emit = match id { 10|11|50|51|89 => 14, 76 => 9, _ => 0u8 };
+                    self.set_block_light(x,y,z,emit)?;
+                }
+            }
+        }
+        // simple block light flood (few iterations)
+        for _ in 0..8 {
+            for x in 0..CHUNK_SIZE_X { for z in 0..CHUNK_SIZE_Z { for y in 0..CHUNK_SIZE_Y {
+                let mut best = self.get_block_light(x,y,z)?;
+                for (dx,dy,dz) in [(-1i32,0i32,0i32),(1,0,0),(0,-1,0),(0,1,0),(0,0,-1),(0,0,1)] {
+                    let nx=x as i32+dx; let ny=y as i32+dy; let nz=z as i32+dz;
+                    if nx<0||nx>=16||ny<0||ny>=128||nz<0||nz>=16 { continue; }
+                    let n = self.get_block_light(nx as usize,ny as usize,nz as usize)?;
+                    if n>0 { let v=n-1; if v>best { best=v; } }
+                }
+                self.set_block_light(x,y,z,best)?;
+            }}}
+        }
+        Ok(())
+    }
+
     pub fn to_map_chunk_packet(&self) -> Result<crate::packets::Packet> {
         let raw = self.build_raw_payload();
         let compressed = deflate_zlib(&raw)?;

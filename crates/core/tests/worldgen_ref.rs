@@ -243,6 +243,17 @@ fn ore_population_runs_deterministically() {
 }
 
 #[test]
+fn basic_lighting_sets_sky_and_torch_light() {
+    let mut c = melon_core::world::Chunk::new(0,0);
+    c.generate_flat().unwrap();
+    c.set_block_id(5,5,5,50).unwrap(); // torch
+    c.recalc_basic_lighting().unwrap();
+    assert_eq!(c.get_sky_light(0,10,0).unwrap(), 15);
+    assert!(c.get_block_light(5,5,5).unwrap() >= 14);
+    assert!(c.get_block_light(5,6,5).unwrap() >= 13);
+}
+
+#[test]
 fn cave_carver_runs_deterministically() {
     // Not parity-validated; structure mapped from fv/sq main method, inner carve simplified.
     let mut a = vec![1u8; 16*128*16];

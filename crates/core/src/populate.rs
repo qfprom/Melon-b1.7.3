@@ -778,9 +778,106 @@ pub fn generate_tall_grass_world(world: &mut crate::world::World, rand: &mut Jav
     true
 }
 
+
+fn generate_lake_world(world: &mut crate::world::World, rand: &mut JavaRandom, liquid_id: u8, x: i32, mut y: i32, z: i32) -> bool {
+    let x0 = x - 8; let z0 = z - 8;
+    y -= 4;
+    if y <= 0 || y >= 120 { return false; }
+    let mut mask = [false; 2048];
+    let blobs = rand.next_i32_bound(4) + 4;
+    for _ in 0..blobs {
+        let rx = rand.next_f64()*6.0+3.0; let ry = rand.next_f64()*4.0+2.0; let rz = rand.next_f64()*6.0+3.0;
+        let cxp = rand.next_f64()*(16.0-rx-2.0)+1.0+rx/2.0;
+        let cyp = rand.next_f64()*(8.0-ry-4.0)+2.0+ry/2.0;
+        let czp = rand.next_f64()*(16.0-rz-2.0)+1.0+rz/2.0;
+        for px in 1..15i32 { for pz in 1..15i32 { for py in 1..7i32 {
+            let dx=((px as f64)-cxp)/(rx/2.0); let dy=((py as f64)-cyp)/(ry/2.0); let dz=((pz as f64)-czp)/(rz/2.0);
+            if dx*dx+dy*dy+dz*dz < 1.0 { mask[((px*16+pz)*8+py) as usize]=true; }
+        }}}
+    }
+    for px in 0..16i32 { for pz in 0..16i32 { for py in 0..8i32 {
+        let m = mask[((px*16+pz)*8+py) as usize];
+        let wx=x0+px; let wy=y+py; let wz=z0+pz;
+        if wy < 0 || wy >= 128 { continue; }
+        if m {
+            let id = world.get_block(wx,wy,wz).unwrap_or(0);
+            if id==0 || id==1 || id==2 || id==3 || id==8 || id==9 || id==10 || id==11 { world.set_block(wx,wy,wz, if py >= 4 { 0 } else { liquid_id }, 0); }
+        }
+    }}}
+    true
+}
+
+fn generate_dungeon_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    let size_x = rand.next_i32_bound(2)+2; let size_z = rand.next_i32_bound(2)+2;
+    let mut openings=0;
+    for dx in (-size_x-1)..=(size_x+1) { for dy in -1..=5 { for dz in (-size_z-1)..=(size_z+1) {
+        let bx=x+dx; let by=y+dy; let bz=z+dz;
+        if by<=0 || by>=127 { return false; }
+        let id=world.get_block(bx,by,bz).unwrap_or(0);
+        let solid = id!=0 && id!=8&&id!=9&&id!=10&&id!=11;
+        if (dy==-1 || dy==5) && !solid { return false; }
+        if (dx==-size_x-1 || dx==size_x+1 || dz==-size_z-1 || dz==size_z+1) && dy==0 && id==0 && world.get_block(bx,by+1,bz).unwrap_or(0)==0 { openings+=1; }
+    }}}
+    if openings < 1 || openings > 5 { return false; }
+    for dx in (-size_x-1)..=(size_x+1) { for dy in -1..=4 { for dz in (-size_z-1)..=(size_z+1) {
+        let bx=x+dx; let by=y+dy; let bz=z+dz;
+        let is_wall = dx==-size_x-1||dx==size_x+1||dz==-size_z-1||dz==size_z+1;
+        if dy==-1 { world.set_block(bx,by,bz, if rand.next_i32_bound(4)==0 {48} else {4}, 0); }
+        else if dy==4 { world.set_block(bx,by,bz, if is_wall {4} else {0}, 0); }
+        else if is_wall { if world.get_block(bx,by,bz).unwrap_or(0)!=0 { world.set_block(bx,by,bz,4,0); } }
+        else { world.set_block(bx,by,bz,0,0); }
+    }}}
+    true
+}
+
+fn generate_clay_world(world: &mut crate::world::World, _rand: &mut JavaRandom, size: i32, x: i32, y: i32, z: i32) -> bool {
+    let r = (size as f32) / 2.0;
+    for dx in -size..=size { for dy in -2..=2 { for dz in -size..=size {
+        if ((dx*dx + dz*dz) as f32) > r*r { continue; }
+        let bx=x+dx; let by=y+dy; let bz=z+dz;
+        let id=world.get_block(bx,by,bz).unwrap_or(0);
+        if id==3 || id==12 { world.set_block(bx,by,bz,82,0); }
+    }}}
+    true
+}
 pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome, tree_noise: f64) {
     let base_x = cx * 16;
     let base_z = cz * 16;
+
+    // Lakes (yf order, simplified placement)
+    if rand.next_i32_bound(4) == 0 {
+        let x = base_x + rand.next_i32_bound(16) + 8;
+        let y = rand.next_i32_bound(128);
+        let z = base_z + rand.next_i32_bound(16) + 8;
+        generate_lake_world(world, rand, 8, x,y,z);
+    }
+    if rand.next_i32_bound(8) == 0 {
+        let x = base_x + rand.next_i32_bound(16) + 8;
+        let r = rand.next_i32_bound(120) + 8;
+        let y = rand.next_i32_bound(r);
+        let z = base_z + rand.next_i32_bound(16) + 8;
+        if y < 64 || rand.next_i32_bound(10) == 0 {
+            generate_lake_world(world, rand, 10, x,y,z);
+        }
+    }
+
+    // Dungeons (yf: 8 attempts)
+    for _ in 0..8 {
+        let x = base_x + rand.next_i32_bound(16) + 8;
+        let y = rand.next_i32_bound(128);
+        let z = base_z + rand.next_i32_bound(16) + 8;
+        generate_dungeon_world(world, rand, x,y,z);
+    }
+
+    // Clay (yf: 10 attempts)
+    for _ in 0..10 {
+        let x = base_x + rand.next_i32_bound(16);
+        let y = rand.next_i32_bound(128);
+        let z = base_z + rand.next_i32_bound(16);
+        generate_clay_world(world, rand, 32, x,y,z);
+    }
+
+    // trees/plants/etc follow (order still partial vs yf: ores should be here before trees)
     // trees only (cross-chunk) - rest still done by single-chunk path
     let i13 = ((tree_noise / 8.0 + rand.next_f64() * 4.0 + 4.0) / 3.0) as i32;
     let mut tree_count = 0i32;

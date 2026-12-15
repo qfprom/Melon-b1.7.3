@@ -569,7 +569,8 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
     }
     populate_ores(blocks, metas, rand, base_x, base_z);
 
-    // Tree pass (yh/WorldGenTrees via kd.a(Random) usually). Count/order simplified (NOT yf parity).
+    // Tree pass. yf uses kd.a(Random): 1/10 big tree (ih) else normal (yh), then places at heightmap.
+    // Count/order simplified (NOT yf parity). ih not implemented - falls back to yh (RNG diverges).
     let tree_count = match biome {
         crate::worldgen::BetaBiome::Forest => 3,
         crate::worldgen::BetaBiome::Rainforest => 5,
@@ -581,6 +582,7 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         _ => 1,
     };
     for _ in 0..tree_count {
+        let big = rand.next_i32_bound(10) == 0; // kd.a(Random)
         let x = rand.next_i32_bound(16);
         let z = rand.next_i32_bound(16);
         // find top solid/grass block (approx heightmap)
@@ -592,6 +594,8 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         }
         let y = y + 1;
         if x >= 0 && x < 16 && z >= 0 && z < 16 {
+            // ih big tree not implemented; use yh for now (diverges if big==true)
+            let _ = big;
             let _ = generate_tree(blocks, metas, rand, x, y, z);
         }
     }

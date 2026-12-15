@@ -35,7 +35,7 @@ fn gen_chunk_blocks(seed:i64, cx:i32, cz:i32) -> Vec<u8> {
     let center = 8*16+8;
     let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
     // yf: c.a(base_x*0.5, base_z*0.5), base_x = cx*16
-    melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5));
+    melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5), &temps);
     world.chunks[&(cx,cz)].blocks.clone()
 }
 
@@ -151,7 +151,7 @@ fn compare_world_trees_cross_chunk() {
         let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
         let terrain = BetaTerrainGenerator::new(seed);
         // yf: c.a(base_x*0.5, base_z*0.5), base_x = cx*16
-        melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5));
+        melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5), &temps);
     }}
     let gen = &world.chunks[&(0,0)];
     let mut same=0usize; let mut real_nonair=0usize; let mut gen_nonair=0usize;

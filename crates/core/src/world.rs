@@ -302,7 +302,7 @@ impl Chunk {
         c.blocks = blocks;
         c.data = NibbleArray::new(CHUNK_BLOCK_COUNT);
         world.chunks.insert((self.x, self.z), c);
-        crate::populate::populate_chunk_world(&mut world, self.x, self.z, &mut rand, biome, tree_noise);
+        crate::populate::populate_chunk_world(&mut world, self.x, self.z, &mut rand, biome, tree_noise, &temps);
         let c = world.chunks.remove(&(self.x, self.z)).unwrap();
         let mut metas = vec![0u8; CHUNK_BLOCK_COUNT];
         for x in 0..CHUNK_SIZE_X { for z in 0..CHUNK_SIZE_Z { for y in 0..CHUNK_SIZE_Y {

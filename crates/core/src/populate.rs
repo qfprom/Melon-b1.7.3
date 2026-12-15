@@ -1033,7 +1033,7 @@ fn generate_clay_world(world: &mut crate::world::World, rand: &mut JavaRandom, s
     }
     true
 }
-pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome, tree_noise: f64) {
+pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome, tree_noise: f64, temps: &[f64;256]) {
     let base_x = cx * 16;
     let base_z = cz * 16;
 
@@ -1156,18 +1156,30 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     for _ in 0..20 { let x=base_x+rand.next_i32_bound(16)+8; let r1 = rand.next_i32_bound(112)+8; let r2 = rand.next_i32_bound(r1)+8; let y=rand.next_i32_bound(r2); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, 10, x,y,z); }
 
 
-    // Snow/ice post-pass (simplified): place snow layer (78) / ice (79) in cold biomes on exposed blocks.
-    if matches!(biome, crate::worldgen::BetaBiome::Tundra | crate::worldgen::BetaBiome::IceDesert | crate::worldgen::BetaBiome::Taiga) {
-        for dx in 0..16i32 { for dz in 0..16i32 {
-            let wx = base_x + dx; let wz = base_z + dz;
-            let mut topy=127i32; while topy>0 { if world.get_block(wx,topy,wz).unwrap_or(0)!=0 { break; } topy-=1; }
-            if topy <= 0 || topy >= 127 { continue; }
-            let id=world.get_block(wx,topy,wz).unwrap_or(0);
-            let above=world.get_block(wx,topy+1,wz).unwrap_or(0);
-            if id == 8 || id == 9 { world.set_block(wx,topy,wz,79,0); }
-            else if above == 0 && id != 0 && id != 78 && id != 79 { world.set_block(wx,topy+1,wz,78,0); }
-        }}
-    }
+    // Snow/ice post-pass (yf tail, bytecode-mapped structure; uses sampled temps array).
+    // yf: temp = w[xOff*16+zOff] - ((top-64)/64*0.3); if temp < 0.5 place snow layer (uu.aT=78) at top when air+solid below and below != ice.
+    for dx in 0..16i32 { for dz in 0..16i32 {
+        let wx = base_x + dx; let wz = base_z + dz;
+        let xoff = dx as usize; let zoff = dz as usize;
+        let mut topy = 127i32;
+        while topy > 0 { if world.get_block(wx,topy,wz).unwrap_or(0) != 0 { break; } topy -= 1; }
+        let top = topy; // approx precip height
+        let temp = temps[xoff * 16 + zoff] - (((top - 64) as f64) / 64.0 * 0.3);
+        if temp < 0.5 && top > 0 && top < 128 {
+            let top_id = world.get_block(wx,top,wz).unwrap_or(0);
+            // place snow layer at air position above top solid when conditions match
+            if world.get_block(wx,top+1,wz).unwrap_or(1) == 0 {
+                let below_id = top_id;
+                // below must be solid and not ice (79); approx solid = not air/fluids/leaves/snow
+                let below_solid = below_id != 0 && below_id != 8 && below_id != 9 && below_id != 10 && below_id != 11 && below_id != 18 && below_id != 78;
+                if below_solid && below_id != 79 {
+                    world.set_block(wx,top+1,wz,78,0); // uu.aT snow layer
+                }
+            }
+            // freeze water surface (common Beta behavior)
+            if top_id == 8 || top_id == 9 { world.set_block(wx,top,wz,79,0); }
+        }
+    }}
 }
 
 pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome, tree_noise: f64) {

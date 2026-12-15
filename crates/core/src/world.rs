@@ -295,7 +295,21 @@ impl Chunk {
         let center = 8 * 16 + 8;
         let biome = crate::worldgen::biome_from_climate(temps[center] as f32, hums[center] as f32);
         let tree_noise = gen.tree_density_noise(self.x as f64 * 0.5, self.z as f64 * 0.5);
-        crate::populate::populate_chunk(&mut blocks, &mut metas, &mut rand, self.x * 16, self.z * 16, biome, tree_noise);
+        // World-aware populate (cross-chunk capable). Neighbors may be absent.
+        let mut world = World::new();
+        let mut c = Chunk::new(self.x, self.z);
+        c.blocks = blocks;
+        c.data = NibbleArray::new(CHUNK_BLOCK_COUNT);
+        world.chunks.insert((self.x, self.z), c);
+        crate::populate::populate_chunk_world(&mut world, self.x, self.z, &mut rand, biome, tree_noise);
+        let c = world.chunks.remove(&(self.x, self.z)).unwrap();
+        let mut metas = vec![0u8; CHUNK_BLOCK_COUNT];
+        for x in 0..CHUNK_SIZE_X { for z in 0..CHUNK_SIZE_Z { for y in 0..CHUNK_SIZE_Y {
+            let idx = (z * CHUNK_SIZE_X + x) * CHUNK_SIZE_Y + y;
+            metas[idx] = c.get_block_meta(x,y,z)?;
+        }}}
+        let mut blocks = c.blocks;
+
         // Snow/ice post-pass (yf tail): per-column temperature check.
         for x in 0..CHUNK_SIZE_X {
             for z in 0..CHUNK_SIZE_Z {

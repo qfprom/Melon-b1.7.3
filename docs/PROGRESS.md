@@ -30,37 +30,23 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Extracted `javap -private` signatures for Minecraft-referenced obfuscated classes (`ob,cx,py,fd,n,dc,ls,dn,gr,ji,sj,da,mk,px,cz,vu,uq,fh,vf,kv,yo,vy,ik,nl,xi,vs,cg,nb,gs,mh,pd`) into `docs/reference/index/signatures/` with summary `docs/reference/index/minecraft_field_summary.json`.
-- Added hypothesis-level role classifications for those classes in `docs/reference/CLASS_MAPPING.md` (evidence: signatures/field context only).
-- Added shared math primitives in `melon-core` (`BlockPos`, `ChunkPos` with euclidean chunk coord conversion, `Vec3d`) with unit tests.
-- Scanned constant-pool refs and identified NBT/packet/network IO candidates: `as` (GZIP/NBT IO), `nu` (NBT compound-like), `ki` (packet base/registry), `a` (packet subclass), `pf` (network manager/socket), `fm` (save handler / level.dat-session.lock strings), `qj` (deflate/inflate helper). Signatures saved.
-- Implemented `melon-core::binio::ByteBuf` (big-endian primitives + Java modified UTF-8 encode/decode) with roundtrip tests.
-- Confirmed NBT tag class mapping via `javap -c` factory switch in `ij` (0=lh End,1=qp Byte,2=ul Short,3=pp Int,4=mi Long,5=p Float,6=sz Double,7=hn ByteArray,8=xb String,9=sp List,10=nu Compound). Implemented minimal `melon-core::nbt` (NamedTag/Tag read-write) with roundtrip tests (gzip/compressed stream not yet).
+- Verified critical Beta packet layouts from `javap -c` bytecode (read/write methods) and signatures: `lz`(0 keepalive), `nz`(1 login), `mp`(2 handshake), `pe`(3 chat), `hg`(4 time), `rc`(6 spawn position), `eu`(8 health), `ox`(9 respawn), `ig`(10 flying base), `af`(11 position), `vh`(12 look), `ev`(13 pos+look), `yr`(255 disconnect).
+- Updated `melon-core::packets` with bytecode-verified encode/decode for those packets and added roundtrip tests.
+- Added `ByteBuf::read_java_utf_max` for Beta string max-length enforcement.
+- Kept packet registry evidence in `docs/reference/index/packet_registry.json` (57 IDs).
 
 ## Build/test evidence (latest)
-- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **12 passed, 0 failed** (NBT roundtrips + ByteBuf/Java UTF + config/tick/coord/vec3 tests).
-- `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke, stopped cleanly at tick 5.
-
-## Current blockers
-- No local CFR/Fernflower/JADX CLI found on PATH; need to locate existing decompiler or use `javap`/bytecode tooling for signature indexing.
-- Reference classes are mostly obfuscated (675 default package) and not yet mapped.
-- Mojang online authentication unavailable (deferred by GOAL.md).
-
-## Completed this continuation (latest batch)
-- Parsed `ki` static initializer bytecode (`javap -v -c`) and extracted 57 Beta packet ID->class registrations into `docs/reference/index/packet_registry.json` (evidence-backed).
-- Implemented initial `melon-core::packets` scaffold (PacketId/Packet enum for keepalive/login/handshake/chat/disconnect + ByteBuf encode/decode) with 5 roundtrip tests. Field layouts for these packets are initial and need field-level verification against decompiled packet classes.
-
-## Build/test evidence (latest)
-- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **17 passed, 0 failed** (packet roundtrips + NBT + ByteBuf/UTF + config/tick/coord/vec3 tests).
+- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **22 passed, 0 failed** (packet roundtrips incl. movement/time/health/spawn/login/handshake/chat/disconnect + NBT + ByteBuf/UTF + config/tick/coord/vec3 tests).
 - `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke.
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
-- Packet field layouts need verification against reference class bytecode/decompilation.
+- Remaining 44 packet classes not yet field-verified/implemented.
+- No socket framing / loopback protocol harness yet.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Verify/implement field layouts for critical packets (0 keepalive,1 login,2 handshake,3 chat,4 time,5 entity equip,6 spawn pos,7 use entity,8 health,9 respawn,10 flying/player pos/look packets,255 kick) using javap signatures/bytecode.
-2. Build packet framing + offline loopback socket harness in `melon-server`/core tests.
-3. Continue mapping world/chunk/entity classes (`fd`,`gs`,`ls`,`nb`) and implement core world/chunk data structures.
+1. Verify/implement next critical packets for login/world/chunk/entity flow (ids 5,7,14-18,20-25,29-34,40,50-54,104-106) using bytecode/signatures.
+2. Add packet stream framing + offline loopback TCP harness tests (client/server handshake over 127.0.0.1).
+3. Continue mapping/implementing core world/chunk/entity classes (`fd`,`gs`,`ls`,`nb`) and begin chunk/block data model.

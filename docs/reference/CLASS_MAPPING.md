@@ -89,7 +89,20 @@ Source: `javap -private` signatures.
 | `xb` | extends `ij`, String payload | TagString (id 8, confirmed) | INVESTIGATING |
 | `sp` | extends `ij`, List + element type byte | NBTTagList (id 9, confirmed) | INVESTIGATING |
 | `ki` | static packet registry maps/id sets, `a(int)`, `a(DataInputStream,boolean)`, `a(ki,DataOutputStream)`, read/write UTF string helpers, abstract `a(DataInputStream)`, `a(DataOutputStream)`, `a(ti)`, `a()` size; static init registers 57 packet IDs (see `docs/reference/index/packet_registry.json`) | Packet base (registry confirmed by bytecode) | INVESTIGATING |
-| `a` | `extends ki`; fields `int a,b,c`; read/write/handle/size | Packet (3-int payload) candidate | INDEXED |
+| `a` | `extends ki`; fields `int a,b,c`; read/write/handle/size | Packet (3-int payload) candidate (id 7 per registry) | INDEXED |
+| `lz` | extends `ki`; no fields; empty read/write | KeepAlive packet (id 0, verified) | INVESTIGATING |
+| `nz` | extends `ki`; int,String,long,byte; read order int, UTF(16), long, byte | Login packet (id 1, verified by bytecode) | INVESTIGATING |
+| `mp` | extends `ki`; String; UTF(32) | Handshake packet (id 2, verified) | INVESTIGATING |
+| `pe` | extends `ki`; String; UTF(119) | Chat packet (id 3, verified) | INVESTIGATING |
+| `hg` | extends `ki`; long | TimeUpdate packet (id 4, verified) | INVESTIGATING |
+| `rc` | extends `ki`; int,int,int | SpawnPosition packet (id 6, verified) | INVESTIGATING |
+| `eu` | extends `ki`; short read/written into int field | UpdateHealth packet (id 8, verified) | INVESTIGATING |
+| `ox` | extends `ki`; byte | Respawn packet (id 9, verified) | INVESTIGATING |
+| `ig` | extends `ki`; double a,b,c,d float e,f bool g,h,i; read/write only `g` (onGround) | Player/flying base packet (id 10, verified) | INVESTIGATING |
+| `af` | extends `ig`; reads/writes x,y,stance,z then super | PlayerPosition packet (id 11, verified) | INVESTIGATING |
+| `vh` | extends `ig`; reads/writes yaw,pitch then super | PlayerLook packet (id 12, verified) | INVESTIGATING |
+| `ev` | extends `ig`; reads/writes x,y,stance,z,yaw,pitch then super | PlayerPositionLook packet (id 13, verified) | INVESTIGATING |
+| `yr` | extends `ki`; String; UTF(100) | Disconnect/kick packet (id 255, verified) | INVESTIGATING |
 | `pf` | socket/DataInputStream/DataOutputStream, packet queues, threads, `a(ki)` send, static counters/object | NetworkManager candidate | INVESTIGATING |
 | `ti` | packet handler type used by `ki.a(ti)` | NetHandler candidate | INDEXED |
 | `fm` | implements `wt`; has `level.dat`/`session.lock` strings (index), file fields, `a(ei,...)` save/load-like methods | SaveHandler/ISaveFormat candidate | INVESTIGATING |

@@ -78,6 +78,15 @@ impl ByteBuf {
         let bytes = self.read_bytes(len)?;
         decode_java_modified_utf8(&bytes)
     }
+
+    /// Beta Packet.readString: reads UTF and enforces a max character length.
+    pub fn read_java_utf_max(&mut self, max_chars: usize) -> Result<String> {
+        let s = self.read_java_utf()?;
+        if s.chars().count() > max_chars {
+            return Err(MelonError::Parse(format!("string longer than max {} chars", max_chars)));
+        }
+        Ok(s)
+    }
 }
 
 /// Encode to Java modified UTF-8 (DataInput/DataOutput format).

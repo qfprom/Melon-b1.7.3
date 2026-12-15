@@ -1,45 +1,60 @@
 ﻿use crate::binio::ByteBuf;
 use crate::Result;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum PacketId {
-    KeepAlive = 0,
-    Login = 1,
-    Handshake = 2,
-    Chat = 3,
-    Disconnect = 255,
-}
-
-impl PacketId {
-    pub fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::KeepAlive),
-            1 => Some(Self::Login),
-            2 => Some(Self::Handshake),
-            3 => Some(Self::Chat),
-            255 => Some(Self::Disconnect),
-            _ => None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Packet {
-    KeepAlive,
-    Login {
+    KeepAlive, // 0
+    Login { // 1 (nz)
         protocol_version: i32,
         username: String,
         map_seed: i64,
         dimension: i8,
     },
-    Handshake {
+    Handshake { // 2 (mp)
         username_or_hash: String,
     },
-    Chat {
+    Chat { // 3 (pe)
         message: String,
     },
-    Disconnect {
+    TimeUpdate { // 4 (hg)
+        time: i64,
+    },
+    SpawnPosition { // 6 (rc)
+        x: i32,
+        y: i32,
+        z: i32,
+    },
+    UpdateHealth { // 8 (eu)
+        health: i16,
+    },
+    Respawn { // 9 (ox)
+        dimension: i8,
+    },
+    PlayerOnGround { // 10 (ig)
+        on_ground: bool,
+    },
+    PlayerPosition { // 11 (af)
+        x: f64,
+        y: f64,
+        stance: f64,
+        z: f64,
+        on_ground: bool,
+    },
+    PlayerLook { // 12 (vh)
+        yaw: f32,
+        pitch: f32,
+        on_ground: bool,
+    },
+    PlayerPositionLook { // 13 (ev)
+        x: f64,
+        y: f64,
+        stance: f64,
+        z: f64,
+        yaw: f32,
+        pitch: f32,
+        on_ground: bool,
+    },
+    Disconnect { // 255 (yr)
         reason: String,
     },
 }
@@ -51,6 +66,14 @@ impl Packet {
             Packet::Login { .. } => 1,
             Packet::Handshake { .. } => 2,
             Packet::Chat { .. } => 3,
+            Packet::TimeUpdate { .. } => 4,
+            Packet::SpawnPosition { .. } => 6,
+            Packet::UpdateHealth { .. } => 8,
+            Packet::Respawn { .. } => 9,
+            Packet::PlayerOnGround { .. } => 10,
+            Packet::PlayerPosition { .. } => 11,
+            Packet::PlayerLook { .. } => 12,
+            Packet::PlayerPositionLook { .. } => 13,
             Packet::Disconnect { .. } => 255,
         }
     }
@@ -65,15 +88,24 @@ impl Packet {
                 buf.write_i64(*map_seed);
                 buf.write_i8(*dimension);
             }
-            Packet::Handshake { username_or_hash } => {
-                buf.write_java_utf(username_or_hash)?;
+            Packet::Handshake { username_or_hash } => buf.write_java_utf(username_or_hash)?,
+            Packet::Chat { message } => buf.write_java_utf(message)?,
+            Packet::TimeUpdate { time } => buf.write_i64(*time),
+            Packet::SpawnPosition { x, y, z } => { buf.write_i32(*x); buf.write_i32(*y); buf.write_i32(*z); }
+            Packet::UpdateHealth { health } => buf.write_i16(*health),
+            Packet::Respawn { dimension } => buf.write_i8(*dimension),
+            Packet::PlayerOnGround { on_ground } => buf.write_bool(*on_ground),
+            Packet::PlayerPosition { x, y, stance, z, on_ground } => {
+                buf.write_f64(*x); buf.write_f64(*y); buf.write_f64(*stance); buf.write_f64(*z); buf.write_bool(*on_ground);
             }
-            Packet::Chat { message } => {
-                buf.write_java_utf(message)?;
+            Packet::PlayerLook { yaw, pitch, on_ground } => {
+                buf.write_f32(*yaw); buf.write_f32(*pitch); buf.write_bool(*on_ground);
             }
-            Packet::Disconnect { reason } => {
-                buf.write_java_utf(reason)?;
+            Packet::PlayerPositionLook { x, y, stance, z, yaw, pitch, on_ground } => {
+                buf.write_f64(*x); buf.write_f64(*y); buf.write_f64(*stance); buf.write_f64(*z);
+                buf.write_f32(*yaw); buf.write_f32(*pitch); buf.write_bool(*on_ground);
             }
+            Packet::Disconnect { reason } => buf.write_java_utf(reason)?,
         }
         Ok(())
     }
@@ -84,13 +116,26 @@ impl Packet {
             0 => Ok(Packet::KeepAlive),
             1 => Ok(Packet::Login {
                 protocol_version: buf.read_i32()?,
-                username: buf.read_java_utf()?,
+                username: buf.read_java_utf_max(16)?,
                 map_seed: buf.read_i64()?,
                 dimension: buf.read_i8()?,
             }),
-            2 => Ok(Packet::Handshake { username_or_hash: buf.read_java_utf()? }),
-            3 => Ok(Packet::Chat { message: buf.read_java_utf()? }),
-            255 => Ok(Packet::Disconnect { reason: buf.read_java_utf()? }),
+            2 => Ok(Packet::Handshake { username_or_hash: buf.read_java_utf_max(32)? }),
+            3 => Ok(Packet::Chat { message: buf.read_java_utf_max(119)? }),
+            4 => Ok(Packet::TimeUpdate { time: buf.read_i64()? }),
+            6 => Ok(Packet::SpawnPosition { x: buf.read_i32()?, y: buf.read_i32()?, z: buf.read_i32()? }),
+            8 => Ok(Packet::UpdateHealth { health: buf.read_i16()? }),
+            9 => Ok(Packet::Respawn { dimension: buf.read_i8()? }),
+            10 => Ok(Packet::PlayerOnGround { on_ground: buf.read_bool()? }),
+            11 => Ok(Packet::PlayerPosition {
+                x: buf.read_f64()?, y: buf.read_f64()?, stance: buf.read_f64()?, z: buf.read_f64()?, on_ground: buf.read_bool()?,
+            }),
+            12 => Ok(Packet::PlayerLook { yaw: buf.read_f32()?, pitch: buf.read_f32()?, on_ground: buf.read_bool()? }),
+            13 => Ok(Packet::PlayerPositionLook {
+                x: buf.read_f64()?, y: buf.read_f64()?, stance: buf.read_f64()?, z: buf.read_f64()?,
+                yaw: buf.read_f32()?, pitch: buf.read_f32()?, on_ground: buf.read_bool()?,
+            }),
+            255 => Ok(Packet::Disconnect { reason: buf.read_java_utf_max(100)? }),
             _ => Err(crate::MelonError::Parse(format!("unsupported/unknown packet id: {id}"))),
         }
     }
@@ -111,18 +156,29 @@ mod tests {
 
     #[test]
     fn keepalive_roundtrip() { roundtrip(Packet::KeepAlive); }
-
     #[test]
     fn login_roundtrip() {
         roundtrip(Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 123456789, dimension: 0 });
     }
-
     #[test]
     fn handshake_roundtrip() { roundtrip(Packet::Handshake { username_or_hash: "-".into() }); }
-
     #[test]
     fn chat_roundtrip() { roundtrip(Packet::Chat { message: "hello melon".into() }); }
-
+    #[test]
+    fn time_roundtrip() { roundtrip(Packet::TimeUpdate { time: 12345 }); }
+    #[test]
+    fn spawn_position_roundtrip() { roundtrip(Packet::SpawnPosition { x: 1, y: 64, z: -2 }); }
+    #[test]
+    fn health_roundtrip() { roundtrip(Packet::UpdateHealth { health: 20 }); }
+    #[test]
+    fn respawn_roundtrip() { roundtrip(Packet::Respawn { dimension: 0 }); }
+    #[test]
+    fn player_packets_roundtrip() {
+        roundtrip(Packet::PlayerOnGround { on_ground: true });
+        roundtrip(Packet::PlayerPosition { x: 1.0, y: 2.0, stance: 3.62, z: 4.0, on_ground: false });
+        roundtrip(Packet::PlayerLook { yaw: 90.0, pitch: -45.0, on_ground: true });
+        roundtrip(Packet::PlayerPositionLook { x: 1.0, y: 2.0, stance: 3.62, z: 4.0, yaw: 90.0, pitch: -45.0, on_ground: true });
+    }
     #[test]
     fn disconnect_roundtrip() { roundtrip(Packet::Disconnect { reason: "Server closed".into() }); }
 }

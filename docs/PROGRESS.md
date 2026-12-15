@@ -33,17 +33,20 @@
 - Extracted `javap -private` signatures for Minecraft-referenced obfuscated classes (`ob,cx,py,fd,n,dc,ls,dn,gr,ji,sj,da,mk,px,cz,vu,uq,fh,vf,kv,yo,vy,ik,nl,xi,vs,cg,nb,gs,mh,pd`) into `docs/reference/index/signatures/` with summary `docs/reference/index/minecraft_field_summary.json`.
 - Added hypothesis-level role classifications for those classes in `docs/reference/CLASS_MAPPING.md` (evidence: signatures/field context only).
 - Added shared math primitives in `melon-core` (`BlockPos`, `ChunkPos` with euclidean chunk coord conversion, `Vec3d`) with unit tests.
+- Scanned constant-pool refs and identified NBT/packet/network IO candidates: `as` (GZIP/NBT IO), `nu` (NBT compound-like), `ki` (packet base/registry), `a` (packet subclass), `pf` (network manager/socket), `fm` (save handler / level.dat-session.lock strings), `qj` (deflate/inflate helper). Signatures saved.
+- Implemented `melon-core::binio::ByteBuf` (big-endian primitives + Java modified UTF-8 encode/decode) with roundtrip tests.
 
 ## Build/test evidence (latest)
-- `cargo check --workspace` - PASS (exit 0, 2026-12-15)
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): melon-core 2 passed, 0 failed; client/server bin test targets 0 tests; doc-tests 0.
+- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **10 passed, 0 failed** (ByteBuf/Java UTF roundtrips + config/tick/coord/vec3 tests).
+- `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke, stopped cleanly at tick 5.
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; need to locate existing decompiler or use `javap`/bytecode tooling for signature indexing.
 - Reference classes are mostly obfuscated (675 default package) and not yet mapped.
+- Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Use string/signature index to identify NBT/packet/world/chunk candidate classes (inspect signatures for top candidates like `fd`, `gs`, `ls`, and packet/NBT-named string hits).
-2. Implement core data primitives needed everywhere (NBT/value model or at least packet byte buffer + var/UTF read-write matching Beta semantics) with tests.
-3. Continue M1 server runtime polish (graceful shutdown signal, CLI flags) and keep expanding class mapping ledger with evidence.
+1. Inspect `ij`/`sp`/NBT tag classes and implement minimal NBT model + read/write in `melon-core` with tests.
+2. Inspect `ki` packet registry/IDs and implement packet framing/registry scaffolding.
+3. Continue M1 server runtime (graceful shutdown/CLI) and start offline loopback protocol test harness.
 

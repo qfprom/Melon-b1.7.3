@@ -68,3 +68,24 @@ Source: `javap -private` signatures in `docs/reference/index/signatures/*.txt` (
 | `gs` | `public abstract class gs extends ls {` | 32 | 67 | Entity base candidate (`abstract extends ls`, used widely for entity/player) | INDEXED |
 | `mh` | `public class mh {` | 2 | 1 | Crash report / unexpected throwable wrapper candidate | INDEXED |
 | `pd` | `public final class pd extends java.lang.Enum {` | 6 | 3 | Enum candidate (difficulty/game type/etc., `extends Enum`) | INDEXED |
+
+## NBT/IO/packet cluster (2026-12-15, signature evidence)
+
+Source: `javap -private` signatures.
+
+| Class | Evidence (signature) | Role hypothesis | Status |
+|---|---|---|---|
+| `as` | `a(InputStream):nu`, `a(nu,OutputStream)`, `a(DataInput):nu`, `a(nu,DataOutput)` | NBT IO / CompressedStreamTools candidate | INVESTIGATING |
+| `nu` | `extends ij`; typed getters/setters (`a(String,byte/int/long/float/double/String/byte[]/nu/boolean)`, `c..m` readers), `a(DataOutput)`, `a(DataInput)`, holds `Map` | NBTTagCompound candidate | INVESTIGATING |
+| `ij` | (base referenced by `nu`) | NBTBase candidate | INDEXED |
+| `sp` | referenced by `nu.l(String):sp` | NBTTagList candidate | INDEXED |
+| `ki` | static packet registry maps/id sets, `a(int)`, `a(DataInputStream,boolean)`, `a(ki,DataOutputStream)`, read/write UTF string helpers, abstract `a(DataInputStream)`, `a(DataOutputStream)`, `a(ti)`, `a()` size | Packet base candidate | INVESTIGATING |
+| `a` | `extends ki`; fields `int a,b,c`; read/write/handle/size | Packet (3-int payload) candidate | INDEXED |
+| `pf` | socket/DataInputStream/DataOutputStream, packet queues, threads, `a(ki)` send, static counters/object | NetworkManager candidate | INVESTIGATING |
+| `ti` | packet handler type used by `ki.a(ti)` | NetHandler candidate | INDEXED |
+| `fm` | implements `wt`; has `level.dat`/`session.lock` strings (index), file fields, `a(ei,...)` save/load-like methods | SaveHandler/ISaveFormat candidate | INVESTIGATING |
+| `qj` | InflaterInputStream/DeflaterOutputStream/ByteArrayInputStream refs (scan) | Chunk/network compression helper candidate | INDEXED |
+
+Notes:
+- These are signature/name-context hypotheses only. No decompiled method bodies were copied.
+- `ByteBuf`/Java-modified-UTF primitive implemented in Rust (`melon-core::binio`) as protocol/NBT foundation; full NBT/packet registry not implemented yet.

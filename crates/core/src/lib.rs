@@ -5,6 +5,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+pub mod binio;
+
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";
 pub const TARGET_VERSION: &str = "Minecraft Java Edition Beta 1.7.3";
@@ -358,4 +360,6 @@ mod tests {
         assert_eq!(a.add(b), Vec3d::new(-0.5, 2.5, 7.0));
     }
 }
+
+
 

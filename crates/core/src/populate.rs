@@ -1064,7 +1064,7 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         let x = base_x + rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
         let z = base_z + rand.next_i32_bound(16) + 8;
-        generate_lake_world(world, rand, 8, x,y,z);
+        generate_lake_world(world, rand, 9, x,y,z);
     }
     if rand.next_i32_bound(8) == 0 {
         let x = base_x + rand.next_i32_bound(16) + 8;
@@ -1072,7 +1072,7 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         let y = rand.next_i32_bound(r);
         let z = base_z + rand.next_i32_bound(16) + 8;
         if y < 64 || rand.next_i32_bound(10) == 0 {
-            generate_lake_world(world, rand, 10, x,y,z);
+            generate_lake_world(world, rand, 11, x,y,z);
         }
     }
 
@@ -1211,7 +1211,7 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let y = rand.next_i32_bound(128);
         let z = rand.next_i32_bound(16) + 8;
         // local coords only (chunk-bounded)
-        if x < 16 && z < 16 { generate_lake(blocks, metas, rand, 8, x, y, z); }
+        if x < 16 && z < 16 { generate_lake(blocks, metas, rand, 9, x, y, z); }
     }
     // lava lake (dj, uu.E still lava id 11), chance 1/8
     if rand.next_i32_bound(8) == 0 {
@@ -1220,7 +1220,7 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let y = rand.next_i32_bound(y_rand);
         let z = rand.next_i32_bound(16) + 8;
         if (y < 64 || rand.next_i32_bound(10) == 0) && x < 16 && z < 16 {
-            generate_lake(blocks, metas, rand, 10, x, y, z);
+            generate_lake(blocks, metas, rand, 11, x, y, z);
         }
     }
     // dungeons (er) - simplified, count/range approx from yf (8 attempts)

@@ -1018,6 +1018,27 @@ fn generate_lake_world(world: &mut crate::world::World, rand: &mut JavaRandom, l
             if sky_ok { world.set_block(wx,wy-1,wz,2,0); }
         }
     }}}
+
+    // dj lava border pass: if liquid is lava material and a non-mask cell is adjacent to mask, air becomes stone.
+    if liquid_id == 11 {
+        for px in 0..16i32 { for pz in 0..16i32 { for py in 0..8i32 {
+            let m = mask[((px*16+pz)*8+py) as usize];
+            if m { continue; }
+            let adj =
+                (px < 15 && mask[(((px+1)*16+pz)*8+py) as usize]) ||
+                (px > 0 && mask[(((px-1)*16+pz)*8+py) as usize]) ||
+                (pz < 15 && mask[((px*16+(pz+1))*8+py) as usize]) ||
+                (pz > 0 && mask[((px*16+(pz-1))*8+py) as usize]) ||
+                (py < 7 && mask[((px*16+pz)*8+(py+1)) as usize]) ||
+                (py > 0 && mask[((px*16+pz)*8+(py-1)) as usize]);
+            if adj {
+                let wx=x0+px; let wy=y+py; let wz=z0+pz;
+                if world.get_block(wx,wy,wz).unwrap_or(1) == 0 {
+                    world.set_block(wx,wy,wz,1,0); // stone
+                }
+            }
+        }}}
+    }
     true
 }
 

@@ -101,6 +101,24 @@ fn yf_density_3d_fills_match_reference() {
 }
 
 #[test]
+fn yf_surface_pass_produces_grass_dirt_bedrock() {
+    let mut gen = melon_core::worldgen::BetaTerrainGenerator::new(12345);
+    let temps = [0.5f64; 256];
+    let hums = [0.5f64; 256];
+    let mut blocks = gen.generate_shape(0, 0, &temps, &hums);
+    gen.generate_surface(0, 0, &mut blocks, 2, 3);
+    let bedrock = blocks.iter().filter(|&&v| v == 7).count();
+    let grass = blocks.iter().filter(|&&v| v == 2).count();
+    let dirt = blocks.iter().filter(|&&v| v == 3).count();
+    let stone = blocks.iter().filter(|&&v| v == 1).count();
+    eprintln!("bedrock={bedrock} grass={grass} dirt={dirt} stone={stone}");
+    assert!(bedrock > 0);
+    assert!(grass > 0);
+    assert!(dirt > 0);
+    assert!(stone > 0);
+}
+
+#[test]
 fn yf_shape_generation_is_deterministic() {
     let mut gen = melon_core::worldgen::BetaTerrainGenerator::new(12345);
     let temps = [0.5f64; 256];
@@ -111,8 +129,8 @@ fn yf_shape_generation_is_deterministic() {
     assert_eq!(a, b);
     assert_eq!(a.len(), 16*128*16);
     let stone = a.iter().filter(|&&v| v == 1).count();
-    let water = a.iter().filter(|&&v| v == 9).count();
+    let air = a.iter().filter(|&&v| v == 0).count();
     assert!(stone > 0);
-    assert!(water > 0);
-    eprintln!("stone={stone} water={water}");
+    assert!(air > 0);
+    eprintln!("stone={stone} air={air}");
 }

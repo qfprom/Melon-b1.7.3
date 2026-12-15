@@ -239,14 +239,15 @@ impl Chunk {
         Ok(())
     }
 
-    /// Deterministic Beta-shaped terrain slice (density+shape pass only, NOT full Beta parity).
-    /// Missing: biome surface pass, caves, ores, trees/features, proper water/sea-level rules.
+    /// Deterministic Beta-shaped terrain slice (density+shape+surface pass, NOT full Beta parity).
+    /// Missing: biomes, caves, ores, trees/features, proper temperature/humidity.
     pub fn generate_beta_shape(&mut self, seed: i64) -> Result<()> {
         use crate::worldgen::BetaTerrainGenerator;
         let mut gen = BetaTerrainGenerator::new(seed);
         let temps = [0.5f64; 256];
         let hums = [0.5f64; 256];
-        let blocks = gen.generate_shape(self.x, self.z, &temps, &hums);
+        let mut blocks = gen.generate_shape(self.x, self.z, &temps, &hums);
+        gen.generate_surface(self.x, self.z, &mut blocks, 2, 3); // grass top, dirt filler
         self.blocks = blocks;
         for x in 0..CHUNK_SIZE_X {
             for z in 0..CHUNK_SIZE_Z {

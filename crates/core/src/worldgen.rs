@@ -8,16 +8,17 @@ pub struct BetaTerrainGenerator {
     k: OctaveNoise, // 16
     l: OctaveNoise, // 16
     m: OctaveNoise, // 8
-    _n: OctaveNoise, // 4
-    _o: OctaveNoise, // 4
+    n: OctaveNoise, // 4
+    o: OctaveNoise, // 4
     a: OctaveNoise, // 10
     b: OctaveNoise, // 16
-    _c: OctaveNoise, // 8
+    c: OctaveNoise, // 8
     g: Vec<f64>,
     h: Vec<f64>,
     d: Vec<f64>,
     e: Vec<f64>,
     f: Vec<f64>,
+    rand: JavaRandom,
 }
 
 impl BetaTerrainGenerator {
@@ -26,12 +27,12 @@ impl BetaTerrainGenerator {
         let k = OctaveNoise::new(&mut rand, 16);
         let l = OctaveNoise::new(&mut rand, 16);
         let m = OctaveNoise::new(&mut rand, 8);
-        let _n = OctaveNoise::new(&mut rand, 4);
-        let _o = OctaveNoise::new(&mut rand, 4);
+        let n = OctaveNoise::new(&mut rand, 4);
+        let o = OctaveNoise::new(&mut rand, 4);
         let a = OctaveNoise::new(&mut rand, 10);
         let b = OctaveNoise::new(&mut rand, 16);
-        let _c = OctaveNoise::new(&mut rand, 8);
-        Self { k,l,m,_n,_o,a,b,_c, g:Vec::new(),h:Vec::new(),d:Vec::new(),e:Vec::new(),f:Vec::new() }
+        let c = OctaveNoise::new(&mut rand, 8);
+        Self { k,l,m,n,o,a,b,c, g:Vec::new(),h:Vec::new(),d:Vec::new(),e:Vec::new(),f:Vec::new(), rand }
     }
 
     /// Mapped from yf.a(double[], int x, int y, int z, int xSize, int ySize, int zSize)
@@ -114,8 +115,8 @@ impl BetaTerrainGenerator {
     }
 
     /// Mapped from yf.a(int cx,int cz, byte[] blocks, kd[] biomes, double[] temps) shape pass.
-    /// NOTE: uses stone(1)/water(9) constants; biome/temps not used in this pass per bytecode.
-    /// Not fully parity-validated (depends on density which has small 2D-perlin drift).
+/// NOTE: stone(1) when density>0 else air(0) per bytecode; biome/temps not used in this pass.
+/// Not fully parity-validated; surface pass needed for water/grass/dirt/bedrock.
     pub fn generate_shape(&mut self, cx: i32, cz: i32, temps: &[f64], hums: &[f64]) -> Vec<u8> {
         let mut blocks = vec![0u8; 16*128*16];
         let q = self.generate_density(cx * 4, 0, cz * 4, 5, 17, 5, temps, hums);
@@ -145,7 +146,7 @@ impl BetaTerrainGenerator {
                             let mut dens = v35;
                             let v50 = (v37 - v35) * step_z;
                             for _sz in 0..4 {
-                                let block_id = if dens > 0.0 { 1u8 } else { 9u8 }; // stone else water
+                                let block_id = if dens > 0.0 { 1u8 } else { 0u8 }; // stone else air (water placed by surface/sea-level rules)
                                 blocks[index as usize] = block_id;
                                 index += 128;
                                 dens += v50;
@@ -163,5 +164,73 @@ impl BetaTerrainGenerator {
             }
         }
         blocks
+    }
+
+    /// Mapped from yf.a(int cx,int cz, byte[] blocks, kd[] biomes) surface pass.
+    /// Uses fixed plains-like top/filler (grass/dirt) when biome data unavailable.
+    /// Not full parity: no real biome objects, no ice/sandstone biome variants beyond bytecode logic.
+    pub fn generate_surface(&mut self, cx: i32, cz: i32, blocks: &mut [u8], top: u8, filler: u8) {
+        // yf.b() seeds: cx*341873128712L + cz*132897987541L
+        let seed = (cx as i64).wrapping_mul(341873128712i64).wrapping_add((cz as i64).wrapping_mul(132897987541i64));
+        self.rand.set_seed(seed);
+        let sea = 64i32;
+        let mut r = vec![0.0f64; 256];
+        let mut s = vec![0.0f64; 256];
+        let mut t = vec![0.0f64; 256];
+        let d6 = 0.03125f64;
+        self.n.fill_3d(&mut r, (cx*16) as f64, 0.0, (cz*16) as f64, 16, 16, 1, d6, d6, 1.0);
+        self.n.fill_3d(&mut s, (cx*16) as f64, 109.0134, (cz*16) as f64, 16, 1, 16, d6, 1.0, d6);
+        self.o.fill_3d(&mut t, (cx*16) as f64, 0.0, (cz*16) as f64, 16, 16, 1, d6*2.0, d6*2.0, d6*2.0);
+
+        for x in 0..16i32 { // iload 8
+            for z in 0..16i32 { // iload 9
+                let idx2 = (x + z*16) as usize;
+                let sand_noise = r[idx2] + self.rand.next_f64() * 0.2 > 0.0;
+                let gravel_noise = s[idx2] + self.rand.next_f64() * 0.2 > 3.0;
+                let depth = ((t[idx2] / 3.0) + 3.0 + self.rand.next_f64() * 0.25) as i32;
+                let mut remaining = -1i32;
+                let mut top_b = top;
+                let mut fill_b = filler;
+                for y in (0..=127i32).rev() {
+                    let index = ((z*16 + x) * 128 + y) as usize; // bytecode formula
+                    if y <= 0 + self.rand.next_i32_bound(5) {
+                        blocks[index] = 7; // bedrock
+                        continue;
+                    }
+                    let cur = blocks[index];
+                    if cur == 0 {
+                        remaining = -1;
+                    } else if cur == 1 { // stone
+                        if remaining == -1 {
+                            if depth <= 0 {
+                                top_b = 0;
+                                fill_b = 1;
+                            } else if y >= sea - 4 && y <= sea + 1 {
+                                top_b = top;
+                                fill_b = filler;
+                                if gravel_noise { top_b = 0; fill_b = 13; } // gravel
+                                if sand_noise { top_b = 12; fill_b = 12; } // sand
+                            }
+                            if y < sea && top_b == 0 {
+                                top_b = 9; // water
+                            }
+                            remaining = depth;
+                            if y >= sea - 1 {
+                                blocks[index] = top_b;
+                            } else {
+                                blocks[index] = fill_b;
+                            }
+                        } else if remaining > 0 {
+                            remaining -= 1;
+                            blocks[index] = fill_b;
+                            if remaining == 0 && fill_b == 12 { // sand -> sandstone
+                                remaining = self.rand.next_i32_bound(4);
+                                fill_b = 24;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

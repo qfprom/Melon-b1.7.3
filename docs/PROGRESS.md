@@ -42,10 +42,11 @@
   - includes worldgen density reference (close) + shape deterministic + beta-shape loopback MapChunk session
 
 ## Current blockers
-- yf 5-arg shape not reference-validated against real jar (uu static init chain). No 4-arg surface/biome pass, no caves/ores/trees/features.
+- Surface pass is bytecode-mapped but uses fixed plains top/filler (no biome kd objects/temperature map). Not jar-reference-validated.
+- No caves/ores/trees/features/population passes. No biome generation.
 - No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Implement yf 4-arg surface/biome pass (grass/dirt/sand/bedrock/water level) with bytecode mapping.
-2. Add reference checks for shape/surface outputs and integrate into loopback/world-save flow.
-3. Continue with caves/ores/features and chunk population parity.
+1. Add biome source mapping (xv/kd) minimal path and connect to surface/shape.
+2. Implement caves (fv/sq) and basic ore/tree population passes with reference checks.
+3. Integrate full terrain pass into loopback/world-save flow and compare against real Beta world chunks.

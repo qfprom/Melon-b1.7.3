@@ -33,23 +33,25 @@
 - Mapped worldgen/noise provider cluster (`xa/rh/wd/ay/yf/qn/jd/uf/am/df/fv/kd`) and verified yf noise init sequence against real Beta 1.7.3 jar via reflection.
 - Implemented `melon-core::noise::{PerlinNoise, OctaveNoise}` with JavaRandom; 6 reference tests match jar outputs (am/uf/fill + yf constructor sequence).
 - Added deterministic seeded simple terrain generator (`Chunk::generate_simple_terrain`, NOT Beta parity) built on verified noise primitives.
-- Integrated seeded terrain into offline flow:
-  - world-save temp-dir roundtrip test saves/loads seeded chunk via level.dat+region (`world_save` integration)
-  - loopback 127.0.0.1 session sends real compressed MapChunk for seeded terrain and client inflates/verifies (`server_session` integration)
+- Integrated seeded terrain into offline flow (world-save temp-dir roundtrip, 127.0.0.1 loopback MapChunk session).
+- Added ignored real-world compatibility test (`crates/core/tests/real_world.rs`) against local PrismLauncher Beta 1.7.3 save `New World`.
 
 ## Build/test evidence (latest)
 - `cargo test --workspace` - PASS (exit 0, 2026-12-15): **40 unit tests + 11 integration tests passed, 0 failed** (+ 2 doc-tests).
-  - integration: loopback packet harness (1), noise reference parity vs real jar (6), server session flat+seeded loopback (2), world save/load flat+seeded (2)
+  - integration: loopback packet harness (1), noise reference parity vs real jar (6), server session flat+seeded (2), world save/load flat+seeded (2)
+- `cargo test -p melon-core --test real_world -- --ignored --nocapture` - PASS (exit 0, 2026-12-15, local reference save):
+  - parsed real `level.dat` gzip NBT: RandomSeed=3365863294776449022 SpawnX=465 SpawnY=64 SpawnZ=94 Time=220
+  - loaded 5 real region files (`r.0.0.mcr`,`r.0.-1.mcr`,`r.-1.0.mcr`,`r.1.0.mcr`,`r.1.-1.mcr`) and parsed **895 chunks** total (388/180/46/190/91) with no errors
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool/reflection evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
 - `generate_simple_terrain` is deterministic but NOT Beta 1.7.3 terrain parity (no biomes/caves/ores/features/water/lakes/bedrock patterns).
-- Noise fill methods only partially validated; full `yf` terrain shape/carving/population not implemented.
-- RegionFile/chunk schema minimal and not verified against original Beta worlds.
+- `yf` density/shape method depends on world/biomes and class static init; direct reflection execution blocked by uu/kd static init chain. Need bytecode-driven reimplementation with extracted reference vectors.
+- RegionFile/chunk schema read-compatible with one real Beta world (895 chunks) but write/compaction/edge cases not fully verified.
 - No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Extract reference vectors for `yf` full chunk generation (shape/noise field) by reflection/harness where possible; map `yf.a(double[],...)`/`b(int,int)` bytecode.
-2. Implement Beta-like terrain density/height pass (starting from `yf` logic) with fixed-seed parity tests.
-3. Expand packet coverage and loopback session toward actual movement/chunk streaming.
+1. Map `yf.a([DIIIIII)[D]` density-field bytecode and implement it in Rust; extract reference density vectors via reflection where possible (mocking world access) or by bytecode-level verification.
+2. Implement Beta terrain shape pass (`yf` 5-arg method) in Rust and validate with deterministic/reference checks.
+3. Extend loopback server to serve generated chunks by seed/coords using the real generator path.

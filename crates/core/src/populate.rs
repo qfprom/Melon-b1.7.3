@@ -830,14 +830,54 @@ fn generate_dungeon_world(world: &mut crate::world::World, rand: &mut JavaRandom
     true
 }
 
-fn generate_clay_world(world: &mut crate::world::World, _rand: &mut JavaRandom, size: i32, x: i32, y: i32, z: i32) -> bool {
-    let r = (size as f32) / 2.0;
-    for dx in -size..=size { for dy in -2..=2 { for dz in -size..=size {
-        if ((dx*dx + dz*dz) as f32) > r*r { continue; }
-        let bx=x+dx; let by=y+dy; let bz=z+dz;
-        let id=world.get_block(bx,by,bz).unwrap_or(0);
-        if id==3 || id==12 { world.set_block(bx,by,bz,82,0); }
-    }}}
+fn generate_clay_world(world: &mut crate::world::World, rand: &mut JavaRandom, size: i32, x: i32, y: i32, z: i32) -> bool {
+    // ms: only if material at (x,y,z) is water (ln.g / block 8/9 in effect here via material); simplified check.
+    let center = world.get_block(x,y,z).unwrap_or(0);
+    if center != 8 && center != 9 { return false; }
+    let f = rand.next_f32() * std::f32::consts::PI;
+    let x0 = (x as f32 + 8.0 + (f.sin() * (size as f32)) / 8.0) as f64;
+    let x1 = (x as f32 + 8.0 - (f.sin() * (size as f32)) / 8.0) as f64;
+    let z0 = (z as f32 + 8.0 + (f.cos() * (size as f32)) / 8.0) as f64;
+    let z1 = (z as f32 + 8.0 - (f.cos() * (size as f32)) / 8.0) as f64;
+    let y0 = (y + rand.next_i32_bound(3) + 2) as f64;
+    let y1 = (y + rand.next_i32_bound(3) + 2) as f64;
+    for i in 0..=size {
+        let cx = x0 + (x1 - x0) * (i as f64) / (size as f64);
+        let cy = y0 + (y1 - y0) * (i as f64) / (size as f64);
+        let cz = z0 + (z1 - z0) * (i as f64) / (size as f64);
+        let spread = rand.next_f64() * (size as f64) / 16.0;
+        let r_xz = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let r_y = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let min_x = floor_f64(cx - r_xz / 2.0);
+        let min_y = floor_f64(cy - r_y / 2.0);
+        let min_z = floor_f64(cz - r_xz / 2.0);
+        let max_x = floor_f64(cx + r_xz / 2.0);
+        let max_y = floor_f64(cy + r_y / 2.0);
+        let max_z = floor_f64(cz + r_xz / 2.0);
+        let mut bx=min_x;
+        while bx<=max_x {
+            let dx=((bx as f64)+0.5-cx)/(r_xz/2.0);
+            if dx*dx < 1.0 {
+                let mut by=min_y;
+                while by<=max_y {
+                    let dy=((by as f64)+0.5-cy)/(r_y/2.0);
+                    if dx*dx+dy*dy < 1.0 {
+                        let mut bz=min_z;
+                        while bz<=max_z {
+                            let dz=((bz as f64)+0.5-cz)/(r_xz/2.0);
+                            if dx*dx+dy*dy+dz*dz < 1.0 {
+                                let id = world.get_block(bx,by,bz).unwrap_or(0);
+                                if id == 12 || id == 3 { world.set_block(bx,by,bz,82,0); } // sand/dirt like ms target
+                            }
+                            bz+=1;
+                        }
+                    }
+                    by+=1;
+                }
+            }
+            bx+=1;
+        }
+    }
     true
 }
 pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome, tree_noise: f64) {

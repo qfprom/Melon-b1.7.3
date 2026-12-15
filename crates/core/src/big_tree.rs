@@ -92,6 +92,19 @@ impl BigTree {
         self.place_line(world, [x,y0,z], [x,y1,z], 17);
     }
 
+    /// ih.a(int,int,int,float,byte,int) - leaf cluster placement (TODO faithful port).
+    fn place_leaf_cluster(&mut self, _world: &mut World, _x:i32,_y:i32,_z:i32,_radius:f32,_axis:i8,_limit:i32) {
+        // TODO: port bytecode-accurate disk/sphere leaf placement.
+    }
+
+    /// ih.b() - place all foliage nodes.
+    fn place_foliage(&mut self, world: &mut World) {
+        let nodes = self.o_nodes.clone();
+        for n in nodes {
+            self.place_leaf_cluster(world, n[0], n[1], n[2], -1.0, 0, 0); // TODO real args
+        }
+    }
+
     /// ih.a(int[],int[]) - scans line for obstructing blocks; returns reachable height or -1.
     fn check_line(&self, world: &World, from: [i32;3], to: [i32;3]) -> i32 {
         let mut diff = [0i32;3];

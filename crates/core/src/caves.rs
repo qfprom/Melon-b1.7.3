@@ -194,27 +194,26 @@ impl MapGenCaves {
                 let mut bz = min_z;
                 while bz < max_z {
                     let dzn = ((bz + chunk_z * 16) as f64 + 0.5 - z) / (horiz as f64);
-                    let mut idx = (bx * 16 + bz) * 128 + max_y;
                     let mut hit_grass = false;
                     if dxn*dxn + dzn*dzn < 1.0 {
                         let mut by = max_y - 1;
                         while by >= min_y {
+                            let idx = ((bx * 16 + bz) * 128 + by) as usize;
                             let dynv = ((by as f64) + 0.5 - y) / vert;
                             if dynv > -0.7 && dxn*dxn + dynv*dynv + dzn*dzn < 1.0 {
-                                let id = blocks[idx as usize];
+                                let id = blocks[idx];
                                 if id == 2 { hit_grass = true; } // grass v
                                 if id == 1 || id == 3 || id == 2 { // stone u, dirt w, grass v
                                     if by < 10 {
-                                        blocks[idx as usize] = 10; // lava D
+                                        blocks[idx] = 10; // lava D
                                     } else {
-                                        blocks[idx as usize] = 0;
-                                        if hit_grass && blocks[(idx - 1) as usize] == 3 {
-                                            blocks[(idx - 1) as usize] = 2; // grass on top of dirt
+                                        blocks[idx] = 0;
+                                        if hit_grass && by > 0 && blocks[idx - 1] == 3 {
+                                            blocks[idx - 1] = 2; // grass on top of dirt
                                         }
                                     }
                                 }
                             }
-                            idx -= 1;
                             by -= 1;
                         }
                     }

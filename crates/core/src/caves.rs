@@ -47,21 +47,22 @@ impl MapGenCaves {
         }
     }
 
-    /// Mapped from sq.a(fd,int localX,int localZ,int chunkX,int chunkZ,byte[])
-    fn carve_chunk(&mut self, chunk_x: i32, chunk_z: i32, _local_x: i32, _local_z: i32, blocks: &mut [u8]) {
+    /// Mapped from sq.a(fd,int originChunkX,int originChunkZ,int targetChunkX,int targetChunkZ,byte[])
+    /// NOTE: start position uses origin chunk coords (i,j); carving bounds use target chunk (k,l / this.c,this.d).
+    fn carve_chunk(&mut self, target_chunk_x: i32, target_chunk_z: i32, origin_chunk_x: i32, origin_chunk_z: i32, blocks: &mut [u8]) {
         let n1 = self.base.rand.next_i32_bound(40) + 1;
         let n2 = self.base.rand.next_i32_bound(n1) + 1;
         let mut count = self.base.rand.next_i32_bound(n2);
         if self.base.rand.next_i32_bound(15) != 0 { count = 0; }
         let mut i = 0;
         while i < count {
-            let x = (chunk_x * 16 + self.base.rand.next_i32_bound(16)) as f64;
+            let x = (origin_chunk_x * 16 + self.base.rand.next_i32_bound(16)) as f64;
             let y_rand = self.base.rand.next_i32_bound(120) + 8;
             let y = self.base.rand.next_i32_bound(y_rand) as f64;
-            let z = (chunk_z * 16 + self.base.rand.next_i32_bound(16)) as f64;
+            let z = (origin_chunk_z * 16 + self.base.rand.next_i32_bound(16)) as f64;
             let mut tunnels = 1;
             if self.base.rand.next_i32_bound(4) == 0 {
-                self.carve_room(chunk_x, chunk_z, blocks, x, y, z);
+                self.carve_room(target_chunk_x, target_chunk_z, blocks, x, y, z);
                 tunnels += self.base.rand.next_i32_bound(4);
             }
             let mut t = 0;
@@ -72,7 +73,7 @@ impl MapGenCaves {
                 if self.base.rand.next_i32_bound(10) == 0 {
                     radius *= self.base.rand.next_f32() * self.base.rand.next_f32() * 3.0 + 1.0;
                 }
-                self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, radius, yaw, pitch, 0, 0, 1.0);
+                self.carve_tunnel(target_chunk_x, target_chunk_z, blocks, x, y, z, radius, yaw, pitch, 0, 0, 1.0);
                 t += 1;
             }
             i += 1;

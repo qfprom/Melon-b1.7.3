@@ -144,7 +144,7 @@ impl BetaTerrainGenerator {
                             let step_z = 0.25f64;
                             let mut dens = v35;
                             let v50 = (v37 - v35) * step_z;
-                            for sz in 0..4 {
+                            for _sz in 0..4 {
                                 let block_id = if dens > 0.0 { 1u8 } else { 9u8 }; // stone else water
                                 blocks[index as usize] = block_id;
                                 index += 128;

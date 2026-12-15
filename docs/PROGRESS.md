@@ -42,11 +42,11 @@
   - includes worldgen density reference (close) + shape deterministic + beta-shape loopback MapChunk session
 
 ## Current blockers
-- 2D/3D Perlin fill path still not fully bytecode-identical; yf density hash mismatch remains (3982785909898942366 vs reference -4933882312571535651) though sampled values are within 1e-4. Coord formula fixed to `(coord+index)*scale+offset`; remaining diff likely in 3D/2D fill details.
+- yf density end-to-end hash still mismatches (3982785909898942366 vs reference -4933882312571535651) even though 2D fills (g/h) and 3D fills (d/e/f) match real jar EXACTLY by hash. Remaining diff is in density loop math (bytecode-level audit needed).
 - yf 5-arg shape not reference-validated against real jar (uu static init chain). No 4-arg surface/biome pass, no caves/ores/trees/features.
 - No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Finish bytecode-faithful am 3D/2D fill (ySize==1 branch) so yf density hash matches real jar reference.
+1. Bytecode-audit yf density loop math against `yf` 7-arg method to eliminate the remaining hash diff.
 2. Implement yf 4-arg surface/biome pass (grass/dirt/sand/bedrock/water level) with bytecode mapping.
 3. Add reference checks for shape/surface outputs and integrate into loopback/world-save flow.

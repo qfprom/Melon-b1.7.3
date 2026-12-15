@@ -946,6 +946,22 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     for _ in 0..8 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 73, 7, x,y,z); } // redstone
     for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 56, 7, x,y,z); } // diamond
     let y1 = rand.next_i32_bound(16); let y2 = rand.next_i32_bound(16); for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=y1+y2; let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 21, 6, x,y,z); } // lapis
+
+    // Snow/ice post-pass (yf tail, approx). Uses biome heuristic (not full climate sampling).
+    for dx in 0..16 { for dz in 0..16 {
+        let wx = base_x + dx; let wz = base_z + dz;
+        let temp = match biome { crate::worldgen::BetaBiome::Tundra=>0.0, crate::worldgen::BetaBiome::Taiga=>0.2, crate::worldgen::BetaBiome::Desert=>1.0, _=>0.6 };
+        let mut topy=127i32; while topy>0 { if world.get_block(wx,topy,wz).unwrap_or(0)!=0 { break; } topy-=1; }
+        let t = temp - ((topy-64) as f64 / 64.0)*0.3;
+        if t < 0.5 {
+            let id=world.get_block(wx,topy,wz).unwrap_or(0);
+            if id==8 || id==9 { world.set_block(wx,topy,wz,79,0); }
+            else if id!=0 && world.get_block(wx,topy+1,wz).unwrap_or(0)==0 {
+                let below_ok = world.get_block(wx,topy,wz).unwrap_or(0)!=0 && world.get_block(wx,topy,wz).unwrap_or(0)!=79;
+                if below_ok { world.set_block(wx,topy+1,wz,78,0); }
+            }
+        }
+    }}
 }
 
 pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome, tree_noise: f64) {

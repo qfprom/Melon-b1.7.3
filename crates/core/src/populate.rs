@@ -952,7 +952,14 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         let mut y = 127i32;
         while y > 0 { if world.get_block(x,y,z).unwrap_or(0) != 0 { break; } y -= 1; }
         let y = y + 1;
-        if big { let _ = generate_tree_world(world, rand, x, y, z); } else { let _ = generate_tree_world(world, rand, x, y, z); }
+        if big {
+            let mut bt = crate::big_tree::BigTree::new();
+            if !bt.generate(world, rand, x, y, z) {
+                let _ = generate_tree_world(world, rand, x, y, z);
+            }
+        } else {
+            let _ = generate_tree_world(world, rand, x, y, z);
+        }
     }
 
     // flowers/tallgrass (cross-chunk) - partial yf order

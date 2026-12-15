@@ -155,6 +155,26 @@ fn dungeon_generator_runs_deterministically() {
 }
 
 #[test]
+fn tree_generator_places_logs_and_leaves_deterministically() {
+    // yh normal tree, simplified chunk-bounded. NOT real-jar parity validated.
+    let mut a = vec![0u8; 16*128*16];
+    let mut b = vec![0u8; 16*128*16];
+    let mut ma = vec![0u8; 16*128*16];
+    let mut mb = vec![0u8; 16*128*16];
+    for x in 0..16 { for z in 0..16 { for y in 0..=4 { let i=((z*16+x)*128+y) as usize; a[i]=if y==4{2}else if y==0{7}else{3}; b[i]=a[i]; } } }
+    let mut r1 = melon_core::java_random::JavaRandom::new(123);
+    let mut r2 = melon_core::java_random::JavaRandom::new(123);
+    let ok1 = melon_core::populate::generate_tree(&mut a, &mut ma, &mut r1, 8, 5, 8);
+    let ok2 = melon_core::populate::generate_tree(&mut b, &mut mb, &mut r2, 8, 5, 8);
+    assert_eq!(ok1, ok2);
+    assert_eq!(a,b);
+    assert_eq!(ma,mb);
+    let logs = a.iter().filter(|&&v| v==17).count();
+    let leaves = a.iter().filter(|&&v| v==18).count();
+    assert!(logs > 0 && leaves > 0);
+}
+
+#[test]
 fn tall_grass_writes_meta() {
     let mut blocks = vec![0u8; 16*128*16];
     let mut metas = vec![0u8; 16*128*16];

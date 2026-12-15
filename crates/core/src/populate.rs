@@ -307,6 +307,69 @@ pub fn generate_tall_grass(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaR
     true
 }
 
+/// Bytecode-mapped normal tree generator (yh/WorldGenTrees), chunk-bounded.
+/// Places oak log (17) and leaves (18, meta 0). Shape follows yh checks/loops; cross-chunk edits ignored.
+pub fn generate_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    let h = rand.next_i32_bound(3) + 4;
+    if y < 1 || y + h + 1 > 128 { return false; }
+    // space check
+    for yy in y..=(y + 1 + h) {
+        let radius: i32 = if yy == y { 0 } else if yy >= y + 1 + h - 2 { 2 } else { 1 };
+        for xx in (x - radius)..=(x + radius) {
+            for zz in (z - radius)..=(z + radius) {
+                if yy < 0 || yy >= 128 { return false; }
+                if xx < 0 || xx >= 16 || zz < 0 || zz >= 16 { continue; } // chunk-bounded: skip out-of-chunk
+                let id = blocks[((zz*16+xx)*128+yy) as usize];
+                if id != 0 && id != 18 { return false; }
+            }
+        }
+    }
+    // soil check
+    if y <= 0 { return false; }
+    let below = blocks[((z.clamp(0,15)*16+x.clamp(0,15))*128 + (y-1)) as usize];
+    if below != 2 && below != 3 { return false; }
+    if y >= 128 - h - 1 { return false; }
+    // set dirt under trunk
+    let under_idx = ((z.clamp(0,15)*16+x.clamp(0,15))*128 + (y-1)) as usize;
+    blocks[under_idx] = 3; metas[under_idx] = 0;
+
+    // leaves
+    let mut ly = y - 3 + h;
+    while ly <= y + h {
+        let dy = ly - (y + h);
+        let radius = 1 - dy / 2;
+        let mut lx = x - radius;
+        while lx <= x + radius {
+            let dx = lx - x;
+            let mut lz = z - radius;
+            while lz <= z + radius {
+                let dz = lz - z;
+                if (dx.abs() != radius || dz.abs() != radius || (rand.next_i32_bound(2) != 0 && dy != 0))
+                    && lx >= 0 && lx < 16 && lz >= 0 && lz < 16 && ly >= 0 && ly < 128 {
+                    let idx = ((lz*16+lx)*128+ly) as usize;
+                    // uu.o[id] means opaque? original places leaves only where not opaque.
+                    if blocks[idx] == 0 || blocks[idx] == 18 {
+                        blocks[idx] = 18; metas[idx] = 0;
+                    }
+                }
+                lz += 1;
+            }
+            lx += 1;
+        }
+        ly += 1;
+    }
+    // trunk
+    for ty in y..(y+h) {
+        if x < 0 || x >= 16 || z < 0 || z >= 16 || ty < 0 || ty >= 128 { continue; }
+        let idx = ((z*16+x)*128+ty) as usize;
+        let id = blocks[idx];
+        if id == 0 || id == 18 {
+            blocks[idx] = 17; metas[idx] = 0;
+        }
+    }
+    true
+}
+
 /// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
 /// Has er-like size selection and exposure-count gate (approx), places cobble/mossy room.
 /// Spawners/chests/loot not implemented. Chunk-bounded.
@@ -397,6 +460,33 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let _ = generate_clay(blocks, metas, rand, 32, x, y, z);
     }
     populate_ores(blocks, metas, rand, base_x, base_z);
+
+    // Tree pass (yh/WorldGenTrees via kd.a(Random) usually). Count/order simplified (NOT yf parity).
+    let tree_count = match biome {
+        crate::worldgen::BetaBiome::Forest => 3,
+        crate::worldgen::BetaBiome::Rainforest => 5,
+        crate::worldgen::BetaBiome::SeasonalForest => 2,
+        crate::worldgen::BetaBiome::Taiga => 2,
+        crate::worldgen::BetaBiome::Swampland => 2,
+        crate::worldgen::BetaBiome::Plains => 0,
+        crate::worldgen::BetaBiome::Desert | crate::worldgen::BetaBiome::IceDesert | crate::worldgen::BetaBiome::Tundra => 0,
+        _ => 1,
+    };
+    for _ in 0..tree_count {
+        let x = rand.next_i32_bound(16);
+        let z = rand.next_i32_bound(16);
+        // find top solid/grass block (approx heightmap)
+        let mut y = 127i32;
+        while y > 0 {
+            let id = blocks[((z*16+x)*128+y) as usize];
+            if id != 0 { break; }
+            y -= 1;
+        }
+        let y = y + 1;
+        if x >= 0 && x < 16 && z >= 0 && z < 16 {
+            let _ = generate_tree(blocks, metas, rand, x, y, z);
+        }
+    }
 
     // Yellow flower pass (be/WorldGenFlowers, uu.ae=37). Bytecode-mapped attempt shape.
     // Biome count mapping is approximate (kd field identity not fully resolved).

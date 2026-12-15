@@ -1,9 +1,32 @@
 ﻿use crate::java_random::JavaRandom;
 use crate::noise::OctaveNoise;
 
+/// Minimal biome source placeholder (NOT Beta xv/kd parity).
+/// Real Beta uses xv (BiomeSource) noise maps + kd biome lookup by temp/humidity.
+/// This currently returns constant plains-like climate and grass/dirt top/filler.
+#[derive(Clone, Debug)]
+pub struct BiomeSource {
+    _seed: i64,
+}
+
+impl BiomeSource {
+    pub fn new(seed: i64) -> Self { Self { _seed: seed } }
+
+    /// Returns (temps, humidities, top_map, fill_map) for a 16x16 chunk.
+    /// Indexing matches yf: biome index = (x*16+z) in density context and (x+z*16) in surface.
+    /// NOTE: constant values; real xv noise/biome selection not implemented.
+    pub fn sample_chunk(&self, _cx: i32, _cz: i32) -> ([f64; 256], [f64; 256], [u8; 256], [u8; 256]) {
+        let temps = [0.5f64; 256];
+        let hums = [0.5f64; 256];
+        let top = [2u8; 256];  // grass
+        let fill = [3u8; 256]; // dirt
+        (temps, hums, top, fill)
+    }
+}
+
 /// Early Beta terrain density generator mapped from yf (overworld ChunkProviderGenerate).
-/// This is a partial, in-progress parity implementation. Only the density field has
-/// a real-jar reference vector so far.
+/// This is a partial, in-progress parity implementation. Density field is real-jar hash-matched
+/// for one reference case; surface pass is bytecode-mapped but not jar-reference-validated.
 pub struct BetaTerrainGenerator {
     k: OctaveNoise, // 16
     l: OctaveNoise, // 16
@@ -167,9 +190,9 @@ impl BetaTerrainGenerator {
     }
 
     /// Mapped from yf.a(int cx,int cz, byte[] blocks, kd[] biomes) surface pass.
-    /// Uses fixed plains-like top/filler (grass/dirt) when biome data unavailable.
-    /// Not full parity: no real biome objects, no ice/sandstone biome variants beyond bytecode logic.
-    pub fn generate_surface(&mut self, cx: i32, cz: i32, blocks: &mut [u8], top: u8, filler: u8) {
+    /// `top_map`/`fill_map` are per-column biome top/filler block IDs (index = x + z*16), matching kd.p/kd.q.
+    /// Not full parity: no real biome objects/noise-biome placement, but uses per-column biome blocks.
+    pub fn generate_surface(&mut self, cx: i32, cz: i32, blocks: &mut [u8], top_map: &[u8; 256], fill_map: &[u8; 256]) {
         // yf.b() seeds: cx*341873128712L + cz*132897987541L
         let seed = (cx as i64).wrapping_mul(341873128712i64).wrapping_add((cz as i64).wrapping_mul(132897987541i64));
         self.rand.set_seed(seed);
@@ -189,8 +212,10 @@ impl BetaTerrainGenerator {
                 let gravel_noise = s[idx2] + self.rand.next_f64() * 0.2 > 3.0;
                 let depth = ((t[idx2] / 3.0) + 3.0 + self.rand.next_f64() * 0.25) as i32;
                 let mut remaining = -1i32;
-                let mut top_b = top;
-                let mut fill_b = filler;
+                let biome_top = top_map[idx2];
+                let biome_fill = fill_map[idx2];
+                let mut top_b = biome_top;
+                let mut fill_b = biome_fill;
                 for y in (0..=127i32).rev() {
                     let index = ((z*16 + x) * 128 + y) as usize; // bytecode formula
                     if y <= 0 + self.rand.next_i32_bound(5) {
@@ -206,13 +231,13 @@ impl BetaTerrainGenerator {
                                 top_b = 0;
                                 fill_b = 1;
                             } else if y >= sea - 4 && y <= sea + 1 {
-                                top_b = top;
-                                fill_b = filler;
+                                top_b = biome_top;
+                                fill_b = biome_fill;
                                 if gravel_noise { top_b = 0; fill_b = 13; } // gravel
                                 if sand_noise { top_b = 12; fill_b = 12; } // sand
                             }
                             if y < sea && top_b == 0 {
-                                top_b = 9; // water
+                                top_b = 9; // water (D/E)
                             }
                             remaining = depth;
                             if y >= sea - 1 {

@@ -101,12 +101,24 @@ fn yf_density_3d_fills_match_reference() {
 }
 
 #[test]
+fn biome_source_placeholder_returns_plains_defaults() {
+    let bs = melon_core::worldgen::BiomeSource::new(12345);
+    let (temps, hums, top, fill) = bs.sample_chunk(0, 0);
+    assert!(temps.iter().all(|&v| (v - 0.5).abs() < 1e-9));
+    assert!(hums.iter().all(|&v| (v - 0.5).abs() < 1e-9));
+    assert!(top.iter().all(|&v| v == 2));
+    assert!(fill.iter().all(|&v| v == 3));
+}
+
+#[test]
 fn yf_surface_pass_produces_grass_dirt_bedrock() {
     let mut gen = melon_core::worldgen::BetaTerrainGenerator::new(12345);
     let temps = [0.5f64; 256];
     let hums = [0.5f64; 256];
     let mut blocks = gen.generate_shape(0, 0, &temps, &hums);
-    gen.generate_surface(0, 0, &mut blocks, 2, 3);
+    let top = [2u8; 256];
+    let fill = [3u8; 256];
+    gen.generate_surface(0, 0, &mut blocks, &top, &fill);
     let bedrock = blocks.iter().filter(|&&v| v == 7).count();
     let grass = blocks.iter().filter(|&&v| v == 2).count();
     let dirt = blocks.iter().filter(|&&v| v == 3).count();

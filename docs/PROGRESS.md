@@ -42,11 +42,11 @@
   - includes worldgen density reference (close) + shape deterministic + beta-shape loopback MapChunk session
 
 ## Current blockers
-- Surface pass is bytecode-mapped but uses fixed plains top/filler (no biome kd objects/temperature map). Not jar-reference-validated.
-- No caves/ores/trees/features/population passes. No biome generation.
+- BiomeSource is a placeholder (constant plains temp/humidity 0.5, grass/dirt). Real xv/kd biome noise/lookup not implemented; yf shape/surface not biome-parity.
+- Surface pass bytecode-mapped but not jar-reference-validated. No caves/ores/trees/features/population passes.
 - No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
-1. Add biome source mapping (xv/kd) minimal path and connect to surface/shape.
-2. Implement caves (fv/sq) and basic ore/tree population passes with reference checks.
+1. Implement minimal xv-like biome climate noise (temp/humidity arrays) and kd biome selection/top-filler mapping; reference-check against jar.
+2. Implement caves (sq/fv) and basic ore/tree population passes with reference checks.
 3. Integrate full terrain pass into loopback/world-save flow and compare against real Beta world chunks.

@@ -118,6 +118,9 @@ Notes:
 | Class | Evidence | Role hypothesis | Status |
 |---|---|---|---|
 | `fd` | implements `xp`; many world methods, entity lists, random, `Saving chunks` string | World/level (confirmed candidate) | INVESTIGATING |
+| `yf` | overworld chunk provider; fields k/l/m/n/o/a/b/c noises, q double[], v kd[] biomes; methods a(double[]...) density, a(int,int,byte[],kd[],double[]) shape, a(int,int,byte[],kd[]) surface, b(int,int) chunk | Overworld terrain generator (ChunkProviderGenerate) | INVESTIGATING | density hash matched for reference case; shape/surface partial bytecode-mapped |
+| `xv` | fields ug e/f/g, double[] a/b/c, kd[] d; methods a(yy), a(int,int), a(kd[],int,int,int,int), a(double[],int,int,int,int) | BiomeSource / WorldChunkManager candidate | INDEXED | used by yf via fd.a(); not implemented in Rust (placeholder BiomeSource) |
+| `kd` | biome class; static biome instances a..m; fields p/q top/filler bytes, temp/humidity-ish ints; clinit sets default p=grass,q=dirt and desert/ice-desert sand | Biome | INDEXED | p/q evidence from bytecode; Rust uses constants (grass=2 dirt=3) placeholder |
 | `lm` | fields `byte[] b`, `wi e/f/g`, `byte[] h` (heightmap), `int j,k` chunk coords, `Map l`, `List[] m` entities; ctor(fd,int,int), get/set block/light/entity methods | Chunk (confirmed by structure) | INVESTIGATING |
 | `wi` | `byte[] a`, ctor(int/byte[]), `a(x,y,z)` get nibble, `a(x,y,z,v)` set nibble; bytecode shows index `(x<<11 | z<<7 | y)` nibble packing | NibbleArray (confirmed by bytecode) | INVESTIGATING |
 | `eb` | enum with 2 values and int field | EnumSkyBlock (Sky/Block light) candidate | INDEXED |

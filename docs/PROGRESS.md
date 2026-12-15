@@ -2,8 +2,8 @@
 
 ## Overall status
 - **Date:** 2026-12-15
-- **Phase:** M0/M1 foundation bootstrap
-- **Summary:** Reference Beta 1.7.3 jar located and inventoried; docs/workspace skeleton created; no gameplay features implemented yet.
+- **Phase:** M0 reference indexing + M1 foundation bootstrap
+- **Summary:** Reference Beta 1.7.3 jar located/inventoried, named-class signatures/string seeds extracted, and a minimal headless server tick/config bootstrap now exists. No gameplay parity implemented yet.
 
 ## Completed this session
 - Inspected repo/git state (clean `main`, remote configured to `https://github.com/qfprom/Melon-b1.7.3.git`, only GOAL.md committed before this work).
@@ -16,6 +16,19 @@
 - Created initial docs/reference scaffolding and class inventory artifacts.
 - Created initial Rust workspace (`melon-core`, `melon-client`, `melon-server`) that compiles.
 
+## Completed this continuation
+- Generated local reference signature/string index artifacts (no decompiled source committed):
+  - `tools/reference/extract_signatures.py`
+  - `docs/reference/index/signatures/net.minecraft.client.Minecraft.txt`
+  - `docs/reference/index/signatures/net.minecraft.client.MinecraftApplet.txt`
+  - `docs/reference/index/signatures/net.minecraft.isom.IsomPreviewApplet.txt`
+  - `docs/reference/index/string_index.json` (177 classes with interesting strings)
+  - `docs/reference/index/mapping_seeds.json`
+- Confirmed via `javap` that `net.minecraft.client.Minecraft` is an abstract `Runnable` with `main`/`run`/tick/load-world methods and obfuscated field types to chase next.
+- Implemented M1 bootstrap primitives in `melon-core`: version info, error type, logging helper, `ServerConfig` properties parse/load-create, fixed-step `TickClock` (20 TPS), stop flag.
+- Implemented headless `melon-server` bootstrap: loads/creates `server.properties`, runs bounded tick loop (`--ticks N` smoke mode), logs startup/stop.
+- Added/updated targeted unit tests for config parsing and tick clock.
+
 ## Build/test evidence (latest)
 - `cargo check --workspace` - PASS (exit 0, 2026-12-15)
 - `cargo test --workspace` - PASS (exit 0, 2026-12-15): melon-core 2 passed, 0 failed; client/server bin test targets 0 tests; doc-tests 0.
@@ -25,7 +38,7 @@
 - Reference classes are mostly obfuscated (675 default package) and not yet mapped.
 
 ## Next exact action
-1. Add a small local reference-index tool/script that uses `javap` (available via JDK?) / jar metadata to emit class signatures/constants/string refs for named/selected classes.
-2. Identify `net.minecraft.client.Minecraft` responsibilities and map the startup/game-loop surface.
-3. Start M1 core foundation: config/logging/tick loop/headless server main loop skeleton + tests.
+1. Generate signatures for Minecraft-referenced obfuscated classes (`fd`,`dc`,`da`,`gr`,`px`,`dn`,`ob`,`ji`,`ls`,`mk`,`gs`,`nb`,`cx`,`py`,`vu`,`uq`,`fh`,`vf`,`kv`) and classify them by role.
+2. Build a first real class-mapping batch for core data structures (likely NBT/math/util/packet-related) using string/signature evidence.
+3. Implement M1 server console/config polish + graceful shutdown signal handling and start protocol/data-type primitives in `melon-core` with tests.
 

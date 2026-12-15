@@ -1,0 +1,105 @@
+{
+  "named": [
+    "net.minecraft.client.Minecraft",
+    "net.minecraft.client.MinecraftApplet",
+    "net.minecraft.isom.IsomPreviewApplet"
+  ],
+  "contains_Packet": [
+    "com.jcraft.jogg.Packet",
+    "com.jcraft.jogg.StreamState",
+    "com.jcraft.jorbis.Block",
+    "com.jcraft.jorbis.Comment",
+    "com.jcraft.jorbis.Info",
+    "paulscode.sound.codecs.CodecJOrbis"
+  ],
+  "contains_Entity": [
+    "cy",
+    "jc",
+    "ow"
+  ],
+  "contains_World": [],
+  "contains_Chunk": [
+    "fd",
+    "kx",
+    "ld",
+    "net.minecraft.client.Minecraft",
+    "ok",
+    "paulscode.sound.SoundSystemConfig",
+    "paulscode.sound.codecs.CodecWav",
+    "to",
+    "uv"
+  ],
+  "contains_Block": [
+    "com.jcraft.jorbis.Block",
+    "com.jcraft.jorbis.DspState",
+    "com.jcraft.jorbis.Floor0",
+    "com.jcraft.jorbis.Floor1",
+    "com.jcraft.jorbis.FuncFloor",
+    "com.jcraft.jorbis.FuncMapping",
+    "com.jcraft.jorbis.FuncResidue",
+    "com.jcraft.jorbis.FuncTime",
+    "com.jcraft.jorbis.Mapping0",
+    "com.jcraft.jorbis.Residue0",
+    "com.jcraft.jorbis.Residue1",
+    "com.jcraft.jorbis.Residue2",
+    "com.jcraft.jorbis.Time0",
+    "paulscode.sound.codecs.CodecJOrbis"
+  ],
+  "contains_NBT": [],
+  "contains_Server": [
+    "bd",
+    "cj",
+    "fy",
+    "ji",
+    "kv",
+    "mm",
+    "nb",
+    "net.minecraft.client.MinecraftApplet",
+    "ok",
+    "rr"
+  ],
+  "contains_Player": [
+    "ei",
+    "fm",
+    "fu",
+    "gg",
+    "gh",
+    "jl",
+    "lq",
+    "net.minecraft.client.Minecraft",
+    "net.minecraft.client.MinecraftApplet",
+    "ow",
+    "rt",
+    "sl",
+    "uv"
+  ],
+  "contains_Gui": [
+    "av",
+    "aw",
+    "bb",
+    "da",
+    "dg",
+    "dn",
+    "du",
+    "dv",
+    "fy",
+    "gq",
+    "hp",
+    "id",
+    "ke",
+    "kl",
+    "ku",
+    "lg",
+    "mk",
+    "oo",
+    "ov",
+    "pa",
+    "ra",
+    "ue",
+    "uq",
+    "vp"
+  ],
+  "contains_TileEntity": [
+    "ow"
+  ]
+}

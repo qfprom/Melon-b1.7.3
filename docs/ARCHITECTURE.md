@@ -22,6 +22,8 @@ Planned (when justified by real code): `crates/protocol`, `crates/world`, `crate
 - Reference-driven mapping: keep a class-to-Rust mapping in docs; Rust types may be idiomatic rather than 1:1.
 
 ## Current state (2026-12-15)
-- Workspace skeleton compiles (`cargo check --workspace`).
-- No gameplay/rendering/networking implemented yet.
-- Next: establish reference class inventory/index tooling and start mapping foundational data types.
+- Workspace skeleton compiles (`cargo test --workspace` passes).
+- `melon-core` contains bootstrap primitives: version/constants, errors, logging, server properties parse/load, fixed 20-TPS tick clock.
+- `melon-server` runs a headless bounded tick loop (`--ticks`) and creates default `server.properties`.
+- Reference index artifacts exist for named Minecraft entry classes and string seeds (`docs/reference/index/*`).
+- No gameplay/rendering/networking/parity implemented yet.

@@ -1,0 +1,7 @@
+Compiled from "SourceFile"
+public class net.minecraft.isom.IsomPreviewApplet extends java.applet.Applet {
+  private bd a;
+  public net.minecraft.isom.IsomPreviewApplet();
+  public void start();
+  public void stop();
+}

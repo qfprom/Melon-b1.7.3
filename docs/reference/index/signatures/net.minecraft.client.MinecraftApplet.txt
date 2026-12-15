@@ -1,0 +1,14 @@
+Compiled from "SourceFile"
+public class net.minecraft.client.MinecraftApplet extends java.applet.Applet {
+  private java.awt.Canvas a;
+  private net.minecraft.client.Minecraft b;
+  private java.lang.Thread c;
+  public net.minecraft.client.MinecraftApplet();
+  public void init();
+  public void a();
+  public void start();
+  public void stop();
+  public void destroy();
+  public void b();
+  public void c();
+}

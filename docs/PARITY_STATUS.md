@@ -1,4 +1,4 @@
-# Parity Status
+﻿# Parity Status
 
 Status legend: `NOT INVESTIGATED`, `INVESTIGATING`, `DOCUMENTED`, `IMPLEMENTING`, `IMPLEMENTED`, `TESTING`, `VERIFIED`, `BLOCKED`, `KNOWN DIFFERENCE`.
 
@@ -36,3 +36,4 @@ Status legend: `NOT INVESTIGATED`, `INVESTIGATING`, `DOCUMENTED`, `IMPLEMENTING`
 - Implemented mappings: 0
 - Indexed named classes: 3
 - Not reviewed: 744
+

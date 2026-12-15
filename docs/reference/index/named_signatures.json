@@ -1,0 +1,5 @@
+{
+  "net.minecraft.client.Minecraft": "docs\\reference\\index\\signatures\\net.minecraft.client.Minecraft.txt",
+  "net.minecraft.client.MinecraftApplet": "docs\\reference\\index\\signatures\\net.minecraft.client.MinecraftApplet.txt",
+  "net.minecraft.isom.IsomPreviewApplet": "docs\\reference\\index\\signatures\\net.minecraft.isom.IsomPreviewApplet.txt"
+}

@@ -1,0 +1,1780 @@
+{
+  "count": 177,
+  "classes": [
+    {
+      "class": "av",
+      "path": "av.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/gui/items.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "aw",
+      "path": "aw.class",
+      "strings": [
+        "/gui/items.png",
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "bb",
+      "path": "bb.class",
+      "strings": [
+        "/gui/items.png",
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "bd",
+      "path": "bd.class",
+      "strings": [
+        "(Ljava/awt/Image;IILjava/awt/image/ImageObserver;)Z",
+        "minecraft"
+      ]
+    },
+    {
+      "class": "bp",
+      "path": "bp.class",
+      "strings": [
+        "/mob/ghast.png",
+        "/mob/ghast_fire.png"
+      ]
+    },
+    {
+      "class": "bw",
+      "path": "bw.class",
+      "strings": [
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "bx",
+      "path": "bx.class",
+      "strings": [
+        "/mob/cow.png"
+      ]
+    },
+    {
+      "class": "cb",
+      "path": "cb.class",
+      "strings": [
+        "      Minecraft has crashed!      \n",
+        "Minecraft has stopped running because it encountered a problem.\n",
+        "Minecraft was unable to start because it failed to find an accelerated OpenGL mode.\n",
+        "Minecraft: Minecraft Beta 1.7.3\n"
+      ]
+    },
+    {
+      "class": "ch",
+      "path": "ch.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "ci",
+      "path": "ci.class",
+      "strings": [
+        "stat.crafted"
+      ]
+    },
+    {
+      "class": "cj",
+      "path": "cj.class",
+      "strings": [
+        "Can't get stats from server while StatsSyncher is busy!"
+      ]
+    },
+    {
+      "class": "cn",
+      "path": "cn.class",
+      "strings": [
+        "/mob/spider.png"
+      ]
+    },
+    {
+      "class": "co",
+      "path": "co.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "com.jcraft.jogg.Buffer",
+      "path": "com/jcraft/jogg/Buffer.class",
+      "strings": [
+        "com/jcraft/jogg/Buffer"
+      ]
+    },
+    {
+      "class": "com.jcraft.jogg.Packet",
+      "path": "com/jcraft/jogg/Packet.class",
+      "strings": [
+        "com/jcraft/jogg/Packet"
+      ]
+    },
+    {
+      "class": "com.jcraft.jogg.Page",
+      "path": "com/jcraft/jogg/Page.class",
+      "strings": [
+        "()Lcom/jcraft/jogg/Page;",
+        "(Lcom/jcraft/jogg/Page;)Lcom/jcraft/jogg/Page;",
+        "com/jcraft/jogg/Page"
+      ]
+    },
+    {
+      "class": "com.jcraft.jogg.StreamState",
+      "path": "com/jcraft/jogg/StreamState.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Packet;)I",
+        "(Lcom/jcraft/jogg/Page;)I",
+        "com/jcraft/jogg/Packet",
+        "com/jcraft/jogg/Page",
+        "com/jcraft/jogg/StreamState"
+      ]
+    },
+    {
+      "class": "com.jcraft.jogg.SyncState",
+      "path": "com/jcraft/jogg/SyncState.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Page;)I",
+        "Lcom/jcraft/jogg/Page;",
+        "com/jcraft/jogg/Page",
+        "com/jcraft/jogg/SyncState"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Block",
+      "path": "com/jcraft/jorbis/Block.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Packet;)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;)I",
+        "(Lcom/jcraft/jorbis/DspState;)V",
+        "Lcom/jcraft/jogg/Buffer;",
+        "Lcom/jcraft/jorbis/DspState;",
+        "Lcom/jcraft/jorbis/Info;",
+        "[Lcom/jcraft/jorbis/FuncMapping;",
+        "[Lcom/jcraft/jorbis/InfoMode;",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jogg/Packet",
+        "com/jcraft/jorbis/Block",
+        "com/jcraft/jorbis/DspState",
+        "com/jcraft/jorbis/FuncMapping",
+        "com/jcraft/jorbis/Info",
+        "com/jcraft/jorbis/InfoMode"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.CodeBook$DecodeAux",
+      "path": "com/jcraft/jorbis/CodeBook$DecodeAux.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/CodeBook;)V",
+        "Lcom/jcraft/jorbis/CodeBook;",
+        "com/jcraft/jorbis/CodeBook",
+        "com/jcraft/jorbis/CodeBook$DecodeAux"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.CodeBook",
+      "path": "com/jcraft/jorbis/CodeBook.class",
+      "strings": [
+        "()Lcom/jcraft/jorbis/CodeBook$DecodeAux;",
+        "(ILcom/jcraft/jogg/Buffer;)I",
+        "(I[FLcom/jcraft/jogg/Buffer;)I",
+        "(Lcom/jcraft/jogg/Buffer;)I",
+        "(Lcom/jcraft/jorbis/CodeBook;)V",
+        "(Lcom/jcraft/jorbis/StaticCodeBook;)I",
+        "([FILcom/jcraft/jogg/Buffer;I)I",
+        "([FILcom/jcraft/jogg/Buffer;II)I",
+        "([FLcom/jcraft/jogg/Buffer;II)I",
+        "([[FIILcom/jcraft/jogg/Buffer;I)I",
+        "Lcom/jcraft/jorbis/CodeBook$DecodeAux;",
+        "Lcom/jcraft/jorbis/StaticCodeBook;",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jorbis/CodeBook",
+        "com/jcraft/jorbis/CodeBook$DecodeAux",
+        "com/jcraft/jorbis/StaticCodeBook",
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Comment",
+      "path": "com/jcraft/jorbis/Comment.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Buffer;)I",
+        "(Lcom/jcraft/jogg/Packet;)I",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jogg/Packet",
+        "com/jcraft/jorbis/Comment"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Drft",
+      "path": "com/jcraft/jorbis/Drft.class",
+      "strings": [
+        "com/jcraft/jorbis/Drft"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.DspState",
+      "path": "com/jcraft/jorbis/DspState.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;)I",
+        "(Lcom/jcraft/jorbis/Info;)V",
+        "(Lcom/jcraft/jorbis/Info;Z)I",
+        "(Lcom/jcraft/jorbis/StaticCodeBook;)I",
+        "Lcom/jcraft/jorbis/Info;",
+        "[Lcom/jcraft/jorbis/CodeBook;",
+        "[Lcom/jcraft/jorbis/FuncMapping;",
+        "[Lcom/jcraft/jorbis/InfoMode;",
+        "[Lcom/jcraft/jorbis/StaticCodeBook;",
+        "com/jcraft/jorbis/Block",
+        "com/jcraft/jorbis/CodeBook",
+        "com/jcraft/jorbis/DspState",
+        "com/jcraft/jorbis/FuncMapping",
+        "com/jcraft/jorbis/Info",
+        "com/jcraft/jorbis/InfoMode",
+        "com/jcraft/jorbis/Mdct",
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor0$EchstateFloor0",
+      "path": "com/jcraft/jorbis/Floor0$EchstateFloor0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Floor0;)V",
+        "Lcom/jcraft/jorbis/Floor0;",
+        "com/jcraft/jorbis/Floor0",
+        "com/jcraft/jorbis/Floor0$EchstateFloor0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor0$InfoFloor0",
+      "path": "com/jcraft/jorbis/Floor0$InfoFloor0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Floor0;)V",
+        "Lcom/jcraft/jorbis/Floor0;",
+        "com/jcraft/jorbis/Floor0",
+        "com/jcraft/jorbis/Floor0$InfoFloor0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor0$LookFloor0",
+      "path": "com/jcraft/jorbis/Floor0$LookFloor0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Floor0;)V",
+        "Lcom/jcraft/jorbis/Floor0$InfoFloor0;",
+        "Lcom/jcraft/jorbis/Floor0;",
+        "Lcom/jcraft/jorbis/Lpc;",
+        "com/jcraft/jorbis/Floor0",
+        "com/jcraft/jorbis/Floor0$InfoFloor0",
+        "com/jcraft/jorbis/Floor0$LookFloor0",
+        "com/jcraft/jorbis/Lpc"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor0",
+      "path": "com/jcraft/jorbis/Floor0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;Ljava/lang/Object;[F)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[F)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[F[FLjava/lang/Object;)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Floor0;)V",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "([FILcom/jcraft/jogg/Buffer;I)I",
+        "([FILcom/jcraft/jogg/Buffer;II)I",
+        "([F[FFLcom/jcraft/jorbis/Floor0$LookFloor0;Ljava/lang/String;I)V",
+        "Lcom/jcraft/jogg/Buffer;",
+        "Lcom/jcraft/jorbis/DspState;",
+        "Lcom/jcraft/jorbis/Floor0$InfoFloor0;",
+        "Lcom/jcraft/jorbis/Info;",
+        "Lcom/jcraft/jorbis/Lpc;",
+        "[Lcom/jcraft/jorbis/CodeBook;",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jorbis/Block",
+        "com/jcraft/jorbis/CodeBook",
+        "com/jcraft/jorbis/DspState",
+        "com/jcraft/jorbis/Floor0",
+        "com/jcraft/jorbis/Floor0$EchstateFloor0",
+        "com/jcraft/jorbis/Floor0$InfoFloor0",
+        "com/jcraft/jorbis/Floor0$LookFloor0",
+        "com/jcraft/jorbis/FuncFloor",
+        "com/jcraft/jorbis/Info",
+        "com/jcraft/jorbis/InfoMode",
+        "com/jcraft/jorbis/Lpc",
+        "com/jcraft/jorbis/Lsp",
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor1$EchstateFloor1",
+      "path": "com/jcraft/jorbis/Floor1$EchstateFloor1.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Floor1;)V",
+        "Lcom/jcraft/jorbis/Floor1;",
+        "com/jcraft/jorbis/Floor1",
+        "com/jcraft/jorbis/Floor1$EchstateFloor1"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor1$InfoFloor1",
+      "path": "com/jcraft/jorbis/Floor1$InfoFloor1.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Floor1;)V",
+        "Lcom/jcraft/jorbis/Floor1;",
+        "com/jcraft/jorbis/Floor1",
+        "com/jcraft/jorbis/Floor1$InfoFloor1"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor1$LookFloor1",
+      "path": "com/jcraft/jorbis/Floor1$LookFloor1.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Floor1;)V",
+        "Lcom/jcraft/jorbis/Floor1$InfoFloor1;",
+        "Lcom/jcraft/jorbis/Floor1;",
+        "com/jcraft/jorbis/Floor1",
+        "com/jcraft/jorbis/Floor1$InfoFloor1",
+        "com/jcraft/jorbis/Floor1$LookFloor1"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor1$Lsfit_acc",
+      "path": "com/jcraft/jorbis/Floor1$Lsfit_acc.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Floor1;)V",
+        "Lcom/jcraft/jorbis/Floor1;",
+        "com/jcraft/jorbis/Floor1",
+        "com/jcraft/jorbis/Floor1$Lsfit_acc"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Floor1",
+      "path": "com/jcraft/jorbis/Floor1.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Buffer;)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;Ljava/lang/Object;[F)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[F[FLjava/lang/Object;)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Floor1;)V",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "Lcom/jcraft/jogg/Buffer;",
+        "Lcom/jcraft/jorbis/DspState;",
+        "Lcom/jcraft/jorbis/Floor1$InfoFloor1;",
+        "Lcom/jcraft/jorbis/Info;",
+        "[Lcom/jcraft/jorbis/CodeBook;",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jorbis/Block",
+        "com/jcraft/jorbis/CodeBook",
+        "com/jcraft/jorbis/DspState",
+        "com/jcraft/jorbis/Floor1",
+        "com/jcraft/jorbis/Floor1$EchstateFloor1",
+        "com/jcraft/jorbis/Floor1$InfoFloor1",
+        "com/jcraft/jorbis/Floor1$LookFloor1",
+        "com/jcraft/jorbis/Floor1$Lsfit_acc",
+        "com/jcraft/jorbis/FuncFloor",
+        "com/jcraft/jorbis/Info",
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.FuncFloor",
+      "path": "com/jcraft/jorbis/FuncFloor.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;Ljava/lang/Object;[F)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[F[FLjava/lang/Object;)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "[Lcom/jcraft/jorbis/FuncFloor;",
+        "com/jcraft/jorbis/Floor0",
+        "com/jcraft/jorbis/Floor1",
+        "com/jcraft/jorbis/FuncFloor"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.FuncMapping",
+      "path": "com/jcraft/jorbis/FuncMapping.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "[Lcom/jcraft/jorbis/FuncMapping;",
+        "com/jcraft/jorbis/FuncMapping",
+        "com/jcraft/jorbis/Mapping0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.FuncResidue",
+      "path": "com/jcraft/jorbis/FuncResidue.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[F[II)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "[Lcom/jcraft/jorbis/FuncResidue;",
+        "com/jcraft/jorbis/FuncResidue",
+        "com/jcraft/jorbis/Residue0",
+        "com/jcraft/jorbis/Residue1",
+        "com/jcraft/jorbis/Residue2"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.FuncTime",
+      "path": "com/jcraft/jorbis/FuncTime.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[F[F)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "[Lcom/jcraft/jorbis/FuncTime;",
+        "com/jcraft/jorbis/FuncTime",
+        "com/jcraft/jorbis/Time0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Info",
+      "path": "com/jcraft/jorbis/Info.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Buffer;)I",
+        "(Lcom/jcraft/jogg/Packet;)I",
+        "(Lcom/jcraft/jorbis/Comment;Lcom/jcraft/jogg/Packet;)I",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "(Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "[Lcom/jcraft/jorbis/FuncFloor;",
+        "[Lcom/jcraft/jorbis/FuncMapping;",
+        "[Lcom/jcraft/jorbis/FuncResidue;",
+        "[Lcom/jcraft/jorbis/FuncTime;",
+        "[Lcom/jcraft/jorbis/InfoMode;",
+        "[Lcom/jcraft/jorbis/PsyInfo;",
+        "[Lcom/jcraft/jorbis/StaticCodeBook;",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jogg/Packet",
+        "com/jcraft/jorbis/Comment",
+        "com/jcraft/jorbis/FuncFloor",
+        "com/jcraft/jorbis/FuncMapping",
+        "com/jcraft/jorbis/FuncResidue",
+        "com/jcraft/jorbis/FuncTime",
+        "com/jcraft/jorbis/Info",
+        "com/jcraft/jorbis/InfoMode",
+        "com/jcraft/jorbis/PsyInfo",
+        "com/jcraft/jorbis/StaticCodeBook",
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.InfoMode",
+      "path": "com/jcraft/jorbis/InfoMode.class",
+      "strings": [
+        "com/jcraft/jorbis/InfoMode"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Lookup",
+      "path": "com/jcraft/jorbis/Lookup.class",
+      "strings": [
+        "com/jcraft/jorbis/Lookup"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Lpc",
+      "path": "com/jcraft/jorbis/Lpc.class",
+      "strings": [
+        "Lcom/jcraft/jorbis/Drft;",
+        "com/jcraft/jorbis/Drft",
+        "com/jcraft/jorbis/Lpc"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Lsp",
+      "path": "com/jcraft/jorbis/Lsp.class",
+      "strings": [
+        "com/jcraft/jorbis/Lookup",
+        "com/jcraft/jorbis/Lsp"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Mapping0$InfoMapping0",
+      "path": "com/jcraft/jorbis/Mapping0$InfoMapping0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Mapping0;)V",
+        "Lcom/jcraft/jorbis/Mapping0;",
+        "com/jcraft/jorbis/Mapping0",
+        "com/jcraft/jorbis/Mapping0$InfoMapping0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Mapping0$LookMapping0",
+      "path": "com/jcraft/jorbis/Mapping0$LookMapping0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Mapping0;)V",
+        "Lcom/jcraft/jorbis/InfoMode;",
+        "Lcom/jcraft/jorbis/Mapping0$InfoMapping0;",
+        "Lcom/jcraft/jorbis/Mapping0;",
+        "[Lcom/jcraft/jorbis/FuncFloor;",
+        "[Lcom/jcraft/jorbis/FuncResidue;",
+        "[Lcom/jcraft/jorbis/FuncTime;",
+        "[Lcom/jcraft/jorbis/PsyLook;",
+        "com/jcraft/jorbis/Mapping0",
+        "com/jcraft/jorbis/Mapping0$InfoMapping0",
+        "com/jcraft/jorbis/Mapping0$LookMapping0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Mapping0",
+      "path": "com/jcraft/jorbis/Mapping0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;Ljava/lang/Object;[F)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[F[II)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "(Lcom/jcraft/jorbis/Mapping0;)V",
+        "Lcom/jcraft/jorbis/DspState;",
+        "Lcom/jcraft/jorbis/Info;",
+        "Lcom/jcraft/jorbis/InfoMode;",
+        "Lcom/jcraft/jorbis/Mapping0$InfoMapping0;",
+        "[Lcom/jcraft/jorbis/FuncFloor;",
+        "[Lcom/jcraft/jorbis/FuncResidue;",
+        "[Lcom/jcraft/jorbis/FuncTime;",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jorbis/Block",
+        "com/jcraft/jorbis/DspState",
+        "com/jcraft/jorbis/FuncFloor",
+        "com/jcraft/jorbis/FuncMapping",
+        "com/jcraft/jorbis/FuncResidue",
+        "com/jcraft/jorbis/FuncTime",
+        "com/jcraft/jorbis/Info",
+        "com/jcraft/jorbis/InfoMode",
+        "com/jcraft/jorbis/Mapping0",
+        "com/jcraft/jorbis/Mapping0$InfoMapping0",
+        "com/jcraft/jorbis/Mapping0$LookMapping0",
+        "com/jcraft/jorbis/Mdct",
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Mdct",
+      "path": "com/jcraft/jorbis/Mdct.class",
+      "strings": [
+        "com/jcraft/jorbis/Mdct"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.PsyInfo",
+      "path": "com/jcraft/jorbis/PsyInfo.class",
+      "strings": [
+        "com/jcraft/jorbis/PsyInfo"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.PsyLook",
+      "path": "com/jcraft/jorbis/PsyLook.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/PsyInfo;II)V",
+        "Lcom/jcraft/jorbis/PsyInfo;",
+        "com/jcraft/jorbis/PsyLook"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Residue0$InfoResidue0",
+      "path": "com/jcraft/jorbis/Residue0$InfoResidue0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Residue0;)V",
+        "Lcom/jcraft/jorbis/Residue0;",
+        "com/jcraft/jorbis/Residue0",
+        "com/jcraft/jorbis/Residue0$InfoResidue0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Residue0$LookResidue0",
+      "path": "com/jcraft/jorbis/Residue0$LookResidue0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Residue0;)V",
+        "Lcom/jcraft/jorbis/CodeBook;",
+        "Lcom/jcraft/jorbis/Residue0$InfoResidue0;",
+        "Lcom/jcraft/jorbis/Residue0;",
+        "[Lcom/jcraft/jorbis/CodeBook;",
+        "com/jcraft/jorbis/Residue0",
+        "com/jcraft/jorbis/Residue0$InfoResidue0",
+        "com/jcraft/jorbis/Residue0$LookResidue0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Residue0",
+      "path": "com/jcraft/jorbis/Residue0.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Buffer;)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[FI)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[FII)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[F[II)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Residue0;)V",
+        "(Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "([FILcom/jcraft/jogg/Buffer;I)I",
+        "([[FIILcom/jcraft/jogg/Buffer;I)I",
+        "Lcom/jcraft/jogg/Buffer;",
+        "Lcom/jcraft/jorbis/CodeBook;",
+        "Lcom/jcraft/jorbis/Residue0$InfoResidue0;",
+        "[Lcom/jcraft/jorbis/CodeBook;",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jorbis/Block",
+        "com/jcraft/jorbis/CodeBook",
+        "com/jcraft/jorbis/DspState",
+        "com/jcraft/jorbis/FuncResidue",
+        "com/jcraft/jorbis/Info",
+        "com/jcraft/jorbis/InfoMode",
+        "com/jcraft/jorbis/Residue0",
+        "com/jcraft/jorbis/Residue0$InfoResidue0",
+        "com/jcraft/jorbis/Residue0$LookResidue0",
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Residue1",
+      "path": "com/jcraft/jorbis/Residue1.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[FII)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[F[II)I",
+        "com/jcraft/jorbis/Residue0",
+        "com/jcraft/jorbis/Residue1"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Residue2",
+      "path": "com/jcraft/jorbis/Residue2.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[FI)I",
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[[F[II)I",
+        "com/jcraft/jorbis/Residue0",
+        "com/jcraft/jorbis/Residue2"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.StaticCodeBook",
+      "path": "com/jcraft/jorbis/StaticCodeBook.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Buffer;)I",
+        "com/jcraft/jogg/Buffer",
+        "com/jcraft/jorbis/StaticCodeBook",
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Time0",
+      "path": "com/jcraft/jorbis/Time0.class",
+      "strings": [
+        "(Lcom/jcraft/jorbis/Block;Ljava/lang/Object;[F[F)I",
+        "(Lcom/jcraft/jorbis/DspState;Lcom/jcraft/jorbis/InfoMode;Ljava/lang/Object;)Ljava/lang/Object;",
+        "(Lcom/jcraft/jorbis/Info;Lcom/jcraft/jogg/Buffer;)Ljava/lang/Object;",
+        "(Ljava/lang/Object;Lcom/jcraft/jogg/Buffer;)V",
+        "com/jcraft/jorbis/FuncTime",
+        "com/jcraft/jorbis/Time0"
+      ]
+    },
+    {
+      "class": "com.jcraft.jorbis.Util",
+      "path": "com/jcraft/jorbis/Util.class",
+      "strings": [
+        "com/jcraft/jorbis/Util"
+      ]
+    },
+    {
+      "class": "cv",
+      "path": "cv.class",
+      "strings": [
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "cy",
+      "path": "cy.class",
+      "strings": [
+        "EntityId"
+      ]
+    },
+    {
+      "class": "cz",
+      "path": "cz.class",
+      "strings": [
+        "(Ljava/io/File;Lnet/minecraft/client/Minecraft;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "http://s3.amazonaws.com/MinecraftResources/",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "da",
+      "path": "da.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "(Lnet/minecraft/client/Minecraft;II)V",
+        "(Lnet/minecraft/client/Minecraft;II)Z",
+        "/gui/background.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "dc",
+      "path": "dc.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Lfd;Lgr;I)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "http://s3.amazonaws.com/MinecraftSkins/",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "de",
+      "path": "de.class",
+      "strings": [
+        "(Lft;)Lnet/minecraft/client/Minecraft;",
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "(Lnet/minecraft/client/Minecraft;IIIII)V",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "dg",
+      "path": "dg.class",
+      "strings": [
+        "/gui/items.png"
+      ]
+    },
+    {
+      "class": "dl",
+      "path": "dl.class",
+      "strings": [
+        "/mob/sheep.png"
+      ]
+    },
+    {
+      "class": "dn",
+      "path": "dn.class",
+      "strings": [
+        "/gui/items.png",
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "ds",
+      "path": "ds.class",
+      "strings": [
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "du",
+      "path": "du.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/gui/particles.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "dv",
+      "path": "dv.class",
+      "strings": [
+        "(Ldv;)Lnet/minecraft/client/Minecraft;",
+        "/gui/slot.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "ei",
+      "path": "ei.class",
+      "strings": [
+        "Player",
+        "SpawnX",
+        "SpawnY",
+        "SpawnZ"
+      ]
+    },
+    {
+      "class": "ex",
+      "path": "ex.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "fd",
+      "path": "fd.class",
+      "strings": [
+        "Saving chunks"
+      ]
+    },
+    {
+      "class": "fe",
+      "path": "fe.class",
+      "strings": [
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "fj",
+      "path": "fj.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "fm",
+      "path": "fm.class",
+      "strings": [
+        "Minecraft",
+        "level.dat",
+        "level.dat_new",
+        "level.dat_old",
+        "players",
+        "session.lock"
+      ]
+    },
+    {
+      "class": "fr",
+      "path": "fr.class",
+      "strings": [
+        "/mob/skeleton.png"
+      ]
+    },
+    {
+      "class": "ft",
+      "path": "ft.class",
+      "strings": [
+        "(Lft;)Lnet/minecraft/client/Minecraft;",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "fu",
+      "path": "fu.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "Minecraft Beta 1.7.3",
+        "menu.multiplayer",
+        "menu.singleplayer",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "fy",
+      "path": "fy.class",
+      "strings": [
+        "(Ljava/awt/Image;IILjava/awt/image/ImageObserver;)Z",
+        "/gui/logo.png"
+      ]
+    },
+    {
+      "class": "ga",
+      "path": "ga.class",
+      "strings": [
+        "stat.crafted"
+      ]
+    },
+    {
+      "class": "gb",
+      "path": "gb.class",
+      "strings": [
+        "/mob/creeper.png"
+      ]
+    },
+    {
+      "class": "gc",
+      "path": "gc.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "gg",
+      "path": "gg.class",
+      "strings": [
+        "multiplayer.downloadingTerrain"
+      ]
+    },
+    {
+      "class": "gh",
+      "path": "gh.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "multiplayer.stopSleeping",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "gi",
+      "path": "gi.class",
+      "strings": [
+        "/mob/wolf.png",
+        "/mob/wolf_angry.png",
+        "/mob/wolf_tame.png"
+      ]
+    },
+    {
+      "class": "gm",
+      "path": "gm.class",
+      "strings": [
+        "Max stack size must be 1 for items with crafting results"
+      ]
+    },
+    {
+      "class": "gn",
+      "path": "gn.class",
+      "strings": [
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "gq",
+      "path": "gq.class",
+      "strings": [
+        "/gui/trap.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "gs",
+      "path": "gs.class",
+      "strings": [
+        "/mob/char.png",
+        "SpawnX",
+        "SpawnY",
+        "SpawnZ",
+        "http://s3.amazonaws.com/MinecraftCloaks/"
+      ]
+    },
+    {
+      "class": "gv",
+      "path": "gv.class",
+      "strings": [
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "hp",
+      "path": "hp.class",
+      "strings": [
+        "/gui/container.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "hy",
+      "path": "hy.class",
+      "strings": [
+        "/terrain.png",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "i",
+      "path": "i.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V"
+      ]
+    },
+    {
+      "class": "id",
+      "path": "id.class",
+      "strings": [
+        "/gui/items.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "ik",
+      "path": "ik.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "(Lnet/minecraft/client/Minecraft;Ljava/io/File;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "iv",
+      "path": "iv.class",
+      "strings": [
+        "(Ldv;)Lnet/minecraft/client/Minecraft;",
+        "(Lnet/minecraft/client/Minecraft;IIIII)V",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "jc",
+      "path": "jc.class",
+      "strings": [
+        "Skipping Entity with id "
+      ]
+    },
+    {
+      "class": "ji",
+      "path": "ji.class",
+      "strings": [
+        "(Ljava/awt/Image;IILjava/awt/image/ImageObserver;)Z"
+      ]
+    },
+    {
+      "class": "jk",
+      "path": "jk.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "jl",
+      "path": "jl.class",
+      "strings": [
+        "stat.craftItem",
+        "stat.joinMultiplayer",
+        "stat.playerKills"
+      ]
+    },
+    {
+      "class": "ke",
+      "path": "ke.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;II)V",
+        "(Lnet/minecraft/client/Minecraft;II)Z",
+        "/gui/gui.png",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "kg",
+      "path": "kg.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/String;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "kh",
+      "path": "kh.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "kj",
+      "path": "kj.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/Thread;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "kl",
+      "path": "kl.class",
+      "strings": [
+        "/gui/items.png"
+      ]
+    },
+    {
+      "class": "kn",
+      "path": "kn.class",
+      "strings": [
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "kp",
+      "path": "kp.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "https://login.minecraft.net/session?name=",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "kq",
+      "path": "kq.class",
+      "strings": [
+        "(Ljava/awt/Component;Ljava/awt/Canvas;Lnet/minecraft/client/MinecraftApplet;IIZ)V",
+        "(Ljava/awt/Component;Ljava/awt/Canvas;Lnet/minecraft/client/MinecraftApplet;IIZLjava/awt/Frame;)V",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "ku",
+      "path": "ku.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/gui/items.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "kv",
+      "path": "kv.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Ljava/io/File;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "key.chat",
+        "lastServer",
+        "lastServer:",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "kx",
+      "path": "kx.class",
+      "strings": [
+        "ChunkCache: "
+      ]
+    },
+    {
+      "class": "ld",
+      "path": "ld.class",
+      "strings": [
+        "Chunk file at "
+      ]
+    },
+    {
+      "class": "lg",
+      "path": "lg.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;IIIII)V",
+        "/gui/background.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "lq",
+      "path": "lq.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/String;I)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "multiplayer.connect",
+        "multiplayer.info1",
+        "multiplayer.info2",
+        "multiplayer.ipinfo",
+        "multiplayer.title",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "ls",
+      "path": "ls.class",
+      "strings": [
+        "/mob/char.png"
+      ]
+    },
+    {
+      "class": "me",
+      "path": "me.class",
+      "strings": [
+        "/mob/saddle.png"
+      ]
+    },
+    {
+      "class": "mg",
+      "path": "mg.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;IIIII)V",
+        "Lnet/minecraft/client/Minecraft;"
+      ]
+    },
+    {
+      "class": "mk",
+      "path": "mk.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/gui/background.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "mm",
+      "path": "mm.class",
+      "strings": [
+        "MpServer"
+      ]
+    },
+    {
+      "class": "n",
+      "path": "n.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Lji;)V",
+        "/terrain.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "nb",
+      "path": "nb.class",
+      "strings": [
+        "&serverId=",
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/String;I)V",
+        "(Lnet/minecraft/client/Minecraft;Lnb;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "disconnect.loginFailedInfo",
+        "http://www.minecraft.net/game/joinserver.jsp?user=",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "net.minecraft.client.Minecraft",
+      "path": "net/minecraft/client/Minecraft.class",
+      "strings": [
+        " chunk updates",
+        "(Ljava/awt/Component;Ljava/awt/Canvas;Lnet/minecraft/client/MinecraftApplet;IIZ)V",
+        "(Ljava/awt/Component;Ljava/awt/Canvas;Lnet/minecraft/client/MinecraftApplet;IIZLjava/awt/Frame;)V",
+        "(Ljava/io/File;Lnet/minecraft/client/Minecraft;)V",
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "(Lnet/minecraft/client/Minecraft;II)V",
+        "(Lnet/minecraft/client/Minecraft;Ljava/io/File;)V",
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/String;)V",
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/String;I)V",
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/Thread;)V",
+        "(Lnet/minecraft/client/Minecraft;Lji;)V",
+        "/terrain.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "Lnet/minecraft/client/MinecraftApplet;",
+        "Minecraft",
+        "Minecraft Minecraft Beta 1.7.3",
+        "Minecraft main thread",
+        "Player",
+        "minecraft",
+        "net/minecraft/client/Minecraft",
+        "net/minecraft/client/MinecraftApplet",
+        "www.minecraft.net"
+      ]
+    },
+    {
+      "class": "net.minecraft.client.MinecraftApplet",
+      "path": "net/minecraft/client/MinecraftApplet.class",
+      "strings": [
+        "(Lnet/minecraft/client/MinecraftApplet;)V",
+        "(Lnet/minecraft/client/MinecraftApplet;Ljava/awt/Component;Ljava/awt/Canvas;Lnet/minecraft/client/MinecraftApplet;IIZ)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "Minecraft main thread",
+        "Player",
+        "net/minecraft/client/Minecraft",
+        "net/minecraft/client/MinecraftApplet",
+        "server"
+      ]
+    },
+    {
+      "class": "net.minecraft.isom.IsomPreviewApplet",
+      "path": "net/minecraft/isom/IsomPreviewApplet.class",
+      "strings": [
+        "net/minecraft/isom/IsomPreviewApplet"
+      ]
+    },
+    {
+      "class": "nj",
+      "path": "nj.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;II)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "nt",
+      "path": "nt.class",
+      "strings": [
+        "/mob/zombie.png"
+      ]
+    },
+    {
+      "class": "ob",
+      "path": "ob.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "(Lnet/minecraft/client/Minecraft;Lfd;Lgr;I)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "ok",
+      "path": "ok.class",
+      "strings": [
+        "ServerChunkCache: "
+      ]
+    },
+    {
+      "class": "on",
+      "path": "on.class",
+      "strings": [
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "oo",
+      "path": "oo.class",
+      "strings": [
+        "/gui/crafting.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "os",
+      "path": "os.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "ov",
+      "path": "ov.class",
+      "strings": [
+        "/gui/furnace.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "ow",
+      "path": "ow.class",
+      "strings": [
+        "MobSpawner",
+        "RecordPlayer",
+        "Skipping TileEntity with id "
+      ]
+    },
+    {
+      "class": "oz",
+      "path": "oz.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "pa",
+      "path": "pa.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/gui/unknown_pack.png",
+        "The default look of Minecraft",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "paulscode.sound.SoundSystemConfig",
+      "path": "paulscode/sound/SoundSystemConfig.class",
+      "strings": [
+        "fileChunkSize",
+        "getFileChunkSize",
+        "setFileChunkSize"
+      ]
+    },
+    {
+      "class": "paulscode.sound.codecs.CodecJOrbis",
+      "path": "paulscode/sound/codecs/CodecJOrbis.class",
+      "strings": [
+        "(Lcom/jcraft/jogg/Packet;)I",
+        "(Lcom/jcraft/jogg/Page;)I",
+        "(Lcom/jcraft/jorbis/Block;)I",
+        "(Lcom/jcraft/jorbis/Comment;Lcom/jcraft/jogg/Packet;)I",
+        "(Lcom/jcraft/jorbis/DspState;)V",
+        "(Lcom/jcraft/jorbis/Info;)I",
+        "Lcom/jcraft/jogg/Packet;",
+        "Lcom/jcraft/jogg/Page;",
+        "Lcom/jcraft/jogg/StreamState;",
+        "Lcom/jcraft/jogg/SyncState;",
+        "Lcom/jcraft/jorbis/Block;",
+        "Lcom/jcraft/jorbis/Comment;",
+        "Lcom/jcraft/jorbis/DspState;",
+        "Lcom/jcraft/jorbis/Info;",
+        "com/jcraft/jogg/Packet",
+        "com/jcraft/jogg/Page",
+        "com/jcraft/jogg/StreamState",
+        "com/jcraft/jogg/SyncState",
+        "com/jcraft/jorbis/Block",
+        "com/jcraft/jorbis/Comment",
+        "com/jcraft/jorbis/DspState",
+        "com/jcraft/jorbis/Info",
+        "decodeCurrentPacket",
+        "joggPacket"
+      ]
+    },
+    {
+      "class": "paulscode.sound.codecs.CodecWav",
+      "path": "paulscode/sound/codecs/CodecWav.class",
+      "strings": [
+        "getFileChunkSize"
+      ]
+    },
+    {
+      "class": "pd",
+      "path": "pd.class",
+      "strings": [
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "pj",
+      "path": "pj.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "px",
+      "path": "px.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/terrain.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "q",
+      "path": "q.class",
+      "strings": [
+        "(Ljava/awt/Component;Ljava/awt/Canvas;Lnet/minecraft/client/MinecraftApplet;IIZ)V",
+        "(Lnet/minecraft/client/MinecraftApplet;Ljava/awt/Component;Ljava/awt/Canvas;Lnet/minecraft/client/MinecraftApplet;IIZ)V",
+        "Lnet/minecraft/client/MinecraftApplet;",
+        "net/minecraft/client/Minecraft",
+        "net/minecraft/client/MinecraftApplet"
+      ]
+    },
+    {
+      "class": "qh",
+      "path": "qh.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "Minecraft detected a conflict in the level save data.",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "r",
+      "path": "r.class",
+      "strings": [
+        "(Lnet/minecraft/client/MinecraftApplet;)V",
+        "Lnet/minecraft/client/MinecraftApplet;",
+        "net/minecraft/client/MinecraftApplet"
+      ]
+    },
+    {
+      "class": "ra",
+      "path": "ra.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/gui/items.png",
+        "/terrain.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "rq",
+      "path": "rq.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "rr",
+      "path": "rr.class",
+      "strings": [
+        "(Ljava/awt/Image;IILjava/awt/image/ImageObserver;)Z"
+      ]
+    },
+    {
+      "class": "rt",
+      "path": "rt.class",
+      "strings": [
+        "players"
+      ]
+    },
+    {
+      "class": "sl",
+      "path": "sl.class",
+      "strings": [
+        "player"
+      ]
+    },
+    {
+      "class": "su",
+      "path": "su.class",
+      "strings": [
+        "(Ldv;)Lnet/minecraft/client/Minecraft;",
+        "(Lnet/minecraft/client/Minecraft;IIIII)V"
+      ]
+    },
+    {
+      "class": "tb",
+      "path": "tb.class",
+      "strings": [
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "tk",
+      "path": "tk.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Lfd;Lgr;I)V",
+        "(Lnet/minecraft/client/Minecraft;Lfd;Lgr;Lnb;)V"
+      ]
+    },
+    {
+      "class": "to",
+      "path": "to.class",
+      "strings": [
+        "Chunk file at ",
+        "tmp_chunk.dat"
+      ]
+    },
+    {
+      "class": "tq",
+      "path": "tq.class",
+      "strings": [
+        "level.dat",
+        "level.dat_old"
+      ]
+    },
+    {
+      "class": "ue",
+      "path": "ue.class",
+      "strings": [
+        "/gui/inventory.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "un",
+      "path": "un.class",
+      "strings": [
+        "/terrain.png"
+      ]
+    },
+    {
+      "class": "up",
+      "path": "up.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "uq",
+      "path": "uq.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/gui/gui.png",
+        "/gui/icons.png",
+        "/terrain.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "Minecraft Beta 1.7.3 (",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "uu",
+      "path": "uu.class",
+      "strings": [
+        "furnace",
+        "mobSpawner"
+      ]
+    },
+    {
+      "class": "uv",
+      "path": "uv.class",
+      "strings": [
+        "MultiplayerChunkCache: "
+      ]
+    },
+    {
+      "class": "uw",
+      "path": "uw.class",
+      "strings": [
+        "/mob/slime.png"
+      ]
+    },
+    {
+      "class": "uz",
+      "path": "uz.class",
+      "strings": [
+        "/mob/zombie.png"
+      ]
+    },
+    {
+      "class": "vp",
+      "path": "vp.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "/gui/unknown_pack.png",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "vu",
+      "path": "vu.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "Minecraft Beta 1.7.3   Unlicensed Copy :(",
+        "Purchase at minecraft.net",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "vx",
+      "path": "vx.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/String;I)V",
+        "(Lvx;Lnet/minecraft/client/Minecraft;Ljava/lang/String;I)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "vz",
+      "path": "vz.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;II)V",
+        "(Lnet/minecraft/client/Minecraft;II)Z",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "wh",
+      "path": "wh.class",
+      "strings": [
+        "/mob/pig.png"
+      ]
+    },
+    {
+      "class": "ww",
+      "path": "ww.class",
+      "strings": [
+        "/mob/chicken.png"
+      ]
+    },
+    {
+      "class": "wz",
+      "path": "wz.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;Ljava/lang/String;I)V",
+        "(Lvx;Lnet/minecraft/client/Minecraft;Ljava/lang/String;I)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "x",
+      "path": "x.class",
+      "strings": [
+        "Minecraft has run out of memory."
+      ]
+    },
+    {
+      "class": "xk",
+      "path": "xk.class",
+      "strings": [
+        "(Lnet/minecraft/client/Minecraft;)V",
+        "(Lnet/minecraft/client/Minecraft;Lfd;Lgr;Lnb;)V",
+        "(Lnet/minecraft/client/Minecraft;Lnb;)V",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "xm",
+      "path": "xm.class",
+      "strings": [
+        "/terrain.png",
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "xt",
+      "path": "xt.class",
+      "strings": [
+        "/mob/squid.png"
+      ]
+    },
+    {
+      "class": "xy",
+      "path": "xy.class",
+      "strings": [
+        "/mob/sheep_fur.png"
+      ]
+    },
+    {
+      "class": "xz",
+      "path": "xz.class",
+      "strings": [
+        "http://s3.amazonaws.com/MinecraftSkins/"
+      ]
+    },
+    {
+      "class": "ya",
+      "path": "ya.class",
+      "strings": [
+        "/mob/pigzombie.png"
+      ]
+    },
+    {
+      "class": "yc",
+      "path": "yc.class",
+      "strings": [
+        "Lnet/minecraft/client/Minecraft;",
+        "net/minecraft/client/Minecraft"
+      ]
+    },
+    {
+      "class": "yx",
+      "path": "yx.class",
+      "strings": [
+        "/mob/spider_eyes.png"
+      ]
+    }
+  ]
+}

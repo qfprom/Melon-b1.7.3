@@ -93,13 +93,21 @@ impl BigTree {
         }
     }
 
-    /// ih.c() - place trunk.
+    /// ih.c() - place trunk (3-line thick trunk per bytecode).
     fn place_trunk(&mut self, world: &mut World) {
         let x = self.d_base[0];
         let y0 = self.d_base[1];
         let y1 = self.d_base[1] + self.f_trunk_height;
         let z = self.d_base[2];
-        self.place_line(world, [x,y0,z], [x,y1,z], 17);
+        let mut a = [x,y0,z];
+        let mut b = [x,y1,z];
+        self.place_line(world, a, b, 17);
+        a[2] += 1;
+        b[2] += 1;
+        self.place_line(world, a, b, 17);
+        a[0] -= 1;
+        b[0] -= 1;
+        self.place_line(world, a, b, 17);
     }
 
     /// ih.a(int,int,int,float,byte,int) - leaf cluster placement (bytecode-mapped).

@@ -31,22 +31,24 @@
 
 ## Completed this continuation (latest batch)
 - Verified critical Beta packet layouts from `javap -c` bytecode and implemented encode/decode for ids 0,1,2,3,4,6,8,9,10-13,255.
-- Added `Packet::write_to/read_from` (TCP stream framing for implemented packets) and an offline loopback TCP harness test (`crates/core/tests/loopback_packets.rs`, 127.0.0.1) exchanging handshake/login/chat/spawn/disconnect.
-- Added `ByteBuf::read_java_utf_max` for Beta string max-length enforcement.
-- Kept packet registry evidence in `docs/reference/index/packet_registry.json` (57 IDs).
+- Added `Packet::write_to/read_from` (TCP stream framing for implemented packets).
+- Added offline loopback harness tests (127.0.0.1):
+  - `crates/core/tests/loopback_packets.rs` (handshake/login/chat/spawn/disconnect exchange)
+  - `crates/core/tests/server_session.rs` (minimal headless server session: accept + handshake + login + spawn + poslook + keepalive roundtrip + disconnect)
+- Added `melon-server --protocol-smoke` mode (listens on loopback, performs one minimal session).
 
 ## Build/test evidence (latest)
-- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **22 unit tests + 1 integration test passed, 0 failed** (includes offline loopback TCP packet harness + packet roundtrips + NBT + ByteBuf/UTF + config/tick/coord/vec3).
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): melon-core unit tests + 2 integration tests pass (loopback packet harness + minimal server session), workspace builds.
 - `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke.
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
 - Remaining 44 packet classes not yet field-verified/implemented.
-- Socket protocol harness exists only for a few packet types; no full login/world/chunk/entity sync.
+- No full login/world/chunk/entity sync, no real world simulation.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
 1. Verify/implement next critical packets for login/world/chunk/entity/inventory flow (IDs 5,7,14-18,20-25,29-34,40,50-54,104-106) from bytecode.
-2. Expand loopback harness into a minimal server accept/login/session loop.
-3. Continue mapping/implementing core world/chunk/entity classes (`fd`,`gs`,`ls`,`nb`) and begin shared chunk/block data model.
+2. Implement minimal chunk/block data model and flat/debug world generation in `melon-core` with tests.
+3. Extend server session to send chunk/login-complete flow over loopback (offline only).

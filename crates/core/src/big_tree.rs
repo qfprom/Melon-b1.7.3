@@ -4,47 +4,39 @@ use crate::world::World;
 /// Partial bytecode-mapped scaffold for ih (WorldGenBigTree / big oak tree).
 /// NOT parity-faithful yet: entry + e()/a(int[],int[]) mapped; shape/placement TODO.
 pub struct BigTree {
-    _b_seed: i64,
+    rand: JavaRandom,
     d_base: [i32; 3],
     e_height: i32,
     m_height_limit: i32,
-    j_scale: f64,
-    h_branch_density: f64,
-    i_trunk_scale: f64,
     g_width_scale: f64,
-    l_leaf_distance_limit: i32,
+    n_leaf_distance_limit: i32,
 }
 
 impl BigTree {
     pub fn new() -> Self {
         Self {
-            _b_seed: 0,
+            rand: JavaRandom::new(0),
             d_base: [0,0,0],
             e_height: 0,
             m_height_limit: 12,
-            j_scale: 1.0,
-            h_branch_density: 1.0,
-            i_trunk_scale: 1.0,
             g_width_scale: 1.0,
-            l_leaf_distance_limit: 4,
+            n_leaf_distance_limit: 4,
         }
     }
 
     /// Maps ih.a(fd, java.util.Random, int, int, int) entry sequence.
     pub fn generate(&mut self, world: &mut World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
         let l = rand.next_long();
-        self._b_seed = l;
-        // TODO parity: ih uses its own Random seeded with l for all subsequent randomness.
-        // We currently consume only entry RNG from passed rand and skip internal-rand-driven shape.
+        self.rand = JavaRandom::new(l); // ih.b.setSeed(l)
         self.d_base = [x,y,z];
         if self.e_height == 0 {
-            self.e_height = 5 + rand.next_i32_bound(self.m_height_limit);
+            self.e_height = 5 + self.rand.next_i32_bound(self.m_height_limit);
         }
         if !self.check_valid(world) {
             return false;
         }
-        // TODO: a(), b(), c(), d() placement
-        false
+        self.place_approx(world);
+        true
     }
 
     /// ih.e() - validity/height check.
@@ -89,11 +81,34 @@ impl BigTree {
             let id = world.get_block(p[0],p[1],p[2]).unwrap_or(0);
             // ih treats 0 (air) and 18 (leaves) as passable; others block
             if id != 0 && id != 18 {
-                return i - step; // distance traveled before obstruction (approx of ih logic)
+                return i; // approx
             }
             i += step;
         }
         -1
+    }
+
+    /// Temporary placement approximation (NOT ih b/c/d). Keeps trunk/leaves bigger than normal tree.
+    fn place_approx(&mut self, world: &mut World) {
+        let [x,y,z] = self.d_base;
+        let h = self.e_height.max(5);
+        // trunk
+        for dy in 0..h {
+            let yy = y + dy;
+            if yy >= 0 && yy < 128 { world.set_block(x,yy,z,17,0); }
+        }
+        // simple canopy
+        let leaf_start = y + h - 3;
+        for ly in leaf_start..=(y+h) {
+            let r = if ly >= y+h-1 { 2 } else { 3 };
+            for dx in -r..=r { for dz in -r..=r {
+                if dx*dx + dz*dz > r*r + 2 { continue; }
+                let bx=x+dx; let by=ly; let bz=z+dz;
+                if by < 0 || by >= 128 { continue; }
+                let id = world.get_block(bx,by,bz).unwrap_or(0);
+                if id == 0 || id == 18 { world.set_block(bx,by,bz,18,0); }
+            }}
+        }
     }
 }
 

@@ -957,9 +957,7 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         let y = y + 1;
         if big {
             let mut bt = crate::big_tree::BigTree::new();
-            if !bt.generate(world, rand, x, y, z) {
-                let _ = generate_tree_world(world, rand, x, y, z);
-            }
+            let _ = bt.generate(world, rand, x, y, z);
         } else {
             let _ = generate_tree_world(world, rand, x, y, z);
         }

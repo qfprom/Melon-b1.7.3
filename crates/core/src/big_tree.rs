@@ -129,6 +129,20 @@ impl BigTree {
         }
     }
 
+    /// ih.d() - place branches.
+    fn place_branches(&mut self, world: &mut World) {
+        let nodes = self.o_nodes.clone();
+        let mut base = [self.d_base[0], self.d_base[1], self.d_base[2]];
+        for n in nodes {
+            let branch_top = [n[0], n[1], n[2]];
+            base[1] = n[3];
+            let dy = base[1] - self.d_base[1];
+            if self.should_place_leaf(dy) {
+                self.place_line(world, base, branch_top, 17);
+            }
+        }
+    }
+
     /// ih.a(int[],int[]) - scans line for obstructing blocks; returns reachable height or -1.
     fn check_line(&self, world: &World, from: [i32;3], to: [i32;3]) -> i32 {
         let mut diff = [0i32;3];
@@ -208,8 +222,6 @@ impl BigTree {
         let [x,y,z] = self.d_base;
         let h = self.e_height.max(5);
         self.f_trunk_height = self.f_trunk_height.max(1).min(h);
-        // trunk via mapped line placer (ih.c partial)
-        self.place_trunk(world);
         // approximate node list (NOT ih.a() faithful)
         self.o_nodes.clear();
         let top = y + h;
@@ -222,8 +234,10 @@ impl BigTree {
             let oz = z + self.rand.next_i32_bound(5) - 2;
             self.o_nodes.push([ox, dy, oz, dy]);
         }
-        // place foliage via mapped b()/a(int,int,int)/a(...)
+        // ih order: b() foliage, c() trunk, d() branches
         self.place_foliage(world);
+        self.place_trunk(world);
+        self.place_branches(world);
     }
 }
 

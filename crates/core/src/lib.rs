@@ -15,6 +15,7 @@ pub mod noise;
 pub mod worldgen;
 pub mod caves;
 pub mod populate;
+pub mod big_tree;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

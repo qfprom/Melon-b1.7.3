@@ -31,24 +31,26 @@
 
 ## Completed this continuation (latest batch)
 - Verified critical Beta packet layouts from `javap -c` bytecode and implemented encode/decode for ids 0,1,2,3,4,6,8,9,10-13,255.
-- Added `Packet::write_to/read_from` (TCP stream framing for implemented packets).
-- Added offline loopback harness tests (127.0.0.1):
-  - `crates/core/tests/loopback_packets.rs` (handshake/login/chat/spawn/disconnect exchange)
-  - `crates/core/tests/server_session.rs` (minimal headless server session: accept + handshake + login + spawn + poslook + keepalive roundtrip + disconnect)
-- Added `melon-server --protocol-smoke` mode (listens on loopback, performs one minimal session).
+- Added offline loopback harness tests (127.0.0.1): `loopback_packets.rs` and `server_session.rs` (minimal headless server session: accept+handshake+login+spawn+poslook+keepalive roundtrip+disconnect).
+- Added `melon-server --protocol-smoke` mode.
+- Started shared world/chunk model from reference bytecode/signatures:
+  - `lm` (Chunk) / `wi` (NibbleArray) / `eb` (sky/block light enum candidate) / `fd` (World candidate) indexed.
+  - Confirmed NibbleArray index formula by bytecode: `(x<<11 | z<<7 | y)` with low/high nibble packing.
+  - Implemented `melon-core::world::{NibbleArray, Chunk}` (Beta 16x128x16 block/meta/sky/blocklight/heightmap storage, get/set, simple heightmap recalc) with 3 tests.
 
 ## Build/test evidence (latest)
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): melon-core unit tests + 2 integration tests pass (loopback packet harness + minimal server session), workspace builds.
+- `cargo test -p melon-core world::` - PASS (exit 0, 2026-12-15): 3 passed.
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): core unit tests + 2 loopback integration tests pass; server binary compiles.
 - `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke.
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
+- No real world generation, lighting propagation, persistence region IO, or gameplay simulation.
 - Remaining 44 packet classes not yet field-verified/implemented.
-- No full login/world/chunk/entity sync, no real world simulation.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Verify/implement next critical packets for login/world/chunk/entity/inventory flow (IDs 5,7,14-18,20-25,29-34,40,50-54,104-106) from bytecode.
-2. Implement minimal chunk/block data model and flat/debug world generation in `melon-core` with tests.
-3. Extend server session to send chunk/login-complete flow over loopback (offline only).
+1. Verify/implement next critical packets for world/chunk/login flow (IDs 5,7,18,50,51,52,53) and chunk payload encoding.
+2. Implement chunk serialization-compatible primitives and a minimal flat world generator for offline tests.
+3. Extend loopback server session to send pre-chunk/chunk data and keepalive on 127.0.0.1.

@@ -111,3 +111,18 @@ Source: `javap -private` signatures.
 Notes:
 - These are signature/name-context hypotheses only. No decompiled method bodies were copied.
 - `ByteBuf`/Java-modified-UTF primitive implemented in Rust (`melon-core::binio`) as protocol/NBT foundation; full NBT/packet registry not implemented yet.
+
+
+## World/chunk cluster (2026-12-15, signature+bytecode evidence)
+
+| Class | Evidence | Role hypothesis | Status |
+|---|---|---|---|
+| `fd` | implements `xp`; many world methods, entity lists, random, `Saving chunks` string | World/level (confirmed candidate) | INVESTIGATING |
+| `lm` | fields `byte[] b`, `wi e/f/g`, `byte[] h` (heightmap), `int j,k` chunk coords, `Map l`, `List[] m` entities; ctor(fd,int,int), get/set block/light/entity methods | Chunk (confirmed by structure) | INVESTIGATING |
+| `wi` | `byte[] a`, ctor(int/byte[]), `a(x,y,z)` get nibble, `a(x,y,z,v)` set nibble; bytecode shows index `(x<<11 | z<<7 | y)` nibble packing | NibbleArray (confirmed by bytecode) | INVESTIGATING |
+| `eb` | enum with 2 values and int field | EnumSkyBlock (Sky/Block light) candidate | INDEXED |
+| `xp` | interface implemented by `fd` | IBlockAccess-like candidate | INDEXED |
+| `ld` / `to` | "Chunk file at" strings, DataInput/Output usage | Chunk loader/storage candidates | INDEXED |
+| `kx` / `ok` / `uv` | "ChunkCache"/"ServerChunkCache"/"MultiplayerChunkCache" strings | Chunk provider/cache candidates | INDEXED |
+
+Rust implementation started: `melon-core::world::{NibbleArray, Chunk}` with Beta index formula `(y + (z<<7) + (x<<11))` and basic block/meta/light/heightmap access (tested). Full world simulation/lighting/generation not implemented.

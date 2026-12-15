@@ -64,28 +64,59 @@ pub fn generate_minable(blocks: &mut [u8], rand: &mut JavaRandom, ore_id: u8, si
     true
 }
 
-/// Simplified lake generator (dj/WorldGenLakes), NOT bytecode-faithful.
-/// Places a small bounded liquid blob.
-pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
-    if y <= 0 || y >= 127 { return false; }
-    let rx = 4 + rand.next_i32_bound(3);
-    let ry = 2 + rand.next_i32_bound(2);
-    let rz = 4 + rand.next_i32_bound(3);
-    for dx in -rx..=rx {
-        for dy in -ry..=ry {
-            for dz in -rz..=rz {
-                let bx = x + dx;
-                let by = y + dy;
-                let bz = z + dz;
-                if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
-                let dist = (dx*dx) as f64 / ((rx*rx) as f64) + (dy*dy) as f64 / ((ry*ry) as f64) + (dz*dz) as f64 / ((rz*rz) as f64);
-                if dist <= 1.0 {
-                    let idx = ((bz * 16 + bx) * 128 + by) as usize;
-                    let id = blocks[idx];
-                    if id == 0 || id == 1 || id == 2 || id == 3 || id == 12 || id == 13 {
-                        blocks[idx] = liquid_id;
+/// Partially bytecode-mapped lake generator (dj/WorldGenLakes).
+/// Mask build follows dj ellipsoid-blob structure (16x16x8), but edge/material validation and
+/// full placement rules are simplified (NOT parity). Single-chunk bounded.
+pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x: i32, mut y: i32, z: i32) -> bool {
+    let mut x = x - 8;
+    let mut z = z - 8;
+    // dj adjusts y down while in air (world check in original); skip in chunk-bounded form.
+    y -= 4;
+    if y <= 0 || y >= 120 { return false; }
+    let mut mask = [false; 2048];
+    let blobs = rand.next_i32_bound(4) + 4;
+    let mut i = 0;
+    while i < blobs {
+        let rx = rand.next_f64() * 6.0 + 3.0;
+        let ry = rand.next_f64() * 4.0 + 2.0;
+        let rz = rand.next_f64() * 6.0 + 3.0;
+        let cx = rand.next_f64() * (16.0 - rx - 2.0) + 1.0 + rx / 2.0;
+        let cy = rand.next_f64() * (8.0 - ry - 4.0) + 2.0 + ry / 2.0;
+        let cz = rand.next_f64() * (16.0 - rz - 2.0) + 1.0 + rz / 2.0;
+        let mut px = 1;
+        while px < 15 {
+            let mut pz = 1;
+            while pz < 15 {
+                let mut py = 1;
+                while py < 7 {
+                    let dx = ((px as f64) - cx) / (rx / 2.0);
+                    let dy = ((py as f64) - cy) / (ry / 2.0);
+                    let dz = ((pz as f64) - cz) / (rz / 2.0);
+                    let d = dx*dx + dy*dy + dz*dz;
+                    if d < 1.0 {
+                        mask[(px * 16 + pz) * 8 + py] = true;
                     }
+                    py += 1;
                 }
+                pz += 1;
+            }
+            px += 1;
+        }
+        i += 1;
+    }
+
+    // Simplified placement (original validates edge/liquid exposure and material rules).
+    for px in 0..16 {
+        for pz in 0..16 {
+            for py in 0..8 {
+                if !mask[(px * 16 + pz) * 8 + py] { continue; }
+                let bx = x + px as i32;
+                let by = y + py as i32;
+                let bz = z + pz as i32;
+                if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+                let idx = ((bz * 16 + bx) * 128 + by) as usize;
+                let is_top = py >= 4;
+                blocks[idx] = if is_top { 0 } else { liquid_id };
             }
         }
     }

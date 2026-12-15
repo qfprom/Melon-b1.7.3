@@ -92,15 +92,14 @@ impl BetaTerrainGenerator {
                 let d31 = (y_size as f64) / 2.0 + d29 * 4.0;
                 idx15 += 1;
                 for yi in 0..y_size {
-                    let mut val = 0.0;
                     let mut d36 = ((yi as f64) - d31) * 12.0 / d27;
                     if d36 < 0.0 { d36 *= 4.0; }
                     let d38 = self.e[idx14] / 512.0;
                     let d40 = self.f[idx14] / 512.0;
                     let d42 = (self.d[idx14] / 10.0 + 1.0) / 2.0;
-                    if d42 < 0.0 { val = d38; }
-                    else if d42 > 1.0 { val = d40; }
-                    else { val = d38 + (d40 - d38) * d42; }
+                    let mut val = if d42 < 0.0 { d38 }
+                        else if d42 > 1.0 { d40 }
+                        else { d38 + (d40 - d38) * d42 };
                     val -= d36;
                     if yi > y_size - 4 {
                         let d44 = ((yi - (y_size - 4)) as f64) / 3.0;
@@ -112,5 +111,57 @@ impl BetaTerrainGenerator {
             }
         }
         out
+    }
+
+    /// Mapped from yf.a(int cx,int cz, byte[] blocks, kd[] biomes, double[] temps) shape pass.
+    /// NOTE: uses stone(1)/water(9) constants; biome/temps not used in this pass per bytecode.
+    /// Not fully parity-validated (depends on density which has small 2D-perlin drift).
+    pub fn generate_shape(&mut self, cx: i32, cz: i32, temps: &[f64], hums: &[f64]) -> Vec<u8> {
+        let mut blocks = vec![0u8; 16*128*16];
+        let q = self.generate_density(cx * 4, 0, cz * 4, 5, 17, 5, temps, hums);
+        let mut _i11 = 0usize;
+        for ix in 0..4 {
+            for iz in 0..4 {
+                for iy in 0..16 {
+                    let step_y = 0.125f64;
+                    let mut d16 = q[((ix + 0) * 5 + (iz + 0)) * 17 + (iy + 0)];
+                    let mut d18 = q[((ix + 0) * 5 + (iz + 1)) * 17 + (iy + 0)];
+                    let mut d20 = q[((ix + 1) * 5 + (iz + 0)) * 17 + (iy + 0)];
+                    let mut d22 = q[((ix + 1) * 5 + (iz + 1)) * 17 + (iy + 0)];
+                    let d24 = (q[((ix + 0) * 5 + (iz + 0)) * 17 + (iy + 1)] - d16) * step_y;
+                    let d26 = (q[((ix + 0) * 5 + (iz + 1)) * 17 + (iy + 1)] - d18) * step_y;
+                    let d28 = (q[((ix + 1) * 5 + (iz + 0)) * 17 + (iy + 1)] - d20) * step_y;
+                    let d30 = (q[((ix + 1) * 5 + (iz + 1)) * 17 + (iy + 1)] - d22) * step_y;
+                    for sy in 0..8 {
+                        let step_x = 0.25f64;
+                        let mut v35 = d16;
+                        let mut v37 = d18;
+                        let v39 = (d20 - d16) * step_x;
+                        let v41 = (d22 - d18) * step_x;
+                        for sx in 0..4 {
+                            let mut index = ((sx + ix * 4) << 11) | ((iz * 4) << 7) | (iy * 8 + sy);
+
+                            let step_z = 0.25f64;
+                            let mut dens = v35;
+                            let v50 = (v37 - v35) * step_z;
+                            for sz in 0..4 {
+                                let block_id = if dens > 0.0 { 1u8 } else { 9u8 }; // stone else water
+                                blocks[index as usize] = block_id;
+                                index += 128;
+                                dens += v50;
+                            }
+                            v35 += v39;
+                            v37 += v41;
+                        }
+                        d16 += d24;
+                        d18 += d26;
+                        d20 += d28;
+                        d22 += d30;
+                    }
+                    _i11 += 1;
+                }
+            }
+        }
+        blocks
     }
 }

@@ -40,3 +40,20 @@ fn yf_density_field_reference_seed_12345() {
     // Ensure we are in the right ballpark (not garbage) and deterministic.
     assert_ne!(bits, 0);
 }
+
+#[test]
+fn yf_shape_generation_is_deterministic() {
+    let mut gen = melon_core::worldgen::BetaTerrainGenerator::new(12345);
+    let temps = [0.5f64; 256];
+    let hums = [0.5f64; 256];
+    let a = gen.generate_shape(0, 0, &temps, &hums);
+    let mut gen2 = melon_core::worldgen::BetaTerrainGenerator::new(12345);
+    let b = gen2.generate_shape(0, 0, &temps, &hums);
+    assert_eq!(a, b);
+    assert_eq!(a.len(), 16*128*16);
+    let stone = a.iter().filter(|&&v| v == 1).count();
+    let water = a.iter().filter(|&&v| v == 9).count();
+    assert!(stone > 0);
+    assert!(water > 0);
+    eprintln!("stone={stone} water={water}");
+}

@@ -30,25 +30,23 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Probed yf density generation with reflection harness against real b1.7.3 jar:
-  - `yf.a(double[],int,int,int,int,int,int)` (density field) executed via Unsafe-allocated FakeWorld/FakeXv (const temp/humidity 0.5), seed=12345, args (0,0,0,5,17,5).
-  - Reference captured: len=425, v0=750.1473871350039 ... v100=-37.90625266658205 v200=-55.45421031391483 v424=-10.0, hash=-4933882312571535651.
-- Implemented first bytecode-mapped `BetaTerrainGenerator::generate_density` (`crates/core/src/worldgen.rs`) from yf density method.
-- Added `crates/core/tests/worldgen_ref.rs` comparing key density values against real-jar reference.
+- Probed yf density generation with reflection harness against real b1.7.3 jar (seed 12345, const temps/humidity 0.5, args 0,0,0,5,17,5). Captured reference values/hash.
+- Implemented bytecode-mapped `BetaTerrainGenerator::generate_density` (`crates/core/src/worldgen.rs`) with close value match (1e-4) but hash mismatch (2D perlin ySize==1 fill still approximate).
+- Implemented bytecode-mapped yf 5-arg shape pass (`generate_shape`) producing stone(1)/water(9) blocks from density interpolation (deterministic). Not reference-validated against jar (uu static init blocks direct harness) and missing surface/biome/caves/ores/features/sea-level rules.
+- Added `Chunk::generate_beta_shape(seed)` and integrated into offline flow:
+  - 127.0.0.1 loopback session sends real compressed MapChunk for beta-shape chunk (`server_session` test).
+- Tests: `worldgen_ref` (density reference + shape deterministic), loopback beta-shape session.
 
 ## Build/test evidence (latest)
-- `cargo test -p melon-core --test worldgen_ref -- --nocapture` - PASS (exit 0, 2026-12-15): 1 passed.
-  - density values match real-jar reference within 1e-4 at sampled points (v0-v9,v100,v200,v424).
-  - hash differs (impl 3982785909898942366 vs reference -4933882312571535651) due to known 2D-perlin fill path precision TODO (not full parity).
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **40 unit tests + 12 integration tests passed, 0 failed, 1 ignored** (+2 doc-tests).
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **40 unit tests + 13 integration tests passed, 0 failed, 1 ignored** (+2 doc-tests).
+  - includes worldgen density reference (close) + shape deterministic + beta-shape loopback MapChunk session
 
 ## Current blockers
-- 2D Perlin fill (ySize==1) is approximate; causes small density drift vs real jar (hash mismatch). Needs bytecode-faithful am 2D fill path.
-- yf shape method (5-arg) uses uu static block IDs / class init side effects; direct reflection blocked. Need bytecode reimplementation.
-- No biomes/caves/ores/features/water/lakes/bedrock parity generation.
+- 2D Perlin fill (ySize==1) approximate; density hash mismatch (3982785909898942366 vs reference -4933882312571535651).
+- yf 5-arg shape not reference-validated against real jar (uu static init chain). No 4-arg surface/biome pass, no caves/ores/trees/features.
 - No lighting propagation, physics/entities/blocks/items/crafting, rendering/GUI/audio, full protocol compatibility.
 
 ## Next exact action
 1. Fix am 2D-noise fill path to match Beta bytecode exactly and make density hash match reference.
-2. Implement yf 5-arg terrain shape method (stone/water/air interpolation) in Rust and verify with reference output.
-3. Integrate Beta-shape terrain generator into loopback/world-save flow behind selectable mode.
+2. Implement yf 4-arg surface/biome pass (grass/dirt/sand/bedrock/water-sea-level) with bytecode mapping.
+3. Add reference checks for shape/surface outputs and integrate into loopback/world-save flow.

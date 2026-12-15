@@ -239,6 +239,30 @@ impl Chunk {
         Ok(())
     }
 
+    /// Deterministic Beta-shaped terrain slice (density+shape pass only, NOT full Beta parity).
+    /// Missing: biome surface pass, caves, ores, trees/features, proper water/sea-level rules.
+    pub fn generate_beta_shape(&mut self, seed: i64) -> Result<()> {
+        use crate::worldgen::BetaTerrainGenerator;
+        let mut gen = BetaTerrainGenerator::new(seed);
+        let temps = [0.5f64; 256];
+        let hums = [0.5f64; 256];
+        let blocks = gen.generate_shape(self.x, self.z, &temps, &hums);
+        self.blocks = blocks;
+        for x in 0..CHUNK_SIZE_X {
+            for z in 0..CHUNK_SIZE_Z {
+                for y in 0..CHUNK_SIZE_Y {
+                    self.set_block_meta(x,y,z,0)?;
+                    self.set_block_light(x,y,z,0)?;
+                    let id = self.get_block_id(x,y,z)?;
+                    let sky = if id == 0 { 15 } else { 0 };
+                    self.set_sky_light(x,y,z,sky)?;
+                }
+                self.recalc_heightmap_column(x,z)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn to_map_chunk_packet(&self) -> Result<crate::packets::Packet> {
         let raw = self.build_raw_payload();
         let compressed = deflate_zlib(&raw)?;

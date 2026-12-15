@@ -118,3 +118,42 @@ fn loopback_login_sends_seeded_terrain_chunk() {
     assert_eq!(disc, Packet::Disconnect { reason: "ok".into() });
     server.join().unwrap();
 }
+
+#[test]
+fn loopback_login_sends_beta_shape_chunk() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut chunk = Chunk::new(0, 0);
+        chunk.generate_beta_shape(12345).expect("terrain");
+        let map = chunk.to_map_chunk_packet().expect("map");
+        let _hs = Packet::read_from(&mut stream).expect("hs");
+        Packet::Handshake { username_or_hash: "-".into() }.write_to(&mut stream).unwrap();
+        let _login = Packet::read_from(&mut stream).expect("login");
+        Packet::Login { protocol_version: 14, username: "".into(), map_seed: 12345, dimension: 0 }.write_to(&mut stream).unwrap();
+        Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }.write_to(&mut stream).unwrap();
+        map.write_to(&mut stream).unwrap();
+        Packet::Disconnect { reason: "ok".into() }.write_to(&mut stream).unwrap();
+    });
+    let mut client = TcpStream::connect(addr).expect("connect");
+    client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    Packet::Handshake { username_or_hash: "Player".into() }.write_to(&mut client).unwrap();
+    let _ = Packet::read_from(&mut client).unwrap();
+    Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 0, dimension: 0 }.write_to(&mut client).unwrap();
+    let _login = Packet::read_from(&mut client).unwrap();
+    let _pre = Packet::read_from(&mut client).unwrap();
+    let map = Packet::read_from(&mut client).unwrap();
+    let _disc = Packet::read_from(&mut client).unwrap();
+    match map {
+        Packet::MapChunk { compressed_data, .. } => {
+            let raw = melon_core::world::inflate_zlib(&compressed_data, 16*128*16*5/2).unwrap();
+            let mut c = Chunk::new(0,0); c.apply_raw_payload(&raw).unwrap();
+            let mut expected = Chunk::new(0,0); expected.generate_beta_shape(12345).unwrap();
+            assert_eq!(c.blocks, expected.blocks);
+        }
+        _ => panic!("expected mapchunk"),
+    }
+    server.join().unwrap();
+}

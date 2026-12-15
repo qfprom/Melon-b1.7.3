@@ -96,14 +96,14 @@ impl PerlinNoise {
             let mut idx = 0usize;
             let inv_amp = 1.0 / amplitude;
             for xi in 0..x_size {
-                let mut xf = x + (xi as f64) * x_scale + self.xo;
+                let mut xf = (x + (xi as f64)) * x_scale + self.xo;
                 let mut x_int = xf.floor() as i32;
                 if xf < x_int as f64 { x_int -= 1; }
                 let x_mask = x_int & 255;
                 xf -= x_int as f64;
                 let u = fade(xf);
                 for zi in 0..z_size {
-                    let mut zf = z + (zi as f64) * z_scale + self.zo;
+                    let mut zf = (z + (zi as f64)) * z_scale + self.zo;
                     let mut z_int = zf.floor() as i32;
                     if zf < z_int as f64 { z_int -= 1; }
                     let z_mask = z_int & 255;
@@ -128,21 +128,21 @@ impl PerlinNoise {
         let mut last_y_int = -1i32;
         let mut l1=0.0; let mut l2=0.0; let mut l3=0.0; let mut l4=0.0;
         for xi in 0..x_size {
-            let mut xf = x + (xi as f64) * x_scale + self.xo;
+            let mut xf = (x + (xi as f64)) * x_scale + self.xo;
             let mut x_int = xf.floor() as i32;
             if xf < x_int as f64 { x_int -= 1; }
             let x_mask = x_int & 255;
             xf -= x_int as f64;
             let u = fade(xf);
             for zi in 0..z_size {
-                let mut zf = z + (zi as f64) * z_scale + self.zo;
+                let mut zf = (z + (zi as f64)) * z_scale + self.zo;
                 let mut z_int = zf.floor() as i32;
                 if zf < z_int as f64 { z_int -= 1; }
                 let z_mask = z_int & 255;
                 zf -= z_int as f64;
                 let w = fade(zf);
                 for yi in 0..y_size {
-                    let mut yf = y + (yi as f64) * y_scale + self.yo;
+                    let mut yf = (y + (yi as f64)) * y_scale + self.yo;
                     let mut y_int = yf.floor() as i32;
                     if yf < y_int as f64 { y_int -= 1; }
                     let y_mask = y_int & 255;

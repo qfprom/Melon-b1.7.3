@@ -10,6 +10,11 @@ pub struct BigTree {
     f_trunk_height: i32,
     m_height_limit: i32,
     g_width_scale: f64,
+    h_branch_density: f64,
+    i_branch_slope: f64,
+    j_scale: f64,
+    k_height_attenuation: f64,
+    l_leaf_distance_limit: i32,
     n_leaf_distance_limit: i32,
     o_nodes: Vec<[i32;4]>,
 }
@@ -22,7 +27,12 @@ impl BigTree {
             e_height: 0,
             f_trunk_height: 0,
             m_height_limit: 12,
-            g_width_scale: 1.0,
+            g_width_scale: 0.618,
+            h_branch_density: 1.0,
+            i_branch_slope: 0.381,
+            j_scale: 1.0,
+            k_height_attenuation: 1.0,
+            l_leaf_distance_limit: 1,
             n_leaf_distance_limit: 4,
             o_nodes: Vec::new(),
         }
@@ -216,29 +226,68 @@ impl BigTree {
         }
     }
 
-    /// Temporary placement approximation (NOT faithful ih.a/b/d). Uses mapped trunk/leaf helpers.
-    /// TODO: replace with faithful ih.a() node generation and full b/c/d.
-    fn place_approx(&mut self, world: &mut World) {
-        let [x,y,z] = self.d_base;
-        let h = self.e_height.max(5);
-        self.f_trunk_height = self.f_trunk_height.max(1).min(h);
-        // approximate node list (NOT ih.a() faithful)
-        self.o_nodes.clear();
-        let top = y + h;
-        self.o_nodes.push([x, top - self.n_leaf_distance_limit, z, y + self.f_trunk_height]);
-        // a few side nodes
-        let side_count = 2 + (self.rand.next_i32_bound(3));
-        for _ in 0..side_count {
-            let dy = y + self.f_trunk_height + self.rand.next_i32_bound((h - self.f_trunk_height).max(1));
-            let ox = x + self.rand.next_i32_bound(5) - 2;
-            let oz = z + self.rand.next_i32_bound(5) - 2;
-            self.o_nodes.push([ox, dy, oz, dy]);
+    fn floor_d(v: f64) -> i32 { let i=v as i32; if v < i as f64 { i-1 } else { i } }
+
+    /// ih.a() - build foliage node list (bytecode-mapped, simplified tail).
+    fn build_nodes(&mut self, world: &World) {
+        self.f_trunk_height = ((self.e_height as f64) * self.g_width_scale) as i32;
+        if self.f_trunk_height >= self.e_height { self.f_trunk_height = self.e_height - 1; }
+        let mut count = (1.382 + ((self.k_height_attenuation * (self.e_height as f64) / 13.0).powi(2))) as i32;
+        if count < 1 { count = 1; }
+        let mut nodes: Vec<[i32;4]> = Vec::with_capacity((count * self.e_height).max(1) as usize);
+        let mut y = self.d_base[1] + self.e_height - self.n_leaf_distance_limit;
+        let mut n_count = 1i32;
+        let top_y = self.d_base[1] + self.f_trunk_height;
+        let mut rel = y - self.d_base[1];
+        // first node
+        nodes.push([self.d_base[0], y, self.d_base[2], top_y]);
+        y -= 1;
+        while rel >= 0 {
+            let f = self.leaf_radius(rel);
+            if f < 0.0 {
+                y -= 1; rel -= 1; continue;
+            }
+            let mut j = 0i32;
+            while j < count {
+                let d11 = self.j_scale * (f as f64) * ((self.rand.next_f32() as f64) + 0.328);
+                let d13 = (self.rand.next_f32() as f64) * 2.0 * std::f64::consts::PI;
+                let x = Self::floor_d(d11 * d13.sin() + self.d_base[0] as f64 + 0.5);
+                let z = Self::floor_d(d11 * d13.cos() + self.d_base[2] as f64 + 0.5);
+                let p1 = [x, y, z];
+                let p2 = [x, y + self.n_leaf_distance_limit, z];
+                if self.check_line(world, p1, p2) == -1 {
+                    let base_mid = [self.d_base[0], self.d_base[1], self.d_base[2]];
+                    let dist = (((self.d_base[0]-p1[0]) as f64).powi(2) + ((self.d_base[2]-p1[2]) as f64).powi(2)).sqrt();
+                    let d22 = dist * self.i_branch_slope;
+                    let mut p_mid = base_mid;
+                    if (p1[1] as f64 - d22) > (top_y as f64) {
+                        p_mid[1] = top_y;
+                    } else {
+                        p_mid[1] = (p1[1] as f64 - d22) as i32;
+                    }
+                    if self.check_line(world, p_mid, p1) == -1 {
+                        nodes.push([x, y, z, p_mid[1]]);
+                        n_count += 1;
+                    }
+                }
+                j += 1;
+            }
+            y -= 1;
+            rel -= 1;
         }
+        self.o_nodes = nodes;
+        let _ = n_count;
+    }
+
+    /// Placement using mapped ih methods (node gen simplified from ih.a()).
+    fn place_approx(&mut self, world: &mut World) {
+        self.build_nodes(world);
         // ih order: b() foliage, c() trunk, d() branches
         self.place_foliage(world);
         self.place_trunk(world);
         self.place_branches(world);
     }
+
 }
 
 const A: [i8;6] = [2,0,0,1,2,1];

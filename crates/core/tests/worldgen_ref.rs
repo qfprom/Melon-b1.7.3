@@ -140,6 +140,19 @@ fn biome_source_sample_chunk_returns_real_temps_and_biome_blocks() {
 }
 
 #[test]
+fn dungeon_generator_runs_deterministically() {
+    // Simplified er, not parity.
+    let mut a = vec![1u8; 16*128*16];
+    let mut b = vec![1u8; 16*128*16];
+    let mut r1 = melon_core::java_random::JavaRandom::new(1);
+    let mut r2 = melon_core::java_random::JavaRandom::new(1);
+    let ok1 = melon_core::populate::generate_dungeon(&mut a, &mut r1, 8, 32, 8);
+    let ok2 = melon_core::populate::generate_dungeon(&mut b, &mut r2, 8, 32, 8);
+    assert_eq!(ok1, ok2);
+    assert_eq!(a,b);
+}
+
+#[test]
 fn populate_chunk_is_deterministic() {
     let mut a = vec![1u8; 16*128*16];
     let mut b = vec![1u8; 16*128*16];

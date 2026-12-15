@@ -197,6 +197,37 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
     true
 }
 
+/// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
+/// Places a small cobblestone/mossy room. Spawners/chests/loot not implemented.
+pub fn generate_dungeon(blocks: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    let size_x = rand.next_i32_bound(2) + 2;
+    let size_z = rand.next_i32_bound(2) + 2;
+    // simplified: do not perform full exposure/validity scan like er; just place room.
+    for dx in (-size_x - 1)..=(size_x + 1) {
+        for dy in -1..=4 {
+            for dz in (-size_z - 1)..=(size_z + 1) {
+                let bx = x + dx;
+                let by = y + dy;
+                let bz = z + dz;
+                if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+                let idx = ((bz * 16 + bx) * 128 + by) as usize;
+                let is_wall = dx == -size_x - 1 || dx == size_x + 1 || dz == -size_z - 1 || dz == size_z + 1;
+                if dy == -1 {
+                    // floor: cobble or mossy
+                    blocks[idx] = if rand.next_i32_bound(4) == 0 { 48 } else { 4 }; // mossy cobble / cobble
+                } else if dy == 4 {
+                    blocks[idx] = if is_wall { 4 } else { 0 };
+                } else if is_wall {
+                    blocks[idx] = 4;
+                } else {
+                    blocks[idx] = 0;
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Populate yf-style features in partial bytecode order (simplified).
 /// Not parity: missing many features, feature algorithms simplified, single-chunk bounded.
 pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32) {

@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class pp extends ij {
+  public int a;
+  public pp();
+  public pp(int);
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+}

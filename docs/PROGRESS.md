@@ -35,9 +35,10 @@
 - Added shared math primitives in `melon-core` (`BlockPos`, `ChunkPos` with euclidean chunk coord conversion, `Vec3d`) with unit tests.
 - Scanned constant-pool refs and identified NBT/packet/network IO candidates: `as` (GZIP/NBT IO), `nu` (NBT compound-like), `ki` (packet base/registry), `a` (packet subclass), `pf` (network manager/socket), `fm` (save handler / level.dat-session.lock strings), `qj` (deflate/inflate helper). Signatures saved.
 - Implemented `melon-core::binio::ByteBuf` (big-endian primitives + Java modified UTF-8 encode/decode) with roundtrip tests.
+- Confirmed NBT tag class mapping via `javap -c` factory switch in `ij` (0=lh End,1=qp Byte,2=ul Short,3=pp Int,4=mi Long,5=p Float,6=sz Double,7=hn ByteArray,8=xb String,9=sp List,10=nu Compound). Implemented minimal `melon-core::nbt` (NamedTag/Tag read-write) with roundtrip tests (gzip/compressed stream not yet).
 
 ## Build/test evidence (latest)
-- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **10 passed, 0 failed** (ByteBuf/Java UTF roundtrips + config/tick/coord/vec3 tests).
+- `cargo test -p melon-core` - PASS (exit 0, 2026-12-15): **12 passed, 0 failed** (NBT roundtrips + ByteBuf/Java UTF + config/tick/coord/vec3 tests).
 - `cargo run -p melon-server -- --properties <temp>/server.properties --ticks 5` - PASS (exit 0, 2026-12-15): headless bootstrap smoke, stopped cleanly at tick 5.
 
 ## Current blockers
@@ -46,7 +47,7 @@
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Inspect `ij`/`sp`/NBT tag classes and implement minimal NBT model + read/write in `melon-core` with tests.
-2. Inspect `ki` packet registry/IDs and implement packet framing/registry scaffolding.
-3. Continue M1 server runtime (graceful shutdown/CLI) and start offline loopback protocol test harness.
+1. Add gzip-compressed NBT stream helpers (equivalent to `as` CompressedStreamTools) when a local gzip solution is available; otherwise keep raw NBT and move on.
+2. Inspect `ki` packet registry/IDs (bytecode/constants) and scaffold packet decode/encode + framing primitives.
+3. Continue M1 server runtime (graceful shutdown/CLI) and begin offline loopback protocol harness.
 

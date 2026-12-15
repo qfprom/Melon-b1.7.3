@@ -1,0 +1,20 @@
+Compiled from "SourceFile"
+public class hl extends sn {
+  public iz a;
+  private int e;
+  public int b;
+  public int c;
+  private int f;
+  public float d;
+  public hl(fd, double, double, double, iz);
+  protected boolean n();
+  public hl(fd);
+  protected void b();
+  public void w_();
+  public boolean k_();
+  protected void a(int);
+  public boolean a(sn, int);
+  public void b(nu);
+  public void a(nu);
+  public void b(gs);
+}

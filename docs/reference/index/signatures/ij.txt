@@ -1,0 +1,14 @@
+Compiled from "SourceFile"
+public abstract class ij {
+  private java.lang.String a;
+  public ij();
+  abstract void a(java.io.DataOutput);
+  abstract void a(java.io.DataInput);
+  public abstract byte a();
+  public java.lang.String b();
+  public ij a(java.lang.String);
+  public static ij b(java.io.DataInput);
+  public static void a(ij, java.io.DataOutput);
+  public static ij a(byte);
+  public static java.lang.String b(byte);
+}

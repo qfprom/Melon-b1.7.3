@@ -1,0 +1,14 @@
+Compiled from "SourceFile"
+public class to implements bf {
+  private java.io.File a;
+  private boolean b;
+  public to(java.io.File, boolean);
+  private java.io.File a(int, int);
+  public lm a(fd, int, int);
+  public void a(fd, lm);
+  public static void a(lm, fd, nu);
+  public static lm a(fd, nu);
+  public void a();
+  public void b();
+  public void b(fd, lm);
+}

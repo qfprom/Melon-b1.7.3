@@ -1,0 +1,27 @@
+Compiled from "SourceFile"
+public class cf extends sn {
+  private int f;
+  private int g;
+  private int h;
+  private int i;
+  private boolean j;
+  public int a;
+  public ls b;
+  private int k;
+  private int l;
+  public double c;
+  public double d;
+  public double e;
+  public cf(fd);
+  protected void b();
+  public boolean a(double);
+  public cf(fd, double, double, double, double, double, double);
+  public cf(fd, ls, double, double, double);
+  public void w_();
+  public void b(nu);
+  public void a(nu);
+  public boolean h_();
+  public float m_();
+  public boolean a(sn, int);
+  public float x_();
+}

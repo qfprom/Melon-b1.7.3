@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class p extends ij {
+  public float a;
+  public p();
+  public p(float);
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+}

@@ -1,0 +1,25 @@
+Compiled from "SourceFile"
+public class sl extends sn {
+  private int d;
+  private int e;
+  private int f;
+  private int g;
+  private int h;
+  private boolean i;
+  public boolean a;
+  public int b;
+  public ls c;
+  private int j;
+  private int k;
+  public sl(fd);
+  public sl(fd, double, double, double);
+  public sl(fd, ls);
+  protected void b();
+  public void a(double, double, double, float, float);
+  public void a(double, double, double);
+  public void w_();
+  public void b(nu);
+  public void a(nu);
+  public void b(gs);
+  public float x_();
+}

@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class sz extends ij {
+  public double a;
+  public sz();
+  public sz(double);
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+}

@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class qp extends ij {
+  public byte a;
+  public qp();
+  public qp(byte);
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+}

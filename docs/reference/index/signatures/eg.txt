@@ -1,0 +1,7 @@
+Compiled from "SourceFile"
+public class eg extends ow {
+  public int a;
+  public eg();
+  public void a(nu);
+  public void b(nu);
+}

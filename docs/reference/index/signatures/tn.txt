@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class tn extends ow {
+  public byte a;
+  public boolean b;
+  public tn();
+  public void b(nu);
+  public void a(nu);
+  public void a();
+  public void a(fd, int, int, int);
+}

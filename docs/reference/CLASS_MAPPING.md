@@ -76,9 +76,18 @@ Source: `javap -private` signatures.
 | Class | Evidence (signature) | Role hypothesis | Status |
 |---|---|---|---|
 | `as` | `a(InputStream):nu`, `a(nu,OutputStream)`, `a(DataInput):nu`, `a(nu,DataOutput)` | NBT IO / CompressedStreamTools candidate | INVESTIGATING |
-| `nu` | `extends ij`; typed getters/setters (`a(String,byte/int/long/float/double/String/byte[]/nu/boolean)`, `c..m` readers), `a(DataOutput)`, `a(DataInput)`, holds `Map` | NBTTagCompound candidate | INVESTIGATING |
-| `ij` | (base referenced by `nu`) | NBTBase candidate | INDEXED |
-| `sp` | referenced by `nu.l(String):sp` | NBTTagList candidate | INDEXED |
+| `nu` | `extends ij`; typed getters/setters (`a(String,byte/int/long/float/double/String/byte[]/nu/boolean)`, `c..m` readers), `a(DataOutput)`, `a(DataInput)`, holds `Map` | NBTTagCompound (id 10, confirmed by factory switch) | INVESTIGATING |
+| `ij` | abstract base; `a()` type id, `a(DataInput/Output)` payload, static `b(DataInput)` reads id+name+payload, static `a(ij,DataOutput)` writes, static factory `a(byte)` switch 0..10 | NBTBase (confirmed by signature+bytecode switch) | INVESTIGATING |
+| `lh` | extends `ij`, no payload field | TagEnd (id 0, confirmed) | INVESTIGATING |
+| `qp` | extends `ij`, byte payload | TagByte (id 1, confirmed) | INVESTIGATING |
+| `ul` | extends `ij`, short payload | TagShort (id 2, confirmed) | INVESTIGATING |
+| `pp` | extends `ij`, int payload | TagInt (id 3, confirmed) | INVESTIGATING |
+| `mi` | extends `ij`, long payload | TagLong (id 4, confirmed) | INVESTIGATING |
+| `p` | extends `ij`, float payload | TagFloat (id 5, confirmed) | INVESTIGATING |
+| `sz` | extends `ij`, double payload | TagDouble (id 6, confirmed) | INVESTIGATING |
+| `hn` | extends `ij`, byte[] payload | TagByteArray (id 7, confirmed) | INVESTIGATING |
+| `xb` | extends `ij`, String payload | TagString (id 8, confirmed) | INVESTIGATING |
+| `sp` | extends `ij`, List + element type byte | NBTTagList (id 9, confirmed) | INVESTIGATING |
 | `ki` | static packet registry maps/id sets, `a(int)`, `a(DataInputStream,boolean)`, `a(ki,DataOutputStream)`, read/write UTF string helpers, abstract `a(DataInputStream)`, `a(DataOutputStream)`, `a(ti)`, `a()` size | Packet base candidate | INVESTIGATING |
 | `a` | `extends ki`; fields `int a,b,c`; read/write/handle/size | Packet (3-int payload) candidate | INDEXED |
 | `pf` | socket/DataInputStream/DataOutputStream, packet queues, threads, `a(ki)` send, static counters/object | NetworkManager candidate | INVESTIGATING |

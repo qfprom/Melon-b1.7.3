@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class hn extends ij {
+  public byte[] a;
+  public hn();
+  public hn(byte[]);
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+}

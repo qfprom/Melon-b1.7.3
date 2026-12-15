@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class mi extends ij {
+  public long a;
+  public mi();
+  public mi(long);
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+}

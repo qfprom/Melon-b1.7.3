@@ -1,0 +1,24 @@
+Compiled from "SourceFile"
+public class vv extends sn {
+  private int b;
+  private int c;
+  private int d;
+  private int e;
+  private boolean f;
+  public int a;
+  private ls g;
+  private int h;
+  private int i;
+  public vv(fd);
+  protected void b();
+  public boolean a(double);
+  public vv(fd, ls);
+  public vv(fd, double, double, double);
+  public void a(double, double, double, float, float);
+  public void a(double, double, double);
+  public void w_();
+  public void b(nu);
+  public void a(nu);
+  public void b(gs);
+  public float x_();
+}

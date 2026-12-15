@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class ul extends ij {
+  public short a;
+  public ul();
+  public ul(short);
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+}

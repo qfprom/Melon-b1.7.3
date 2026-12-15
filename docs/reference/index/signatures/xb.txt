@@ -1,0 +1,10 @@
+Compiled from "SourceFile"
+public class xb extends ij {
+  public java.lang.String a;
+  public xb();
+  public xb(java.lang.String);
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+}

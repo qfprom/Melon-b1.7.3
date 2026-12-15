@@ -1,0 +1,13 @@
+Compiled from "SourceFile"
+public class sp extends ij {
+  private java.util.List a;
+  private byte b;
+  public sp();
+  void a(java.io.DataOutput);
+  void a(java.io.DataInput);
+  public byte a();
+  public java.lang.String toString();
+  public void a(ij);
+  public ij a(int);
+  public int c();
+}

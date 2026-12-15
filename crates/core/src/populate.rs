@@ -532,7 +532,7 @@ pub fn generate_dungeon(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRand
 
 /// Populate yf-style features in partial bytecode order (simplified).
 /// Not parity: missing many features, feature algorithms simplified, single-chunk bounded.
-pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome) {
+pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome, tree_noise: f64) {
     // water lake (dj, uu.C still water id 9), chance 1/4
     if rand.next_i32_bound(4) == 0 {
         let x = rand.next_i32_bound(16) + 8;
@@ -570,8 +570,8 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
     populate_ores(blocks, metas, rand, base_x, base_z);
 
     // Tree pass. yf: i13 from noise+rand; i14 base 0 (+1 if rand(10)==0) + biome bonuses; then i14 attempts.
-    // Noise term omitted (approx). Biome mapping approximate to kd a-m.
-    let i13 = ((rand.next_f64() * 4.0 + 4.0) / 3.0) as i32; // omits c.a(x*0.5,z*0.5)/8.0
+    // Noise term uses generator noise (mapping approx). Biome mapping approximate to kd a-m.
+    let i13 = ((tree_noise / 8.0 + rand.next_f64() * 4.0 + 4.0) / 3.0) as i32;
     let mut tree_count = 0i32;
     if rand.next_i32_bound(10) == 0 { tree_count += 1; }
     match biome {

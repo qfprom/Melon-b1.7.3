@@ -22,7 +22,7 @@ fn gen_chunk_blocks(seed:i64, cx:i32, cz:i32) -> Vec<u8> {
     rand.set_seed(((cx as i64).wrapping_mul(r1)).wrapping_add((cz as i64).wrapping_mul(r2)) ^ seed);
     let center = 8*16+8;
     let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
-    melon_core::populate::populate_chunk(&mut blocks, &mut metas, &mut rand, cx*16, cz*16, biome);
+    melon_core::populate::populate_chunk(&mut blocks, &mut metas, &mut rand, cx*16, cz*16, biome, terrain.tree_density_noise(cx as f64 * 0.5, cz as f64 * 0.5));
     blocks
 }
 
@@ -67,7 +67,7 @@ fn compare_generated_chunks_to_real_beta_world() {
         rand.set_seed(((0i64).wrapping_mul(r1)).wrapping_add((0i64).wrapping_mul(r2)) ^ seed);
         let center = 8*16+8;
         let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
-        melon_core::populate::populate_chunk(&mut pop_blocks, &mut metas, &mut rand, 0, 0, biome);
+        melon_core::populate::populate_chunk(&mut pop_blocks, &mut metas, &mut rand, 0, 0, biome, terrain.tree_density_noise(0.0,0.0));
         let pop_nonair = pop_blocks.iter().filter(|&&b| b!=0).count();
         let pop_stone = pop_blocks.iter().filter(|&&b| b==1).count();
         eprintln!("chunk0 stage shape nonair={shape_nonair} stone={shape_stone} caves nonair={caves_nonair} stone={caves_stone} pop nonair={pop_nonair} stone={pop_stone} real_nonair={} real_stone={}", real.blocks.iter().filter(|&&b| b!=0).count(), real.blocks.iter().filter(|&&b| b==1).count());

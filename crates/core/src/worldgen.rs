@@ -188,6 +188,11 @@ impl BetaTerrainGenerator {
         Self { k,l,m,n,o,a,b,_c:c, g:Vec::new(),h:Vec::new(),d:Vec::new(),e:Vec::new(),f:Vec::new(), rand }
     }
 
+    /// Approx tree-density noise (yf field c usage in populate). Mapping not fully validated.
+    pub fn tree_density_noise(&self, x: f64, z: f64) -> f64 {
+        self._c.noise2(x, z)
+    }
+
     /// Mapped from yf.a(double[], int x, int y, int z, int xSize, int ySize, int zSize)
     /// Reference: seed=12345, x=0,y=0,z=0,sx=5,sy=17,sz=5, const temp/humidity 0.5 => hash -4933882312571535651
     pub fn generate_density(&mut self, x: i32, y: i32, z: i32, x_size: i32, y_size: i32, z_size: i32, temps: &[f64], humidities: &[f64]) -> Vec<f64> {

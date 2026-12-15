@@ -260,7 +260,8 @@ impl Chunk {
         // representative biome for chunk population (center column); NOT full per-column biome population.
         let center = 8 * 16 + 8;
         let biome = crate::worldgen::biome_from_climate(temps[center] as f32, hums[center] as f32);
-        crate::populate::populate_chunk(&mut blocks, &mut metas, &mut rand, self.x * 16, self.z * 16, biome);
+        let tree_noise = gen.tree_density_noise(self.x as f64 * 0.5, self.z as f64 * 0.5);
+        crate::populate::populate_chunk(&mut blocks, &mut metas, &mut rand, self.x * 16, self.z * 16, biome, tree_noise);
         self.blocks = blocks;
         for x in 0..CHUNK_SIZE_X {
             for z in 0..CHUNK_SIZE_Z {

@@ -155,6 +155,29 @@ fn dungeon_generator_runs_deterministically() {
 }
 
 #[test]
+fn reeds_generator_places_sugar_cane_near_water() {
+    // ir/WorldGenReed mapped (chunk-bounded). Needs adjacent water at y-1.
+    let mut blocks = vec![0u8; 16*128*16];
+    let mut metas = vec![0u8; 16*128*16];
+    // y=3 ground, y=4 air; water at y=3 next to air spots so by=4 can place.
+    for x in 0..16 { for z in 0..16 {
+        blocks[((z*16+x)*128+3) as usize]=3;
+        blocks[((z*16+x)*128+2) as usize]=3;
+    }}
+    for z in 1..15 { blocks[((z*16+8)*128+3) as usize]=9; } // water line at y=3
+    let mut r1 = melon_core::java_random::JavaRandom::new(2);
+    let mut r2 = melon_core::java_random::JavaRandom::new(2);
+    let mut b2 = blocks.clone();
+    let mut m2 = metas.clone();
+    melon_core::populate::generate_reeds(&mut blocks, &mut metas, &mut r1, 8, 4, 8);
+    melon_core::populate::generate_reeds(&mut b2, &mut m2, &mut r2, 8, 4, 8);
+    assert_eq!(blocks,b2);
+    assert_eq!(metas,m2);
+    let canes = blocks.iter().filter(|&&v| v==83).count();
+    assert!(canes > 0, "expected reeds placed");
+}
+
+#[test]
 fn tree_generator_places_logs_and_leaves_deterministically() {
     // yh normal tree, simplified chunk-bounded. NOT real-jar parity validated.
     let mut a = vec![0u8; 16*128*16];

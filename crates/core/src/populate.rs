@@ -370,6 +370,42 @@ pub fn generate_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom,
     true
 }
 
+/// Bytecode-mapped reeds generator (ir/WorldGenReed), chunk-bounded approximation.
+/// Places sugar cane (uu.aY=83) adjacent to water material.
+pub fn generate_reeds(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    for _ in 0..20 {
+        let bx = x + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let by = y;
+        let bz = z + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        if bx <= 0 || bx >= 15 || bz <= 0 || bz >= 15 || by <= 0 || by >= 126 { continue; }
+        let idx = ((bz*16+bx)*128+by) as usize;
+        if blocks[idx] != 0 { continue; }
+        // adjacent to water (8/9) at y-1 per bytecode
+        let has_water =
+            is_water(blocks, bx-1, by-1, bz) || is_water(blocks, bx+1, by-1, bz) ||
+            is_water(blocks, bx, by-1, bz-1) || is_water(blocks, bx, by-1, bz+1);
+        if !has_water { continue; }
+        let bound = rand.next_i32_bound(3) + 1;
+        let h = 2 + rand.next_i32_bound(bound);
+        for dy in 0..h {
+            let yy = by + dy;
+            if yy >= 128 { break; }
+            let i2 = ((bz*16+bx)*128+yy) as usize;
+            // uu.aY.g(...) can-stay check approximated: air and (above water-adjacent base / reed below)
+            if blocks[i2] == 0 {
+                blocks[i2] = 83; metas[i2] = 0;
+            }
+        }
+    }
+    true
+}
+
+fn is_water(blocks: &[u8], x:i32,y:i32,z:i32) -> bool {
+    if x < 0 || x >= 16 || z < 0 || z >= 16 || y < 0 || y >= 128 { return false; }
+    let id = blocks[((z*16+x)*128+y) as usize];
+    id == 8 || id == 9
+}
+
 /// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
 /// Has er-like size selection and exposure-count gate (approx), places cobble/mossy room.
 /// Spawners/chests/loot not implemented. Chunk-bounded.
@@ -536,18 +572,33 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         generate_tall_grass(blocks, metas, rand, 32, 0, dx, dy, dz); // dead bush id 32
     }
 
-    // Mushrooms (simplified; yf places based on biome/conditions; not parity)
+    // Red flower (uu.af=38), yf: rand.nextInt(2)==0
+    if rand.next_i32_bound(2) == 0 {
+        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let y = rand.next_i32_bound(128);
+        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        generate_flowers(blocks, metas, rand, 38, x, y, z);
+    }
+    // Brown mushroom (uu.ag=39), yf: rand.nextInt(4)==0
     if rand.next_i32_bound(4) == 0 {
         let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
         let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
-        generate_flowers(blocks, metas, rand, 39, x, y, z); // brown mushroom
+        generate_flowers(blocks, metas, rand, 39, x, y, z);
     }
+    // Red mushroom (uu.ah=40), yf: rand.nextInt(8)==0
     if rand.next_i32_bound(8) == 0 {
         let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
         let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
-        generate_flowers(blocks, metas, rand, 40, x, y, z); // red mushroom
+        generate_flowers(blocks, metas, rand, 40, x, y, z);
+    }
+    // Reeds (ir, uu.aY=83), yf: 10 attempts
+    for _ in 0..10 {
+        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let y = rand.next_i32_bound(128);
+        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let _ = generate_reeds(blocks, metas, rand, x, y, z);
     }
 }
 

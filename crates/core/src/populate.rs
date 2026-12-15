@@ -200,8 +200,8 @@ pub fn generate_lake(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom,
             }
         }
     }
-    // Lava border pass (mapped from dj tail): if lava material, surround exposed mask edges with stone.
-    if liquid_id == 10 || liquid_id == 11 {
+    // Lava border pass (dj tail): if lava material, non-mask cells adjacent to mask become stone when air.
+    if liquid_id == 11 {
         for px in 0..16i32 {
             for pz in 0..16i32 {
                 for py in 0..8i32 {
@@ -217,12 +217,9 @@ pub fn generate_lake(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom,
                     let bx = x + px;
                     let by = y + py;
                     let bz = z + pz;
-                    if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+                    if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by < 0 || by >= 128 { continue; }
                     let idx = ((bz * 16 + bx) * 128 + by) as usize;
-                    let id = blocks[idx];
-                    if (py < 4 || id == 1 || id == 2 || id == 3 || id == 12 || id == 13) && !is_liquid(id) {
-                        blocks[idx] = 1; // stone
-                    }
+                    if blocks[idx] == 0 { blocks[idx] = 1; metas[idx] = 0; }
                 }
             }
         }

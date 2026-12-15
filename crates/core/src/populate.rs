@@ -1100,7 +1100,7 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     for _ in 0..2 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(32); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 14, 8, x,y,z); } // gold
     for _ in 0..8 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 73, 7, x,y,z); } // redstone
     for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 56, 7, x,y,z); } // diamond
-    let y1 = rand.next_i32_bound(16); let y2 = rand.next_i32_bound(16); for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=y1+y2; let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 21, 6, x,y,z); } // lapis
+    for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16)+rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 21, 6, x,y,z); } // lapis (yf: x, y=rand(16)+rand(16), z)
 
 
     // trees/plants/etc follow (order still partial vs yf: ores should be here before trees)

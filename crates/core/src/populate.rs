@@ -255,6 +255,58 @@ pub fn generate_clay(blocks: &mut [u8], rand: &mut JavaRandom, size: i32, x: i32
     true
 }
 
+/// Bytecode-mapped flower generator (be/WorldGenFlowers), chunk-bounded approximation.
+/// Original: 64 attempts, random offset (+8/-8 xz, +4/-4 y, +8/-8 z), place if air and block can stay.
+/// Here: simplified can-stay (air and support block grass/dirt/farmland for flowers; grass/dirt for mushrooms).
+pub fn generate_flowers(blocks: &mut [u8], rand: &mut JavaRandom, block_id: u8, x: i32, y: i32, z: i32) -> bool {
+    for _ in 0..64 {
+        let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let bz = z + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+        let idx = ((bz * 16 + bx) * 128 + by) as usize;
+        if blocks[idx] != 0 { continue; }
+        let below = blocks[idx - 1];
+        let ok = match block_id {
+            37 | 38 => below == 2 || below == 3 || below == 60, // flowers
+            39 | 40 => below == 2 || below == 3 || below == 1,  // mushrooms (light not modeled)
+            _ => below == 2 || below == 3,
+        };
+        if ok { blocks[idx] = block_id; }
+    }
+    true
+}
+
+/// Bytecode-mapped tall-grass generator (ap/WorldGenTallGrass), chunk-bounded approximation.
+/// Original lowers through air/leaves then does 128 attempts placing when canBlockStay.
+pub fn generate_tall_grass(blocks: &mut [u8], rand: &mut JavaRandom, block_id: u8, meta: u8, x: i32, mut y: i32, z: i32) -> bool {
+    let _ = meta; // meta not stored in our block array yet
+    // descend through air/leaves approximation
+    while y > 0 {
+        let by = y.clamp(0,127);
+        let bx = x.clamp(0,15); let bz = z.clamp(0,15);
+        let id = blocks[((bz * 16 + bx) * 128 + by) as usize];
+        if id != 0 && id != 18 { break; }
+        y -= 1;
+    }
+    for _ in 0..128 {
+        let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let bz = z + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+        let idx = ((bz * 16 + bx) * 128 + by) as usize;
+        if blocks[idx] != 0 { continue; }
+        let below = blocks[idx - 1];
+        let ok = match block_id {
+            31 => below == 2 || below == 3, // tall grass
+            32 => below == 12 || below == 3 || below == 2, // dead bush on sand/dirt/grass
+            _ => below == 2 || below == 3,
+        };
+        if ok { blocks[idx] = block_id; }
+    }
+    true
+}
+
 /// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
 /// Has er-like size selection and exposure-count gate (approx), places cobble/mossy room.
 /// Spawners/chests/loot not implemented. Chunk-bounded.
@@ -309,7 +361,7 @@ pub fn generate_dungeon(blocks: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32
 
 /// Populate yf-style features in partial bytecode order (simplified).
 /// Not parity: missing many features, feature algorithms simplified, single-chunk bounded.
-pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32) {
+pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome) {
     // water lake (dj, uu.C still water id 9), chance 1/4
     if rand.next_i32_bound(4) == 0 {
         let x = rand.next_i32_bound(16) + 8;
@@ -346,44 +398,66 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
     }
     populate_ores(blocks, rand, base_x, base_z);
 
-    // Simple plant pass (NOT yf parity): place flowers/mushrooms on grass.
-    // Real yf uses biome-dependent counts and specific feature classes (be/ge/ik etc.).
-    for _ in 0..2 {
-        let x = rand.next_i32_bound(16);
-        let z = rand.next_i32_bound(16);
-        let y = rand.next_i32_bound(128);
-        let idx = ((z * 16 + x) * 128 + y) as usize;
-        if y > 0 && y < 127 && blocks[idx] == 0 && blocks[idx - 1] == 2 {
-            blocks[idx] = 37; // yellow flower
-        }
+    // Yellow flower pass (be/WorldGenFlowers, uu.ae=37). Bytecode-mapped attempt shape.
+    // Biome count mapping is approximate (kd field identity not fully resolved).
+    let flower_count = match biome {
+        crate::worldgen::BetaBiome::Forest => 2,
+        crate::worldgen::BetaBiome::Rainforest => 4,
+        crate::worldgen::BetaBiome::SeasonalForest => 3,
+        crate::worldgen::BetaBiome::Swampland => 2,
+        _ => 0,
+    };
+    for _ in 0..flower_count {
+        let fx = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let fy = rand.next_i32_bound(128);
+        let fz = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        generate_flowers(blocks, rand, 37, fx, fy, fz);
     }
-    for _ in 0..2 {
-        let x = rand.next_i32_bound(16);
-        let z = rand.next_i32_bound(16);
-        let y = rand.next_i32_bound(128);
-        let idx = ((z * 16 + x) * 128 + y) as usize;
-        if y > 0 && y < 127 && blocks[idx] == 0 && blocks[idx - 1] == 2 {
-            blocks[idx] = 38; // red flower
+
+    // Tall grass / dead bush pass (ap, uu.Y block 31 meta varies). Bytecode-mapped shape.
+    let tallgrass_count = match biome {
+        crate::worldgen::BetaBiome::Forest => 2,
+        crate::worldgen::BetaBiome::Rainforest => 10,
+        crate::worldgen::BetaBiome::SeasonalForest => 10,
+        crate::worldgen::BetaBiome::Taiga => 1,
+        crate::worldgen::BetaBiome::Plains => 10,
+        _ => 0,
+    };
+    for _ in 0..tallgrass_count {
+        let mut meta: u8 = 1; // normal tall grass
+        if biome == crate::worldgen::BetaBiome::Plains && rand.next_i32_bound(3) != 0 {
+            meta = 2; // fern-like variant (bytecode: i3=2 when not rand(3)==0)
         }
+        let gx = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let gy = rand.next_i32_bound(128);
+        let gz = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        generate_tall_grass(blocks, rand, 31, meta, gx, gy, gz);
     }
-    // mushrooms (rare, low light not modeled)
+
+    // Dead bush pass (kt/ap-like in yf for desert biome h) - simplified.
+    let dead_bush_count = match biome {
+        crate::worldgen::BetaBiome::Desert => 2,
+        _ => 0,
+    };
+    for _ in 0..dead_bush_count {
+        let dx = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let dy = rand.next_i32_bound(128);
+        let dz = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        generate_tall_grass(blocks, rand, 32, 0, dx, dy, dz); // dead bush id 32
+    }
+
+    // Mushrooms (simplified; yf places based on biome/conditions; not parity)
     if rand.next_i32_bound(4) == 0 {
-        let x = rand.next_i32_bound(16);
-        let z = rand.next_i32_bound(16);
+        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
-        let idx = ((z * 16 + x) * 128 + y) as usize;
-        if y > 0 && y < 127 && blocks[idx] == 0 && (blocks[idx - 1] == 2 || blocks[idx - 1] == 3) {
-            blocks[idx] = 39; // brown mushroom
-        }
+        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        generate_flowers(blocks, rand, 39, x, y, z); // brown mushroom
     }
     if rand.next_i32_bound(8) == 0 {
-        let x = rand.next_i32_bound(16);
-        let z = rand.next_i32_bound(16);
+        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
-        let idx = ((z * 16 + x) * 128 + y) as usize;
-        if y > 0 && y < 127 && blocks[idx] == 0 && (blocks[idx - 1] == 2 || blocks[idx - 1] == 3) {
-            blocks[idx] = 40; // red mushroom
-        }
+        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        generate_flowers(blocks, rand, 40, x, y, z); // red mushroom
     }
 }
 

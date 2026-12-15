@@ -256,7 +256,10 @@ impl Chunk {
         let r1 = (rand.next_long() / 2) * 2 + 1;
         let r2 = (rand.next_long() / 2) * 2 + 1;
         rand.set_seed(((self.x as i64).wrapping_mul(r1)).wrapping_add((self.z as i64).wrapping_mul(r2)) ^ seed);
-        crate::populate::populate_chunk(&mut blocks, &mut rand, self.x * 16, self.z * 16);
+        // representative biome for chunk population (center column); NOT full per-column biome population.
+        let center = 8 * 16 + 8;
+        let biome = crate::worldgen::biome_from_climate(temps[center] as f32, hums[center] as f32);
+        crate::populate::populate_chunk(&mut blocks, &mut rand, self.x * 16, self.z * 16, biome);
         self.blocks = blocks;
         for x in 0..CHUNK_SIZE_X {
             for z in 0..CHUNK_SIZE_Z {

@@ -80,7 +80,7 @@ fn compare_generated_chunks_to_real_beta_world() {
         rand.set_seed(((0i64).wrapping_mul(r1)).wrapping_add((0i64).wrapping_mul(r2)) ^ seed);
         let center = 8*16+8;
         let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
-        melon_core::populate::populate_chunk(&mut pop_blocks, &mut metas, &mut rand, 0, 0, biome, terrain.tree_density_noise(0.0,0.0));
+        melon_core::populate::populate_chunk(&mut pop_blocks, &mut metas, &mut rand, 0, 0, biome, terrain.tree_density_noise(0.0,0.0), &temps);
         let pop_nonair = pop_blocks.iter().filter(|&&b| b!=0).count();
         let pop_stone = pop_blocks.iter().filter(|&&b| b==1).count();
         eprintln!("chunk0 stage shape nonair={shape_nonair} stone={shape_stone} caves nonair={caves_nonair} stone={caves_stone} pop nonair={pop_nonair} stone={pop_stone} real_nonair={} real_stone={}", real.blocks.iter().filter(|&&b| b!=0).count(), real.blocks.iter().filter(|&&b| b==1).count());

@@ -1204,7 +1204,7 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     }}
 }
 
-pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome, tree_noise: f64) {
+pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome, tree_noise: f64, temps: &[f64;256]) {
     // water lake (dj, uu.C still water id 9), chance 1/4
     if rand.next_i32_bound(4) == 0 {
         let x = rand.next_i32_bound(16) + 8;
@@ -1402,23 +1402,31 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let _ = generate_liquid(blocks, metas, 10, x, y, z);
     }
 
-    // Snow/ice post-pass (simplified): place snow layer (78) / ice (79) in cold biomes on exposed blocks.
-    if matches!(biome, crate::worldgen::BetaBiome::Tundra | crate::worldgen::BetaBiome::IceDesert | crate::worldgen::BetaBiome::Taiga) {
-        for x in 0..16i32 {
-            for z in 0..16i32 {
-                // find top
-                let mut y = 127i32;
-                while y > 0 {
-                    let id = blocks[((z*16+x)*128+y) as usize];
-                    if id != 0 { break; }
-                    y -= 1;
+    // Snow/ice post-pass (yf tail, bytecode-mapped structure; uses sampled temps array).
+    for x in 0..16i32 {
+        for z in 0..16i32 {
+            let mut y = 127i32;
+            while y > 0 {
+                let id = blocks[((z*16+x)*128+y) as usize];
+                if id != 0 { break; }
+                y -= 1;
+            }
+            let top = y;
+            let xoff = x as usize; let zoff = z as usize;
+            let temp = temps[xoff * 16 + zoff] - (((top - 64) as f64) / 64.0 * 0.3);
+            if temp < 0.5 && top > 0 && top < 127 {
+                let top_idx = ((z*16+x)*128+top) as usize;
+                let top_id = blocks[top_idx];
+                let above = ((z*16+x)*128+(top+1)) as usize;
+                if blocks[above] == 0 {
+                    let below_solid = top_id != 0 && top_id != 8 && top_id != 9 && top_id != 10 && top_id != 11 && top_id != 18 && top_id != 78;
+                    if below_solid && top_id != 79 { blocks[above] = 78; metas[above] = 0; }
                 }
-                if y <= 0 || y >= 127 { continue; }
-                let idx = ((z*16+x)*128+y) as usize;
-                let above = ((z*16+x)*128+(y+1)) as usize;
-                let id = blocks[idx];
-                if id == 9 || id == 8 { blocks[idx] = 79; metas[idx] = 0; } // water -> ice
-                else if blocks[above] == 0 && id != 0 && id != 79 { blocks[above] = 78; metas[above] = 0; } // snow layer
+                if top_id == 8 || top_id == 9 { blocks[top_idx] = 79; metas[top_idx] = 0; }
+            } else if temp < 0.5 && top > 0 {
+                let top_idx = ((z*16+x)*128+top) as usize;
+                let top_id = blocks[top_idx];
+                if top_id == 8 || top_id == 9 { blocks[top_idx] = 79; metas[top_idx] = 0; }
             }
         }
     }

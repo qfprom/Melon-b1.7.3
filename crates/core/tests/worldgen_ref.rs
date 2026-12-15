@@ -218,8 +218,9 @@ fn populate_chunk_is_deterministic() {
     let mut mb = vec![0u8; 16*128*16];
     let mut r1 = melon_core::java_random::JavaRandom::new(12345);
     let mut r2 = melon_core::java_random::JavaRandom::new(12345);
-    melon_core::populate::populate_chunk(&mut a, &mut ma, &mut r1, 0, 0, melon_core::worldgen::BetaBiome::Plains, 0.0);
-    melon_core::populate::populate_chunk(&mut b, &mut mb, &mut r2, 0, 0, melon_core::worldgen::BetaBiome::Plains, 0.0);
+    let temps=[0.5f64;256];
+    melon_core::populate::populate_chunk(&mut a, &mut ma, &mut r1, 0, 0, melon_core::worldgen::BetaBiome::Plains, 0.0, &temps);
+    melon_core::populate::populate_chunk(&mut b, &mut mb, &mut r2, 0, 0, melon_core::worldgen::BetaBiome::Plains, 0.0, &temps);
     assert_eq!(a,b);
     assert_eq!(ma,mb);
 }

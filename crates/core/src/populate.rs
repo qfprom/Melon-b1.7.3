@@ -388,6 +388,71 @@ fn select_tree(rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome) -> Tree
     }
 }
 
+/// Taiga tree pw (bytecode-structured approximation, meta 1 spruce).
+fn generate_spruce_pw_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    let h = rand.next_i32_bound(5) + 7;
+    let j = h - rand.next_i32_bound(2) - 3;
+    let k = h - j;
+    let max_r = 1 + rand.next_i32_bound(k + 1);
+    if y < 1 || y + h + 1 > 128 { return false; }
+    let below = world.get_block(x,y-1,z).unwrap_or(0);
+    if below != 2 && below != 3 { return false; }
+    // minimal space check (approx)
+    for yy in y..=(y+h+1) {
+        let r = if (yy - y) < j { 0 } else { max_r };
+        for xx in (x-r)..=(x+r) { for zz in (z-r)..=(z+r) {
+            if yy<0||yy>=128 { return false; }
+            let id = world.get_block(xx,yy,zz).unwrap_or(1);
+            if id!=0 && id!=18 { return false; }
+        }}
+    }
+    world.set_block(x,y-1,z,3,0);
+    let mut r:i32 = 0;
+    let mut yy = y + h;
+    while yy >= y + j {
+        for xx in (x-r)..=(x+r) { for zz in (z-r)..=(z+r) {
+            let dx=(xx-x).abs(); let dz=(zz-z).abs();
+            if dx==r && dz==r && r>0 { continue; }
+            let id = world.get_block(xx,yy,zz).unwrap_or(1);
+            if id==0 || id==18 { world.set_block(xx,yy,zz,18,1); }
+        }}
+        if r >= 1 && yy == y + j + 1 { r -= 1; }
+        else if r < max_r { r += 1; }
+        yy -= 1;
+    }
+    for i in 0..(h-1) { let y2=y+i; let id=world.get_block(x,y2,z).unwrap_or(1); if id==0||id==18 { world.set_block(x,y2,z,17,1); } }
+    true
+}
+
+/// Taiga tree ws (bytecode-structured approximation, meta 1 spruce).
+fn generate_spruce_ws_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    let h = rand.next_i32_bound(4) + 6;
+    let j = 1 + rand.next_i32_bound(2);
+    let k = h - j;
+    let lmax = 2 + rand.next_i32_bound(2);
+    if y < 1 || y + h + 1 > 128 { return false; }
+    let below = world.get_block(x,y-1,z).unwrap_or(0);
+    if below != 2 && below != 3 { return false; }
+    world.set_block(x,y-1,z,3,0);
+    let mut r:i32 = rand.next_i32_bound(2);
+    let mut radius_at_top = 1i32;
+    let mut flag = 0i32;
+    for pass in 0..=k {
+        let yy = y + h - pass;
+        for xx in (x-r)..=(x+r) { for zz in (z-r)..=(z+r) {
+            let dx=(xx-x).abs(); let dz=(zz-z).abs();
+            if dx==r && dz==r && r>0 { continue; }
+            let id = world.get_block(xx,yy,zz).unwrap_or(1);
+            if id==0 || id==18 { world.set_block(xx,yy,zz,18,1); }
+        }}
+        if r >= radius_at_top { r = flag; flag = 1; radius_at_top += 1; if radius_at_top > lmax { radius_at_top = lmax; } }
+        else { r += 1; }
+    }
+    let _top_trim = rand.next_i32_bound(3);
+    for i in 0..(h - _top_trim) { let y2=y+i; let id=world.get_block(x,y2,z).unwrap_or(1); if id==0||id==18 { world.set_block(x,y2,z,17,1); } }
+    true
+}
+
 /// World-aware birch-like tree (k) - bytecode-mapped shape close to yh, uses meta 2 (birch).
 fn generate_birch_tree_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
     let h = rand.next_i32_bound(3) + 5; // k: nextInt(3)+5
@@ -1025,10 +1090,9 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
                 let _ = bt.generate(world, rand, x, y, z);
             }
             TreeKind::ForestK => { let _ = generate_birch_tree_world(world, rand, x, y, z); }
-            // TODO: faithful pw/ws taiga generators. Selection RNG is now bytecode-mapped.
-            TreeKind::Normal | TreeKind::TaigaPw | TreeKind::TaigaWs => {
-                let _ = generate_tree_world(world, rand, x, y, z);
-            }
+            TreeKind::TaigaPw => { let _ = generate_spruce_pw_world(world, rand, x, y, z); }
+            TreeKind::TaigaWs => { let _ = generate_spruce_ws_world(world, rand, x, y, z); }
+            TreeKind::Normal => { let _ = generate_tree_world(world, rand, x, y, z); }
         }
     }
 

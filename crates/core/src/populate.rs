@@ -197,6 +197,64 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
     true
 }
 
+/// Bytecode-mapped clay generator (ms/WorldGenClay), chunk-bounded.
+/// Original requires water material at origin and replaces sand (uu.F=12) with clay (uu.aX=82).
+pub fn generate_clay(blocks: &mut [u8], rand: &mut JavaRandom, size: i32, x: i32, y: i32, z: i32) -> bool {
+    // original: if material at (x,y,z) != water return false
+    let origin = ((z.clamp(0,15) * 16 + x.clamp(0,15)) * 128 + y.clamp(0,127)) as usize;
+    let origin_id = blocks[origin];
+    if origin_id != 8 && origin_id != 9 { return false; }
+
+    let f = rand.next_f32() * std::f32::consts::PI;
+    let x0 = (x as f32 + 8.0 + (f.sin() * (size as f32)) / 8.0) as f64;
+    let x1 = (x as f32 + 8.0 - (f.sin() * (size as f32)) / 8.0) as f64;
+    let z0 = (z as f32 + 8.0 + (f.cos() * (size as f32)) / 8.0) as f64;
+    let z1 = (z as f32 + 8.0 - (f.cos() * (size as f32)) / 8.0) as f64;
+    let y0 = (y + rand.next_i32_bound(3) + 2) as f64;
+    let y1 = (y + rand.next_i32_bound(3) + 2) as f64;
+
+    let mut i = 0;
+    while i <= size {
+        let cx = x0 + (x1 - x0) * (i as f64) / (size as f64);
+        let cy = y0 + (y1 - y0) * (i as f64) / (size as f64);
+        let cz = z0 + (z1 - z0) * (i as f64) / (size as f64);
+        let spread = rand.next_f64() * (size as f64) / 16.0;
+        let r_xz = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let r_y = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let min_x = floor_f64(cx - r_xz / 2.0);
+        let max_x = floor_f64(cx + r_xz / 2.0);
+        let min_y = floor_f64(cy - r_y / 2.0);
+        let max_y = floor_f64(cy + r_y / 2.0);
+        let min_z = floor_f64(cz - r_xz / 2.0);
+        let max_z = floor_f64(cz + r_xz / 2.0);
+        let mut bx = min_x;
+        while bx <= max_x {
+            let mut by = min_y;
+            while by <= max_y {
+                let mut bz = min_z;
+                while bz <= max_z {
+                    let dx = ((bx as f64) + 0.5 - cx) / (r_xz / 2.0);
+                    let dy = ((by as f64) + 0.5 - cy) / (r_y / 2.0);
+                    let dz = ((bz as f64) + 0.5 - cz) / (r_xz / 2.0);
+                    if dx*dx + dy*dy + dz*dz < 1.0 {
+                        if bx >= 0 && bx < 16 && by >= 0 && by < 128 && bz >= 0 && bz < 16 {
+                            let idx = ((bz * 16 + bx) * 128 + by) as usize;
+                            if blocks[idx] == 12 { // sand only
+                                blocks[idx] = 82; // clay
+                            }
+                        }
+                    }
+                    bz += 1;
+                }
+                by += 1;
+            }
+            bx += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
 /// Has er-like size selection and exposure-count gate (approx), places cobble/mossy room.
 /// Spawners/chests/loot not implemented. Chunk-bounded.
@@ -278,6 +336,13 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         if x < 16 && z < 16 {
             let _ = generate_dungeon(blocks, rand, x, y, z);
         }
+    }
+    // clay (ms) - 10 attempts, size 32 (bytecode-mapped), chunk-bounded
+    for _ in 0..10 {
+        let x = rand.next_i32_bound(16);
+        let y = rand.next_i32_bound(128);
+        let z = rand.next_i32_bound(16);
+        let _ = generate_clay(blocks, rand, 32, x, y, z);
     }
     populate_ores(blocks, rand, base_x, base_z);
 }

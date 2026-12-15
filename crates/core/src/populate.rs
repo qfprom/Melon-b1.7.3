@@ -638,6 +638,34 @@ pub fn generate_dungeon(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRand
 /// Populate yf-style features in partial bytecode order (simplified).
 /// Not parity: missing many features, feature algorithms simplified, single-chunk bounded.
 /// World-aware populate (partial): trees can cross chunk borders. Other features remain chunk-local.
+pub fn generate_flowers_world(world: &mut crate::world::World, rand: &mut JavaRandom, block_id: u8, x: i32, y: i32, z: i32) -> bool {
+    for _ in 0..64 {
+        let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let bz = z + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        if by <= 0 || by >= 127 { continue; }
+        if world.get_block(bx,by,bz).unwrap_or(1) != 0 { continue; }
+        let below = world.get_block(bx,by-1,bz).unwrap_or(0);
+        let ok = match block_id { 37|38 => below==2||below==3||below==60, 39|40 => below==2||below==3||below==1, _ => below==2||below==3 };
+        if ok { world.set_block(bx,by,bz,block_id,0); }
+    }
+    true
+}
+pub fn generate_tall_grass_world(world: &mut crate::world::World, rand: &mut JavaRandom, block_id: u8, meta: u8, x: i32, mut y: i32, z: i32) -> bool {
+    while y > 0 { let id = world.get_block(x,y,z).unwrap_or(0); if id != 0 && id != 18 { break; } y -= 1; }
+    for _ in 0..128 {
+        let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let bz = z + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        if by <= 0 || by >= 127 { continue; }
+        if world.get_block(bx,by,bz).unwrap_or(1) != 0 { continue; }
+        let below = world.get_block(bx,by-1,bz).unwrap_or(0);
+        let ok = match block_id { 31 => below==2||below==3, 32 => below==12||below==3||below==2, _ => below==2||below==3 };
+        if ok { world.set_block(bx,by,bz,block_id,meta); }
+    }
+    true
+}
+
 pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome, tree_noise: f64) {
     let base_x = cx * 16;
     let base_z = cz * 16;
@@ -666,6 +694,27 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         let y = y + 1;
         if big { let _ = generate_tree_world(world, rand, x, y, z); } else { let _ = generate_tree_world(world, rand, x, y, z); }
     }
+
+    // flowers/tallgrass (cross-chunk) - partial yf order
+    let flower_count = match biome { crate::worldgen::BetaBiome::Forest=>2, crate::worldgen::BetaBiome::Rainforest=>4, crate::worldgen::BetaBiome::SeasonalForest=>3, crate::worldgen::BetaBiome::Swampland=>2, _=>0 };
+    for _ in 0..flower_count {
+        let fx = base_x + rand.next_i32_bound(16) + 8; let fy = rand.next_i32_bound(128); let fz = base_z + rand.next_i32_bound(16) + 8;
+        generate_flowers_world(world, rand, 37, fx, fy, fz);
+    }
+    let tallgrass_count = match biome { crate::worldgen::BetaBiome::Forest=>2, crate::worldgen::BetaBiome::Rainforest=>10, crate::worldgen::BetaBiome::SeasonalForest=>10, crate::worldgen::BetaBiome::Taiga=>1, crate::worldgen::BetaBiome::Plains=>10, _=>0 };
+    for _ in 0..tallgrass_count {
+        let mut meta=1u8; if biome==crate::worldgen::BetaBiome::Plains && rand.next_i32_bound(3)!=0 { meta=2; }
+        let gx=base_x + rand.next_i32_bound(16)+8; let gy=rand.next_i32_bound(128); let gz=base_z+rand.next_i32_bound(16)+8;
+        generate_tall_grass_world(world, rand, 31, meta, gx, gy, gz);
+    }
+    let dead_bush_count = match biome { crate::worldgen::BetaBiome::Desert=>2, _=>0 };
+    for _ in 0..dead_bush_count {
+        let dx=base_x+rand.next_i32_bound(16)+8; let dy=rand.next_i32_bound(128); let dz=base_z+rand.next_i32_bound(16)+8;
+        generate_tall_grass_world(world, rand, 32, 0, dx, dy, dz);
+    }
+    if rand.next_i32_bound(2)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_flowers_world(world, rand, 38, x,y,z); }
+    if rand.next_i32_bound(4)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_flowers_world(world, rand, 39, x,y,z); }
+    if rand.next_i32_bound(8)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_flowers_world(world, rand, 40, x,y,z); }
 }
 
 pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome, tree_noise: f64) {

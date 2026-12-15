@@ -334,6 +334,52 @@ pub fn generate_big_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRan
     true
 }
 
+/// World-aware normal tree generator (yh), writes via world coords (cross-chunk).
+pub fn generate_tree_world(world: &mut crate::world::World, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    let h = rand.next_i32_bound(3) + 4;
+    if y < 1 || y + h + 1 > 128 { return false; }
+    for yy in y..=(y + 1 + h) {
+        let radius: i32 = if yy == y { 0 } else if yy >= y + 1 + h - 2 { 2 } else { 1 };
+        for xx in (x - radius)..=(x + radius) {
+            for zz in (z - radius)..=(z + radius) {
+                if yy < 0 || yy >= 128 { return false; }
+                if let Some(id) = world.get_block(xx,yy,zz) {
+                    if id != 0 && id != 18 { return false; }
+                }
+            }
+        }
+    }
+    let below = world.get_block(x,y-1,z).unwrap_or(0);
+    if below != 2 && below != 3 { return false; }
+    if y >= 128 - h - 1 { return false; }
+    world.set_block(x,y-1,z,3,0);
+    let mut ly = y - 3 + h;
+    while ly <= y + h {
+        let dy = ly - (y + h);
+        let radius = 1 - dy / 2;
+        let mut lx = x - radius;
+        while lx <= x + radius {
+            let dx = lx - x;
+            let mut lz = z - radius;
+            while lz <= z + radius {
+                let dz = lz - z;
+                if (dx.abs() != radius || dz.abs() != radius || (rand.next_i32_bound(2) != 0 && dy != 0)) && ly >= 0 && ly < 128 {
+                    let id = world.get_block(lx,ly,lz).unwrap_or(1);
+                    if id == 0 || id == 18 { world.set_block(lx,ly,lz,18,0); }
+                }
+                lz += 1;
+            }
+            lx += 1;
+        }
+        ly += 1;
+    }
+    for ty in y..(y+h) {
+        let id = world.get_block(x,ty,z).unwrap_or(1);
+        if id == 0 || id == 18 { world.set_block(x,ty,z,17,0); }
+    }
+    true
+}
+
 /// Bytecode-mapped normal tree generator (yh/WorldGenTrees), chunk-bounded.
 /// Places oak log (17) and leaves (18, meta 0). Shape follows yh checks/loops; cross-chunk edits ignored.
 pub fn generate_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
@@ -559,6 +605,37 @@ pub fn generate_dungeon(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRand
 
 /// Populate yf-style features in partial bytecode order (simplified).
 /// Not parity: missing many features, feature algorithms simplified, single-chunk bounded.
+/// World-aware populate (partial): trees can cross chunk borders. Other features remain chunk-local.
+pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome, tree_noise: f64) {
+    let base_x = cx * 16;
+    let base_z = cz * 16;
+    // trees only (cross-chunk) - rest still done by single-chunk path
+    let i13 = ((tree_noise / 8.0 + rand.next_f64() * 4.0 + 4.0) / 3.0) as i32;
+    let mut tree_count = 0i32;
+    if rand.next_i32_bound(10) == 0 { tree_count += 1; }
+    match biome {
+        crate::worldgen::BetaBiome::Forest => { tree_count += i13 + 5; }
+        crate::worldgen::BetaBiome::Rainforest => { tree_count += i13 + 5; }
+        crate::worldgen::BetaBiome::SeasonalForest => { tree_count += i13 + 2; }
+        crate::worldgen::BetaBiome::Taiga => { tree_count += i13 + 5; }
+        crate::worldgen::BetaBiome::Desert => { tree_count -= 20; }
+        crate::worldgen::BetaBiome::Tundra => { tree_count -= 20; }
+        crate::worldgen::BetaBiome::Plains => { tree_count -= 20; }
+        _ => {}
+    }
+    if tree_count < 0 { tree_count = 0; }
+    for _ in 0..tree_count {
+        let big = rand.next_i32_bound(10) == 0;
+        let x = base_x + rand.next_i32_bound(16) + 8;
+        let z = base_z + rand.next_i32_bound(16) + 8;
+        // find top
+        let mut y = 127i32;
+        while y > 0 { if world.get_block(x,y,z).unwrap_or(0) != 0 { break; } y -= 1; }
+        let y = y + 1;
+        if big { let _ = generate_tree_world(world, rand, x, y, z); } else { let _ = generate_tree_world(world, rand, x, y, z); }
+    }
+}
+
 pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome, tree_noise: f64) {
     // water lake (dj, uu.C still water id 9), chance 1/4
     if rand.next_i32_bound(4) == 0 {

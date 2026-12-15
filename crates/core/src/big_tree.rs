@@ -7,6 +7,7 @@ pub struct BigTree {
     rand: JavaRandom,
     d_base: [i32; 3],
     e_height: i32,
+    f_trunk_height: i32,
     m_height_limit: i32,
     g_width_scale: f64,
     n_leaf_distance_limit: i32,
@@ -18,6 +19,7 @@ impl BigTree {
             rand: JavaRandom::new(0),
             d_base: [0,0,0],
             e_height: 0,
+            f_trunk_height: 0,
             m_height_limit: 12,
             g_width_scale: 1.0,
             n_leaf_distance_limit: 4,
@@ -35,6 +37,10 @@ impl BigTree {
         if !self.check_valid(world) {
             return false;
         }
+        // ih.a() partial: compute trunk height f
+        self.f_trunk_height = ((self.e_height as f64) * 0.618) as i32;
+        if self.f_trunk_height >= self.e_height { self.f_trunk_height = self.e_height - 1; }
+        if self.f_trunk_height < 1 { self.f_trunk_height = 1; }
         self.place_approx(world);
         true
     }
@@ -53,6 +59,35 @@ impl BigTree {
         if i4 < 6 { return false; }
         self.e_height = i4;
         true
+    }
+
+    /// ih.a(int[],int[],int) - place a line of blocks.
+    fn place_line(&mut self, world: &mut World, from: [i32;3], to: [i32;3], block_id: u8) {
+        let mut diff=[0i32;3]; let mut n=0i32; let mut max_axis=0i32;
+        while n<3 { diff[n as usize]=to[n as usize]-from[n as usize]; if diff[n as usize].abs() > diff[max_axis as usize].abs() { max_axis=n; } n+=1; }
+        if diff[max_axis as usize]==0 { return; }
+        let other_a = A[max_axis as usize] as i32;
+        let other_b = A[(max_axis + 3) as usize] as i32;
+        let step: i32 = if diff[max_axis as usize] > 0 { 1 } else { -1 };
+        let d0 = (diff[other_a as usize] as f64) / (diff[max_axis as usize] as f64);
+        let d1 = (diff[other_b as usize] as f64) / (diff[max_axis as usize] as f64);
+        let mut p=[0i32;3]; let mut i=0i32; let end = diff[max_axis as usize] + step;
+        while i != end {
+            p[max_axis as usize] = from[max_axis as usize] + i;
+            p[other_a as usize] = (from[other_a as usize] as f64 + (i as f64) * d0) as i32;
+            p[other_b as usize] = (from[other_b as usize] as f64 + (i as f64) * d1) as i32;
+            world.set_block(p[0],p[1],p[2],block_id,0);
+            i += step;
+        }
+    }
+
+    /// ih.c() - place trunk.
+    fn place_trunk(&mut self, world: &mut World) {
+        let x = self.d_base[0];
+        let y0 = self.d_base[1];
+        let y1 = self.d_base[1] + self.f_trunk_height;
+        let z = self.d_base[2];
+        self.place_line(world, [x,y0,z], [x,y1,z], 17);
     }
 
     /// ih.a(int[],int[]) - scans line for obstructing blocks; returns reachable height or -1.

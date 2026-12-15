@@ -30,27 +30,23 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Verified/implemented chunk/world-flow packets from bytecode: PreChunk(50), MapChunk(51 wire format), MultiBlockChange(52), BlockChange(53).
-- Added zlib deflate/inflate support (cached flate2/miniz_oxide, offline) and chunk raw payload encode/decode (`Chunk::build_raw_payload/apply_raw_payload`) with roundtrip tests.
-- Added minimal flat world generator (`Chunk::generate_flat`) and `Chunk::to_map_chunk_packet()` (compressed MapChunk).
-- Extended offline loopback server session (127.0.0.1) to send real PreChunk + compressed MapChunk(flat chunk) + spawn + poslook + keepalive + disconnect; test inflates and verifies chunk payload.
-- Added NBT gzip read/write helpers (`nbt::write_gzip/read_gzip`).
-- Added minimal Beta-style chunk NBT serialization (`Chunk::to_nbt/from_nbt`, root.Level schema with xPos/zPos/LastUpdate/Blocks/Data/SkyLight/BlockLight/HeightMap/Entities/TileEntities/TerrainPopulated) with in-memory and gzip roundtrip tests. (Schema is common Beta format; not yet verified against original region files.)
+- Implemented minimal McRegion `.mcr` RegionFile read/write (`crates/core/src/region.rs`): 4KB location+timestamp headers, sector allocation, zlib-compressed chunk NBT write (type 2), read support for zlib(2)/gzip(1). Roundtrip test passes.
+- Added temp-dir world save/load integration test (`crates/core/tests/world_save.rs`): writes `level.dat` (gzip NBT Data compound) + `region/r.0.0.mcr` with flat chunk, reads back and verifies seed/chunk blocks.
+- Existing chunk/NBT/gzip/deflate/MapChunk/loopback session groundwork remains passing.
 
 ## Build/test evidence (latest)
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **35 unit tests + 2 integration tests passed, 0 failed**.
-  - includes loopback TCP session with real compressed MapChunk (inflated/verified) over 127.0.0.1
-  - includes packet roundtrips for ids 0,1,2,3,4,6,8,9,10-13,50-53,255
-  - includes NBT, gzip NBT, chunk NBT roundtrip, binio, world chunk/nibble/deflate/flatgen, config/tick/coord tests
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **36 unit tests + 3 integration tests passed, 0 failed**.
+  - integration: loopback packet harness, loopback server session with real compressed MapChunk, world save/load (level.dat + region) temp-dir roundtrip
+  - unit: packets/NBT/gzip/chunk NBT/region/MapChunk/deflate/world/chunk/binio/config/tick/coords
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
-- No McRegion/Alpha region file container implementation yet; chunk NBT schema not verified against real Beta world files.
+- RegionFile is minimal (no sector reuse/compaction, not verified against original Beta worlds yet).
 - No real Beta terrain generation, lighting propagation, physics/entities/blocks/items/crafting.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Implement McRegion (.mcr) RegionFile read/write primitives and test roundtrip with generated chunk NBT.
-2. Load/save a minimal test world directory (level.dat + region) and verify with integration test.
-3. Continue world generation mapping (fd/xa/ow/noise classes) and implement deterministic seed/noise foundation.
+1. Verify RegionFile against real Beta 1.7.3 world format details (compression type, sector layout) and add load test against a reference-generated world if available.
+2. Implement deterministic noise/seed foundation (Java Random-compatible where needed) and start Beta terrain generation mapping.
+3. Continue packet coverage for entity/movement/inventory and expand server session toward actual gameplay.

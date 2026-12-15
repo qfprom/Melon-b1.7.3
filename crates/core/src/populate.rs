@@ -569,18 +569,22 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
     }
     populate_ores(blocks, metas, rand, base_x, base_z);
 
-    // Tree pass. yf uses kd.a(Random): 1/10 big tree (ih) else normal (yh), then places at heightmap.
-    // Count/order simplified (NOT yf parity). ih not implemented - falls back to yh (RNG diverges).
-    let tree_count = match biome {
-        crate::worldgen::BetaBiome::Forest => 3,
-        crate::worldgen::BetaBiome::Rainforest => 5,
-        crate::worldgen::BetaBiome::SeasonalForest => 2,
-        crate::worldgen::BetaBiome::Taiga => 2,
-        crate::worldgen::BetaBiome::Swampland => 2,
-        crate::worldgen::BetaBiome::Plains => 0,
-        crate::worldgen::BetaBiome::Desert | crate::worldgen::BetaBiome::IceDesert | crate::worldgen::BetaBiome::Tundra => 0,
-        _ => 1,
-    };
+    // Tree pass. yf: i13 from noise+rand; i14 base 0 (+1 if rand(10)==0) + biome bonuses; then i14 attempts.
+    // Noise term omitted (approx). Biome mapping approximate to kd a-m.
+    let i13 = ((rand.next_f64() * 4.0 + 4.0) / 3.0) as i32; // omits c.a(x*0.5,z*0.5)/8.0
+    let mut tree_count = 0i32;
+    if rand.next_i32_bound(10) == 0 { tree_count += 1; }
+    match biome {
+        crate::worldgen::BetaBiome::Forest => { tree_count += i13 + 5; }          // kd.d
+        crate::worldgen::BetaBiome::Rainforest => { tree_count += i13 + 5; }      // kd.a
+        crate::worldgen::BetaBiome::SeasonalForest => { tree_count += i13 + 2; }  // kd.c
+        crate::worldgen::BetaBiome::Taiga => { tree_count += i13 + 5; }            // kd.g
+        crate::worldgen::BetaBiome::Desert => { tree_count -= 20; }                // kd.h
+        crate::worldgen::BetaBiome::Tundra => { tree_count -= 20; }                // kd.k
+        crate::worldgen::BetaBiome::Plains => { tree_count -= 20; }                // kd.i
+        _ => {}
+    }
+    if tree_count < 0 { tree_count = 0; }
     for _ in 0..tree_count {
         let big = rand.next_i32_bound(10) == 0; // kd.a(Random)
         let x = rand.next_i32_bound(16);

@@ -128,14 +128,30 @@ fn xv_temperature_reference_seed_12345() {
 }
 
 #[test]
-fn biome_source_sample_chunk_returns_real_temps_and_plains_blocks() {
+fn biome_source_sample_chunk_returns_real_temps_and_biome_blocks() {
     let bs = melon_core::worldgen::BiomeSource::new(12345);
     let (temps, hums, top, fill) = bs.sample_chunk(0, 0);
     // temps are real xv-mapped values (not constant placeholder)
     assert!(temps.iter().any(|&v| (v - 0.5).abs() > 0.01));
     assert!(hums.iter().all(|&v| v >= 0.0 && v <= 1.0));
-    assert!(top.iter().all(|&v| v == 2));
-    assert!(fill.iter().all(|&v| v == 3));
+    // biome-selected top/filler should be grass/dirt or sand/sand
+    assert!(top.iter().all(|&v| v == 2 || v == 12));
+    assert!(fill.iter().all(|&v| v == 3 || v == 12));
+}
+
+#[test]
+fn kd_biome_lookup_bytecode_cases() {
+    use melon_core::worldgen::{biome_from_climate, BetaBiome};
+    assert_eq!(biome_from_climate(0.05, 0.5), BetaBiome::Tundra);
+    assert_eq!(biome_from_climate(0.5, 0.1), BetaBiome::Savanna); // hum becomes 0.05 <0.2, temp<0.95
+    assert_eq!(biome_from_climate(0.96, 0.1), BetaBiome::Desert); // hum 0.096 <0.2, temp>=0.95
+    assert_eq!(biome_from_climate(0.6, 0.9), BetaBiome::Swampland); // hum 0.54>0.5 temp<0.7
+    assert_eq!(biome_from_climate(0.4, 0.9), BetaBiome::Taiga); // temp<0.5
+    assert_eq!(biome_from_climate(0.8, 0.4), BetaBiome::Shrubland); // temp<0.97, hum*temp 0.32<0.35
+    assert_eq!(biome_from_climate(0.8, 0.6), BetaBiome::Forest); // hum 0.48 >=0.35
+    assert_eq!(biome_from_climate(0.98, 0.4), BetaBiome::Plains); // hum 0.392 <0.45
+    assert_eq!(biome_from_climate(0.98, 0.6), BetaBiome::SeasonalForest); // hum 0.588 <0.9
+    assert_eq!(biome_from_climate(0.98, 0.95), BetaBiome::Rainforest);
 }
 
 #[test]

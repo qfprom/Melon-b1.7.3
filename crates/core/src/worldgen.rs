@@ -1,9 +1,67 @@
 ﻿use crate::java_random::JavaRandom;
 use crate::noise::{OctaveNoise, OctaveSimplexNoise};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BetaBiome {
+    Rainforest,
+    Swampland,
+    SeasonalForest,
+    Forest,
+    Savanna,
+    Shrubland,
+    Taiga,
+    Desert,
+    Plains,
+    IceDesert,
+    Tundra,
+    Hell,
+    Sky,
+}
+
+impl BetaBiome {
+    /// Top/filler blocks (kd.p / kd.q). Evidence: kd ctor sets p=uu.v (grass), q=uu.w (dirt);
+    /// kd.a() sets desert(h) and iceDesert(j) to p=q=uu.F (sand).
+    pub fn top_filler(self) -> (u8, u8) {
+        match self {
+            BetaBiome::Desert | BetaBiome::IceDesert => (12, 12), // sand/sand
+            _ => (2, 3), // grass/dirt
+        }
+    }
+}
+
+/// Mapped from kd.a(float temp, float hum) (bytecode). Input humidity is multiplied by temp inside.
+pub fn biome_from_climate(temp: f32, mut hum: f32) -> BetaBiome {
+    hum = hum * temp;
+    if temp < 0.1 { return BetaBiome::Tundra; }
+    if hum < 0.2 {
+        if temp < 0.5 { return BetaBiome::Tundra; }
+        if temp < 0.95 { return BetaBiome::Savanna; }
+        return BetaBiome::Desert;
+    }
+    if hum > 0.5 && temp < 0.7 { return BetaBiome::Swampland; }
+    if temp < 0.5 { return BetaBiome::Taiga; }
+    if temp < 0.97 {
+        if hum < 0.35 { return BetaBiome::Shrubland; }
+        return BetaBiome::Forest;
+    }
+    if hum < 0.45 { return BetaBiome::Plains; }
+    if hum < 0.9 { return BetaBiome::SeasonalForest; }
+    BetaBiome::Rainforest
+}
+
+/// Mapped from kd.a(double,double): index into 64x64 table using temp*63, hum*63.
+pub fn biome_from_climate_64(temp: f64, hum: f64) -> BetaBiome {
+    let i = (temp * 63.0) as i32;
+    let j = (hum * 63.0) as i32;
+    // table is [i + j*64] with i,j in 0..63
+    let ii = i.clamp(0, 63) as usize;
+    let jj = j.clamp(0, 63) as usize;
+    biome_from_climate((ii as f32) / 63.0, (jj as f32) / 63.0)
+}
+
 /// Biome climate source mapped from xv (WorldChunkManager).
 /// Temperature/humidity noise generation is bytecode-mapped and real-jar hash-tested.
-/// Biome lookup (kd.a) is NOT fully mapped; currently uses plains grass/dirt top/filler.
+/// Biome lookup is bytecode-mapped from kd.a(float,float); top/filler wired for sand/grass-dirt.
 #[derive(Clone, Debug)]
 pub struct BiomeSource {
     e: OctaveSimplexNoise, // temp noise (seed*9871, 4)
@@ -70,7 +128,9 @@ impl BiomeSource {
     }
 
     /// Returns (temps, humidities, top_map, fill_map) for a 16x16 chunk.
-    /// Temps/humidities are real xv-mapped noise. Biome top/filler is still plains placeholder.
+    /// Temps/humidities are in xv layout (index = x*16+z, x outer / z inner).
+    /// Top/fill maps are in yf-surface layout (index = x + z*16) for direct use by generate_surface.
+    /// Biome top/filler is selected by bytecode-mapped kd.a(temp,hum) but still coarse (no rare biomes beyond formula).
     pub fn sample_chunk(&self, cx: i32, cz: i32) -> ([f64; 256], [f64; 256], [u8; 256], [u8; 256]) {
         let t = self.get_temperatures(cx * 16, cz * 16, 16, 16);
         let h = self.get_humidities(cx * 16, cz * 16, 16, 16);
@@ -78,8 +138,18 @@ impl BiomeSource {
         let mut hums = [0.5f64; 256];
         temps.copy_from_slice(&t);
         hums.copy_from_slice(&h);
-        let top = [2u8; 256];  // grass (plains placeholder)
-        let fill = [3u8; 256]; // dirt
+        let mut top = [2u8; 256];
+        let mut fill = [3u8; 256];
+        for x in 0..16usize {
+            for z in 0..16usize {
+                let xv_idx = x * 16 + z;
+                let biome = biome_from_climate(t[xv_idx] as f32, h[xv_idx] as f32);
+                let (tp, fl) = biome.top_filler();
+                let surf_idx = x + z * 16; // yf surface indexing
+                top[surf_idx] = tp;
+                fill[surf_idx] = fl;
+            }
+        }
         (temps, hums, top, fill)
     }
 }
@@ -146,7 +216,7 @@ impl BetaTerrainGenerator {
             let i18 = xi * step16 + step16 / 2;
             for zi in 0..z_size {
                 let i20 = zi * step16 + step16 / 2;
-                let biome_idx = (i18 * 16 + i20) as usize;
+                let biome_idx = (i18 + i20 * 16) as usize; // bytecode: i18 + i20*16
                 let temp = temps.get(biome_idx).copied().unwrap_or(0.5);
                 let hum = humidities.get(biome_idx).copied().unwrap_or(0.5);
                 let d23 = hum * temp;

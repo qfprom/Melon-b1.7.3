@@ -708,12 +708,11 @@ pub fn generate_cactus(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRando
 
 /// xo/WorldGenLiquids: places a flowing liquid source when surrounded by stone in exact pattern.
 pub fn generate_liquid(blocks: &mut [u8], metas: &mut [u8], liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
-    if x <= 0 || x >= 15 || z <= 0 || z >= 15 || y <= 0 || y >= 127 { return false; }
+    // xo.a bytecode-mapped (chunk-bounded): stone above/below, 3 stone + 1 air horizontal neighbors.
+    if x <= 0 || x >= 15 || z <= 0 || z >= 15 || y <= 0 || y >= 127 { return true; }
     let id = |bx:i32,by:i32,bz:i32| -> u8 { blocks[((bz*16+bx)*128+by) as usize] };
-    if id(x,y+1,z) != 1 { return false; } // stone above
-    if id(x,y-1,z) != 1 { return false; } // stone below
-    let cur = id(x,y,z);
-    if cur != 0 && cur != 1 { return false; }
+    if id(x,y+1,z) != 1 { return true; } // stone above
+    if id(x,y-1,z) != 1 { return true; } // stone below
     let mut stone_neighbors = 0;
     if id(x-1,y,z) == 1 { stone_neighbors += 1; }
     if id(x+1,y,z) == 1 { stone_neighbors += 1; }
@@ -727,9 +726,9 @@ pub fn generate_liquid(blocks: &mut [u8], metas: &mut [u8], liquid_id: u8, x: i3
     if stone_neighbors == 3 && air_neighbors == 1 {
         let idx = ((z*16+x)*128+y) as usize;
         blocks[idx] = liquid_id; metas[idx] = 0;
-        return true;
+        // TODO: fluid update tick (uu.m[liquid].a) not simulated here
     }
-    false
+    true
 }
 
 /// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
@@ -836,19 +835,22 @@ pub fn generate_cactus_world(world: &mut crate::world::World, rand: &mut JavaRan
     true
 }
 pub fn generate_liquid_world(world: &mut crate::world::World, liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
-    if y<=0||y>=127 { return false; }
-    let cur = world.get_block(x,y,z).unwrap_or(0);
-    if cur != 0 && cur != 1 { return false; }
-    if world.get_block(x,y+1,z).unwrap_or(0) != 1 { return false; }
-    if world.get_block(x,y-1,z).unwrap_or(0) != 1 { return false; }
+    // xo.a bytecode: requires stone above and below; counts stone/air horizontal neighbors.
+    // if stone==3 and air==1: place liquid and trigger block update (fluid tick not simulated here).
+    if y<=0||y>=127 { return true; }
+    if world.get_block(x,y+1,z).unwrap_or(0) != 1 { return true; }
+    if world.get_block(x,y-1,z).unwrap_or(0) != 1 { return true; }
     let mut stone_neighbors=0; let mut air_neighbors=0;
     for (dx,dz) in [(-1,0),(1,0),(0,-1),(0,1)] {
         let id=world.get_block(x+dx,y,z+dz).unwrap_or(0);
         if id==1 { stone_neighbors+=1; }
-        if id==0 { air_neighbors+=1; }
+        if world.get_block(x+dx,y,z+dz).unwrap_or(1) == 0 { air_neighbors+=1; }
     }
-    if stone_neighbors==3 && air_neighbors==1 { world.set_block(x,y,z,liquid_id,0); return true; }
-    false
+    if stone_neighbors==3 && air_neighbors==1 {
+        world.set_block(x,y,z,liquid_id,0);
+        // TODO: emulate fd.a=true; uu.m[liquid].a(fd,x,y,z,rand); fd.a=false
+    }
+    true
 }
 
 pub fn generate_minable_world(world: &mut crate::world::World, rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {

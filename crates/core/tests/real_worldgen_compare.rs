@@ -101,8 +101,19 @@ fn compare_generated_chunks_to_real_beta_world() {
         let real = Chunk::from_nbt(&real_tag).unwrap();
         let gen = gen_chunk_blocks(seed, real.x, real.z);
         let mut same=0usize; let mut real_nonair=0usize; let mut gen_nonair=0usize;
-        for i in 0..real.blocks.len() { if real.blocks[i]==gen[i] { same+=1; } if real.blocks[i]!=0 { real_nonair+=1; } if gen[i]!=0 { gen_nonair+=1; } }
+        let mut mismatch_by_pair: std::collections::BTreeMap<(u8,u8), usize> = std::collections::BTreeMap::new();
+        for i in 0..real.blocks.len() {
+            if real.blocks[i]==gen[i] { same+=1; }
+            else { *mismatch_by_pair.entry((real.blocks[i], gen[i])).or_insert(0)+=1; }
+            if real.blocks[i]!=0 { real_nonair+=1; }
+            if gen[i]!=0 { gen_nonair+=1; }
+        }
         eprintln!("chunk ({},{}) match={}/{} real_nonair={} gen_nonair={}", real.x, real.z, same, real.blocks.len(), real_nonair, gen_nonair);
+        if (real.x,real.z)==(0,0) || (real.x,real.z)==(15,15) {
+            let mut pairs: Vec<_> = mismatch_by_pair.into_iter().collect();
+            pairs.sort_by(|a,b| b.1.cmp(&a.1));
+            for ((r,g),n) in pairs.into_iter().take(10) { eprintln!("  mismatch real={} gen={} count={}", r,g,n); }
+        }
         total_same+=same; total+=real.blocks.len(); total_real_nonair+=real_nonair; total_gen_nonair+=gen_nonair;
     }
     eprintln!("TOTAL match={}/{} real_nonair={} gen_nonair={} found={}", total_same,total,total_real_nonair,total_gen_nonair,found);
@@ -166,7 +177,16 @@ fn compare_world_trees_cross_chunk() {
     }}
     let gen = &world.chunks[&(0,0)];
     let mut same=0usize; let mut real_nonair=0usize; let mut gen_nonair=0usize;
-    for i in 0..real.blocks.len() { if real.blocks[i]==gen.blocks[i] { same+=1; } if real.blocks[i]!=0 { real_nonair+=1; } if gen.blocks[i]!=0 { gen_nonair+=1; } }
+    let mut mismatch_by_pair: std::collections::BTreeMap<(u8,u8), usize> = std::collections::BTreeMap::new();
+    for i in 0..real.blocks.len() {
+        if real.blocks[i]==gen.blocks[i] { same+=1; }
+        else { *mismatch_by_pair.entry((real.blocks[i], gen.blocks[i])).or_insert(0)+=1; }
+        if real.blocks[i]!=0 { real_nonair+=1; }
+        if gen.blocks[i]!=0 { gen_nonair+=1; }
+    }
     eprintln!("crosschunk_trees_only match={}/{} real_nonair={} gen_nonair={}", same, real.blocks.len(), real_nonair, gen_nonair);
+    let mut pairs: Vec<_> = mismatch_by_pair.into_iter().collect();
+    pairs.sort_by(|a,b| b.1.cmp(&a.1));
+    for ((r,g),n) in pairs.into_iter().take(15) { eprintln!("  mismatch real={} gen={} count={}", r,g,n); }
     assert_eq!(real.x,0);
 }

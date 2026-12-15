@@ -87,3 +87,59 @@ fn compare_generated_chunks_to_real_beta_world() {
     eprintln!("TOTAL match={}/{} real_nonair={} gen_nonair={}", total_same,total,total_real_nonair,total_gen_nonair);
     assert!(total>0);
 }
+
+
+#[test]
+#[ignore]
+fn compare_world_trees_cross_chunk() {
+    use melon_core::worldgen::{BetaTerrainGenerator, BiomeSource, biome_from_climate};
+    use melon_core::caves::MapGenCaves;
+    use melon_core::java_random::JavaRandom;
+    use melon_core::world::World;
+    let base = r"C:\Users\liqui\AppData\Roaming\PrismLauncher\instances\b1.7.3\minecraft\saves\New World";
+    let level_bytes = std::fs::read(format!(r"{base}\level.dat")).unwrap();
+    let level = nbt::read_gzip(&level_bytes).unwrap();
+    let root = level.tag.as_compound().expect("root compound");
+    let data = root.get("Data").and_then(|t| t.as_compound()).expect("Data compound");
+    let seed = match data.get("RandomSeed").unwrap() { NbtTag::Long(v)=>*v, _=>panic!("seed") };
+    let region_path = format!(r"{base}\region\r.0.0.mcr");
+    let region = RegionFile::load(std::path::Path::new(&region_path)).unwrap();
+    let real_tag = region.read_chunk_nbt(0,0).unwrap().expect("chunk 0,0 present");
+    let real = Chunk::from_nbt(&real_tag).unwrap();
+
+    let mut world = World::new();
+    // terrain for 3x3
+    for dx in -1..=1 { for dz in -1..=1 {
+        let cx=dx; let cz=dz;
+        let biome_source = BiomeSource::new(seed);
+        let (temps, hums, top, fill) = biome_source.sample_chunk(cx,cz);
+        let mut terrain = BetaTerrainGenerator::new(seed);
+        let mut blocks = terrain.generate_shape(cx,cz,&temps,&hums);
+        terrain.generate_surface(cx,cz,&mut blocks,&top,&fill);
+        let mut caves = MapGenCaves::new();
+        caves.generate(seed,cx,cz,&mut blocks);
+        let mut chunk = Chunk::new(cx,cz);
+        chunk.blocks = blocks;
+        world.chunks.insert((cx,cz), chunk);
+        let _=(temps,hums,top,fill,terrain);
+    }}
+    // populate trees cross-chunk for 3x3 in order
+    for dx in -1..=1 { for dz in -1..=1 {
+        let cx=dx; let cz=dz;
+        let biome_source = BiomeSource::new(seed);
+        let (temps, hums, _top, _fill) = biome_source.sample_chunk(cx,cz);
+        let mut rand = JavaRandom::new(seed);
+        let r1 = (rand.next_long() / 2) * 2 + 1;
+        let r2 = (rand.next_long() / 2) * 2 + 1;
+        rand.set_seed(((cx as i64).wrapping_mul(r1)).wrapping_add((cz as i64).wrapping_mul(r2)) ^ seed);
+        let center = 8*16+8;
+        let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
+        let terrain = BetaTerrainGenerator::new(seed);
+        melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise(cx as f64 * 0.5, cz as f64 * 0.5));
+    }}
+    let gen = &world.chunks[&(0,0)];
+    let mut same=0usize; let mut real_nonair=0usize; let mut gen_nonair=0usize;
+    for i in 0..real.blocks.len() { if real.blocks[i]==gen.blocks[i] { same+=1; } if real.blocks[i]!=0 { real_nonair+=1; } if gen.blocks[i]!=0 { gen_nonair+=1; } }
+    eprintln!("crosschunk_trees_only match={}/{} real_nonair={} gen_nonair={}", same, real.blocks.len(), real_nonair, gen_nonair);
+    assert_eq!(real.x,0);
+}

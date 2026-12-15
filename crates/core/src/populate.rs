@@ -1,5 +1,37 @@
 use crate::java_random::JavaRandom;
 
+pub trait BlockAccess {
+    fn get(&self, x:i32,y:i32,z:i32) -> u8;
+    fn set(&mut self, x:i32,y:i32,z:i32, id:u8, meta:u8);
+    fn in_bounds(&self, x:i32,y:i32,z:i32) -> bool;
+}
+
+pub struct ChunkAccess<'a> {
+    pub blocks: &'a mut [u8],
+    pub metas: &'a mut [u8],
+}
+impl<'a> BlockAccess for ChunkAccess<'a> {
+    fn in_bounds(&self, x:i32,y:i32,z:i32) -> bool { x>=0&&x<16&&z>=0&&z<16&&y>=0&&y<128 }
+    fn get(&self, x:i32,y:i32,z:i32) -> u8 {
+        if !self.in_bounds(x,y,z) { return 0; }
+        self.blocks[((z*16+x)*128+y) as usize]
+    }
+    fn set(&mut self, x:i32,y:i32,z:i32, id:u8, meta:u8) {
+        if !self.in_bounds(x,y,z) { return; }
+        let idx=((z*16+x)*128+y) as usize;
+        self.blocks[idx]=id; self.metas[idx]=meta;
+    }
+}
+
+pub struct WorldAccess<'a> {
+    pub world: &'a mut crate::world::World,
+}
+impl<'a> BlockAccess for WorldAccess<'a> {
+    fn in_bounds(&self, x:i32,y:i32,z:i32) -> bool { y>=0&&y<128 }
+    fn get(&self, x:i32,y:i32,z:i32) -> u8 { self.world.get_block(x,y,z).unwrap_or(0) }
+    fn set(&mut self, x:i32,y:i32,z:i32, id:u8, meta:u8) { self.world.set_block(x,y,z,id,meta); }
+}
+
 fn floor_f64(v: f64) -> i32 {
     let i = v as i32;
     if v < (i as f64) { i - 1 } else { i }

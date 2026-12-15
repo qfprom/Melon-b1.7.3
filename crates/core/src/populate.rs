@@ -312,6 +312,28 @@ pub fn generate_flowers(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRand
 
 /// Bytecode-mapped tall-grass generator (ap/WorldGenTallGrass), chunk-bounded approximation.
 /// Original lowers through air/leaves then does 128 attempts placing when canBlockStay.
+/// kt (dead bush) generator, chunk-local bytecode-mapped loop shape.
+pub fn generate_dead_bush(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, block_id: u8, x: i32, mut y: i32, z: i32) -> bool {
+    loop {
+        let id = if x>=0&&x<16&&z>=0&&z<16&&y>=0&&y<128 { blocks[((z*16+x)*128+y) as usize] } else { 1 };
+        if (id == 0 || id == 18) && y > 0 { y -= 1; continue; }
+        break;
+    }
+    for _ in 0..4 {
+        let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let bz = z + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        if bx<0||bx>=16||bz<0||bz>=16||by<0||by>=128 { continue; }
+        let idx=((bz*16+bx)*128+by) as usize;
+        if blocks[idx] == 0 {
+            let below = if by>0 { blocks[((bz*16+bx)*128+(by-1)) as usize] } else { 0 };
+            let ok = if block_id == 32 { matches!(below, 2|3|12) } else { matches!(below, 2|3) };
+            if ok { blocks[idx]=block_id; metas[idx]=0; }
+        }
+    }
+    true
+}
+
 pub fn generate_tall_grass(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, block_id: u8, meta: u8, x: i32, mut y: i32, z: i32) -> bool {
     let _ = meta; // meta not stored in our block array yet
     // descend through air/leaves approximation
@@ -1305,7 +1327,7 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         generate_tall_grass(blocks, metas, rand, 31, meta, gx, gy, gz);
     }
 
-    // Dead bush pass (kt/ap-like in yf for desert biome h) - simplified.
+    // Dead bush pass (kt, uu.ar id 32): desert(h)=2
     let dead_bush_count = match biome {
         crate::worldgen::BetaBiome::Desert => 2,
         _ => 0,
@@ -1314,7 +1336,7 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let dx = rand.next_i32_bound(16) + 8;
         let dy = rand.next_i32_bound(128);
         let dz = rand.next_i32_bound(16) + 8;
-        generate_tall_grass(blocks, metas, rand, 32, 0, dx, dy, dz); // dead bush id 32
+        generate_dead_bush(blocks, metas, rand, 32, dx, dy, dz);
     }
 
     // Red flower (uu.af=38), yf: rand.nextInt(2)==0

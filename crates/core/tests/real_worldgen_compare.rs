@@ -26,16 +26,22 @@ fn gen_chunk_blocks(seed:i64, cx:i32, cz:i32) -> Vec<u8> {
     }}
     // populate center chunk only (neighbors present for cross-chunk placement)
     let biome_source = BiomeSource::new(seed);
-    let (temps, hums, _top, _fill) = biome_source.sample_chunk(cx,cz);
+    let (temps, _hums, _top, _fill) = biome_source.sample_chunk(cx,cz);
     let mut terrain = BetaTerrainGenerator::new(seed);
     let mut rand = JavaRandom::new(seed);
     let r1 = (rand.next_long() / 2) * 2 + 1;
     let r2 = (rand.next_long() / 2) * 2 + 1;
     rand.set_seed(((cx as i64).wrapping_mul(r1)).wrapping_add((cz as i64).wrapping_mul(r2)) ^ seed);
-    let center = 8*16+8;
-    let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
+    // yf populate biome: p.a().a(baseX+16, baseZ+16)
+    let bt = biome_source.get_temperatures(cx * 16 + 16, cz * 16 + 16, 1, 1);
+    let bh = biome_source.get_humidities(cx * 16 + 16, cz * 16 + 16, 1, 1);
+    let biome = biome_from_climate(bt[0] as f32, bh[0] as f32);
+    // yf snow pass temps sampled at (baseX+8, baseZ+8, 16,16)
+    let snow_t = biome_source.get_temperatures(cx * 16 + 8, cz * 16 + 8, 16, 16);
+    let mut snow_temps = [0.5f64; 256];
+    snow_temps.copy_from_slice(&snow_t);
     // yf: c.a(base_x*0.5, base_z*0.5), base_x = cx*16
-    melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5), &temps);
+    melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5), &snow_temps);
     world.chunks[&(cx,cz)].blocks.clone()
 }
 
@@ -142,16 +148,21 @@ fn compare_world_trees_cross_chunk() {
     for dx in -1..=1 { for dz in -1..=1 {
         let cx=dx; let cz=dz;
         let biome_source = BiomeSource::new(seed);
-        let (temps, hums, _top, _fill) = biome_source.sample_chunk(cx,cz);
+        let (temps, _hums, _top, _fill) = biome_source.sample_chunk(cx,cz);
         let mut rand = JavaRandom::new(seed);
         let r1 = (rand.next_long() / 2) * 2 + 1;
         let r2 = (rand.next_long() / 2) * 2 + 1;
         rand.set_seed(((cx as i64).wrapping_mul(r1)).wrapping_add((cz as i64).wrapping_mul(r2)) ^ seed);
-        let center = 8*16+8;
-        let biome = biome_from_climate(temps[center] as f32, hums[center] as f32);
+        // yf populate biome: p.a().a(baseX+16, baseZ+16)
+        let bt = biome_source.get_temperatures(cx * 16 + 16, cz * 16 + 16, 1, 1);
+        let bh = biome_source.get_humidities(cx * 16 + 16, cz * 16 + 16, 1, 1);
+        let biome = biome_from_climate(bt[0] as f32, bh[0] as f32);
+        let snow_t = biome_source.get_temperatures(cx * 16 + 8, cz * 16 + 8, 16, 16);
+        let mut snow_temps = [0.5f64; 256];
+        snow_temps.copy_from_slice(&snow_t);
         let terrain = BetaTerrainGenerator::new(seed);
         // yf: c.a(base_x*0.5, base_z*0.5), base_x = cx*16
-        melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5), &temps);
+        melon_core::populate::populate_chunk_world(&mut world, cx, cz, &mut rand, biome, terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5), &snow_temps);
     }}
     let gen = &world.chunks[&(0,0)];
     let mut same=0usize; let mut real_nonair=0usize; let mut gen_nonair=0usize;

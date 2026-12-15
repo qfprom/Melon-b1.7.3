@@ -291,18 +291,23 @@ impl Chunk {
         let r1 = (rand.next_long() / 2) * 2 + 1;
         let r2 = (rand.next_long() / 2) * 2 + 1;
         rand.set_seed(((self.x as i64).wrapping_mul(r1)).wrapping_add((self.z as i64).wrapping_mul(r2)) ^ seed);
-        // representative biome for chunk population (center column); NOT full per-column biome population.
-        let center = 8 * 16 + 8;
-        let biome = crate::worldgen::biome_from_climate(temps[center] as f32, hums[center] as f32);
+        // yf populate biome: p.a().a(baseX+16, baseZ+16)
+        let bt = biome_source.get_temperatures(self.x * 16 + 16, self.z * 16 + 16, 1, 1);
+        let bh = biome_source.get_humidities(self.x * 16 + 16, self.z * 16 + 16, 1, 1);
+        let biome = crate::worldgen::biome_from_climate(bt[0] as f32, bh[0] as f32);
         // yf populate: c.a(base_x*0.5, base_z*0.5) where base_x = chunkX*16
         let tree_noise = gen.tree_density_noise((self.x * 16) as f64 * 0.5, (self.z * 16) as f64 * 0.5);
+        // yf snow/ice pass samples temps at (baseX+8, baseZ+8, 16,16)
+        let snow_t = biome_source.get_temperatures(self.x * 16 + 8, self.z * 16 + 8, 16, 16);
+        let mut snow_temps = [0.5f64; 256];
+        snow_temps.copy_from_slice(&snow_t);
         // World-aware populate (cross-chunk capable). Neighbors may be absent.
         let mut world = World::new();
         let mut c = Chunk::new(self.x, self.z);
         c.blocks = blocks;
         c.data = NibbleArray::new(CHUNK_BLOCK_COUNT);
         world.chunks.insert((self.x, self.z), c);
-        crate::populate::populate_chunk_world(&mut world, self.x, self.z, &mut rand, biome, tree_noise, &temps);
+        crate::populate::populate_chunk_world(&mut world, self.x, self.z, &mut rand, biome, tree_noise, &snow_temps);
         let c = world.chunks.remove(&(self.x, self.z)).unwrap();
         let mut metas = vec![0u8; CHUNK_BLOCK_COUNT];
         for x in 0..CHUNK_SIZE_X { for z in 0..CHUNK_SIZE_Z { for y in 0..CHUNK_SIZE_Y {

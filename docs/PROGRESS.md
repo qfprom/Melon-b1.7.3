@@ -51,3 +51,18 @@
 1. Add yf populate features in bytecode order (water/lava lakes dj, dungeon er, clay ms, then flowers/trees/etc.) with mapped helpers.
 2. Add real-jar/reference chunk comparison harness for worldgen outputs.
 3. Continue protocol/gameplay parity (movement/entity/chunk streaming) with offline tests.
+
+## 2026-12-15 (continued) - yf/ih populate bytecode fixes (partial, not parity)
+- Bytecode-audited/fixed additional yf/ih populate mismatches (all pushed to `main`):
+  - `da0097f` ms clay: replace sand (`uu.F`, id 12) only in world-aware path (matches `ms.a`).
+  - `1013bde` dj lake (world path): added border safety rejection (liquid/solid edge checks, ID-approximated) and dirt->grass post-pass when sky-lit.
+  - `6d4ffac` er dungeon: fixed ceiling bound to `height+1` (`height=3`, `dy==4`) instead of off-by-one.
+  - `f275519` dj lake: lava-material border pass converts non-mask, mask-adjacent air to stone (dj tail).
+  - `9ed7fb2` dj lake (single-chunk): aligned lava border to same bytecode rule (still lava 11 only, air->stone).
+- Evidence (workspace, 2026-12-15): `cargo test --workspace` PASS (exit 0) — melon-core unit 40 passed; integration/doc 29 passed, 3 ignored; doc-tests 2 passed.
+- Evidence (ignored real-world compare, local Beta 1.7.3 save seed `3365863294776449022`, `New World`): `compare_generated_chunks_to_real_beta_world` => `chunk (0,0) match=31595/32768 real_nonair=18375 gen_nonair=18848`, `chunk (15,15) match=29349/32768 real_nonair=16081 gen_nonair=16286`, `TOTAL match=60944/65536 real_nonair=34456 gen_nonair=35134 found=2` (**not parity**).
+- Still missing/unvalidated for worldgen parity: full dj/er/ms/fl internals and cross-chunk order/count/coords/RNG semantics; pw/ws/k/ih full shape fidelity; sand/gravel disk confirmation; tile entities/spawners/chests; biome/per-column population exactness; full cave/lighting parity.
+
+## Current blockers / next exact action
+- Continue bytecode-porting highest-impact mismatches (dj/er remaining internals, yf decorator cross-chunk rules, tree/feature generators), rerun ignored real-world compares after each fix.
+- Then implement/validate Beta lighting parity, gameplay/entities, persistence/protocol, rendering/GUI/audio, and end-to-end client+server parity evidence (GOAL.md scope still largely incomplete).

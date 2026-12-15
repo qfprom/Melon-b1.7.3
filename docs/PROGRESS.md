@@ -30,28 +30,25 @@
 - Added/updated targeted unit tests for config parsing and tick clock.
 
 ## Completed this continuation (latest batch)
-- Verified/implemented additional chunk/world-flow packets from bytecode:
-  - `se` (50 PreChunk): int x, int z, bool load
-  - `ef` (51 MapChunk): int x, short y, int z, 3 size bytes, int compressedLen, compressed bytes (wire format; deflate inflate/deflate not yet implemented)
-  - `wu` (52 MultiBlockChange): chunkX/Z, short count, coords shorts[], type bytes[], metadata bytes[]
-  - `tv` (53 BlockChange): int x, byte y, int z, byte type, byte metadata
-- Extended offline loopback server session (127.0.0.1) to include PreChunk + BlockChange in login flow; updated `melon-server --protocol-smoke`.
-- Continued shared world/chunk model (`melon-core::world` NibbleArray/Chunk) with 3 tests.
+- Verified/implemented chunk/world-flow packets from bytecode: PreChunk(50), MapChunk(51 wire format), MultiBlockChange(52), BlockChange(53).
+- Added zlib deflate/inflate support (cached flate2/miniz_oxide, offline) and chunk raw payload encode/decode (`Chunk::build_raw_payload/apply_raw_payload`) with roundtrip tests.
+- Added minimal flat world generator (`Chunk::generate_flat`) and `Chunk::to_map_chunk_packet()` (compressed MapChunk).
+- Extended offline loopback server session (127.0.0.1) to send real PreChunk + compressed MapChunk(flat chunk) + spawn + poslook + keepalive + disconnect; test inflates and verifies chunk payload.
+- Updated `melon-server --protocol-smoke` to send real flat chunk.
 
 ## Build/test evidence (latest)
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **29 unit tests + 2 integration tests passed, 0 failed**.
-  - includes loopback TCP session with handshake/login/prechunk/spawn/poslook/blockchange/keepalive/disconnect
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **32 unit tests + 2 integration tests passed, 0 failed**.
+  - includes loopback TCP session with real compressed MapChunk (inflated/verified) over 127.0.0.1
   - includes packet roundtrips for ids 0,1,2,3,4,6,8,9,10-13,50-53,255
-  - includes NBT, binio, world chunk/nibble, config/tick/coord tests
+  - includes NBT, binio, world chunk/nibble/deflate/flatgen, config/tick/coord tests
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
-- MapChunk deflate compression/decompression not implemented (wire payload passthrough only).
-- No real world generation, lighting propagation, region persistence, physics/entities/blocks/items/crafting.
+- No real Beta terrain generation, lighting propagation, region persistence, physics/entities/blocks/items/crafting.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Add deflate/zlib support path for MapChunk (or minimal implementation) and implement chunk-to-packet encoding.
-2. Implement minimal flat world generator + server-side chunk send on loopback login.
-3. Verify/implement next critical packets (IDs 5,7,14-18,20-25,29-34,40,54,104-106) from bytecode.
+1. Verify/implement next critical packets (IDs 5,7,14-18,20-25,29-34,40,54,104-106) from bytecode.
+2. Implement region/chunk file persistence primitives (mcRegion/alpha format) and NBT-compressed file helpers.
+3. Continue world generation mapping (fd/xa/ow/noise classes) and implement deterministic seed/noise foundation.

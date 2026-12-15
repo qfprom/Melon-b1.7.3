@@ -133,6 +133,88 @@ impl Chunk {
         }
         self.set_height(x, z, (y + 1) as u8)
     }
+
+    /// Build raw Beta chunk payload: block IDs + metadata + block light + sky light.
+    /// This matches the inflated layout used by MapChunk packet (ef) for a full chunk.
+    pub fn build_raw_payload(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(CHUNK_BLOCK_COUNT * 5 / 2);
+        out.extend_from_slice(&self.blocks);
+        out.extend_from_slice(self.data.as_raw());
+        out.extend_from_slice(self.block_light.as_raw());
+        out.extend_from_slice(self.sky_light.as_raw());
+        out
+    }
+
+    pub fn apply_raw_payload(&mut self, data: &[u8]) -> Result<()> {
+        let expected = CHUNK_BLOCK_COUNT * 5 / 2;
+        if data.len() != expected {
+            return Err(MelonError::Parse(format!("bad chunk payload size: {} (expected {})", data.len(), expected)));
+        }
+        let n = CHUNK_BLOCK_COUNT;
+        let n2 = n / 2;
+        self.blocks.copy_from_slice(&data[0..n]);
+        self.data = NibbleArray::from_raw(data[n..n+n2].to_vec());
+        self.block_light = NibbleArray::from_raw(data[n+n2..n+n2*2].to_vec());
+        self.sky_light = NibbleArray::from_raw(data[n+n2*2..n+n2*3].to_vec());
+        Ok(())
+    }
+}
+
+pub fn deflate_zlib(data: &[u8]) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(data).map_err(|e| MelonError::Message(format!("deflate failed: {e}")))?;
+    enc.finish().map_err(|e| MelonError::Message(format!("deflate finish failed: {e}")))
+}
+
+pub fn inflate_zlib(data: &[u8], expected_size: usize) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut dec = flate2::read::ZlibDecoder::new(data);
+    let mut out = vec![0u8; expected_size];
+    dec.read_exact(&mut out).map_err(|e| MelonError::Message(format!("inflate failed: {e}")))?;
+    Ok(out)
+}
+
+impl Chunk {
+    /// Minimal flat generator for offline tests (not Beta terrain parity).
+    /// Layers: y=0 bedrock, y=1-2 stone, y=3 dirt, y=4 grass, above air.
+    pub fn generate_flat(&mut self) -> Result<()> {
+        for x in 0..CHUNK_SIZE_X {
+            for z in 0..CHUNK_SIZE_Z {
+                for y in 0..CHUNK_SIZE_Y {
+                    let id = match y {
+                        0 => 7, // bedrock
+                        1..=2 => 1, // stone
+                        3 => 3, // dirt
+                        4 => 2, // grass
+                        _ => 0,
+                    };
+                    self.set_block_id(x,y,z,id)?;
+                    self.set_block_meta(x,y,z,0)?;
+                    self.set_block_light(x,y,z,0)?;
+                    // Simple daytime sky light: full above surface, zero below for now.
+                    let sky = if y > 4 { 15 } else { 0 };
+                    self.set_sky_light(x,y,z,sky)?;
+                }
+                self.set_height(x,z,5)?; // top solid block + 1 (grass at 4)
+            }
+        }
+        Ok(())
+    }
+
+    pub fn to_map_chunk_packet(&self) -> Result<crate::packets::Packet> {
+        let raw = self.build_raw_payload();
+        let compressed = deflate_zlib(&raw)?;
+        Ok(crate::packets::Packet::MapChunk {
+            x: self.x * 16,
+            y: 0,
+            z: self.z * 16,
+            x_size_minus1: 15,
+            y_size_minus1: 127,
+            z_size_minus1: 15,
+            compressed_data: compressed,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -178,5 +260,54 @@ mod tests {
         c.set_block_id(5, 40, 6, 3).unwrap(); // dirt
         c.recalc_heightmap_column(5,6).unwrap();
         assert_eq!(c.get_height(5,6).unwrap(), 41);
+    }
+
+    #[test]
+    fn chunk_payload_roundtrip() {
+        let mut c = Chunk::new(1, -2);
+        c.set_block_id(0,0,0,2).unwrap();
+        c.set_block_id(15,127,15,17).unwrap();
+        c.set_block_meta(15,127,15,3).unwrap();
+        c.set_sky_light(1,64,2,15).unwrap();
+        c.set_block_light(1,64,2,7).unwrap();
+        let raw = c.build_raw_payload();
+        assert_eq!(raw.len(), CHUNK_BLOCK_COUNT * 5 / 2);
+        let mut c2 = Chunk::new(1,-2);
+        c2.apply_raw_payload(&raw).unwrap();
+        assert_eq!(c2, c);
+    }
+
+    #[test]
+    fn chunk_payload_deflate_roundtrip() {
+        let mut c = Chunk::new(0,0);
+        c.set_block_id(5,40,6,3).unwrap();
+        c.set_block_meta(5,40,6,1).unwrap();
+        let raw = c.build_raw_payload();
+        let compressed = deflate_zlib(&raw).unwrap();
+        assert!(!compressed.is_empty());
+        let inflated = inflate_zlib(&compressed, raw.len()).unwrap();
+        assert_eq!(inflated, raw);
+    }
+
+    #[test]
+    fn flat_chunk_generates_and_encodes_mapchunk() {
+        let mut c = Chunk::new(0, 0);
+        c.generate_flat().unwrap();
+        assert_eq!(c.get_block_id(0,0,0).unwrap(), 7); // bedrock
+        assert_eq!(c.get_block_id(0,4,0).unwrap(), 2); // grass
+        assert_eq!(c.get_block_id(0,5,0).unwrap(), 0); // air
+        assert_eq!(c.get_height(0,0).unwrap(), 5);
+        let pkt = c.to_map_chunk_packet().unwrap();
+        match pkt {
+            crate::packets::Packet::MapChunk { x, y, z, x_size_minus1, y_size_minus1, z_size_minus1, compressed_data } => {
+                assert_eq!((x,y,z), (0,0,0));
+                assert_eq!((x_size_minus1,y_size_minus1,z_size_minus1), (15,127,15));
+                let raw = inflate_zlib(&compressed_data, CHUNK_BLOCK_COUNT * 5 / 2).unwrap();
+                let mut c2 = Chunk::new(0,0);
+                c2.apply_raw_payload(&raw).unwrap();
+                assert_eq!(c2.get_block_id(0,4,0).unwrap(), 2);
+            }
+            _ => panic!("wrong packet"),
+        }
     }
 }

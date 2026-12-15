@@ -840,7 +840,7 @@ pub fn generate_liquid_world(world: &mut crate::world::World, liquid_id: u8, x: 
     for (dx,dz) in [(-1,0),(1,0),(0,-1),(0,1)] {
         let id=world.get_block(x+dx,y,z+dz).unwrap_or(0);
         if id==1 { stone_neighbors+=1; }
-        if world.get_block(x+dx,y,z+dz).unwrap_or(1) == 0 { air_neighbors+=1; }
+        if id==0 { air_neighbors+=1; }
     }
     if stone_neighbors==3 && air_neighbors==1 {
         world.set_block(x,y,z,liquid_id,0);

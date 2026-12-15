@@ -893,6 +893,27 @@ pub fn generate_flowers_world(world: &mut crate::world::World, rand: &mut JavaRa
     }
     true
 }
+/// kt (dead bush / plant) generator, bytecode-mapped loop shape.
+fn generate_dead_bush_world(world: &mut crate::world::World, rand: &mut JavaRandom, block_id: u8, mut x: i32, mut y: i32, mut z: i32) -> bool {
+    // move down through air/leaves
+    loop {
+        let id = world.get_block(x,y,z).unwrap_or(1);
+        if (id == 0 || id == 18) && y > 0 { y -= 1; continue; }
+        break;
+    }
+    for _ in 0..4 {
+        let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let bz = z + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        if world.get_block(bx,by,bz).unwrap_or(1) == 0 {
+            let below = world.get_block(bx,by-1,bz).unwrap_or(0);
+            let ok = if block_id == 32 { matches!(below, 2|3|12) } else { matches!(below, 2|3) };
+            if ok { world.set_block(bx,by,bz,block_id,0); }
+        }
+    }
+    true
+}
+
 pub fn generate_tall_grass_world(world: &mut crate::world::World, rand: &mut JavaRandom, block_id: u8, meta: u8, x: i32, mut y: i32, z: i32) -> bool {
     while y > 0 { let id = world.get_block(x,y,z).unwrap_or(0); if id != 0 && id != 18 { break; } y -= 1; }
     for _ in 0..128 {
@@ -1112,10 +1133,11 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         let gx=base_x + rand.next_i32_bound(16)+8; let gy=rand.next_i32_bound(128); let gz=base_z+rand.next_i32_bound(16)+8;
         generate_tall_grass_world(world, rand, 31, meta, gx, gy, gz);
     }
+    // yf dead bush (kt, uu.ar id 32): desert(h)=2
     let dead_bush_count = match biome { crate::worldgen::BetaBiome::Desert=>2, _=>0 };
     for _ in 0..dead_bush_count {
         let dx=base_x+rand.next_i32_bound(16)+8; let dy=rand.next_i32_bound(128); let dz=base_z+rand.next_i32_bound(16)+8;
-        generate_tall_grass_world(world, rand, 32, 0, dx, dy, dz);
+        generate_dead_bush_world(world, rand, 32, dx, dy, dz);
     }
     if rand.next_i32_bound(2)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_flowers_world(world, rand, 38, x,y,z); }
     if rand.next_i32_bound(4)==0 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_flowers_world(world, rand, 39, x,y,z); }

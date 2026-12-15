@@ -70,6 +70,24 @@ pub fn read_named(buf: &mut ByteBuf) -> Result<NamedTag> {
     Ok(NamedTag { name, tag })
 }
 
+pub fn write_gzip(named: &NamedTag) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut raw = ByteBuf::new();
+    write_named(&mut raw, named)?;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(raw.as_slice()).map_err(|e| crate::MelonError::Message(format!("gzip write failed: {e}")))?;
+    enc.finish().map_err(|e| crate::MelonError::Message(format!("gzip finish failed: {e}")))
+}
+
+pub fn read_gzip(data: &[u8]) -> Result<NamedTag> {
+    use std::io::Read;
+    let mut dec = flate2::read::GzDecoder::new(data);
+    let mut out = Vec::new();
+    dec.read_to_end(&mut out).map_err(|e| crate::MelonError::Message(format!("gzip read failed: {e}")))?;
+    let mut buf = ByteBuf::from_vec(out);
+    read_named(&mut buf)
+}
+
 fn write_payload(buf: &mut ByteBuf, tag: &NbtTag) -> Result<()> {
     match tag {
         NbtTag::End => {}
@@ -184,5 +202,15 @@ mod tests {
         let mut r = ByteBuf::from_vec(buf.into_inner());
         let decoded = read_named(&mut r).unwrap();
         assert_eq!(decoded.tag, NbtTag::End);
+    }
+
+    #[test]
+    fn gzip_roundtrip() {
+        let mut root = BTreeMap::new();
+        root.insert("hello".into(), NbtTag::String("world".into()));
+        let named = NamedTag::new("root", NbtTag::Compound(root));
+        let gz = write_gzip(&named).unwrap();
+        let decoded = read_gzip(&gz).unwrap();
+        assert_eq!(decoded, named);
     }
 }

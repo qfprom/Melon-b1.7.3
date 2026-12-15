@@ -34,21 +34,23 @@
 - Added zlib deflate/inflate support (cached flate2/miniz_oxide, offline) and chunk raw payload encode/decode (`Chunk::build_raw_payload/apply_raw_payload`) with roundtrip tests.
 - Added minimal flat world generator (`Chunk::generate_flat`) and `Chunk::to_map_chunk_packet()` (compressed MapChunk).
 - Extended offline loopback server session (127.0.0.1) to send real PreChunk + compressed MapChunk(flat chunk) + spawn + poslook + keepalive + disconnect; test inflates and verifies chunk payload.
-- Updated `melon-server --protocol-smoke` to send real flat chunk.
+- Added NBT gzip read/write helpers (`nbt::write_gzip/read_gzip`).
+- Added minimal Beta-style chunk NBT serialization (`Chunk::to_nbt/from_nbt`, root.Level schema with xPos/zPos/LastUpdate/Blocks/Data/SkyLight/BlockLight/HeightMap/Entities/TileEntities/TerrainPopulated) with in-memory and gzip roundtrip tests. (Schema is common Beta format; not yet verified against original region files.)
 
 ## Build/test evidence (latest)
-- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **32 unit tests + 2 integration tests passed, 0 failed**.
+- `cargo test --workspace` - PASS (exit 0, 2026-12-15): **35 unit tests + 2 integration tests passed, 0 failed**.
   - includes loopback TCP session with real compressed MapChunk (inflated/verified) over 127.0.0.1
   - includes packet roundtrips for ids 0,1,2,3,4,6,8,9,10-13,50-53,255
-  - includes NBT, binio, world chunk/nibble/deflate/flatgen, config/tick/coord tests
+  - includes NBT, gzip NBT, chunk NBT roundtrip, binio, world chunk/nibble/deflate/flatgen, config/tick/coord tests
 
 ## Current blockers
 - No local CFR/Fernflower/JADX CLI found on PATH; decompiled bodies unavailable (using javap/bytecode/constant-pool evidence).
 - 675 default-package classes still unmapped/mostly unreviewed.
-- No real Beta terrain generation, lighting propagation, region persistence, physics/entities/blocks/items/crafting.
+- No McRegion/Alpha region file container implementation yet; chunk NBT schema not verified against real Beta world files.
+- No real Beta terrain generation, lighting propagation, physics/entities/blocks/items/crafting.
 - Mojang online authentication unavailable (deferred by GOAL.md).
 
 ## Next exact action
-1. Verify/implement next critical packets (IDs 5,7,14-18,20-25,29-34,40,54,104-106) from bytecode.
-2. Implement region/chunk file persistence primitives (mcRegion/alpha format) and NBT-compressed file helpers.
+1. Implement McRegion (.mcr) RegionFile read/write primitives and test roundtrip with generated chunk NBT.
+2. Load/save a minimal test world directory (level.dat + region) and verify with integration test.
 3. Continue world generation mapping (fd/xa/ow/noise classes) and implement deterministic seed/noise foundation.

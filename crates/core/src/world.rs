@@ -1,4 +1,6 @@
-﻿use crate::{MelonError, Result};
+﻿use crate::nbt::{NamedTag, NbtTag};
+use crate::{MelonError, Result};
+use std::collections::BTreeMap;
 
 pub const CHUNK_SIZE_X: usize = 16;
 pub const CHUNK_SIZE_Y: usize = 128;
@@ -215,6 +217,64 @@ impl Chunk {
             compressed_data: compressed,
         })
     }
+
+    /// Serialize to Beta-style chunk NBT (root -> Level).
+    /// This is a minimal schema for offline persistence tests; full Beta parity requires reference verification.
+    pub fn to_nbt(&self, last_update: i64, terrain_populated: bool) -> NamedTag {
+        let mut level = BTreeMap::new();
+        level.insert("xPos".into(), NbtTag::Int(self.x));
+        level.insert("zPos".into(), NbtTag::Int(self.z));
+        level.insert("LastUpdate".into(), NbtTag::Long(last_update));
+        level.insert("Blocks".into(), NbtTag::ByteArray(self.blocks.clone()));
+        level.insert("Data".into(), NbtTag::ByteArray(self.data.as_raw().to_vec()));
+        level.insert("SkyLight".into(), NbtTag::ByteArray(self.sky_light.as_raw().to_vec()));
+        level.insert("BlockLight".into(), NbtTag::ByteArray(self.block_light.as_raw().to_vec()));
+        level.insert("HeightMap".into(), NbtTag::ByteArray(self.height_map.to_vec()));
+        level.insert("Entities".into(), NbtTag::List { element_type: 10, items: Vec::new() });
+        level.insert("TileEntities".into(), NbtTag::List { element_type: 10, items: Vec::new() });
+        level.insert("TerrainPopulated".into(), NbtTag::Byte(if terrain_populated { 1 } else { 0 }));
+
+        let mut root = BTreeMap::new();
+        root.insert("Level".into(), NbtTag::Compound(level));
+        NamedTag::new("", NbtTag::Compound(root))
+    }
+
+    pub fn from_nbt(tag: &NamedTag) -> Result<Self> {
+        let root = tag.tag.as_compound().ok_or_else(|| MelonError::Parse("chunk NBT root must be compound".into()))?;
+        let level = root.get("Level").and_then(|t| t.as_compound()).ok_or_else(|| MelonError::Parse("chunk NBT missing Level compound".into()))?;
+        let x = get_i32(level, "xPos")?;
+        let z = get_i32(level, "zPos")?;
+        let mut chunk = Chunk::new(x, z);
+        chunk.blocks = get_bytes(level, "Blocks")?;
+        if chunk.blocks.len() != CHUNK_BLOCK_COUNT { return Err(MelonError::Parse("chunk Blocks length mismatch".into())); }
+        let data = get_bytes(level, "Data")?;
+        let sky = get_bytes(level, "SkyLight")?;
+        let block = get_bytes(level, "BlockLight")?;
+        let hm = get_bytes(level, "HeightMap")?;
+        if data.len() != CHUNK_BLOCK_COUNT/2 || sky.len() != CHUNK_BLOCK_COUNT/2 || block.len() != CHUNK_BLOCK_COUNT/2 {
+            return Err(MelonError::Parse("chunk nibble array length mismatch".into()));
+        }
+        if hm.len() != 256 { return Err(MelonError::Parse("chunk HeightMap length mismatch".into())); }
+        chunk.data = NibbleArray::from_raw(data);
+        chunk.sky_light = NibbleArray::from_raw(sky);
+        chunk.block_light = NibbleArray::from_raw(block);
+        chunk.height_map.copy_from_slice(&hm);
+        Ok(chunk)
+    }
+}
+
+fn get_i32(map: &BTreeMap<String, NbtTag>, name: &str) -> Result<i32> {
+    match map.get(name) {
+        Some(NbtTag::Int(v)) => Ok(*v),
+        _ => Err(MelonError::Parse(format!("missing/invalid NBT int: {name}"))),
+    }
+}
+
+fn get_bytes(map: &BTreeMap<String, NbtTag>, name: &str) -> Result<Vec<u8>> {
+    match map.get(name) {
+        Some(NbtTag::ByteArray(v)) => Ok(v.clone()),
+        _ => Err(MelonError::Parse(format!("missing/invalid NBT byte array: {name}"))),
+    }
 }
 
 #[cfg(test)]
@@ -309,5 +369,26 @@ mod tests {
             }
             _ => panic!("wrong packet"),
         }
+    }
+
+    #[test]
+    fn chunk_nbt_roundtrip() {
+        let mut c = Chunk::new(-3, 7);
+        c.generate_flat().unwrap();
+        c.set_block_id(1, 10, 1, 20).unwrap();
+        let named = c.to_nbt(12345, true);
+        let decoded = Chunk::from_nbt(&named).unwrap();
+        assert_eq!(decoded, c);
+    }
+
+    #[test]
+    fn chunk_nbt_gzip_file_roundtrip() {
+        let mut c = Chunk::new(2, -1);
+        c.generate_flat().unwrap();
+        let named = c.to_nbt(99, false);
+        let gz = crate::nbt::write_gzip(&named).unwrap();
+        let back = crate::nbt::read_gzip(&gz).unwrap();
+        let decoded = Chunk::from_nbt(&back).unwrap();
+        assert_eq!(decoded, c);
     }
 }

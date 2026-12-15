@@ -7,7 +7,7 @@ fn floor_f64(v: f64) -> i32 {
 
 /// Bytecode-mapped minable (fl / WorldGenMinable), single-chunk bounded.
 /// Original uses world.get/set; this clamps to chunk 0..16,0..128,0..16 so cross-chunk placement is lost.
-pub fn generate_minable(blocks: &mut [u8], rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {
+pub fn generate_minable(blocks: &mut [u8], _metas: &mut [u8], rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {
     let f = rand.next_f32() * std::f32::consts::PI;
     let x0 = (x as f32 + 8.0 + (f.sin() * (size as f32)) / 8.0) as f64;
     let x1 = (x as f32 + 8.0 - (f.sin() * (size as f32)) / 8.0) as f64;
@@ -67,7 +67,7 @@ pub fn generate_minable(blocks: &mut [u8], rand: &mut JavaRandom, ore_id: u8, si
 /// Partially bytecode-mapped lake generator (dj/WorldGenLakes).
 /// Mask build follows dj ellipsoid-blob structure (16x16x8), but edge/material validation and
 /// full placement rules are simplified (NOT parity). Single-chunk bounded.
-pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x: i32, mut y: i32, z: i32) -> bool {
+pub fn generate_lake(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x: i32, mut y: i32, z: i32) -> bool {
     let mut x = x - 8;
     let mut z = z - 8;
     // dj adjusts y down while in air (world check in original); skip in chunk-bounded form.
@@ -146,7 +146,7 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
                 let bz = z + pz as i32;
                 if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
                 let idx = ((bz * 16 + bx) * 128 + by) as usize;
-                blocks[idx] = if py >= 4 { 0 } else { liquid_id };
+                blocks[idx] = if py >= 4 { 0 } else { liquid_id }; metas[idx] = 0;
             }
         }
     }
@@ -199,7 +199,7 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
 
 /// Bytecode-mapped clay generator (ms/WorldGenClay), chunk-bounded.
 /// Original requires water material at origin and replaces sand (uu.F=12) with clay (uu.aX=82).
-pub fn generate_clay(blocks: &mut [u8], rand: &mut JavaRandom, size: i32, x: i32, y: i32, z: i32) -> bool {
+pub fn generate_clay(blocks: &mut [u8], _metas: &mut [u8], rand: &mut JavaRandom, size: i32, x: i32, y: i32, z: i32) -> bool {
     // original: if material at (x,y,z) != water return false
     let origin = ((z.clamp(0,15) * 16 + x.clamp(0,15)) * 128 + y.clamp(0,127)) as usize;
     let origin_id = blocks[origin];
@@ -258,7 +258,7 @@ pub fn generate_clay(blocks: &mut [u8], rand: &mut JavaRandom, size: i32, x: i32
 /// Bytecode-mapped flower generator (be/WorldGenFlowers), chunk-bounded approximation.
 /// Original: 64 attempts, random offset (+8/-8 xz, +4/-4 y, +8/-8 z), place if air and block can stay.
 /// Here: simplified can-stay (air and support block grass/dirt/farmland for flowers; grass/dirt for mushrooms).
-pub fn generate_flowers(blocks: &mut [u8], rand: &mut JavaRandom, block_id: u8, x: i32, y: i32, z: i32) -> bool {
+pub fn generate_flowers(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, block_id: u8, x: i32, y: i32, z: i32) -> bool {
     for _ in 0..64 {
         let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
         let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
@@ -279,7 +279,7 @@ pub fn generate_flowers(blocks: &mut [u8], rand: &mut JavaRandom, block_id: u8, 
 
 /// Bytecode-mapped tall-grass generator (ap/WorldGenTallGrass), chunk-bounded approximation.
 /// Original lowers through air/leaves then does 128 attempts placing when canBlockStay.
-pub fn generate_tall_grass(blocks: &mut [u8], rand: &mut JavaRandom, block_id: u8, meta: u8, x: i32, mut y: i32, z: i32) -> bool {
+pub fn generate_tall_grass(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, block_id: u8, meta: u8, x: i32, mut y: i32, z: i32) -> bool {
     let _ = meta; // meta not stored in our block array yet
     // descend through air/leaves approximation
     while y > 0 {
@@ -302,7 +302,7 @@ pub fn generate_tall_grass(blocks: &mut [u8], rand: &mut JavaRandom, block_id: u
             32 => below == 12 || below == 3 || below == 2, // dead bush on sand/dirt/grass
             _ => below == 2 || below == 3,
         };
-        if ok { blocks[idx] = block_id; }
+        if ok { blocks[idx] = block_id; metas[idx] = meta; }
     }
     true
 }
@@ -310,7 +310,7 @@ pub fn generate_tall_grass(blocks: &mut [u8], rand: &mut JavaRandom, block_id: u
 /// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
 /// Has er-like size selection and exposure-count gate (approx), places cobble/mossy room.
 /// Spawners/chests/loot not implemented. Chunk-bounded.
-pub fn generate_dungeon(blocks: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+pub fn generate_dungeon(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
     let size_x = rand.next_i32_bound(2) + 2;
     let size_z = rand.next_i32_bound(2) + 2;
     // Approximate er validity scan: count floor-level wall openings to air.
@@ -345,13 +345,13 @@ pub fn generate_dungeon(blocks: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32
                 let idx = ((bz * 16 + bx) * 128 + by) as usize;
                 let is_wall = dx == -size_x - 1 || dx == size_x + 1 || dz == -size_z - 1 || dz == size_z + 1;
                 if dy == -1 {
-                    blocks[idx] = if rand.next_i32_bound(4) == 0 { 48 } else { 4 };
+                    blocks[idx] = if rand.next_i32_bound(4) == 0 { 48 } else { 4 }; metas[idx] = 0;
                 } else if dy == 4 {
-                    blocks[idx] = if is_wall { 4 } else { 0 };
+                    blocks[idx] = if is_wall { 4 } else { 0 }; metas[idx] = 0;
                 } else if is_wall {
-                    if blocks[idx] == 0 { /* keep opening */ } else { blocks[idx] = 4; }
+                    if blocks[idx] == 0 { /* keep opening */ } else { blocks[idx] = 4; metas[idx] = 0; }
                 } else {
-                    blocks[idx] = 0;
+                    blocks[idx] = 0; metas[idx] = 0;
                 }
             }
         }
@@ -361,14 +361,14 @@ pub fn generate_dungeon(blocks: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32
 
 /// Populate yf-style features in partial bytecode order (simplified).
 /// Not parity: missing many features, feature algorithms simplified, single-chunk bounded.
-pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome) {
+pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32, biome: crate::worldgen::BetaBiome) {
     // water lake (dj, uu.C still water id 9), chance 1/4
     if rand.next_i32_bound(4) == 0 {
         let x = rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
         let z = rand.next_i32_bound(16) + 8;
         // local coords only (chunk-bounded)
-        if x < 16 && z < 16 { generate_lake(blocks, rand, 9, x, y, z); }
+        if x < 16 && z < 16 { generate_lake(blocks, metas, rand, 9, x, y, z); }
     }
     // lava lake (dj, uu.E still lava id 11), chance 1/8
     if rand.next_i32_bound(8) == 0 {
@@ -377,7 +377,7 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let y = rand.next_i32_bound(y_rand);
         let z = rand.next_i32_bound(16) + 8;
         if (y < 64 || rand.next_i32_bound(10) == 0) && x < 16 && z < 16 {
-            generate_lake(blocks, rand, 11, x, y, z);
+            generate_lake(blocks, metas, rand, 11, x, y, z);
         }
     }
     // dungeons (er) - simplified, count/range approx from yf (8 attempts)
@@ -386,7 +386,7 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let y = rand.next_i32_bound(128);
         let z = rand.next_i32_bound(16) + 8;
         if x < 16 && z < 16 {
-            let _ = generate_dungeon(blocks, rand, x, y, z);
+            let _ = generate_dungeon(blocks, metas, rand, x, y, z);
         }
     }
     // clay (ms) - 10 attempts, size 32 (bytecode-mapped), chunk-bounded
@@ -394,9 +394,9 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(128);
         let z = rand.next_i32_bound(16);
-        let _ = generate_clay(blocks, rand, 32, x, y, z);
+        let _ = generate_clay(blocks, metas, rand, 32, x, y, z);
     }
-    populate_ores(blocks, rand, base_x, base_z);
+    populate_ores(blocks, metas, rand, base_x, base_z);
 
     // Yellow flower pass (be/WorldGenFlowers, uu.ae=37). Bytecode-mapped attempt shape.
     // Biome count mapping is approximate (kd field identity not fully resolved).
@@ -411,7 +411,7 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let fx = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let fy = rand.next_i32_bound(128);
         let fz = (base_z & 15) + rand.next_i32_bound(16) + 8;
-        generate_flowers(blocks, rand, 37, fx, fy, fz);
+        generate_flowers(blocks, metas, rand, 37, fx, fy, fz);
     }
 
     // Tall grass / dead bush pass (ap, uu.Y block 31 meta varies). Bytecode-mapped shape.
@@ -431,7 +431,7 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let gx = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let gy = rand.next_i32_bound(128);
         let gz = (base_z & 15) + rand.next_i32_bound(16) + 8;
-        generate_tall_grass(blocks, rand, 31, meta, gx, gy, gz);
+        generate_tall_grass(blocks, metas, rand, 31, meta, gx, gy, gz);
     }
 
     // Dead bush pass (kt/ap-like in yf for desert biome h) - simplified.
@@ -443,7 +443,7 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let dx = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let dy = rand.next_i32_bound(128);
         let dz = (base_z & 15) + rand.next_i32_bound(16) + 8;
-        generate_tall_grass(blocks, rand, 32, 0, dx, dy, dz); // dead bush id 32
+        generate_tall_grass(blocks, metas, rand, 32, 0, dx, dy, dz); // dead bush id 32
     }
 
     // Mushrooms (simplified; yf places based on biome/conditions; not parity)
@@ -451,73 +451,73 @@ pub fn populate_chunk(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, bas
         let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
         let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
-        generate_flowers(blocks, rand, 39, x, y, z); // brown mushroom
+        generate_flowers(blocks, metas, rand, 39, x, y, z); // brown mushroom
     }
     if rand.next_i32_bound(8) == 0 {
         let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
         let y = rand.next_i32_bound(128);
         let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
-        generate_flowers(blocks, rand, 40, x, y, z); // red mushroom
+        generate_flowers(blocks, metas, rand, 40, x, y, z); // red mushroom
     }
 }
 
 /// Populate ores for a chunk (mapped counts/ranges from yf.a(cl,int,int) bytecode; minable bytecode-mapped, chunk-bounded).
-pub fn populate_ores(blocks: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32) {
+pub fn populate_ores(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, base_x: i32, base_z: i32) {
     let _ = (base_x, base_z);
     // dirt: 20 veins, size 32, y in 0..128
     for _ in 0..20 {
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(128);
         let z = rand.next_i32_bound(16);
-        generate_minable(blocks, rand, 3, 32, x, y, z); // dirt
+        generate_minable(blocks, metas, rand, 3, 32, x, y, z); // dirt
     }
     // gravel: 10 veins, size 32, y 0..128
     for _ in 0..10 {
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(128);
         let z = rand.next_i32_bound(16);
-        generate_minable(blocks, rand, 13, 32, x, y, z); // gravel
+        generate_minable(blocks, metas, rand, 13, 32, x, y, z); // gravel
     }
     // coal: 20 veins, size 16, y 0..128
     for _ in 0..20 {
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(128);
         let z = rand.next_i32_bound(16);
-        generate_minable(blocks, rand, 16, 16, x, y, z); // coal ore
+        generate_minable(blocks, metas, rand, 16, 16, x, y, z); // coal ore
     }
     // iron: 20 veins, size 8, y 0..64
     for _ in 0..20 {
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(64);
         let z = rand.next_i32_bound(16);
-        generate_minable(blocks, rand, 15, 8, x, y, z); // iron
+        generate_minable(blocks, metas, rand, 15, 8, x, y, z); // iron
     }
     // gold: 2 veins, size 8, y 0..32
     for _ in 0..2 {
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(32);
         let z = rand.next_i32_bound(16);
-        generate_minable(blocks, rand, 14, 8, x, y, z); // gold
+        generate_minable(blocks, metas, rand, 14, 8, x, y, z); // gold
     }
     // redstone: 8 veins, size 7, y 0..16
     for _ in 0..8 {
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(16);
         let z = rand.next_i32_bound(16);
-        generate_minable(blocks, rand, 73, 7, x, y, z); // redstone ore
+        generate_minable(blocks, metas, rand, 73, 7, x, y, z); // redstone ore
     }
     // diamond: 1 vein, size 7, y 0..16
     for _ in 0..1 {
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(16);
         let z = rand.next_i32_bound(16);
-        generate_minable(blocks, rand, 56, 7, x, y, z); // diamond
+        generate_minable(blocks, metas, rand, 56, 7, x, y, z); // diamond
     }
     // lapis: 1 vein, size 6, y = rand(16)+rand(16)
     for _ in 0..1 {
         let x = rand.next_i32_bound(16);
         let y = rand.next_i32_bound(16) + rand.next_i32_bound(16);
         let z = rand.next_i32_bound(16);
-        generate_minable(blocks, rand, 21, 6, x, y, z); // lapis
+        generate_minable(blocks, metas, rand, 21, 6, x, y, z); // lapis
     }
 }

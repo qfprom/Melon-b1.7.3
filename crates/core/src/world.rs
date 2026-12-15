@@ -252,6 +252,7 @@ impl Chunk {
         let mut caves = crate::caves::MapGenCaves::new();
         caves.generate(seed, self.x, self.z, &mut blocks);
         // Ore/population pass (partial): counts/ranges mapped from yf, minable shape simplified.
+        let mut metas = vec![0u8; CHUNK_BLOCK_COUNT];
         let mut rand = crate::java_random::JavaRandom::new(seed);
         let r1 = (rand.next_long() / 2) * 2 + 1;
         let r2 = (rand.next_long() / 2) * 2 + 1;
@@ -259,12 +260,13 @@ impl Chunk {
         // representative biome for chunk population (center column); NOT full per-column biome population.
         let center = 8 * 16 + 8;
         let biome = crate::worldgen::biome_from_climate(temps[center] as f32, hums[center] as f32);
-        crate::populate::populate_chunk(&mut blocks, &mut rand, self.x * 16, self.z * 16, biome);
+        crate::populate::populate_chunk(&mut blocks, &mut metas, &mut rand, self.x * 16, self.z * 16, biome);
         self.blocks = blocks;
         for x in 0..CHUNK_SIZE_X {
             for z in 0..CHUNK_SIZE_Z {
                 for y in 0..CHUNK_SIZE_Y {
-                    self.set_block_meta(x,y,z,0)?;
+                    let idx = ((z * CHUNK_SIZE_X + x) * CHUNK_SIZE_Y + y);
+                    self.set_block_meta(x,y,z,metas[idx])?;
                     self.set_block_light(x,y,z,0)?;
                     let id = self.get_block_id(x,y,z)?;
                     let sky = if id == 0 { 15 } else { 0 };

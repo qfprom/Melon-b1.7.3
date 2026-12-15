@@ -144,23 +144,41 @@ fn dungeon_generator_runs_deterministically() {
     // Simplified er, not parity.
     let mut a = vec![1u8; 16*128*16];
     let mut b = vec![1u8; 16*128*16];
+    let mut ma = vec![0u8; 16*128*16];
+    let mut mb = vec![0u8; 16*128*16];
     let mut r1 = melon_core::java_random::JavaRandom::new(1);
     let mut r2 = melon_core::java_random::JavaRandom::new(1);
-    let ok1 = melon_core::populate::generate_dungeon(&mut a, &mut r1, 8, 32, 8);
-    let ok2 = melon_core::populate::generate_dungeon(&mut b, &mut r2, 8, 32, 8);
+    let ok1 = melon_core::populate::generate_dungeon(&mut a, &mut ma, &mut r1, 8, 32, 8);
+    let ok2 = melon_core::populate::generate_dungeon(&mut b, &mut mb, &mut r2, 8, 32, 8);
     assert_eq!(ok1, ok2);
     assert_eq!(a,b);
+}
+
+#[test]
+fn tall_grass_writes_meta() {
+    let mut blocks = vec![0u8; 16*128*16];
+    let mut metas = vec![0u8; 16*128*16];
+    // ground
+    for x in 0..16 { for z in 0..16 { let i=((z*16+x)*128+4) as usize; blocks[i]=2; } }
+    let mut rand = melon_core::java_random::JavaRandom::new(42);
+    melon_core::populate::generate_tall_grass(&mut blocks, &mut metas, &mut rand, 31, 2, 8, 5, 8);
+    let mut found = 0;
+    for i in 0..blocks.len() { if blocks[i]==31 { assert_eq!(metas[i],2); found+=1; } }
+    assert!(found > 0, "expected some tall grass placed");
 }
 
 #[test]
 fn populate_chunk_is_deterministic() {
     let mut a = vec![1u8; 16*128*16];
     let mut b = vec![1u8; 16*128*16];
+    let mut ma = vec![0u8; 16*128*16];
+    let mut mb = vec![0u8; 16*128*16];
     let mut r1 = melon_core::java_random::JavaRandom::new(12345);
     let mut r2 = melon_core::java_random::JavaRandom::new(12345);
-    melon_core::populate::populate_chunk(&mut a, &mut r1, 0, 0, melon_core::worldgen::BetaBiome::Plains);
-    melon_core::populate::populate_chunk(&mut b, &mut r2, 0, 0, melon_core::worldgen::BetaBiome::Plains);
+    melon_core::populate::populate_chunk(&mut a, &mut ma, &mut r1, 0, 0, melon_core::worldgen::BetaBiome::Plains);
+    melon_core::populate::populate_chunk(&mut b, &mut mb, &mut r2, 0, 0, melon_core::worldgen::BetaBiome::Plains);
     assert_eq!(a,b);
+    assert_eq!(ma,mb);
 }
 
 #[test]
@@ -168,11 +186,14 @@ fn ore_population_runs_deterministically() {
     // counts/ranges mapped from yf; minable shape simplified (NOT parity)
     let mut a = vec![1u8; 16*128*16];
     let mut b = vec![1u8; 16*128*16];
+    let mut ma = vec![0u8; 16*128*16];
+    let mut mb = vec![0u8; 16*128*16];
     let mut r1 = melon_core::java_random::JavaRandom::new(12345);
     let mut r2 = melon_core::java_random::JavaRandom::new(12345);
-    melon_core::populate::populate_ores(&mut a, &mut r1, 0, 0);
-    melon_core::populate::populate_ores(&mut b, &mut r2, 0, 0);
+    melon_core::populate::populate_ores(&mut a, &mut ma, &mut r1, 0, 0);
+    melon_core::populate::populate_ores(&mut b, &mut mb, &mut r2, 0, 0);
     assert_eq!(a,b);
+    assert_eq!(ma,mb);
     let ores = a.iter().filter(|&&v| matches!(v,3|13|16|15|14|73|56|21)).count();
     eprintln!("ore_blocks={ores}");
     assert!(ores > 0);

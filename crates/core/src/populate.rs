@@ -105,6 +105,37 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
         i += 1;
     }
 
+    // Edge validation (bytecode-mapped structure, chunk-bounded approximation).
+    // If an unmasked cell is adjacent to mask: reject when top part touches liquid; reject when lower part
+    // is non-solid/non-liquid mismatch. Original checks material via world; we approximate by IDs.
+    let is_liquid = |id: u8| id == 8 || id == 9 || id == 10 || id == 11;
+    for px in 0..16i32 {
+        for pz in 0..16i32 {
+            for py in 0..8i32 {
+                let m = mask[((px * 16 + pz) * 8 + py) as usize];
+                if m { continue; }
+                let adj = (px < 15 && mask[(((px + 1) * 16 + pz) * 8 + py) as usize])
+                    || (px > 0 && mask[(((px - 1) * 16 + pz) * 8 + py) as usize])
+                    || (pz < 15 && mask[((px * 16 + (pz + 1)) * 8 + py) as usize])
+                    || (pz > 0 && mask[((px * 16 + (pz - 1)) * 8 + py) as usize])
+                    || (py < 7 && mask[((px * 16 + pz) * 8 + (py + 1)) as usize])
+                    || (py > 0 && mask[((px * 16 + pz) * 8 + (py - 1)) as usize]);
+                if !adj { continue; }
+                let bx = x + px;
+                let by = y + py;
+                let bz = z + pz;
+                if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+                let id = blocks[((bz * 16 + bx) * 128 + by) as usize];
+                if py >= 4 && is_liquid(id) { return false; }
+                if py < 4 && !is_liquid(id) && id != 0 && id != liquid_id {
+                    // original: material not solid and id != liquid => reject
+                    // approximation: reject obvious conflicting non-air non-stone/ground cases? keep conservative
+                    if id != 1 && id != 2 && id != 3 && id != 12 && id != 13 { return false; }
+                }
+            }
+        }
+    }
+
     // Placement mapped from dj: y>=4 => air, else liquid.
     for px in 0..16usize {
         for pz in 0..16usize {
@@ -119,8 +150,7 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
             }
         }
     }
-    // Grass conversion mapped from dj: if dirt below exposed mask column and sky-lit, turn to grass.
-    // Original uses world sky-light check (eb.a); we approximate with "air above".
+    // Grass conversion mapped from dj.
     for px in 0..16usize {
         for pz in 0..16usize {
             for py in 4..8usize {
@@ -133,6 +163,33 @@ pub fn generate_lake(blocks: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x:
                 let above = ((bz * 16 + bx) * 128 + by) as usize;
                 if blocks[below] == 3 && blocks[above] == 0 {
                     blocks[below] = 2;
+                }
+            }
+        }
+    }
+    // Lava border pass (mapped from dj tail): if lava material, surround exposed mask edges with stone.
+    if liquid_id == 10 || liquid_id == 11 {
+        for px in 0..16i32 {
+            for pz in 0..16i32 {
+                for py in 0..8i32 {
+                    let m = mask[((px * 16 + pz) * 8 + py) as usize];
+                    if m { continue; }
+                    let adj = (px < 15 && mask[(((px + 1) * 16 + pz) * 8 + py) as usize])
+                        || (px > 0 && mask[(((px - 1) * 16 + pz) * 8 + py) as usize])
+                        || (pz < 15 && mask[((px * 16 + (pz + 1)) * 8 + py) as usize])
+                        || (pz > 0 && mask[((px * 16 + (pz - 1)) * 8 + py) as usize])
+                        || (py < 7 && mask[((px * 16 + pz) * 8 + (py + 1)) as usize])
+                        || (py > 0 && mask[((px * 16 + pz) * 8 + (py - 1)) as usize]);
+                    if !adj { continue; }
+                    let bx = x + px;
+                    let by = y + py;
+                    let bz = z + pz;
+                    if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+                    let idx = ((bz * 16 + bx) * 128 + by) as usize;
+                    let id = blocks[idx];
+                    if (py < 4 || id == 1 || id == 2 || id == 3 || id == 12 || id == 13) && !is_liquid(id) {
+                        blocks[idx] = 1; // stone
+                    }
                 }
             }
         }

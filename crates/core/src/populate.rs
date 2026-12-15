@@ -406,6 +406,78 @@ fn is_water(blocks: &[u8], x:i32,y:i32,z:i32) -> bool {
     id == 8 || id == 9
 }
 
+/// wx/WorldGenPumpkin: 64 attempts, place pumpkin (86) with random meta 0..3 when air, below is grass, and canPlace.
+pub fn generate_pumpkin(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    for _ in 0..64 {
+        let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let bz = z + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 127 { continue; }
+        let idx = ((bz*16+bx)*128+by) as usize;
+        if blocks[idx] != 0 { continue; }
+        let below = blocks[idx-1];
+        if below != 2 { continue; } // grass
+        // uu.bb.a(fd,x,y,z) canPlace simplified as: solid ground + air
+        blocks[idx] = 86;
+        metas[idx] = (rand.next_i32_bound(4) & 3) as u8;
+    }
+    true
+}
+
+/// fx/WorldGenCactus: 10 attempts, stack 1..(1+rand(rand(3)+1)) if cactus canStay.
+pub fn generate_cactus(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    for _ in 0..10 {
+        let bx = x + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        let by = y + rand.next_i32_bound(4) - rand.next_i32_bound(4);
+        let bz = z + rand.next_i32_bound(8) - rand.next_i32_bound(8);
+        if bx < 0 || bx >= 16 || bz < 0 || bz >= 16 || by <= 0 || by >= 126 { continue; }
+        if blocks[((bz*16+bx)*128+by) as usize] != 0 { continue; }
+        let bound = rand.next_i32_bound(3) + 1;
+        let h = 1 + rand.next_i32_bound(bound);
+        for dy in 0..h {
+            let yy = by + dy;
+            if yy <= 0 || yy >= 127 { break; }
+            // simplified canStay: air, above sand/cactus, no adjacent solids
+            let idx = ((bz*16+bx)*128+yy) as usize;
+            if blocks[idx] != 0 { break; }
+            let below = blocks[idx-1];
+            if below != 12 && below != 81 { break; }
+            if bx > 0 && blocks[(((bz)*16+(bx-1))*128+yy) as usize] != 0 { break; }
+            if bx < 15 && blocks[(((bz)*16+(bx+1))*128+yy) as usize] != 0 { break; }
+            if bz > 0 && blocks[(((bz-1)*16+bx)*128+yy) as usize] != 0 { break; }
+            if bz < 15 && blocks[(((bz+1)*16+bx)*128+yy) as usize] != 0 { break; }
+            blocks[idx] = 81; metas[idx] = 0;
+        }
+    }
+    true
+}
+
+/// xo/WorldGenLiquids: places a flowing liquid source when surrounded by stone in exact pattern.
+pub fn generate_liquid(blocks: &mut [u8], metas: &mut [u8], liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
+    if x <= 0 || x >= 15 || z <= 0 || z >= 15 || y <= 0 || y >= 127 { return false; }
+    let id = |bx:i32,by:i32,bz:i32| -> u8 { blocks[((bz*16+bx)*128+by) as usize] };
+    if id(x,y+1,z) != 1 { return false; } // stone above
+    if id(x,y-1,z) != 1 { return false; } // stone below
+    let cur = id(x,y,z);
+    if cur != 0 && cur != 1 { return false; }
+    let mut stone_neighbors = 0;
+    if id(x-1,y,z) == 1 { stone_neighbors += 1; }
+    if id(x+1,y,z) == 1 { stone_neighbors += 1; }
+    if id(x,y,z-1) == 1 { stone_neighbors += 1; }
+    if id(x,y,z+1) == 1 { stone_neighbors += 1; }
+    let mut air_neighbors = 0;
+    if id(x-1,y,z) == 0 { air_neighbors += 1; }
+    if id(x+1,y,z) == 0 { air_neighbors += 1; }
+    if id(x,y,z-1) == 0 { air_neighbors += 1; }
+    if id(x,y,z+1) == 0 { air_neighbors += 1; }
+    if stone_neighbors == 3 && air_neighbors == 1 {
+        let idx = ((z*16+x)*128+y) as usize;
+        blocks[idx] = liquid_id; metas[idx] = 0;
+        return true;
+    }
+    false
+}
+
 /// Simplified dungeon generator (er/WorldGenDungeons), NOT bytecode-faithful.
 /// Has er-like size selection and exposure-count gate (approx), places cobble/mossy room.
 /// Spawners/chests/loot not implemented. Chunk-bounded.
@@ -599,6 +671,61 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let y = rand.next_i32_bound(128);
         let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
         let _ = generate_reeds(blocks, metas, rand, x, y, z);
+    }
+
+    // Pumpkin (wx, uu.bb=86), yf: rand.nextInt(32)==0
+    if rand.next_i32_bound(32) == 0 {
+        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let y = rand.next_i32_bound(128);
+        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let _ = generate_pumpkin(blocks, metas, rand, x, y, z);
+    }
+
+    // Cactus (fx, uu.aW=81), yf: count 0, +10 if desert (kd.h). Biome mapping approximate.
+    let cactus_count = if biome == crate::worldgen::BetaBiome::Desert { 10 } else { 0 };
+    for _ in 0..cactus_count {
+        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let y = rand.next_i32_bound(128);
+        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let _ = generate_cactus(blocks, metas, rand, x, y, z);
+    }
+
+    // Liquid springs (xo): water (uu.B=8) 50 attempts, lava (uu.D=10) 20 attempts.
+    for _ in 0..50 {
+        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let ybound = rand.next_i32_bound(120) + 8;
+        let y = rand.next_i32_bound(ybound);
+        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let _ = generate_liquid(blocks, metas, 8, x, y, z);
+    }
+    for _ in 0..20 {
+        let x = (base_x & 15) + rand.next_i32_bound(16) + 8;
+        let y1 = rand.next_i32_bound(112) + 8;
+        let y2 = rand.next_i32_bound(y1) + 8;
+        let y = rand.next_i32_bound(y2);
+        let z = (base_z & 15) + rand.next_i32_bound(16) + 8;
+        let _ = generate_liquid(blocks, metas, 10, x, y, z);
+    }
+
+    // Snow/ice post-pass (simplified): place snow layer (78) / ice (79) in cold biomes on exposed blocks.
+    if matches!(biome, crate::worldgen::BetaBiome::Tundra | crate::worldgen::BetaBiome::IceDesert | crate::worldgen::BetaBiome::Taiga) {
+        for x in 0..16i32 {
+            for z in 0..16i32 {
+                // find top
+                let mut y = 127i32;
+                while y > 0 {
+                    let id = blocks[((z*16+x)*128+y) as usize];
+                    if id != 0 { break; }
+                    y -= 1;
+                }
+                if y <= 0 || y >= 127 { continue; }
+                let idx = ((z*16+x)*128+y) as usize;
+                let above = ((z*16+x)*128+(y+1)) as usize;
+                let id = blocks[idx];
+                if id == 9 || id == 8 { blocks[idx] = 79; metas[idx] = 0; } // water -> ice
+                else if blocks[above] == 0 && id != 0 && id != 79 { blocks[above] = 78; metas[above] = 0; } // snow layer
+            }
+        }
     }
 }
 

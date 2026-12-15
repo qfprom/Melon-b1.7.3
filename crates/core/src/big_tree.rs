@@ -88,7 +88,30 @@ impl BigTree {
         -1
     }
 
+    /// ih.a(int) - leaf radius factor for layer y.
+    fn leaf_radius(&self, y: i32) -> f32 {
+        if (y as f64) < (self.e_height as f64) * 0.3 {
+            return -1.618;
+        }
+        let half = (self.e_height as f32) / 2.0;
+        let dist = half - (y as f32);
+        let v = if dist == 0.0 {
+            half
+        } else if dist.abs() >= half {
+            0.0
+        } else {
+            ((half as f64).powi(2) - (dist as f64).abs().powi(2)).sqrt() as f32
+        };
+        v * 0.5
+    }
+
+    /// ih.c(int)
+    fn should_place_leaf(&self, y: i32) -> bool {
+        (y as f64) >= (self.e_height as f64) * 0.2
+    }
+
     /// Temporary placement approximation (NOT ih b/c/d). Keeps trunk/leaves bigger than normal tree.
+    /// TODO: replace with faithful ih.a/b/c/d using leaf_radius/should_place_leaf.
     fn place_approx(&mut self, world: &mut World) {
         let [x,y,z] = self.d_base;
         let h = self.e_height.max(5);

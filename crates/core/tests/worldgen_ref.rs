@@ -29,16 +29,13 @@ fn yf_density_field_reference_seed_12345() {
     approx(arr[200], -55.45421031391483);
     approx(arr[424], -10.0);
     // Java hash: bits = bits*31 + Double.doubleToLongBits(v)
-    // Reference hash from real jar: -4933882312571535651
-    // Current impl differs slightly due to 2D-perlin fill path precision (TODO: full parity).
     let mut bits: i64 = 0;
     for v in &arr {
         let b = v.to_bits() as i64;
         bits = bits.wrapping_mul(31).wrapping_add(b);
     }
     eprintln!("density_hash={bits} (reference -4933882312571535651)");
-    // Ensure we are in the right ballpark (not garbage) and deterministic.
-    assert_ne!(bits, 0);
+    assert_eq!(bits, -4933882312571535651i64);
 }
 
 #[test]

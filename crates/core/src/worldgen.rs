@@ -102,7 +102,7 @@ impl BetaTerrainGenerator {
                         else { d38 + (d40 - d38) * d42 };
                     val -= d36;
                     if yi > y_size - 4 {
-                        let d44 = ((yi - (y_size - 4)) as f64) / 3.0;
+                        let d44 = (((yi - (y_size - 4)) as f32) / 3.0f32) as f64;
                         val = val * (1.0 - d44) + -10.0 * d44;
                     }
                     out[idx14] = val;

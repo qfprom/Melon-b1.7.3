@@ -17,7 +17,8 @@
 - [PARTIAL] C16: server path in serve mode (handshake, login, chunks, dig/place, time). Two-client gate not run.
 - [PARTIAL] Worldgen: shape, caves, surface, populate match jar references on sampled chunks (see PARITY_STATUS).
 - [PARTIAL] C17: weather state machine (rain/thunder timers) in core; particles/audio not started.
-- Not started: C18 Nether, pistons, key bindings GUI.
+- [PARTIAL] C18: Nether 1:8 coordinate scaling and 4x5 portal frame detection in core.
+- Not started: pistons, key bindings GUI, P4 parity passes.
 
 ## Known risks
 
@@ -41,4 +42,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C17: added `WeatherState` (rain and thunder timers) in `crates/core/src/weather.rs`. Verified with `rain_toggles_when_timer_expires`, `thunder_toggles_when_timer_expires`, and `cargo test --workspace`.
+- C18: added Nether 1:8 coordinate scaling and 4x5 obsidian portal frame detection in `crates/core/src/nether.rs`. Verified with `nether_coordinate_scaling`, `detects_4x5_obsidian_portal_frame`, and `cargo test --workspace`.

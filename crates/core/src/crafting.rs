@@ -31,6 +31,30 @@ pub fn recipe_book() -> Vec<Recipe> {
     v.push(Recipe{pattern:vec![Some(265),Some(265),Some(265),None,Some(280),None,None,Some(280),None], width:3, height:3, out:ItemStack::new(257,1,0), shapeless:false});
     // diamond pickaxe
     v.push(Recipe{pattern:vec![Some(264),Some(264),Some(264),None,Some(280),None,None,Some(280),None], width:3, height:3, out:ItemStack::new(278,1,0), shapeless:false});
+    // wooden sword
+    v.push(Recipe{pattern:vec![Some(5),Some(5),Some(280)], width:1, height:3, out:ItemStack::new(268,1,0), shapeless:false});
+    // stone sword
+    v.push(Recipe{pattern:vec![Some(4),Some(4),Some(280)], width:1, height:3, out:ItemStack::new(272,1,0), shapeless:false});
+    // iron sword
+    v.push(Recipe{pattern:vec![Some(265),Some(265),Some(280)], width:1, height:3, out:ItemStack::new(267,1,0), shapeless:false});
+    // wooden axe
+    v.push(Recipe{pattern:vec![Some(5),Some(5),Some(5),Some(280),None,Some(280)], width:2, height:3, out:ItemStack::new(271,1,0), shapeless:false});
+    // wooden shovel
+    v.push(Recipe{pattern:vec![Some(5),Some(280),Some(280)], width:1, height:3, out:ItemStack::new(269,1,0), shapeless:false});
+    // bread
+    v.push(Recipe{pattern:vec![Some(296),Some(296),Some(296)], width:3, height:1, out:ItemStack::new(297,1,0), shapeless:false});
+    // ladder
+    v.push(Recipe{pattern:vec![Some(280),None,Some(280),Some(280),Some(280),Some(280),Some(280),None,Some(280)], width:3, height:3, out:ItemStack::new(65,2,0), shapeless:false});
+    // door
+    v.push(Recipe{pattern:vec![Some(5),Some(5),Some(5),Some(5),Some(5),Some(5)], width:2, height:3, out:ItemStack::new(324,1,0), shapeless:false});
+    // fence
+    v.push(Recipe{pattern:vec![Some(280),Some(280),Some(280),Some(280),Some(280),Some(280)], width:3, height:2, out:ItemStack::new(85,2,0), shapeless:false});
+    // stone slab
+    v.push(Recipe{pattern:vec![Some(1),Some(1),Some(1)], width:3, height:1, out:ItemStack::new(44,3,0), shapeless:false});
+    // boat
+    v.push(Recipe{pattern:vec![Some(5),None,Some(5),Some(5),Some(5),Some(5)], width:3, height:2, out:ItemStack::new(333,1,0), shapeless:false});
+    // bed
+    v.push(Recipe{pattern:vec![Some(35),Some(35),Some(35),Some(5),Some(5),Some(5)], width:3, height:2, out:ItemStack::new(355,1,0), shapeless:false});
     v
 }
 
@@ -76,5 +100,14 @@ mod tests {
         assert_eq!(stick.id,280);
         let pick = craft(&[Some(4),Some(4),Some(4),None,Some(280),None,None,Some(280),None],3,3).unwrap();
         assert_eq!(pick.id,274);
+    }
+    #[test]
+    fn craft_more_beta_items() {
+        let sword = craft(&[Some(4),Some(4),Some(280)],1,3).unwrap();
+        assert_eq!(sword.id,272);
+        let bread = craft(&[Some(296),Some(296),Some(296)],3,1).unwrap();
+        assert_eq!(bread.id,297);
+        let bed = craft(&[Some(35),Some(35),Some(35),Some(5),Some(5),Some(5)],3,2).unwrap();
+        assert_eq!(bed.id,355);
     }
 }

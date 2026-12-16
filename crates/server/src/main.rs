@@ -223,13 +223,19 @@ fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
             let login = Packet::read_from(&mut stream)?;
             log_info!("server", "recv {:?}", login);
             let seed: i64 = 1;
+            let world_dir = std::path::PathBuf::from(&cfg.level_name);
+            let mut world = if world_dir.join("level.dat").exists() {
+                melon_core::save::load_world(&world_dir).map(|(w,_)| w).unwrap_or_else(|_| melon_core::world::World::new())
+            } else { melon_core::world::World::new() };
             Packet::Login { protocol_version: 14, username: "".into(), map_seed: seed, dimension: 0 }.write_to(&mut stream)?;
             let radius = 1i32;
-            let mut world = melon_core::world::World::new();
             for cz in -radius..=radius {
                 for cx in -radius..=radius {
-                    let chunk = generate_real_chunk(seed, cx, cz)?;
-                    world.put_chunk(chunk.clone());
+                    if world.get_chunk(cx,cz).is_none() {
+                        let chunk = generate_real_chunk(seed, cx, cz)?;
+                        world.put_chunk(chunk);
+                    }
+                    let chunk = world.get_chunk(cx,cz).unwrap().clone();
                     Packet::PreChunk { chunk_x: cx, chunk_z: cz, load: true }.write_to(&mut stream)?;
                     let pkt = chunk.to_map_chunk_packet()?;
                     pkt.write_to(&mut stream)?;
@@ -273,6 +279,7 @@ fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
                     }
                 }
             }
+            let _ = melon_core::save::save_world(&world, &world_dir, seed);
             Ok(())
         })();
         if let Err(e) = res { log_info!("server", "session error: {}", e); }

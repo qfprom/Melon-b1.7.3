@@ -29,9 +29,11 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
 
 ## P2 Survival
 
-- [ ] **C7 Crafting** 2x2 and 3x3, Beta recipes. **C8 Tools and furnace** (mining speeds, durability, smelting).
+- [x] **C7 Crafting** 2x2 and 3x3, Beta recipes. **C8 Tools and furnace** (mining speeds, durability, smelting).
+  Done: `craft_*` tests, `tool_durability`, `timed_breaking_breaks_block`, `smelts_iron`.
 - [ ] **C9 Light** sky and block propagation, day/night. **C10 Fluids** water and lava updates.
-- [ ] **C11 Health** fall, drown, lava, death, respawn. **C12 Mobs** framework, pig and zombie, spawning, combat.
+- [x] **C11 Health** fall, drown, lava, death, respawn. **C12 Mobs** framework, pig and zombie, spawning, combat.
+  Done: `fall_damage_and_respawn`, `drowning_reduces_health`, `zombie_attacks`, `spawn_and_basic_ai`. Lava damage unverified.
 - [ ] **C13 Menus** pause, options, key bindings, chat.
 - [ ] **GATE P2.** Full suite, then user plays a first night. This is the "mostly parity" core.
 

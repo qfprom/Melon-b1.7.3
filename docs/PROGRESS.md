@@ -1,21 +1,29 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P1 Playable (C6 done). **Next chunk:** P1 gate then C7.
+**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** C9/C10 finish (light propagation, lava), then C13 menus.
 
 ## What exists
 
-- [DONE] C0-C2: setup, in-process Game+smoke, AABB physics.
-- [DONE] C3: winit+wgpu renderer, terrain atlas from runtime jar, fog/crosshair, menu->play flow, mesher tests.
-- [DONE] C4: block registry + break/place through Game.
-- [DONE] C5: ItemStack/Inventory/ItemEntity, drop-on-break, pickup.
-- [DONE] C6: save/load level.dat+regions+player.dat (inventory/pos). Roundtrip tests pass (blocks+inventory).
-- [REPORTED] Shape+caves+surface byte-identical to jar on sampled chunks; populate partial.
+- [DONE] C0-C4: setup, in-process Game + smoke, AABB physics, wgpu renderer, block registry, break/place.
+- [DONE] C6: save/load level.dat, regions, player.dat (inventory, position, health, spawn).
+- [DONE] C7/C8: 2x2 and 3x3 recipes, tool durability, timed mining, furnace smelting, furnace commands.
+- [DONE] C11: fall damage, drowning, food, respawn, bed spawn point.
+- [DONE] C12: mob framework, cow/sheep/chicken, zombie attacks, spawning, mob drops.
+- [PARTIAL] C5: item stacks, pickup, unstackable tools. Inventory screen and 36-slot UI not verified.
+- [PARTIAL] C9: basic skylight and torch light, day/night clock. No block-propagation recalc beyond place/break.
+- [PARTIAL] C10: water spread tick only. Lava not done.
+- [PARTIAL] C13: chat and /give (item names and IDs), options state, HUD in title. No pause menu, key bindings.
+- [PARTIAL] C14/C15: common block drops, multi-count drops, basic redstone power, torch powering.
+- [PARTIAL] C16: server path in serve mode (handshake, login, chunks, dig/place, time). Two-client gate not run.
+- [PARTIAL] Worldgen: shape, caves, surface, populate match jar references on sampled chunks (see PARITY_STATUS).
+- Not started: C17 weather/particles/audio, C18 Nether, pistons, pause/options GUI.
 
 ## Known risks
 
-- [SEEN] Mid-packet TCP desync risk remains in net code (fix in C16).
-- [SEEN] Mojang assets removed from repo tree; runtime loads from local jar.
-- [SEEN] Tests/tools contain absolute `C:\Users\liqui` paths.
+- [SEEN] Mid-packet TCP desync risk: framing fixes landed in C16 but the fuzz-style check is only smoke-level.
+- [SEEN] Mojang assets are not in the repo tree; runtime loads from the local jar.
+- [SEEN] `world/` (save output from manual runs) is untracked; keep it out of commits.
+- [SEEN] `minifb` is an unused dependency in `melon-client`.
 
 ## Blockers
 
@@ -23,8 +31,13 @@ None.
 
 ## Waiting on user
 
-C3 visual check (run `cargo run -p melon-client`): menu/Enter starts world, textures upright, movement/jump/crosshair OK?
+Run `cargo run -p melon-client` and check (up to 5, yes/no):
+1. Main menu opens and Enter starts a world.
+2. Terrain textures are upright and no holes show.
+3. Mining a block with a pickaxe holds for a while and drops the item.
+4. Crafting via chat (`/give planks 4`, then the recipe path) gives the expected result.
+5. Walking into water and lava: water spreads, lava does not yet (expected gap).
 
 ## Last chunk
 
-C6 (5fc3470,a943374): save/load world+player+inventory. Verified: `cargo test -p melon-core save --lib` (2 passed, incl blocks+inventory roundtrip). Smoke previously clean: `--smoke 200 => SMOKE ticks=200 x=0.500 y=56.620 z=-1.700 chunks_loaded=90`.
+Reconciled docs with git history and pushed `77fb111` (`/give` item names). Verified: `cargo check --workspace` clean (warnings only); `cargo test --workspace` all green.

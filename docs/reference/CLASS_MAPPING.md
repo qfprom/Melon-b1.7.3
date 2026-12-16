@@ -2,6 +2,8 @@
 
 This is the authoritative mapping ledger from reference classes to Rust modules/types.
 
+Look up and add classes only as a chunk needs them. No full sweep. Entries below are [REPORTED]; role guesses are hypotheses.
+
 ## Status legend
 `NOT REVIEWED`, `INDEXED`, `INVESTIGATING`, `SPECIFIED`, `IMPLEMENTING`, `IMPLEMENTED`, `TESTING`, `VERIFIED`, `BLOCKED`, `NOT APPLICABLE`
 

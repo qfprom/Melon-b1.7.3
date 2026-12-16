@@ -4,48 +4,25 @@
   <img src="assets/branding/melon.webp" alt="Melon logo" width="268" height="268" />
 </p>
 
-**Melon b1.7.3** is an in-progress, independently authored Rust reimplementation of **Minecraft Java Edition Beta 1.7.3**.
+An in-progress, independently written Rust reimplementation of **Minecraft Java Edition Beta 1.7.3**.
 
-## Mission
+**Goal:** a playable game soon, mostly faithful to Beta, with closer parity afterwards.
 
-- Reproduce Minecraft Java Edition Beta 1.7.3 as faithfully as possible (client + dedicated server).
-- Use the local Beta 1.7.3 reference installation as a structured technical/behavioral reference.
-- Preserve historical behavior/quirks where they matter for parity.
-- Work offline-first (no Mojang auth/services required for core dev/test).
+**Status (2026-12-16):** early. There is a connector client with a flat-colored software renderer, a minimal
+offline server, and partial world generation. It is not yet a playable game.
 
-## Status
-
-**Early M0/M1 foundation.** The repository currently contains mission/docs scaffolding and an initial Rust workspace skeleton. No gameplay parity is claimed yet.
-
-See:
-- `GOAL.md` (mission contract)
-- `docs/INDEX.md`
-- `docs/PROGRESS.md`
-- `docs/PARITY_STATUS.md`
-- `docs/REFERENCE_BUILD.md`
-
-## Repository layout
-
-- `crates/core/` - shared headless game/simulation core (WIP)
-- `crates/client/` - client binary (WIP)
-- `crates/server/` - dedicated server binary (WIP)
-- `docs/` - architecture, reference notes, parity tracking, experiments
-- `assets/branding/` - project branding (melon logo)
-- `tools/` - reference/visual comparison tooling (WIP)
-
-## Build (Rust)
-
-Requires the Rust toolchain (workspace targets stable-compatible Rust; dev machine has nightly installed).
+## Build and run
 
 ```powershell
-cargo check --workspace
-cargo test --workspace
+cargo build --workspace
+cargo run -p melon-server -- --serve   # terminal 1
+cargo run -p melon-client              # terminal 2
 ```
 
-## Reference
+## Docs
 
-The reference is the locally installed Prism Launcher Beta 1.7.3 client JAR (see `docs/REFERENCE_BUILD.md` for exact path/hash). Decompiled/reference outputs are kept separate and are not committed as project source.
+`GOAL.md` (mission), `docs/ROADMAP.md` (plan), `docs/PROGRESS.md` (state), `CLAUDE.md` (agent rules).
 
-## License / legal notes
+## Legal
 
-This project is an independent reimplementation. Do not redistribute Mojang/Microsoft game binaries or decompiled proprietary source/assets. The Melon logo is used as provided in `assets/branding/melon.webp`.
+Independent reimplementation. Do not redistribute Mojang/Microsoft binaries, decompiled source or assets.

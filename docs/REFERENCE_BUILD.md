@@ -1,4 +1,6 @@
-# Reference Build (verified)
+# Reference Build
+
+[REPORTED] Recorded by the previous agent on 2026-12-15; not rechecked.
 
 ## Target
 - **Game:** Minecraft Java Edition **Beta 1.7.3** (client reference)

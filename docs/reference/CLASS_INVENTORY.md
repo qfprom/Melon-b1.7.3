@@ -1,5 +1,7 @@
 # Class Inventory (Beta 1.7.3 reference)
 
+Lookup list only. Do not read it through.
+
 Generated from the verified reference JAR (see `docs/REFERENCE_BUILD.md`).
 
 - Total classes: **747**

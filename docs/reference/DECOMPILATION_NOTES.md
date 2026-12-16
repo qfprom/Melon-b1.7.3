@@ -28,3 +28,6 @@
 - Expand signature indexing to candidate classes referenced by Minecraft fields (e.g. `fd`, `dc`, `da`, `gr`, `px`, `dn`, `ob`, `ji`) and to classes surfaced by string seeds (Packet/NBT/World/Chunk/Entity).
 - Identify packet/NBT/world/chunk class candidates by method signatures/constants and record mappings.
 - Keep decompiled outputs outside git-tracked source (temp or ignored output folder).
+
+## Rule from 2026-12-16
+- Inspect one class at a time, only for the current chunk. Record constants and behavior, not code.

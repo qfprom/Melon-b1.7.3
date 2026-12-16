@@ -1,3 +1,4 @@
 # Performance
 
-No measurements yet. Project is at bootstrap stage.
+No measurements yet. At gate P1 record frame time, chunk generation time and mesh time.
+Optimize only what blocks play before then.

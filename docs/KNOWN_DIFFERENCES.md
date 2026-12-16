@@ -1,5 +1,11 @@
-# Known Differences
+# Known differences
 
-## 2026-12-15
-- No implementation parity exists yet. The project is at documentation/workspace bootstrap stage.
-- Online Mojang authentication is not implemented/verified (deferred by mission constraints).
+Format: area, what differs, how noticeable, phase to fix.
+
+| Area | Difference | Noticeable | Fix |
+|---|---|---|---|
+| Populate | RNG order and placement differ [REPORTED] | low | P4 |
+| Big oak | shape and placement approximate [REPORTED] | low | P4 |
+| Liquid springs | flowing-liquid update is stubbed [REPORTED] | low | C10 |
+| Lighting | basic skylight, no propagation | high | C9 |
+| Auth | no Mojang authentication | offline only | deferred |

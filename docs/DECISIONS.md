@@ -16,3 +16,16 @@
 ## D-004 - Offline-first, no auth blocker (2026-12-15)
 - **Decision:** Local/offline paths are first-class; Mojang auth is deferred and isolated.
 - **Rationale:** GOAL.md constraint; environment has no auth access.
+
+## D-005 - Playable first, mostly parity (2026-12-16)
+- Parity work moves to P4. It was consuming the schedule before the game was playable.
+
+## D-006 - In-process singleplayer (2026-12-16)
+- Avoids writing a packet for every feature during P1 and P2. Commands and events keep multiplayer possible.
+
+## D-007 - GPU chunk meshes replace the software raycaster (2026-12-16)
+- The raycaster cannot reasonably reach textured, smooth play. Meshing is testable without seeing the screen.
+- If `wgpu`/`winit` cannot be fetched, keep `minifb` with a multithreaded triangle rasterizer.
+
+## D-008 - Test per chunk, user checks visuals (2026-12-16)
+- See `TESTING_STRATEGY.md`.

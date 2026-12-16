@@ -1,23 +1,22 @@
-# Testing Strategy
+# Testing strategy
 
-## Principles (from GOAL.md)
-- Test in coherent batches, not after every tiny edit.
-- Prefer deterministic/offline tests.
-- Never claim parity without evidence.
-- Keep evidence (command output, reports, fixtures) tied to commits.
+Goal: the fewest test cycles that still catch breakage.
 
-## Levels
-- **L1 Targeted:** unit tests for a specific module/behavior batch (`cargo test -p melon-core <name>` etc.).
-- **L2 Subsystem integration:** subsystem milestone tests (world gen/chunk/io, movement, protocol encode/decode).
-- **L3 Cross-system:** connected systems (world+lighting+meshing, physics+entities+net).
-- **L4 Full regression:** major milestones / before completion; includes visual/parity suites.
+| When | Run |
+|---|---|
+| While writing a chunk | `cargo check -p <crate>` only |
+| End of a chunk | tests for the touched modules, e.g. `cargo test -p melon-core physics`, plus `--smoke` |
+| Phase gate | `cargo test --workspace`, then the user plays |
+| P4 only | jar comparisons and PIL measurements |
 
-## Current test commands
-- `cargo check --workspace`
-- `cargo test --workspace`
+- Write tests for game logic (physics, inventory, recipes, saves). Skip tests for GUI layout and drawing.
+- A few focused tests per chunk. No new harnesses before P4.
+- Never delete a failing test or loosen it to pass. A known gap is marked `#[ignore]` with a reason and logged.
+- Do not rerun an unchanged passing test.
+- Every run of a window or server has a time or tick limit.
 
-## Evidence to collect going forward
-- Reference class/signature indexes under `docs/reference/index/`
-- Deterministic fixtures for worldgen/protocol/physics
-- PIL visual diff reports under `tests/visual/results/...`
-- Local loopback server/client logs and packet traces
+## User checklist
+
+The agent cannot judge images. At the end of a chunk with visible changes, add up to 5 yes/no items to
+"Waiting on user" in `PROGRESS.md`, with the command to run. Keep working while waiting.
+A reported problem is fixed before the next phase gate.

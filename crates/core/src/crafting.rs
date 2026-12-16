@@ -79,6 +79,18 @@ pub fn recipe_book() -> Vec<Recipe> {
     v.push(Recipe{pattern:vec![Some(5),Some(5)], width:2, height:1, out:ItemStack::new(72,1,0), shapeless:false});
     // pressure plate stone
     v.push(Recipe{pattern:vec![Some(1),Some(1)], width:2, height:1, out:ItemStack::new(70,1,0), shapeless:false});
+    // bow
+    v.push(Recipe{pattern:vec![None,Some(280),Some(287),Some(280),None,Some(287),None,Some(280),Some(287)], width:3, height:3, out:ItemStack::new(261,1,0), shapeless:false});
+    // arrow
+    v.push(Recipe{pattern:vec![Some(318),Some(280),Some(288)], width:1, height:3, out:ItemStack::new(262,4,0), shapeless:false});
+    // gold sword
+    v.push(Recipe{pattern:vec![Some(266),Some(266),Some(280)], width:1, height:3, out:ItemStack::new(283,1,0), shapeless:false});
+    // diamond sword
+    v.push(Recipe{pattern:vec![Some(264),Some(264),Some(280)], width:1, height:3, out:ItemStack::new(276,1,0), shapeless:false});
+    // diamond axe
+    v.push(Recipe{pattern:vec![Some(264),Some(264),Some(264),Some(280),None,Some(280)], width:2, height:3, out:ItemStack::new(279,1,0), shapeless:false});
+    // diamond shovel
+    v.push(Recipe{pattern:vec![Some(264),Some(280),Some(280)], width:1, height:3, out:ItemStack::new(277,1,0), shapeless:false});
     v
 }
 

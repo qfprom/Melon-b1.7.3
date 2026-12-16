@@ -1,6 +1,6 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P1 Playable. **Next chunk:** C4.
+**Date:** 2026-12-16. **Phase:** P1 Playable. **Next chunk:** C5.
 
 ## What exists
 
@@ -9,8 +9,9 @@
 - [SEEN] Client: winit+wgpu windowed renderer (chunk meshes), in-process Game.
 - [DONE] C0: replan docs + `.claude/settings.json`; dev profile opt-levels. `cargo check --workspace` passed.
 - [DONE] C1: in-process Game + tick/step_player 20 TPS; windowed singleplayer (no socket); chunk gen/stream off main thread; `--smoke N`. Smoke 200 ticks clean.
-- [DONE] C2: AABB physics (gravity/jump/axis-separated collision) wired into Game. Tests pass (land/floor, wall, jump height). Smoke clean.
-- [DONE] C3: mesher (face-culling+atlas UVs) + tests; winit+wgpu renderer (depth/culling/fog/crosshair), terrain.png loaded from runtime jar, chunk remesh on edit, minimal menu->play launch flow. Smoke clean.
+- [DONE] C2: AABB physics (gravity/jump/axis-separated collision) wired into Game. Tests pass. Smoke clean.
+- [DONE] C3: mesher (face-culling+atlas UVs) + tests; winit+wgpu renderer (depth/culling/fog/crosshair), terrain.png from runtime jar, mesh remesh on edit, minimal menu->play launch flow. Smoke clean.
+- [DONE] C4: block registry table (Beta IDs) + Game break/place APIs. Tests: basic IDs, break/place through Game pass. Smoke clean.
 
 ## Known risks
 
@@ -28,4 +29,4 @@ C3 visual check (run `cargo run -p melon-client`): 1) menu appears and Enter/cli
 
 ## Last chunk
 
-C3 (bb07480..95d1d55): winit+wgpu renderer + runtime jar terrain atlas + fog/crosshair + menu launch flow. Verified: `cargo check -p melon-client`; `cargo test -p melon-client mesher` (2 passed); `cargo run -p melon-client -- --smoke 200` => `SMOKE ticks=200 x=0.500 y=56.620 z=-1.700 chunks_loaded=90`.
+C4 (670f46d): block registry + break/place in Game. Verified: `cargo test -p melon-core blocks --lib` (1 passed); `cargo test -p melon-core break_and_place --lib` (1 passed); `--smoke 200` => `SMOKE ticks=200 x=0.500 y=56.620 z=-1.700 chunks_loaded=90`.

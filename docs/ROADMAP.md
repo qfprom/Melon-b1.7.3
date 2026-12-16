@@ -18,7 +18,7 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
   terrain atlas, depth, simple face shading, fog, crosshair. Read assets from the user's jar at runtime and
   delete the committed copies. Port the menu as textured quads.
   Done: mesher face-count tests; `--smoke` still passes. User: textures upright and correct, no holes, smooth movement.
-- [ ] **C4 Blocks.** One registry table for all Beta block IDs: name, hardness, textures, solid, opaque, drop.
+- [x] **C4 Blocks.** One registry table for all Beta block IDs: name, hardness, textures, solid, opaque, drop.
   Targeting, timed breaking, placing, drops.
   Done: table tests for a few IDs; break and place through `Game`.
 - [ ] **C5 Items.** Item entities, pickup, 36 slots, hotbar, inventory screen.

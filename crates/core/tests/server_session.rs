@@ -169,3 +169,36 @@ fn packet_roundtrip_multiple_frames_in_buffer() {
     assert_eq!(Packet::read_from(&mut cur).unwrap(), Packet::Chat { message: "hello".into() });
     assert_eq!(Packet::read_from(&mut cur).unwrap(), Packet::Disconnect { reason: "bye".into() });
 }
+
+#[test]
+fn two_clients_can_handshake_and_login_sequentially() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = thread::spawn(move || {
+        for name in ["P1", "P2"] {
+            let (mut stream, _) = listener.accept().expect("accept");
+            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let hs = Packet::read_from(&mut stream).expect("hs");
+            assert_eq!(hs, Packet::Handshake { username_or_hash: name.into() });
+            Packet::Handshake { username_or_hash: "-".into() }.write_to(&mut stream).unwrap();
+            let login = Packet::read_from(&mut stream).expect("login");
+            assert_eq!(login, Packet::Login { protocol_version: 14, username: name.into(), map_seed: 0, dimension: 0 });
+            Packet::Login { protocol_version: 14, username: "".into(), map_seed: 1, dimension: 0 }.write_to(&mut stream).unwrap();
+            Packet::Disconnect { reason: "ok".into() }.write_to(&mut stream).unwrap();
+        }
+    });
+
+    for name in ["P1", "P2"] {
+        let mut client = TcpStream::connect(addr).expect("connect");
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        Packet::Handshake { username_or_hash: name.into() }.write_to(&mut client).unwrap();
+        let hs = Packet::read_from(&mut client).unwrap();
+        assert_eq!(hs, Packet::Handshake { username_or_hash: "-".into() });
+        Packet::Login { protocol_version: 14, username: name.into(), map_seed: 0, dimension: 0 }.write_to(&mut client).unwrap();
+        let login = Packet::read_from(&mut client).unwrap();
+        assert_eq!(login, Packet::Login { protocol_version: 14, username: "".into(), map_seed: 1, dimension: 0 });
+        let disc = Packet::read_from(&mut client).unwrap();
+        assert_eq!(disc, Packet::Disconnect { reason: "ok".into() });
+    }
+    server.join().unwrap();
+}

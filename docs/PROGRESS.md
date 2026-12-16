@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C16 framing: added a buffer roundtrip test for multiple concatenated packets (keepalive/chat/disconnect) to guard framing. Verified by `cargo test -p melon-core --test server_session -- --nocapture` + full `cargo test --workspace` (155 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..b8a659b (16 commits). Cross-chunk block-light seeding confirmed present.
+- C16 protocol smoke: added sequential two-client handshake/login loopback test (not the real-server two-client gate). Verified by `cargo test -p melon-core --test server_session -- --nocapture` + full `cargo test --workspace` (156 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..8cf6a7a (17 commits). Cross-chunk block-light seeding confirmed present.

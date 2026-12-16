@@ -137,16 +137,24 @@ fn run_windowed() -> melon_core::Result<()> {
                                     }
                                 }
                                 MouseButton::Right => {
-                                    let sel = game.inventory.selected_stack();
-                                    let is_block = sel.map(|s| s.id > 0 && s.id < 256).unwrap_or(false);
-                                    if is_block {
-                                        if let Some((px,py,pz)) = prev {
-                                            let place_id = sel.unwrap().id as u8;
-                                            if game.place_block(px,py,pz, place_id) {
-                                                if let Some(slot) = game.inventory.slots.get_mut(game.inventory.selected) {
-                                                    if let Some(st) = slot { if st.count > 1 { st.count -= 1; } else { *slot = None; } }
+                                    if let Some((hx,hy,hz)) = hit {
+                                        if game.interact_block(hx,hy,hz) {
+                                            // interacted (furnace/crafting table)
+                                        } else {
+                                            let sel = game.inventory.selected_stack();
+                                            let is_block = sel.map(|s| s.id > 0 && s.id < 256).unwrap_or(false);
+                                            if is_block {
+                                                if let Some((px,py,pz)) = prev {
+                                                    let place_id = sel.unwrap().id as u8;
+                                                    if game.place_block(px,py,pz, place_id) {
+                                                        if let Some(slot) = game.inventory.slots.get_mut(game.inventory.selected) {
+                                                            if let Some(st) = slot { if st.count > 1 { st.count -= 1; } else { *slot = None; } }
+                                                        }
+                                                        gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16)));
+                                                    }
                                                 }
-                                                gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16)));
+                                            } else {
+                                                let _ = game.use_selected();
                                             }
                                         }
                                     } else {

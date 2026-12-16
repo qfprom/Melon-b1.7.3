@@ -65,11 +65,12 @@ pub struct Game {
     pub spawn_x: i32,
     pub spawn_y: i32,
     pub spawn_z: i32,
+    pub active_furnace: Option<(i32,i32,i32)>,
 }
 
 impl Game {
     pub fn new(seed: i64) -> Self {
-        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default(), spawn_x: 0, spawn_y: 80, spawn_z: 0 };
+        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default(), spawn_x: 0, spawn_y: 80, spawn_z: 0, active_furnace: None };
         // ensure spawn chunks exist so we can place player on ground
         game.ensure_chunks_around(0, 0, 2);
         let (sx, sz) = (0i32, 0i32);
@@ -336,7 +337,7 @@ impl Game {
 
     pub fn load_from(dir: &std::path::Path) -> crate::Result<Self> {
         let (world, seed, time, sx, sy, sz) = crate::save::load_world_meta(dir)?;
-        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: time, chat: Vec::new(), options: GameOptions::default(), spawn_x: sx, spawn_y: sy, spawn_z: sz };
+        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: time, chat: Vec::new(), options: GameOptions::default(), spawn_x: sx, spawn_y: sy, spawn_z: sz, active_furnace: None };
         if let Some((p, inv)) = crate::save::load_player(dir)? { game.player = p; game.inventory = inv; }
         Ok(game)
     }
@@ -436,9 +437,11 @@ impl Game {
             self.chat.push("Spawn point set".into());
         }
         if msg == "/fput" || msg == "/ffuel" || msg == "/ftake" {
-            let px=self.player.x.floor() as i32; let py=self.player.y.floor() as i32; let pz=self.player.z.floor() as i32;
-            let mut found = None;
-            'outer: for dy in -2..=2 { for dx in -3..=3 { for dz in -3..=3 { let k=(px+dx,py+dy,pz+dz); if self.furnaces.contains_key(&k) { found=Some(k); break 'outer; } } } }
+            let mut found = self.active_furnace.filter(|k| self.furnaces.contains_key(k));
+            if found.is_none() {
+                let px=self.player.x.floor() as i32; let py=self.player.y.floor() as i32; let pz=self.player.z.floor() as i32;
+                'outer: for dy in -2..=2 { for dx in -3..=3 { for dz in -3..=3 { let k=(px+dx,py+dy,pz+dz); if self.furnaces.contains_key(&k) { found=Some(k); break 'outer; } } } }
+            }
             if let Some(k)=found {
                 let sel = self.inventory.selected;
                 if msg == "/ftake" {
@@ -471,6 +474,21 @@ impl Game {
             }
         }
         true
+    }
+
+    pub fn interact_block(&mut self, x:i32,y:i32,z:i32) -> bool {
+        let id = self.world.get_block(x,y,z).unwrap_or(0);
+        if id == 61 || id == 62 {
+            self.active_furnace = Some((x,y,z));
+            self.furnaces.entry((x,y,z)).or_insert_with(crate::furnace::FurnaceState::default);
+            self.chat.push(format!("Furnace selected at {},{},{}", x,y,z));
+            return true;
+        }
+        if id == 58 {
+            self.chat.push("Crafting table: use /craft <name>".into());
+            return true;
+        }
+        false
     }
 
     pub fn use_selected(&mut self) -> bool {

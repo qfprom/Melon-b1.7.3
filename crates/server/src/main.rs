@@ -1,5 +1,7 @@
-﻿use melon_core::packets::Packet;
-use melon_core::world::Chunk;
+use melon_core::caves::MapGenCaves;
+use melon_core::packets::Packet;
+use melon_core::world::{Chunk};
+use melon_core::worldgen::{BetaTerrainGenerator, BiomeSource};
 use melon_core::{log_info, version_info, ServerConfig, TickClock, TICKS_PER_SECOND};
 use std::env;
 use std::net::TcpListener;
@@ -19,6 +21,7 @@ fn run() -> melon_core::Result<()> {
     let mut ticks_to_run: Option<u64> = None;
     let mut props_path = PathBuf::from("server.properties");
     let mut protocol_smoke = false;
+    let mut listen_once = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -35,8 +38,11 @@ fn run() -> melon_core::Result<()> {
             "--protocol-smoke" => {
                 protocol_smoke = true;
             }
+            "--listen-once" => {
+                listen_once = true;
+            }
             "--help" | "-h" => {
-                println!("Usage: melon-server [--properties <path>] [--ticks <n>] [--protocol-smoke]");
+                println!("Usage: melon-server [--properties <path>] [--ticks <n>] [--protocol-smoke] [--listen-once]");
                 return Ok(());
             }
             other => {
@@ -59,6 +65,9 @@ fn run() -> melon_core::Result<()> {
     if protocol_smoke {
         return run_protocol_smoke(&cfg);
     }
+    if listen_once {
+        return run_listen_once(&cfg);
+    }
 
     let mut clock = TickClock::new(TICKS_PER_SECOND);
     let max_ticks_per_advance = 10;
@@ -69,7 +78,6 @@ fn run() -> melon_core::Result<()> {
         let now = Instant::now();
         let ticks = clock.advance(now, max_ticks_per_advance);
         for _ in 0..ticks {
-            // M1 bootstrap: no world simulation yet.
             ran += 1;
             if let Some(limit) = ticks_to_run {
                 if ran >= limit {
@@ -83,6 +91,30 @@ fn run() -> melon_core::Result<()> {
             thread::sleep(clock.tick_duration() / 4);
         }
     }
+}
+
+fn generate_real_chunk(seed: i64, cx: i32, cz: i32) -> melon_core::Result<Chunk> {
+    let biome_source = BiomeSource::new(seed);
+    let (temps, hums, top, fill) = biome_source.sample_chunk(cx, cz);
+    let mut terrain = BetaTerrainGenerator::new(seed);
+    let mut blocks = terrain.generate_shape(cx, cz, &temps, &hums);
+    let mut caves = MapGenCaves::new();
+    caves.generate(seed, cx, cz, &mut blocks);
+    terrain.generate_surface(cx, cz, &mut blocks, &top, &fill);
+    let mut chunk = Chunk::new(cx, cz);
+    chunk.blocks = blocks;
+    // basic skylight pass (simple): not Beta-faithful yet.
+    for x in 0..16usize { for z in 0..16usize {
+        let mut sky: u8 = 15;
+        for y in (0..128usize).rev() {
+            let id = chunk.get_block_id(x, y, z)?;
+            chunk.set_sky_light(x, y, z, sky)?;
+            if id != 0 && id != 8 && id != 9 && id != 18 && id != 20 && id != 79 {
+                sky = 0;
+            } else if (id == 8 || id == 9) && sky > 0 { sky = sky.saturating_sub(1); }
+        }
+    }}
+    Ok(chunk)
 }
 
 fn run_protocol_smoke(cfg: &ServerConfig) -> melon_core::Result<()> {
@@ -115,5 +147,66 @@ fn run_protocol_smoke(cfg: &ServerConfig) -> melon_core::Result<()> {
     log_info!("server", "recv {:?}", ka);
     Packet::Disconnect { reason: "Loopback session complete".into() }.write_to(&mut stream)?;
     log_info!("server", "Protocol smoke session complete");
+    Ok(())
+}
+
+fn run_listen_once(cfg: &ServerConfig) -> melon_core::Result<()> {
+    let bind = format!("{}:{}", if cfg.server_ip.is_empty() { "127.0.0.1" } else { &cfg.server_ip }, cfg.server_port);
+    let listener = TcpListener::bind(&bind)?;
+    let addr = listener.local_addr()?;
+    log_info!("server", "Listen-once server on {}", addr);
+    println!("LISTEN_ONCE_ADDR={}", addr);
+    let (mut stream, peer) = listener.accept()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    log_info!("server", "Accepted connection from {}", peer);
+
+    let hs = Packet::read_from(&mut stream)?;
+    log_info!("server", "recv {:?}", hs);
+    Packet::Handshake { username_or_hash: "-".into() }.write_to(&mut stream)?;
+    let login = Packet::read_from(&mut stream)?;
+    log_info!("server", "recv {:?}", login);
+    let seed: i64 = 1;
+    Packet::Login { protocol_version: 14, username: "".into(), map_seed: seed, dimension: 0 }.write_to(&mut stream)?;
+
+    let radius = 1i32;
+    for cz in -radius..=radius {
+        for cx in -radius..=radius {
+            let chunk = generate_real_chunk(seed, cx, cz)?;
+            Packet::PreChunk { chunk_x: cx, chunk_z: cz, load: true }.write_to(&mut stream)?;
+            let pkt = chunk.to_map_chunk_packet()?;
+            pkt.write_to(&mut stream)?;
+        }
+    }
+    Packet::SpawnPosition { x: 8, y: 80, z: 8 }.write_to(&mut stream)?;
+    Packet::PlayerPositionLook { x: 8.0, y: 81.62, stance: 83.24, z: 8.0, yaw: 0.0, pitch: 0.0, on_ground: false }.write_to(&mut stream)?;
+
+    log_info!("server", "Sent spawn chunks; entering basic session loop");
+    let start = Instant::now();
+    let mut last_keepalive = Instant::now();
+    loop {
+        if start.elapsed() > Duration::from_secs(30) { break; }
+        if last_keepalive.elapsed() > Duration::from_secs(1) {
+            let _ = Packet::KeepAlive.write_to(&mut stream);
+            last_keepalive = Instant::now();
+        }
+        match Packet::read_from(&mut stream) {
+            Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut stream); }
+            Ok(Packet::PlayerOnGround { .. }) => {}
+            Ok(Packet::PlayerPosition { .. }) => {}
+            Ok(Packet::PlayerLook { .. }) => {}
+            Ok(Packet::PlayerPositionLook { .. }) => {}
+            Ok(Packet::Chat { message }) => { let _ = Packet::Chat { message: format!("<server> {}", message) }.write_to(&mut stream); }
+            Ok(Packet::Disconnect { .. }) => { log_info!("server", "Client disconnected"); break; }
+            Ok(other) => { log_info!("server", "recv {:?}", other); }
+            Err(e) => {
+                let msg = format!("{}", e);
+                if msg.contains("TimedOut") || msg.contains("WouldBlock") || msg.contains("timed out") { continue; }
+                log_info!("server", "Connection ended: {}", msg);
+                break;
+            }
+        }
+    }
+    log_info!("server", "Listen-once session ended");
     Ok(())
 }

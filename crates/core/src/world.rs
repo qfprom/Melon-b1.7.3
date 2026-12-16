@@ -62,6 +62,10 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self { Self { chunks: HashMap::new() } }
+    pub fn has_chunk(&self, cx:i32, cz:i32) -> bool { self.chunks.contains_key(&(cx,cz)) }
+    pub fn get_chunk(&self, cx:i32, cz:i32) -> Option<&Chunk> { self.chunks.get(&(cx,cz)) }
+    pub fn put_chunk(&mut self, chunk: Chunk) { self.chunks.insert((chunk.x, chunk.z), chunk); }
+    pub fn remove_chunk(&mut self, cx:i32, cz:i32) -> Option<Chunk> { self.chunks.remove(&(cx,cz)) }
     pub fn can_see_sky(&self, x:i32, y:i32, z:i32) -> bool {
         // Java lm.c: y >= heightmap[z<<4|x]
         if y < 0 || y >= 128 { return false; }

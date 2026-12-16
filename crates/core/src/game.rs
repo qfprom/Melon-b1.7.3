@@ -1,0 +1,148 @@
+use crate::caves::MapGenCaves;
+use crate::java_random::JavaRandom;
+use crate::world::{Chunk, World};
+use crate::worldgen::{BetaTerrainGenerator, BiomeSource, biome_from_climate};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Input {
+    pub forward: bool,
+    pub back: bool,
+    pub left: bool,
+    pub right: bool,
+    pub jump: bool,
+    pub sneak: bool,
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Self { forward:false, back:false, left:false, right:false, jump:false, sneak:false, yaw:0.0, pitch:0.0 }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Player {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub on_ground: bool,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self { x: 0.5, y: 80.0, z: 0.5, yaw: 0.0, pitch: 0.0, on_ground: false }
+    }
+}
+
+pub struct Game {
+    pub world: World,
+    pub player: Player,
+    pub seed: i64,
+    pub ticks: u64,
+}
+
+impl Game {
+    pub fn new(seed: i64) -> Self {
+        let mut game = Self { world: World::new(), player: Player::default(), seed, ticks: 0 };
+        // ensure spawn chunks exist so we can place player on ground
+        game.ensure_chunks_around(0, 0, 2);
+        let (sx, sz) = (0i32, 0i32);
+        let top = game.top_solid_y(sx, sz).unwrap_or(64) as f64;
+        game.player.x = sx as f64 + 0.5;
+        game.player.z = sz as f64 + 0.5;
+        game.player.y = top + 1.62;
+        game
+    }
+
+    pub fn tick(&mut self, input: Input) {
+        self.player.yaw = input.yaw;
+        self.player.pitch = input.pitch.clamp(-89.9, 89.9);
+        let speed = 0.1f64; // placeholder; C2 will add proper physics
+        let yaw_rad = (self.player.yaw as f64).to_radians();
+        let (sy, cy) = yaw_rad.sin_cos();
+        let (fx, fz) = (sy, -cy);
+        let (rx, rz) = (cy, sy);
+        let mut dx=0.0; let mut dz=0.0;
+        if input.forward { dx+=fx; dz+=fz; }
+        if input.back { dx-=fx; dz-=fz; }
+        if input.left { dx-=rx; dz-=rz; }
+        if input.right { dx+=rx; dz+=rz; }
+        let len = (dx*dx+dz*dz).sqrt();
+        if len > 0.0001 { self.player.x += dx/len*speed; self.player.z += dz/len*speed; }
+        if input.jump { self.player.y += 0.12; }
+        if input.sneak { self.player.y -= 0.12; }
+        // very simple gravity/ground clamp (C2 replaces)
+        let below = (self.player.y - 1.62 - 0.01).floor() as i32;
+        let bx = self.player.x.floor() as i32; let bz = self.player.z.floor() as i32;
+        let mut ground = false;
+        if below >= 0 {
+            if let Some(id) = self.world.get_block(bx, below, bz) { if id != 0 { ground = true; self.player.y = (below+1) as f64 + 1.62; } }
+        }
+        if !ground && !input.jump { self.player.y -= 0.08; if self.player.y < -20.0 { self.player.y = 80.0; } }
+        self.player.on_ground = ground;
+        self.ticks += 1;
+
+        // stream chunks around player
+        let pcx = (self.player.x.floor() as i32).div_euclid(16);
+        let pcz = (self.player.z.floor() as i32).div_euclid(16);
+        self.ensure_chunks_around(pcx, pcz, 4);
+    }
+
+    pub fn ensure_chunks_around(&mut self, cx: i32, cz: i32, radius: i32) {
+        for dz in -radius..=radius {
+            for dx in -radius..=radius {
+                let x = cx + dx; let z = cz + dz;
+                if !self.world.has_chunk(x, z) {
+                    let chunk = self.generate_chunk(x, z);
+                    self.world.put_chunk(chunk);
+                }
+            }
+        }
+    }
+
+    fn generate_chunk(&self, cx: i32, cz: i32) -> Chunk {
+        let biome_source = BiomeSource::new(self.seed);
+        let (temps, hums, top, fill) = biome_source.sample_chunk(cx, cz);
+        let mut terrain = BetaTerrainGenerator::new(self.seed);
+        let mut blocks = terrain.generate_shape(cx, cz, &temps, &hums);
+        let mut caves = MapGenCaves::new();
+        caves.generate(self.seed, cx, cz, &mut blocks);
+        terrain.generate_surface(cx, cz, &mut blocks, &top, &fill);
+        let mut chunk = Chunk::new(cx, cz);
+        chunk.blocks = blocks;
+        chunk.recalc_heightmap().ok();
+        // populate using existing worldgen (as-is) in a temporary world containing this chunk
+        // NOTE: full population needs neighbor chunks; for now populate the chunk alone.
+        let mut tmp = World::new();
+        tmp.put_chunk(chunk);
+        let mut rand = Self::chunk_rand(self.seed, cx, cz);
+        let bt = biome_source.get_temperatures(cx * 16 + 16, cz * 16 + 16, 1, 1);
+        let bh = biome_source.get_humidities(cx * 16 + 16, cz * 16 + 16, 1, 1);
+        let biome = biome_from_climate(bt[0] as f32, bh[0] as f32);
+        let snow_t = biome_source.get_temperatures(cx * 16 + 8, cz * 16 + 8, 16, 16);
+        let mut snow_temps = [0.5f64; 256];
+        snow_temps.copy_from_slice(&snow_t);
+        let tree_density = terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5);
+        crate::populate::populate_chunk_world(&mut tmp, cx, cz, &mut rand, biome, tree_density, &snow_temps);
+        tmp.remove_chunk(cx, cz).unwrap_or_else(|| Chunk::new(cx, cz))
+    }
+
+    fn chunk_rand(seed: i64, cx: i32, cz: i32) -> JavaRandom {
+        let mut rand = JavaRandom::new(seed);
+        let r1 = (rand.next_long() / 2) * 2 + 1;
+        let r2 = (rand.next_long() / 2) * 2 + 1;
+        rand.set_seed(((cx as i64).wrapping_mul(r1)).wrapping_add((cz as i64).wrapping_mul(r2)) ^ seed);
+        rand
+    }
+
+    pub fn top_solid_y(&self, x: i32, z: i32) -> Option<i32> {
+        let cx = x.div_euclid(16); let cz = z.div_euclid(16);
+        let c = self.world.get_chunk(cx, cz)?;
+        let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
+        for y in (0..128i32).rev() { if c.get_block_id(lx, y as usize, lz).ok()? != 0 { return Some(y); } }
+        None
+    }
+}

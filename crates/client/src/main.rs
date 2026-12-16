@@ -26,8 +26,29 @@ fn main() {
     }
 }
 
+fn run_smoke(n: u64) -> melon_core::Result<()> {
+    use melon_core::game::{Game, Input};
+    let mut game = Game::new(1);
+    let mut input = Input::default();
+    for i in 0..n {
+        // simple scripted input: walk forward and jump occasionally
+        input.forward = true;
+        input.jump = i % 40 == 0;
+        input.yaw = 0.0;
+        input.pitch = 0.0;
+        game.tick(input);
+    }
+    let loaded = game.world.chunks.len();
+    println!("SMOKE ticks={} x={:.3} y={:.3} z={:.3} chunks_loaded={}", game.ticks, game.player.x, game.player.y, game.player.z, loaded);
+    Ok(())
+}
+
 fn run() -> melon_core::Result<()> {
     let args: Vec<String> = env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--smoke") {
+        let n: u64 = args.get(pos+1).and_then(|s| s.parse().ok()).unwrap_or(200);
+        return run_smoke(n);
+    }
     let addr = args.get(1).cloned().unwrap_or_else(|| "127.0.0.1:25565".to_string());
     eprintln!("Connecting to {addr}...");
     let mut stream = TcpStream::connect(&addr)?;

@@ -187,9 +187,9 @@ impl BigTree {
         let n15 = diff[max_axis as usize] + step;
         while n14 != n15 {
             let mut a16 = from;
-            a16[max_axis as usize] += n14;
-            a16[b7 as usize] = (from[b7 as usize] as f64 + (n14 as f64) * d10).floor() as i32;
-            a16[b8 as usize] = (from[b8 as usize] as f64 + (n14 as f64) * d12).floor() as i32;
+            a16[max_axis as usize] = ((from[max_axis as usize] as f64) + (n14 as f64) + 0.5).floor() as i32;
+            a16[b7 as usize] = ((from[b7 as usize] as f64) + (n14 as f64) * d10 + 0.5).floor() as i32;
+            a16[b8 as usize] = ((from[b8 as usize] as f64) + (n14 as f64) * d12 + 0.5).floor() as i32;
             world.set_block(a16[0], a16[1], a16[2], block_id, 0);
             n14 += step;
         }

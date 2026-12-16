@@ -1,7 +1,7 @@
 use crate::world::World;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MobKind { Pig, Zombie }
+pub enum MobKind { Pig, Zombie, Cow, Sheep, Chicken }
 
 #[derive(Debug, Clone)]
 pub struct Mob {
@@ -16,7 +16,7 @@ pub struct Mob {
 
 impl Mob {
     pub fn new(id:u32, kind:MobKind, x:f64,y:f64,z:f64)->Self {
-        let health = match kind { MobKind::Pig=>10, MobKind::Zombie=>20 };
+        let health = match kind { MobKind::Pig=>10, MobKind::Zombie=>20, MobKind::Cow=>10, MobKind::Sheep=>10, MobKind::Chicken=>4 };
         Self { id, kind, x,y,z, vx:0.0,vy:0.0,vz:0.0, yaw:0.0, health, dead:false }
     }
     pub fn is_hostile(&self)->bool { matches!(self.kind, MobKind::Zombie) }
@@ -24,7 +24,9 @@ impl Mob {
 
 pub fn spawn_basic(world:&World, next_id:u32, x:i32, z:i32, day: bool) -> Option<Mob> {
     let top = top_solid_y(world,x,z)? as f64;
-    let kind = if day { MobKind::Pig } else { MobKind::Zombie };
+    let kind = if day {
+        match (next_id % 4) { 0=>MobKind::Pig, 1=>MobKind::Cow, 2=>MobKind::Sheep, _=>MobKind::Chicken }
+    } else { MobKind::Zombie };
     Some(Mob::new(next_id, kind, x as f64 + 0.5, top + 1.0, z as f64 + 0.5))
 }
 
@@ -68,7 +70,10 @@ pub fn attack_player(m:&Mob, player_x:f64, player_y:f64, player_z:f64) -> i32 {
 pub fn mob_drop(kind: MobKind) -> Option<(u16,u8)> {
     match kind {
         MobKind::Pig => Some((319,1)), // raw pork
-        MobKind::Zombie => Some((288,1)), // feather placeholder? no - rotten flesh not in beta; use feather as placeholder? better none or feather
+        MobKind::Zombie => Some((288,1)), // feather
+        MobKind::Cow => Some((334,1)), // leather
+        MobKind::Sheep => Some((35,1)), // wool
+        MobKind::Chicken => Some((288,1)), // feather
     }
 }
 

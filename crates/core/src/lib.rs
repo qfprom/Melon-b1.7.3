@@ -18,6 +18,7 @@ pub mod caves;
 pub mod populate;
 pub mod big_tree;
 pub mod game;
+pub mod physics;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

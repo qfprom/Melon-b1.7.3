@@ -26,6 +26,9 @@ pub struct Player {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    pub vx: f64,
+    pub vy: f64,
+    pub vz: f64,
     pub yaw: f32,
     pub pitch: f32,
     pub on_ground: bool,
@@ -33,7 +36,7 @@ pub struct Player {
 
 impl Default for Player {
     fn default() -> Self {
-        Self { x: 0.5, y: 80.0, z: 0.5, yaw: 0.0, pitch: 0.0, on_ground: false }
+        Self { x: 0.5, y: 80.0, z: 0.5, vx:0.0, vy:0.0, vz:0.0, yaw: 0.0, pitch: 0.0, on_ground: false }
     }
 }
 
@@ -60,29 +63,35 @@ impl Game {
     pub fn step_player(&mut self, input: Input) {
         self.player.yaw = input.yaw;
         self.player.pitch = input.pitch.clamp(-89.9, 89.9);
-        let speed = 0.1f64; // placeholder; C2 will add proper physics
+        let speed = if self.player.on_ground { 0.1 } else { 0.02 };
         let yaw_rad = (self.player.yaw as f64).to_radians();
         let (sy, cy) = yaw_rad.sin_cos();
         let (fx, fz) = (sy, -cy);
         let (rx, rz) = (cy, sy);
-        let mut dx=0.0; let mut dz=0.0;
-        if input.forward { dx+=fx; dz+=fz; }
-        if input.back { dx-=fx; dz-=fz; }
-        if input.left { dx-=rx; dz-=rz; }
-        if input.right { dx+=rx; dz+=rz; }
-        let len = (dx*dx+dz*dz).sqrt();
-        if len > 0.0001 { self.player.x += dx/len*speed; self.player.z += dz/len*speed; }
-        if input.jump { self.player.y += 0.12; }
-        if input.sneak { self.player.y -= 0.12; }
-        // very simple gravity/ground clamp (C2 replaces)
-        let below = (self.player.y - 1.62 - 0.01).floor() as i32;
-        let bx = self.player.x.floor() as i32; let bz = self.player.z.floor() as i32;
-        let mut ground = false;
-        if below >= 0 {
-            if let Some(id) = self.world.get_block(bx, below, bz) { if id != 0 { ground = true; self.player.y = (below+1) as f64 + 1.62; } }
-        }
-        if !ground && !input.jump { self.player.y -= 0.08; if self.player.y < -20.0 { self.player.y = 80.0; } }
-        self.player.on_ground = ground;
+        let mut wish_x=0.0; let mut wish_z=0.0;
+        if input.forward { wish_x+=fx; wish_z+=fz; }
+        if input.back { wish_x-=fx; wish_z-=fz; }
+        if input.left { wish_x-=rx; wish_z-=rz; }
+        if input.right { wish_x+=rx; wish_z+=rz; }
+        let len = (wish_x*wish_x+wish_z*wish_z).sqrt();
+        if len > 0.0001 { self.player.vx += wish_x/len*speed; self.player.vz += wish_z/len*speed; }
+        if input.jump && self.player.on_ground { self.player.vy = 0.42; self.player.on_ground = false; }
+        // gravity
+        self.player.vy -= 0.08;
+        // move with collision
+        let aabb = crate::physics::player_aabb(self.player.x, self.player.y, self.player.z);
+        let r = crate::physics::move_aabb(&self.world, aabb, self.player.vx, self.player.vy, self.player.vz);
+        self.player.x = r.x; self.player.y = r.y; self.player.z = r.z;
+        self.player.on_ground = r.on_ground;
+        if r.collided_x { self.player.vx = 0.0; }
+        if r.collided_y { self.player.vy = 0.0; }
+        if r.collided_z { self.player.vz = 0.0; }
+        // damping (Beta-like)
+        self.player.vx *= 0.91;
+        self.player.vz *= 0.91;
+        self.player.vy *= 0.98;
+        if self.player.on_ground { self.player.vx *= 0.6; self.player.vz *= 0.6; }
+        if self.player.y < -20.0 { self.player.y = 120.0; self.player.vy = 0.0; }
         self.ticks += 1;
     }
 

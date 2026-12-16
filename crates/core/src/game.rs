@@ -638,7 +638,13 @@ impl Game {
         let heal = match st.id { 319=>3,320=>8,363=>3,364=>8,365=>2,366=>6,260=>4,297=>5,349=>2,350=>5,282=>6,322=>20, _=>0 };
         if heal > 0 && self.player.health < 20 {
             self.player.health = (self.player.health + heal).min(20);
-            if let Some(slot) = self.inventory.slots.get_mut(sel) { if let Some(s)=slot { if s.count>1 { s.count-=1; } else { *slot=None; } } }
+            if let Some(slot) = self.inventory.slots.get_mut(sel) {
+                if let Some(s)=slot {
+                    if s.id == 282 {
+                        *s = crate::items::ItemStack::new(281, 1, 0); // mushroom stew -> bowl
+                    } else if s.count>1 { s.count-=1; } else { *slot=None; }
+                }
+            }
             return true;
         }
         false
@@ -911,6 +917,19 @@ mod tests {
         assert!(g.use_selected());
         assert_eq!(g.player.health, 18);
         assert_eq!(g.inventory.slots[0].unwrap().count, 1);
+    }
+
+    #[test]
+    fn eating_stew_returns_bowl() {
+        let mut g = Game::new(1);
+        g.player.health = 10;
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(282,1,0)); // mushroom stew
+        g.inventory.selected = 0;
+        assert!(g.use_selected());
+        assert_eq!(g.player.health, 16);
+        let slot = g.inventory.slots[0].expect("bowl should remain");
+        assert_eq!(slot.id, 281);
+        assert_eq!(slot.count, 1);
     }
 
     #[test]

@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 drops: glowstone (89) now drops 2 dust (was 1; Beta 2-4). Verified by `game::tests::glowstone_drops_two_dust` + full `cargo test --workspace` (147 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba (fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf), c419998 (redstone ore), fca4774 (lapis ore), 6469644 (double slab), 5373425 (wheat seed). Cross-chunk block-light seeding confirmed present.
+- C11 food: eating mushroom stew now returns an empty bowl (was consumed). Verified by `game::tests::eating_stew_returns_bowl` + full `cargo test --workspace` (148 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba (fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf), c419998 (redstone ore), fca4774 (lapis ore), 6469644 (double slab), 5373425 (wheat seed), 6e2a07c (glowstone). Cross-chunk block-light seeding confirmed present.

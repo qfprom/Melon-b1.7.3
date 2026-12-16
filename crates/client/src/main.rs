@@ -1,6 +1,6 @@
 use melon_core::packets::Packet;
 use melon_core::world::{Chunk, World};
-use minifb::{Key, MouseMode, Window, WindowOptions};
+use minifb::{Key, MouseButton, MouseMode, Window, WindowOptions};
 use std::env;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
@@ -136,7 +136,30 @@ fn run() -> melon_core::Result<()> {
             if g.player_y < 1.0 { g.player_y = 1.0; }
             render_first_person(&g, &mut buffer, width, height);
         }
-        if moved && last_send.elapsed() > Duration::from_millis(100) {
+        // block interaction (local-only for now)
+        let mut did_interact = false;
+        if window.get_mouse_down(MouseButton::Left) || window.get_mouse_down(MouseButton::Right) {
+            let mut g = shared.lock().unwrap();
+            let yaw = (g.yaw as f64).to_radians();
+            let pitch = (g.pitch as f64).to_radians();
+            let (sy, cy) = yaw.sin_cos();
+            let (sp, cp) = pitch.sin_cos();
+            let dir = (sy*cp, -sp, -cy*cp);
+            if let Some((_, _, hx,hy,hz)) = dda_cast_hit(&g.world, g.player_x,g.player_y,g.player_z, dir.0,dir.1,dir.2, 6.0) {
+                if window.get_mouse_down(MouseButton::Left) {
+                    let _ = g.world.set_block(hx,hy,hz,0,0);
+                    did_interact = true;
+                } else {
+                    // place above hit (simple)
+                    let place_y = hy + 1;
+                    if g.world.get_block(hx,place_y,hz).unwrap_or(1) == 0 {
+                        let _ = g.world.set_block(hx,place_y,hz,3,0); // dirt for now
+                        did_interact = true;
+                    }
+                }
+            }
+        }
+        if (moved || did_interact) && last_send.elapsed() > Duration::from_millis(100) {
             let g = shared.lock().unwrap();
             let _ = Packet::PlayerPositionLook { x: g.player_x, y: g.player_y, stance: g.player_y + 1.62, z: g.player_z, yaw: g.yaw, pitch: g.pitch, on_ground: false }.write_to(&mut stream);
             last_send = Instant::now();
@@ -246,6 +269,10 @@ fn render_first_person(g: &Shared, buf: &mut [u32], width: usize, height: usize)
 }
 
 fn dda_cast(world: &World, ox:f64,oy:f64,oz:f64, dx:f64,dy:f64,dz:f64, max_dist:f64) -> Option<(u8,u8)> {
+    dda_cast_hit(world,ox,oy,oz,dx,dy,dz,max_dist).map(|(id,face,_,_,_)| (id,face))
+}
+
+fn dda_cast_hit(world: &World, ox:f64,oy:f64,oz:f64, dx:f64,dy:f64,dz:f64, max_dist:f64) -> Option<(u8,u8,i32,i32,i32)> {
     // Amanatides & Woo DDA
     let mut x = ox.floor() as i32;
     let mut y = oy.floor() as i32;
@@ -264,7 +291,7 @@ fn dda_cast(world: &World, ox:f64,oy:f64,oz:f64, dx:f64,dy:f64,dz:f64, max_dist:
     for _ in 0..512 {
         let id = get_block(world,x,y,z);
         if id != 0 && id != 8 && id != 9 { // skip air/water for now (render solids)
-            if t <= max_dist { return Some((id, face)); }
+            if t <= max_dist { return Some((id, face, x,y,z)); }
             return None;
         }
         if t_max_x < t_max_y {

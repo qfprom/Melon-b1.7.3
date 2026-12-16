@@ -522,6 +522,7 @@ impl Game {
         }
         if msg == "/time day" { self.world_time = 1000; }
         if msg == "/time night" { self.world_time = 13000; }
+        if msg == "/time" { self.chat.push(format!("Time: {}", self.world_time)); }
         if msg == "/give starter" {
             self.inventory.add(crate::items::ItemStack::new(278,1,0));
             self.inventory.add(crate::items::ItemStack::new(64,64,0));
@@ -1060,6 +1061,14 @@ mod tests {
         let mut g = Game::new(123);
         g.send_chat("/seed");
         assert!(g.chat.iter().any(|m| m.contains("Seed: 123")));
+    }
+
+    #[test]
+    fn time_command_reports_time() {
+        let mut g = Game::new(1);
+        g.world_time = 1234;
+        g.send_chat("/time");
+        assert!(g.chat.iter().any(|m| m.contains("Time: 1234")));
     }
 
     #[test]

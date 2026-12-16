@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- P4 docs: added `docs/P4_PARITY_REPORT.md` (per-area automated status + known differences). Verified by `cargo test --workspace` (165 passed, 0 failed, 3 ignored) and server self-test (`--ticks 5` clean stop).
-- Prior chunks this session: 19d6eba..43c353e (27 commits). Cross-chunk block-light seeding confirmed present.
+- C13 commands: added `/time` (reports world time). Verified by `game::tests::time_command_reports_time` + full `cargo test --workspace` (166 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..745df8e (28 commits). Cross-chunk block-light seeding confirmed present.

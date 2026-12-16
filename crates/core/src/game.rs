@@ -481,6 +481,16 @@ mod tests {
     }
 
     #[test]
+    fn chat_smelt_iron() {
+        let mut g = Game::new(1);
+        g.inventory = crate::items::Inventory::new();
+        g.inventory.add(crate::items::ItemStack::new(15,1,0));
+        g.inventory.add(crate::items::ItemStack::new(263,1,0));
+        g.send_chat("/smelt iron");
+        assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==265 && st.count>=1).unwrap_or(false)));
+    }
+
+    #[test]
     fn attack_mob_drops_item() {
         let mut g = Game::new(1);
         g.mobs.push(crate::mobs::Mob::new(1, crate::mobs::MobKind::Pig, g.player.x+1.0, g.player.y, g.player.z));

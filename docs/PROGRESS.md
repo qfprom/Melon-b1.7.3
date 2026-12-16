@@ -1,6 +1,6 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P1 Playable. **Next chunk:** C5.
+**Date:** 2026-12-16. **Phase:** P1 Playable. **Next chunk:** C6 (finish) then C7.
 
 ## What exists
 
@@ -9,9 +9,11 @@
 - [SEEN] Client: winit+wgpu windowed renderer (chunk meshes), in-process Game.
 - [DONE] C0: replan docs + `.claude/settings.json`; dev profile opt-levels. `cargo check --workspace` passed.
 - [DONE] C1: in-process Game + tick/step_player 20 TPS; windowed singleplayer (no socket); chunk gen/stream off main thread; `--smoke N`. Smoke 200 ticks clean.
-- [DONE] C2: AABB physics (gravity/jump/axis-separated collision) wired into Game. Tests pass. Smoke clean.
+- [DONE] C2: AABB physics wired into Game. Tests pass. Smoke clean.
 - [DONE] C3: mesher (face-culling+atlas UVs) + tests; winit+wgpu renderer (depth/culling/fog/crosshair), terrain.png from runtime jar, mesh remesh on edit, minimal menu->play launch flow. Smoke clean.
-- [DONE] C4: block registry table (Beta IDs) + Game break/place APIs. Tests: basic IDs, break/place through Game pass. Smoke clean.
+- [DONE] C4: block registry table (Beta IDs) + Game break/place APIs. Tests pass. Smoke clean.
+- [DONE] C5: ItemStack/Inventory/ItemEntity, drop-on-break, pickup. Stack tests pass. Smoke clean.
+- [DONE] C6 partial: level.dat + region chunk save/load roundtrip in core (blocks roundtrip test passes). Inventory/world-select UI not wired.
 
 ## Known risks
 
@@ -29,4 +31,4 @@ C3 visual check (run `cargo run -p melon-client`): 1) menu appears and Enter/cli
 
 ## Last chunk
 
-C4 (670f46d): block registry + break/place in Game. Verified: `cargo test -p melon-core blocks --lib` (1 passed); `cargo test -p melon-core break_and_place --lib` (1 passed); `--smoke 200` => `SMOKE ticks=200 x=0.500 y=56.620 z=-1.700 chunks_loaded=90`.
+C6 partial (5fc3470): save/load roundtrip (level.dat+regions). Verified: `cargo test -p melon-core save --lib` (1 passed). Next: wire save/load into Game + inventory persistence, then C7.

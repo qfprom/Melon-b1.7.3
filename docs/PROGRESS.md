@@ -1,6 +1,6 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** C9 block light across chunk borders (see AGENT_WORKFLOW.md "Known traps"), then C10 lava check, then C13 menus. Read `docs/AGENT_WORKFLOW.md` first.
+**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** Fix water/transparent face culling (screenshot bug) and C10 lava check, then C13 menus. Read `docs/AGENT_WORKFLOW.md` first.
 
 ## What exists
 
@@ -10,7 +10,7 @@
 - [DONE] C11: fall damage, drowning, food, respawn, bed spawn point.
 - [DONE] C12: mob framework, cow/sheep/chicken, zombie attacks, spawning, mob drops.
 - [PARTIAL] C5: item stacks, pickup, unstackable tools. Inventory screen and 36-slot UI not verified.
-- [PARTIAL] C9: sky light spreads sideways into overhangs; block light spreads within a chunk. Light does not cross chunk borders yet. Day/night clock exists.
+- [PARTIAL] C9: sky light spreads sideways into overhangs; block light spreads across chunk borders. Day/night clock exists.
 - [PARTIAL] C10: water spread tick only. Lava not done.
 - [PARTIAL] C13: chat and /give (item names and IDs), options state, HUD in title. No pause menu, key bindings.
 - [PARTIAL] C14/C15: common block drops, multi-count drops, basic redstone power, torch powering.
@@ -40,9 +40,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-## Last chunk
-
-- 3825588: fluid flow timing/reach (water 5 ticks/7, lava 30/3), water+lava to cobble; title menu Beta layout.
-- b2888f1: sky light spreads into overhangs. Verified by `sky_light_spreads_into_overhang`.
-- Attempted, reverted: cross-chunk block light. Causes a 64 GB allocation in `game::tests::attack_mob_drops_item`.
-- Workspace suite green at HEAD. Title menu verified by screenshot only; the user has not yet confirmed it.
+- C9: block light spreads across chunk borders by seeding from adjacent chunk border faces. Verified by `block_light_crosses_chunk_border_after_neighbor_relight`, `block_light_crosses_negative_chunk_border`, and `cargo test --workspace`.

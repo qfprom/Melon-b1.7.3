@@ -61,7 +61,7 @@ pub fn recalc_sky_light(world:&mut World, cx:i32, cz:i32) {
 
 pub fn recalc_block_light_simple(world:&mut World, cx:i32, cz:i32) {
     let mut q: VecDeque<(i32,i32,i32,u8)> = VecDeque::new();
-    // seed
+    // seed emitters in this chunk
     for y in 0..128i32 { for z in 0..16i32 { for x in 0..16i32 {
         let wx=cx*16+x; let wz=cz*16+z;
         let id = world.get_block(wx,y,wz).unwrap_or(0);
@@ -69,8 +69,30 @@ pub fn recalc_block_light_simple(world:&mut World, cx:i32, cz:i32) {
         if let Some(c)=world.chunks.get_mut(&(cx,cz)) { let _=c.set_block_light(x as usize,y as usize,z as usize,em); }
         if em>1 { q.push_back((wx,y,wz,em)); }
     }}}
+    // seed from already-lit border faces of adjacent chunks
+    let border_faces = [
+        (cx - 1, cz, 15usize..16, 0usize..16),
+        (cx + 1, cz, 0usize..1,   0usize..16),
+        (cx, cz - 1, 0usize..16,  15usize..16),
+        (cx, cz + 1, 0usize..16,  0usize..1),
+    ];
+    for (ncx, ncz, xr, zr) in border_faces {
+        if let Some(nc) = world.chunks.get(&(ncx, ncz)) {
+            for y in 0..128usize {
+                for z in zr.clone() {
+                    for x in xr.clone() {
+                        let l = nc.get_block_light(x, y, z).unwrap_or(0);
+                        if l > 1 {
+                            q.push_back((ncx * 16 + x as i32, y as i32, ncz * 16 + z as i32, l));
+                        }
+                    }
+                }
+            }
+        }
+    }
     // spread
     while let Some((x,y,z,l)) = q.pop_front() {
+        if l <= 1 { continue; }
         let nl = l-1;
         for (nx,ny,nz) in [(x+1,y,z),(x-1,y,z),(x,y+1,z),(x,y-1,z),(x,y,z+1),(x,y,z-1)] {
             if ny<0||ny>=128 { continue; }
@@ -123,5 +145,27 @@ mod tests {
         assert!(is_day(0));
         assert!(!is_day(13000));
         assert_eq!(day_time_ticks(24005), 5);
+    }
+    #[test]
+    fn block_light_crosses_chunk_border_after_neighbor_relight() {
+        let mut w = World::new();
+        let mut c0 = Chunk::new(0, 0);
+        c0.set_block_id(15, 64, 8, 50).unwrap(); // torch at x=15
+        w.chunks.insert((0, 0), c0);
+        w.chunks.insert((1, 0), Chunk::new(1, 0));
+        recalc_block_light_simple(&mut w, 0, 0);
+        recalc_block_light_simple(&mut w, 1, 0);
+        assert_eq!(w.chunks.get(&(1, 0)).unwrap().get_block_light(0, 64, 8).unwrap(), 13);
+    }
+    #[test]
+    fn block_light_crosses_negative_chunk_border() {
+        let mut w = World::new();
+        let mut cm1 = Chunk::new(-1, 0);
+        cm1.set_block_id(15, 64, 8, 50).unwrap(); // torch at wx=-1
+        w.chunks.insert((-1, 0), cm1);
+        w.chunks.insert((0, 0), Chunk::new(0, 0));
+        recalc_block_light_simple(&mut w, -1, 0);
+        recalc_block_light_simple(&mut w, 0, 0);
+        assert_eq!(w.chunks.get(&(0, 0)).unwrap().get_block_light(0, 64, 8).unwrap(), 13);
     }
 }

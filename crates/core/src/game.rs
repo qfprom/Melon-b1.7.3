@@ -207,6 +207,9 @@ impl Game {
         let is_pick = matches!(tool, 257|270|274|278|285);
         let requires_pick = matches!(id, 1|4|14|15|16|21|22|23|41|42|43|44|45|48|49|56|57|61|62|67|71|73|74|97);
         self.world.set_block(x,y,z,0,0);
+        let (cx,cz)=(x.div_euclid(16), z.div_euclid(16));
+        crate::lighting::recalc_sky_light(&mut self.world, cx, cz);
+        crate::lighting::recalc_block_light_simple(&mut self.world, cx, cz);
         // tool durability
         if let Some(slot) = self.inventory.slots.get_mut(self.inventory.selected) {
             if let Some(st) = slot {
@@ -262,6 +265,9 @@ impl Game {
         let block = crate::physics::Aabb::new(x as f64,y as f64,z as f64,x as f64+1.0,y as f64+1.0,z as f64+1.0);
         if aabb.intersects(&block) { return false; }
         self.world.set_block(x,y,z,id,0);
+        let (cx,cz)=(x.div_euclid(16), z.div_euclid(16));
+        crate::lighting::recalc_sky_light(&mut self.world, cx, cz);
+        crate::lighting::recalc_block_light_simple(&mut self.world, cx, cz);
         if id == 61 || id == 62 {
             self.furnaces.entry((x,y,z)).or_insert_with(crate::furnace::FurnaceState::default);
         }
@@ -528,6 +534,18 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn place_torch_updates_light() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        // ensure area is air
+        g.world.set_block(x,y,z,0,0);
+        g.place_block(x,y,z,50); // torch
+        let c = g.world.get_chunk(x.div_euclid(16), z.div_euclid(16)).unwrap();
+        let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
+        assert!(c.get_block_light(lx, y as usize, lz).unwrap() >= 14);
+    }
+
     #[test]
     fn stone_needs_pickaxe_to_drop() {
         let mut g = Game::new(1);

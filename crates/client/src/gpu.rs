@@ -47,6 +47,7 @@ pub struct GpuState {
     pub surface: wgpu::Surface<'static>, pub device: wgpu::Device, pub queue: wgpu::Queue, pub config: wgpu::SurfaceConfiguration,
     pub pipeline: wgpu::RenderPipeline, pub camera_buf: wgpu::Buffer, pub camera_bg: wgpu::BindGroup,
     pub tex_bg: wgpu::BindGroup, pub depth_view: wgpu::TextureView, pub meshes: HashMap<(i32,i32), ChunkMesh>,
+    pub ui_pipeline: wgpu::RenderPipeline,
 }
 
 impl GpuState {
@@ -85,8 +86,17 @@ impl GpuState {
             depth_stencil: Some(wgpu::DepthStencilState { format: wgpu::TextureFormat::Depth32Float, depth_write_enabled:true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
             multisample: wgpu::MultisampleState::default(), multiview: None,
         });
+        let ui_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ui"), source: wgpu::ShaderSource::Wgsl(UI_SHADER.into()) });
+        let ui_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ui_pipeline"), layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("uipl"), bind_group_layouts: &[], push_constant_ranges: &[] })),
+            vertex: wgpu::VertexState { module:&ui_shader, entry_point:"vs_main", buffers:&[UiVertex::layout()], compilation_options: Default::default() },
+            fragment: Some(wgpu::FragmentState { module:&ui_shader, entry_point:"fs_main", targets:&[Some(wgpu::ColorTargetState { format: config.format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })], compilation_options: Default::default() }),
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(), multiview: None,
+        });
         let depth_view = make_depth(&device, &config);
-        Self { surface, device, queue, config, pipeline, camera_buf, camera_bg, tex_bg, depth_view, meshes: HashMap::new() }
+        Self { surface, device, queue, config, pipeline, camera_buf, camera_bg, tex_bg, depth_view, meshes: HashMap::new(), ui_pipeline }
     }
 
     pub fn resize(&mut self, w:u32,h:u32) { if w==0||h==0 { return; } self.config.width=w; self.config.height=h; self.surface.configure(&self.device,&self.config); self.depth_view = make_depth(&self.device, &self.config); }
@@ -124,6 +134,31 @@ impl GpuState {
             rp.set_bind_group(1, &self.tex_bg, &[]);
             for m in self.meshes.values() { if m.count==0 { continue; } rp.set_vertex_buffer(0, m.buf.slice(..)); rp.draw(0..m.count, 0..1); }
         }
+        // crosshair overlay
+        {
+            let (w,h) = (self.config.width as f32, self.config.height as f32);
+            let (cx,cy) = (0.0f32,0.0f32);
+            let dx = 10.0 / w; let dy = 10.0 / h; let t = 1.0 / w; let th = 1.0 / h;
+            let verts: [UiVertex; 24] = [
+                UiVertex{pos:[cx-dx,cy-th],color:[1.,1.,1.,0.9]}, UiVertex{pos:[cx+dx,cy-th],color:[1.,1.,1.,0.9]}, UiVertex{pos:[cx+dx,cy+th],color:[1.,1.,1.,0.9]},
+                UiVertex{pos:[cx-dx,cy-th],color:[1.,1.,1.,0.9]}, UiVertex{pos:[cx+dx,cy+th],color:[1.,1.,1.,0.9]}, UiVertex{pos:[cx-dx,cy+th],color:[1.,1.,1.,0.9]},
+                UiVertex{pos:[cx-t,cy-dy],color:[1.,1.,1.,0.9]}, UiVertex{pos:[cx+t,cy-dy],color:[1.,1.,1.,0.9]}, UiVertex{pos:[cx+t,cy+dy],color:[1.,1.,1.,0.9]},
+                UiVertex{pos:[cx-t,cy-dy],color:[1.,1.,1.,0.9]}, UiVertex{pos:[cx+t,cy+dy],color:[1.,1.,1.,0.9]}, UiVertex{pos:[cx-t,cy+dy],color:[1.,1.,1.,0.9]},
+                UiVertex{pos:[cx-dx-t,cy-th-th],color:[0.,0.,0.,0.6]}, UiVertex{pos:[cx+dx+t,cy-th-th],color:[0.,0.,0.,0.6]}, UiVertex{pos:[cx+dx+t,cy+th+th],color:[0.,0.,0.,0.6]},
+                UiVertex{pos:[cx-dx-t,cy-th-th],color:[0.,0.,0.,0.6]}, UiVertex{pos:[cx+dx+t,cy+th+th],color:[0.,0.,0.,0.6]}, UiVertex{pos:[cx-dx-t,cy+th+th],color:[0.,0.,0.,0.6]},
+                UiVertex{pos:[cx-t-t,cy-dy-th],color:[0.,0.,0.,0.6]}, UiVertex{pos:[cx+t+t,cy-dy-th],color:[0.,0.,0.,0.6]}, UiVertex{pos:[cx+t+t,cy+dy+th],color:[0.,0.,0.,0.6]},
+                UiVertex{pos:[cx-t-t,cy-dy-th],color:[0.,0.,0.,0.6]}, UiVertex{pos:[cx+t+t,cy+dy+th],color:[0.,0.,0.,0.6]}, UiVertex{pos:[cx-t-t,cy+dy+th],color:[0.,0.,0.,0.6]},
+            ];
+            let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("ui"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX });
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ui"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view:&view, resolve_target:None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
+            });
+            rp.set_pipeline(&self.ui_pipeline);
+            rp.set_vertex_buffer(0, buf.slice(..));
+            rp.draw(0..verts.len() as u32, 0..1);
+        }
         self.queue.submit(Some(enc.finish()));
         frame.present(); Ok(())
     }
@@ -147,6 +182,29 @@ fn load_terrain() -> (u32,u32,Vec<u8>) {
     (w,h,rgba)
 }
 
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct UiVertex { pos: [f32;2], color: [f32;4] }
+impl UiVertex {
+    fn layout() -> wgpu::VertexBufferLayout<'static> {
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<UiVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute { offset:0, shader_location:0, format: wgpu::VertexFormat::Float32x2 },
+                wgpu::VertexAttribute { offset:8, shader_location:1, format: wgpu::VertexFormat::Float32x4 },
+            ],
+        }
+    }
+}
+
+const UI_SHADER: &str = r#"
+struct Vin { @location(0) pos: vec2<f32>, @location(1) color: vec4<f32> };
+struct Vout { @builtin(position) pos: vec4<f32>, @location(0) color: vec4<f32> };
+@vertex fn vs_main(v: Vin) -> Vout { var o:Vout; o.pos=vec4<f32>(v.pos,0.0,1.0); o.color=v.color; return o; }
+@fragment fn fs_main(v: Vout) -> @location(0) vec4<f32> { return v.color; }
+"#;
 const SHADER: &str = r#"
 struct Cam { view_proj: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> cam: Cam;

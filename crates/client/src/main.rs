@@ -112,7 +112,7 @@ fn run() -> melon_core::Result<()> {
         }
         {
             let mut g = shared.lock().unwrap();
-            let speed = 0.25f64;
+            let speed = 0.20f64;
             let yaw_rad = (g.yaw as f64).to_radians();
             let (sy, cy) = yaw_rad.sin_cos();
             let (fx, fz) = (sy, -cy); // forward
@@ -122,9 +122,18 @@ fn run() -> melon_core::Result<()> {
             if window.is_key_down(Key::S) { dx -= fx*speed; dz -= fz*speed; moved=true; }
             if window.is_key_down(Key::A) { dx -= rx*speed; dz -= rz*speed; moved=true; }
             if window.is_key_down(Key::D) { dx += rx*speed; dz += rz*speed; moved=true; }
-            if window.is_key_down(Key::Space) { g.player_y += speed; moved=true; }
-            if window.is_key_down(Key::LeftShift) { g.player_y -= speed; moved=true; }
-            g.player_x += dx; g.player_z += dz;
+            // simple gravity/collision (not Beta-accurate)
+            let mut vy = -0.08f64;
+            if window.is_key_down(Key::Space) { vy = 0.20; moved=true; }
+            if window.is_key_down(Key::LeftShift) { vy = -0.20; moved=true; }
+            let nx = g.player_x + dx;
+            let ny = g.player_y + vy;
+            let nz = g.player_z + dz;
+            if !is_solid_at(&g.world, nx, g.player_y, g.player_z) { g.player_x = nx; }
+            if !is_solid_at(&g.world, g.player_x, ny, g.player_z) { g.player_y = ny; } else { /* hit ground/ceiling */ }
+            if !is_solid_at(&g.world, g.player_x, g.player_y, nz) { g.player_z = nz; }
+            // keep above ground roughly
+            if g.player_y < 1.0 { g.player_y = 1.0; }
             render_first_person(&g, &mut buffer, width, height);
         }
         if moved && last_send.elapsed() > Duration::from_millis(100) {
@@ -169,6 +178,22 @@ fn color_for_block(id: u8) -> (u32,u32,u32) {
         _ => (160, 120, 160),
     };
     ((r<<16)|(g<<8)|b, ((r*200/255)<<16)|((g*200/255)<<8)|(b*200/255), ((r*140/255)<<16)|((g*140/255)<<8)|(b*140/255))
+}
+
+fn is_solid_at(world: &World, x: f64, y: f64, z: f64) -> bool {
+    // check feet and head positions (rough)
+    for oy in [0.0f64, -1.0, -1.6] {
+        let bx = x.floor() as i32;
+        let by = (y + oy).floor() as i32;
+        let bz = z.floor() as i32;
+        let id = get_block(world, bx, by, bz);
+        if is_solid_block(id) { return true; }
+    }
+    false
+}
+
+fn is_solid_block(id: u8) -> bool {
+    !matches!(id, 0|6|8|9|10|11|37|38|39|40|50|51|59|78|83)
 }
 
 fn get_block(world: &World, x: i32, y: i32, z: i32) -> u8 {

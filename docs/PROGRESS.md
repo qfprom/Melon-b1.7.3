@@ -10,7 +10,7 @@
 - [DONE] C11: fall damage, drowning, food, respawn, bed spawn point.
 - [DONE] C12: mob framework, cow/sheep/chicken, zombie attacks, spawning, mob drops.
 - [PARTIAL] C5: item stacks, pickup, unstackable tools. Inventory screen and 36-slot UI not verified.
-- [PARTIAL] C9: basic skylight and torch light, day/night clock. No block-propagation recalc beyond place/break.
+- [PARTIAL] C9: sky light spreads sideways into overhangs; block light spreads within a chunk. Light does not cross chunk borders yet. Day/night clock exists.
 - [PARTIAL] C10: water spread tick only. Lava not done.
 - [PARTIAL] C13: chat and /give (item names and IDs), options state, HUD in title. No pause menu, key bindings.
 - [PARTIAL] C14/C15: common block drops, multi-count drops, basic redstone power, torch powering.

@@ -21,17 +21,42 @@ pub fn opacity(id:u8)->u8 {
     }
 }
 
+/// Sky light for one chunk. Open-sky columns start at 15 and that light then spreads
+/// into overhangs: one step per block sideways or up, no loss straight down through
+/// transparent blocks. Light does not cross into neighbouring chunks yet.
 pub fn recalc_sky_light(world:&mut World, cx:i32, cz:i32) {
     let Some(chunk) = world.chunks.get_mut(&(cx,cz)) else { return; };
-    for x in 0..16 { for z in 0..16 {
-        let mut light: u8 = 15;
-        for y in (0..128).rev() {
+    let mut q: VecDeque<(usize,usize,usize)> = VecDeque::new();
+    for x in 0..16usize { for z in 0..16usize {
+        let mut open = true;
+        for y in (0..128usize).rev() {
             let id = chunk.get_block_id(x,y,z).unwrap_or(0);
-            let op = opacity(id);
-            if op > 0 { light = light.saturating_sub(op.max(1)); }
-            let _ = chunk.set_sky_light(x,y,z,light);
+            let opaque = opacity(id) >= 15;
+            let v = if open && !opaque { 15 } else { 0 };
+            let _ = chunk.set_sky_light(x,y,z,v);
+            if v == 15 { q.push_back((x,y,z)); }
+            if opaque { open = false; }
         }
     }}
+    while let Some((x,y,z)) = q.pop_front() {
+        let l = chunk.get_sky_light(x,y,z).unwrap_or(0);
+        if l == 0 { continue; }
+        let nbrs = [(x as i32+1,y as i32,z as i32,false),(x as i32-1,y as i32,z as i32,false),
+                    (x as i32,y as i32+1,z as i32,false),(x as i32,y as i32-1,z as i32,true),
+                    (x as i32,y as i32,z as i32+1,false),(x as i32,y as i32,z as i32-1,false)];
+        for (nx,ny,nz,down) in nbrs {
+            if nx<0||nx>=16||nz<0||nz>=16||ny<0||ny>=128 { continue; }
+            let (ux,uy,uz) = (nx as usize, ny as usize, nz as usize);
+            let id = chunk.get_block_id(ux,uy,uz).unwrap_or(0);
+            let op = opacity(id);
+            if op >= 15 { continue; }
+            let nl = if down { l.saturating_sub(op) } else { l.saturating_sub(op.max(1)) };
+            if nl > chunk.get_sky_light(ux,uy,uz).unwrap_or(0) {
+                let _ = chunk.set_sky_light(ux,uy,uz,nl);
+                q.push_back((ux,uy,uz));
+            }
+        }
+    }
 }
 
 pub fn recalc_block_light_simple(world:&mut World, cx:i32, cz:i32) {
@@ -78,6 +103,20 @@ mod tests {
         let c = w.chunks.get(&(0,0)).unwrap();
         assert_eq!(c.get_block_light(8,64,8).unwrap(), 14);
         assert!(c.get_block_light(8,65,8).unwrap() > 10);
+    }
+    #[test]
+    fn sky_light_spreads_into_overhang() {
+        // Stone floor at y=60, stone roof at y=70 over x 0..8 only.
+        let mut c = Chunk::new(0,0);
+        for x in 0..16 { for z in 0..16 { c.set_block_id(x,60,z,1).unwrap(); } }
+        for x in 0..8 { for z in 0..16 { c.set_block_id(x,70,z,1).unwrap(); } }
+        let mut w = World::new();
+        w.chunks.insert((0,0), c);
+        recalc_sky_light(&mut w, 0, 0);
+        let c = w.chunks.get(&(0,0)).unwrap();
+        assert_eq!(c.get_sky_light(12,65,8).unwrap(), 15, "open sky");
+        assert_eq!(c.get_sky_light(2,65,8).unwrap(), 9, "six steps in from the open edge at x=8");
+        assert_eq!(c.get_sky_light(2,71,8).unwrap(), 15, "above the roof");
     }
     #[test]
     fn day_night_cycle() {

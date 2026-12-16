@@ -444,6 +444,17 @@ impl Game {
             self.spawn_z = self.player.z.floor() as i32;
             self.chat.push("Spawn point set".into());
         }
+        if msg == "/status" {
+            self.chat.push(format!("HP {} time {} pos {:.1} {:.1} {:.1}", self.player.health, self.world_time, self.player.x, self.player.y, self.player.z));
+        }
+        if msg == "/fstatus" {
+            let k = self.active_furnace.filter(|k| self.furnaces.contains_key(k));
+            if let Some(k)=k {
+                if let Some(f)=self.furnaces.get(&k) {
+                    self.chat.push(format!("Furnace {:?} in={:?} fuel={:?} out={:?} burn={}/{} cook={}", k, f.input.map(|s|s.id), f.fuel.map(|s|s.id), f.output.map(|s|(s.id,s.count)), f.burn_time, f.burn_total, f.cook_time));
+                }
+            } else { self.chat.push("No active furnace".into()); }
+        }
         if msg == "/fput" || msg == "/ffuel" || msg == "/ftake" {
             let mut found = self.active_furnace.filter(|k| self.furnaces.contains_key(k));
             if found.is_none() {
@@ -568,6 +579,16 @@ mod tests {
         f.fuel = Some(crate::items::ItemStack::new(263,1,0));
         for _ in 0..300 { g.tick_furnaces(); }
         assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
+    }
+
+    #[test]
+    fn furnace_status_command() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32, g.player.z.floor() as i32);
+        g.place_block(x,y+2,z,61);
+        g.interact_block(x,y+2,z);
+        g.send_chat("/fstatus");
+        assert!(g.chat.iter().any(|s| s.contains("Furnace")));
     }
 
     #[test]

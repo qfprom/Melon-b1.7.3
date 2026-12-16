@@ -342,6 +342,48 @@ impl Game {
             self.inventory.add(crate::items::ItemStack::new(278,1,0));
             self.inventory.add(crate::items::ItemStack::new(64,64,0));
         }
+        if let Some(name) = msg.strip_prefix("/craft ") {
+            let recipe = match name.trim() {
+                "planks" => Some((17u16,1u8,5u16,4u8)), // log -> 4 planks
+                "sticks" => Some((5,2,280,4)),
+                "torch" => None, // handled special
+                "table" => Some((5,4,58,1)),
+                "chest" => Some((5,8,54,1)),
+                "furnace" => Some((4,8,61,1)),
+                _ => None,
+            };
+            if name.trim() == "torch" {
+                // needs coal(263) + stick(280)
+                let have_coal = self.inventory.slots.iter().any(|s| s.map(|st| st.id==263 && st.count>=1).unwrap_or(false));
+                let have_stick = self.inventory.slots.iter().any(|s| s.map(|st| st.id==280 && st.count>=1).unwrap_or(false));
+                if have_coal && have_stick { self.take_item(263,1); self.take_item(280,1); self.inventory.add(crate::items::ItemStack::new(50,4,0)); self.chat.push("Crafted torch".into()); }
+                else { self.chat.push("Missing materials for torch".into()); }
+            } else if let Some((inp,need,out_id,out_n)) = recipe {
+                if self.take_item(inp,need) { self.inventory.add(crate::items::ItemStack::new(out_id,out_n,0)); self.chat.push(format!("Crafted {}", name.trim())); }
+                else { self.chat.push(format!("Missing materials for {}", name.trim())); }
+            } else {
+                self.chat.push("Unknown recipe".into());
+            }
+        }
+    }
+
+    fn take_item(&mut self, id:u16, count:u8) -> bool {
+        // check total
+        let mut total: u16 = 0;
+        for s in &self.inventory.slots { if let Some(st)=s { if st.id==id { total += st.count as u16; } } }
+        if total < count as u16 { return false; }
+        let mut left = count;
+        for slot in &mut self.inventory.slots {
+            if left == 0 { break; }
+            if let Some(st) = slot {
+                if st.id == id {
+                    let take = left.min(st.count);
+                    st.count -= take; left -= take;
+                    if st.count == 0 { *slot = None; }
+                }
+            }
+        }
+        true
     }
 
     pub fn use_selected(&mut self) -> bool {
@@ -395,6 +437,16 @@ mod tests {
         f.fuel = Some(crate::items::ItemStack::new(263,1,0));
         for _ in 0..300 { g.tick_furnaces(); }
         assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
+    }
+
+    #[test]
+    fn chat_craft_planks() {
+        let mut g = Game::new(1);
+        g.inventory = crate::items::Inventory::new();
+        g.inventory.add(crate::items::ItemStack::new(17,1,0));
+        g.send_chat("/craft planks");
+        let has_planks = g.inventory.slots.iter().any(|s| s.map(|st| st.id==5 && st.count>=4).unwrap_or(false));
+        assert!(has_planks);
     }
 
     #[test]

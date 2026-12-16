@@ -27,7 +27,7 @@
 
 ## Blockers
 
-None.
+- GOAL.md requires P1-P3 gates passed and P4 parity reports per area. P1/P2/P3 gates need user-play/manual real two-client runs; P4 needs measured parity reports. These cannot be completed autonomously without user action/artifacts.
 
 ## Waiting on user
 
@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13 commands: added `/help` listing core commands. Verified by `game::tests::help_command_lists_commands` + full `cargo test --workspace` (162 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..c444878 (23 commits). Cross-chunk block-light seeding confirmed present.
+- C13 commands: `/give sapling` and `/give sugar` now resolve by name. Verified by `game::tests::give_sapling_by_name` + full `cargo test --workspace` (163 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..8b40ec5 (24 commits). Cross-chunk block-light seeding confirmed present.

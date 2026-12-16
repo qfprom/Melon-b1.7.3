@@ -54,6 +54,25 @@ pub enum Packet {
         pitch: f32,
         on_ground: bool,
     },
+    PlayerDigging { // 14 (ic)
+        status: i8,
+        x: i32,
+        y: i8,
+        z: i32,
+        face: i8,
+    },
+    PlayerBlockPlacement { // 15 (md)
+        x: i32,
+        y: i8,
+        z: i32,
+        direction: i8,
+        item_id: i16,
+        amount: i8,
+        damage: i16,
+    },
+    HoldingChange { // 16 (ly)
+        slot_id: i16,
+    },
     PreChunk { // 50 (se)
         chunk_x: i32,
         chunk_z: i32,
@@ -102,6 +121,9 @@ impl Packet {
             Packet::PlayerPosition { .. } => 11,
             Packet::PlayerLook { .. } => 12,
             Packet::PlayerPositionLook { .. } => 13,
+            Packet::PlayerDigging { .. } => 14,
+            Packet::PlayerBlockPlacement { .. } => 15,
+            Packet::HoldingChange { .. } => 16,
             Packet::PreChunk { .. } => 50,
             Packet::MapChunk { .. } => 51,
             Packet::MultiBlockChange { .. } => 52,
@@ -137,6 +159,15 @@ impl Packet {
                 buf.write_f64(*x); buf.write_f64(*y); buf.write_f64(*stance); buf.write_f64(*z);
                 buf.write_f32(*yaw); buf.write_f32(*pitch); buf.write_bool(*on_ground);
             }
+            Packet::PlayerDigging { status, x, y, z, face } => {
+                buf.write_i8(*status); buf.write_i32(*x); buf.write_i8(*y); buf.write_i32(*z); buf.write_i8(*face);
+            }
+            Packet::PlayerBlockPlacement { x, y, z, direction, item_id, amount, damage } => {
+                buf.write_i32(*x); buf.write_i8(*y); buf.write_i32(*z); buf.write_i8(*direction);
+                buf.write_i16(*item_id);
+                if *item_id >= 0 { buf.write_i8(*amount); buf.write_i16(*damage); }
+            }
+            Packet::HoldingChange { slot_id } => { buf.write_i16(*slot_id); }
             Packet::PreChunk { chunk_x, chunk_z, load } => {
                 buf.write_i32(*chunk_x); buf.write_i32(*chunk_z); buf.write_bool(*load);
             }
@@ -189,6 +220,13 @@ impl Packet {
                 x: buf.read_f64()?, y: buf.read_f64()?, stance: buf.read_f64()?, z: buf.read_f64()?,
                 yaw: buf.read_f32()?, pitch: buf.read_f32()?, on_ground: buf.read_bool()?,
             }),
+            14 => Ok(Packet::PlayerDigging { status: buf.read_i8()?, x: buf.read_i32()?, y: buf.read_i8()?, z: buf.read_i32()?, face: buf.read_i8()? }),
+            15 => {
+                let x=buf.read_i32()?; let y=buf.read_i8()?; let z=buf.read_i32()?; let direction=buf.read_i8()?; let item_id=buf.read_i16()?;
+                let (amount, damage) = if item_id >= 0 { (buf.read_i8()?, buf.read_i16()?) } else { (0i8, 0i16) };
+                Ok(Packet::PlayerBlockPlacement { x,y,z,direction,item_id,amount,damage })
+            }
+            16 => Ok(Packet::HoldingChange { slot_id: buf.read_i16()? }),
             50 => Ok(Packet::PreChunk { chunk_x: buf.read_i32()?, chunk_z: buf.read_i32()?, load: buf.read_bool()? }),
             51 => {
                 let x = buf.read_i32()?; let y = buf.read_i16()?; let z = buf.read_i32()?;

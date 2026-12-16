@@ -225,9 +225,11 @@ fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
             let seed: i64 = 1;
             Packet::Login { protocol_version: 14, username: "".into(), map_seed: seed, dimension: 0 }.write_to(&mut stream)?;
             let radius = 1i32;
+            let mut world = melon_core::world::World::new();
             for cz in -radius..=radius {
                 for cx in -radius..=radius {
                     let chunk = generate_real_chunk(seed, cx, cz)?;
+                    world.put_chunk(chunk.clone());
                     Packet::PreChunk { chunk_x: cx, chunk_z: cz, load: true }.write_to(&mut stream)?;
                     let pkt = chunk.to_map_chunk_packet()?;
                     pkt.write_to(&mut stream)?;
@@ -249,8 +251,20 @@ fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
                     Ok(Packet::PlayerLook { .. }) => {}
                     Ok(Packet::PlayerPositionLook { .. }) => {}
                     Ok(Packet::Chat { message }) => { let _ = Packet::Chat { message: format!("<server> {}", message) }.write_to(&mut stream); }
+                    Ok(Packet::PlayerDigging { status, x, y, z, .. }) => {
+                        if status == 2 || status == 0 {
+                            if y >= 0 { let _ = world.set_block(x, y as i32, z, 0, 0); let _ = Packet::BlockChange { x, y, z, block_type: 0, block_metadata: 0 }.write_to(&mut stream); }
+                        }
+                    }
+                    Ok(Packet::PlayerBlockPlacement { x, y, z, direction: _, item_id, .. }) => {
+                        if item_id > 0 && item_id < 256 {
+                            let (bx,by,bz) = (x, (y as i32) + 1, z);
+                            if by >= 0 && by < 128 { let _ = world.set_block(bx,by,bz, item_id as u8, 0); let _ = Packet::BlockChange { x: bx, y: by as i8, z: bz, block_type: item_id as i8, block_metadata: 0 }.write_to(&mut stream); }
+                        }
+                    }
+                    Ok(Packet::HoldingChange { .. }) => {}
                     Ok(Packet::Disconnect { .. }) => { log_info!("server", "Client disconnected"); break; }
-                    Ok(other) => { log_info!("server", "recv {:?}", other); }
+                    Ok(_) => {}
                     Err(e) => {
                         let msg = format!("{}", e);
                         if msg.contains("TimedOut") || msg.contains("WouldBlock") || msg.contains("timed out") { continue; }

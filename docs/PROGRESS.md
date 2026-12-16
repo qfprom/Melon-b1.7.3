@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13 commands: added `/time` (reports world time). Verified by `game::tests::time_command_reports_time` + full `cargo test --workspace` (166 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..745df8e (28 commits). Cross-chunk block-light seeding confirmed present.
+- C13 commands: `/give redstone` and `/give redstone_torch` now resolve by name. Verified by `game::tests::give_redstone_by_name` + full `cargo test --workspace` (167 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..4cdd9d9 (29 commits). Cross-chunk block-light seeding confirmed present.

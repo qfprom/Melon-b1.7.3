@@ -554,7 +554,7 @@ impl Game {
                     let n = b.and_then(|x| x.parse::<u8>().ok()).unwrap_or(64);
                     let id = match name {
                         "dirt"=>Some(3u16),"stone"=>Some(1),"cobble"=>Some(4),"planks"=>Some(5),"log"=>Some(17),"sand"=>Some(12),"gravel"=>Some(13),"glass"=>Some(20),
-                        "torch"=>Some(50),"coal"=>Some(263),"iron"=>Some(265),"gold"=>Some(266),"diamond"=>Some(264),"stick"=>Some(280),"iron_ore"=>Some(15),"gold_ore"=>Some(14),"diamond_ore"=>Some(56),"sapling"=>Some(6),"sugar"=>Some(353),
+                        "torch"=>Some(50),"coal"=>Some(263),"iron"=>Some(265),"gold"=>Some(266),"diamond"=>Some(264),"stick"=>Some(280),"iron_ore"=>Some(15),"gold_ore"=>Some(14),"diamond_ore"=>Some(56),"sapling"=>Some(6),"sugar"=>Some(353),"redstone"=>Some(331),"redstone_torch"=>Some(76),
                         "pork"=>Some(319),"beef"=>Some(363),"bread"=>Some(297),"apple"=>Some(260),"furnace"=>Some(61),"crafting_table"=>Some(58),"chest"=>Some(54),
                         "wood_pickaxe"=>Some(270),"stone_pickaxe"=>Some(274),"iron_pickaxe"=>Some(257),"diamond_pickaxe"=>Some(278),
                         "wood_axe"=>Some(271),"stone_axe"=>Some(275),"iron_axe"=>Some(258),"diamond_axe"=>Some(279),
@@ -1046,6 +1046,14 @@ mod tests {
         g.inventory = crate::items::Inventory::new();
         g.send_chat("/give sapling 2");
         assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==6 && st.count==2).unwrap_or(false)));
+    }
+
+    #[test]
+    fn give_redstone_by_name() {
+        let mut g = Game::new(1);
+        g.inventory = crate::items::Inventory::new();
+        g.send_chat("/give redstone 4");
+        assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==331 && st.count==4).unwrap_or(false)));
     }
 
     #[test]

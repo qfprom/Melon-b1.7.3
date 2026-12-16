@@ -338,6 +338,23 @@ impl Game {
         self.chat.push(msg.to_string());
         if msg == "/time day" { self.world_time = 1000; }
         if msg == "/time night" { self.world_time = 13000; }
+        if msg == "/give starter" {
+            self.inventory.add(crate::items::ItemStack::new(278,1,0));
+            self.inventory.add(crate::items::ItemStack::new(64,64,0));
+        }
+    }
+
+    pub fn use_selected(&mut self) -> bool {
+        let sel = self.inventory.selected;
+        let Some(st) = self.inventory.slots.get(sel).and_then(|s| *s) else { return false; };
+        // food
+        let heal = match st.id { 319=>3,320=>8,363=>3,364=>8,365=>2,366=>6,260=>4,297=>5,349=>2,350=>5,282=>6,322=>20, _=>0 };
+        if heal > 0 && self.player.health < 20 {
+            self.player.health = (self.player.health + heal).min(20);
+            if let Some(slot) = self.inventory.slots.get_mut(sel) { if let Some(s)=slot { if s.count>1 { s.count-=1; } else { *slot=None; } } }
+            return true;
+        }
+        false
     }
 }
 
@@ -378,6 +395,17 @@ mod tests {
         f.fuel = Some(crate::items::ItemStack::new(263,1,0));
         for _ in 0..300 { g.tick_furnaces(); }
         assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
+    }
+
+    #[test]
+    fn eat_food_heals() {
+        let mut g = Game::new(1);
+        g.player.health = 10;
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(320,2,0)); // cooked pork
+        g.inventory.selected = 0;
+        assert!(g.use_selected());
+        assert_eq!(g.player.health, 18);
+        assert_eq!(g.inventory.slots[0].unwrap().count, 1);
     }
 
     #[test]

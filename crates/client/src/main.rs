@@ -130,17 +130,23 @@ fn run_windowed() -> melon_core::Result<()> {
                             let (hit, prev) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
                             match button {
                                 MouseButton::Left => { if let Some((hx,hy,hz)) = hit { if game.break_block(hx,hy,hz).is_some() { gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } } }
-                                MouseButton::Right => { if let Some((px,py,pz)) = prev {
-                                    let place_id = game.inventory.selected_stack().map(|s| if s.id < 256 { s.id as u8 } else { 0 }).unwrap_or(3);
-                                    let place_id = if place_id == 0 { 3 } else { place_id };
-                                    if game.place_block(px,py,pz, place_id) {
-                                        // consume one from selected stack
-                                        if let Some(slot) = game.inventory.slots.get_mut(game.inventory.selected) {
-                                            if let Some(st) = slot { if st.count > 1 { st.count -= 1; } else { *slot = None; } }
+                                MouseButton::Right => {
+                                    let sel = game.inventory.selected_stack();
+                                    let is_block = sel.map(|s| s.id > 0 && s.id < 256).unwrap_or(false);
+                                    if is_block {
+                                        if let Some((px,py,pz)) = prev {
+                                            let place_id = sel.unwrap().id as u8;
+                                            if game.place_block(px,py,pz, place_id) {
+                                                if let Some(slot) = game.inventory.slots.get_mut(game.inventory.selected) {
+                                                    if let Some(st) = slot { if st.count > 1 { st.count -= 1; } else { *slot = None; } }
+                                                }
+                                                gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16)));
+                                            }
                                         }
-                                        gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16)));
+                                    } else {
+                                        let _ = game.use_selected();
                                     }
-                                } }
+                                }
                                 _ => {}
                             }
                         }

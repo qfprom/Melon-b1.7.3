@@ -47,13 +47,14 @@ pub struct Game {
     pub player: Player,
     pub inventory: crate::items::Inventory,
     pub item_entities: Vec<crate::items::ItemEntity>,
+    pub furnaces: std::collections::HashMap<(i32,i32,i32), crate::furnace::FurnaceState>,
     pub seed: i64,
     pub ticks: u64,
 }
 
 impl Game {
     pub fn new(seed: i64) -> Self {
-        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), seed, ticks: 0 };
+        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), seed, ticks: 0 };
         // ensure spawn chunks exist so we can place player on ground
         game.ensure_chunks_around(0, 0, 2);
         let (sx, sz) = (0i32, 0i32);
@@ -98,6 +99,7 @@ impl Game {
         if self.player.y < -20.0 { self.player.y = 120.0; self.player.vy = 0.0; }
         self.ticks += 1;
         self.tick_items();
+        self.tick_furnaces();
     }
 
     pub fn tick(&mut self, input: Input) {
@@ -225,9 +227,25 @@ impl Game {
 
     pub fn load_from(dir: &std::path::Path) -> crate::Result<Self> {
         let (world, seed) = crate::save::load_world(dir)?;
-        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), seed, ticks: 0 };
+        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), seed, ticks: 0 };
         if let Some((p, inv)) = crate::save::load_player(dir)? { game.player = p; game.inventory = inv; }
         Ok(game)
+    }
+
+    pub fn craft_grid(&mut self, grid:&[Option<u16>], w:usize, h:usize) -> Option<crate::items::ItemStack> {
+        crate::crafting::craft(grid,w,h)
+    }
+
+    pub fn tick_furnaces(&mut self) {
+        for f in self.furnaces.values_mut() { f.tick(); }
+    }
+
+    pub fn mine_progress_per_tick(&self, block_id: u8) -> f32 {
+        let tool = self.inventory.selected_stack().map(|s| s.id).unwrap_or(0);
+        let speed = crate::tools::tool_speed(tool, block_id);
+        let hardness = crate::blocks::def(block_id).hardness.max(0.0);
+        if hardness <= 0.0 { return 1.0; }
+        speed / (hardness * 30.0)
     }
 }
 
@@ -250,5 +268,23 @@ mod tests {
         let broken = g.break_block(x,y,z);
         assert_eq!(broken, Some(3));
         assert_eq!(g.world.get_block(x,y,z), Some(0));
+    }
+
+    #[test]
+    fn craft_and_furnace_and_mining_progress() {
+        let mut g = Game::new(1);
+        let out = g.craft_grid(&[Some(17)],1,1).unwrap();
+        assert_eq!(out.id, 5);
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(278,1,0)); // diamond pick
+        let fast = g.mine_progress_per_tick(1);
+        g.inventory.slots[0] = None;
+        let slow = g.mine_progress_per_tick(1);
+        assert!(fast > slow);
+        g.furnaces.insert((0,0,0), crate::furnace::FurnaceState::default());
+        let f = g.furnaces.get_mut(&(0,0,0)).unwrap();
+        f.input = Some(crate::items::ItemStack::new(15,1,0));
+        f.fuel = Some(crate::items::ItemStack::new(263,1,0));
+        for _ in 0..300 { g.tick_furnaces(); }
+        assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
     }
 }

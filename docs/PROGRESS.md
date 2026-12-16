@@ -66,3 +66,10 @@
 ## Current blockers / next exact action
 - Continue bytecode-porting highest-impact mismatches (dj/er remaining internals, yf decorator cross-chunk rules, tree/feature generators), rerun ignored real-world compares after each fix.
 - Then implement/validate Beta lighting parity, gameplay/entities, persistence/protocol, rendering/GUI/audio, and end-to-end client+server parity evidence (GOAL.md scope still largely incomplete).
+
+## 2026-12-15 (SCS parity + populate harness probe)
+- Fixed worldgen order in code (committed b64191b): shape -> caves -> surface.
+- Jar-grounded SCS (shape+caves+surface) recheck with corrected temp ScsDump harness (fixed arg-order bug in manual fv inner carve call): seed 3365863294776449022 chunk 0,0 byte-identical (stone=17010 air=14393 water=0); chunk 10,10 byte-identical (stone=14448 air=16430 water=0). Previous 10,10 "983 diffs" was harness bug, not Rust.
+- Real save cross-check (Prism New World, seed 3365863294776449022): chunk 0,0 real save blocks are byte-identical to Java/Rust SCS (unpopulated). Java populate harness adds 700 ore/dirt/gravel changes not present in real save.
+- Runnable temp jar-direct populate harness (PopHarness/ClShim/MemWorld in %TEMP%\opencode\yfh) executes yf.a for center chunk with 3x3 SCS context; Java vs Rust populate (chunk 10,10, center-only): 162 diffs, only snow layer (78) vs air (0) mismatches (rs->jv: (78,0)=161, (0,78)=1); stone/non-ore/tree/flower/lake/dungeon/clay/liquid counts match on this sample.
+- Next: align snow/ice pass to Java e() precip-height + material checks, then extend jar-direct populate comparisons to more chunks and fix remaining populate mismatches.

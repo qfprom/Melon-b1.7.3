@@ -165,9 +165,35 @@ impl Chunk {
         Ok(self.blocks[Self::block_index(x, y, z)?])
     }
 
+    fn heightmap_blocks_light(id: u8) -> bool {
+        // Approx Beta opacity for heightmap: air/leaves/saplings/flowers/torches etc do not raise heightmap like solids.
+        // Leaves (18) are special in Beta (they block skylight propagation differently) but heightmap usually treats them as blocking.
+        // For now treat non-air, non-transparent-decor as blocking.
+        !matches!(id, 0|6|8|9|10|11|20|37|38|39|40|50|51|59|63|64|65|66|71|72|76|77|78|83|90)
+    }
+
     pub fn set_block_id(&mut self, x: usize, y: usize, z: usize, id: u8) -> Result<()> {
         let i = Self::block_index(x, y, z)?;
+        let old = self.blocks[i];
         self.blocks[i] = id;
+        let hm_i = Self::hm_index(x, z)?;
+        let hm = self.height_map[hm_i] as usize;
+        if Self::heightmap_blocks_light(id) {
+            if y >= hm {
+                self.height_map[hm_i] = (y + 1) as u8;
+            }
+        } else if old != id && y == hm.saturating_sub(1) {
+            // recompute downward
+            let mut top = y as i32;
+            while top > 0 {
+                let bid = self.blocks[Self::block_index(x, top as usize, z)?];
+                if Self::heightmap_blocks_light(bid) { break; }
+                top -= 1;
+            }
+            // if top is 0 and block at 0 doesn't block, heightmap is 0
+            let new_hm = if top == 0 && !Self::heightmap_blocks_light(self.blocks[Self::block_index(x,0,z)?]) { 0 } else { (top + 1) as u8 as usize };
+            self.height_map[hm_i] = new_hm as u8;
+        }
         Ok(())
     }
 
@@ -215,14 +241,14 @@ impl Chunk {
 
     pub fn recalc_heightmap_column(&mut self, x: usize, z: usize) -> Result<()> {
         let mut y: i32 = CHUNK_SIZE_Y as i32 - 1;
-        while y > 0 {
+        while y >= 0 {
             let id = self.get_block_id(x, y as usize, z)?;
-            if id != 0 { // placeholder: any non-air blocks light
-                break;
+            if Self::heightmap_blocks_light(id) {
+                return self.set_height(x, z, (y + 1) as u8);
             }
             y -= 1;
         }
-        self.set_height(x, z, (y + 1) as u8)
+        self.set_height(x, z, 0)
     }
 
     /// Build raw Beta chunk payload: block IDs + metadata + block light + sky light.
@@ -247,6 +273,7 @@ impl Chunk {
         self.data = NibbleArray::from_raw(data[n..n+n2].to_vec());
         self.block_light = NibbleArray::from_raw(data[n+n2..n+n2*2].to_vec());
         self.sky_light = NibbleArray::from_raw(data[n+n2*2..n+n2*3].to_vec());
+        self.recalc_heightmap()?;
         Ok(())
     }
 }

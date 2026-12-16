@@ -46,9 +46,37 @@ impl Default for Player {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct GameOptions { pub render_distance:i32, pub difficulty:u8 }
-impl Default for GameOptions { fn default()->Self{ Self{render_distance:8, difficulty:2} } }
+#[derive(Debug, Clone, PartialEq)]
+pub struct GameOptions {
+    pub render_distance: i32,
+    pub difficulty: u8,
+    pub mouse_sensitivity: f32,
+    pub music_volume: f32,
+    pub sound_volume: f32,
+    pub invert_y: bool,
+    pub bobbing: bool,
+}
+impl Default for GameOptions {
+    fn default() -> Self {
+        Self {
+            render_distance: 8,
+            difficulty: 2,
+            mouse_sensitivity: 0.5,
+            music_volume: 1.0,
+            sound_volume: 1.0,
+            invert_y: false,
+            bobbing: true,
+        }
+    }
+}
+impl GameOptions {
+    pub fn cycle_render_distance(&mut self) {
+        self.render_distance = match self.render_distance { 16 => 8, 8 => 4, 4 => 2, _ => 16 };
+    }
+    pub fn cycle_difficulty(&mut self) {
+        self.difficulty = (self.difficulty + 1) % 4;
+    }
+}
 
 pub struct Game {
     pub world: World,
@@ -834,5 +862,17 @@ mod tests {
         g.player.health = 0; g.player.dead = true; g.respawn();
         assert_eq!(g.player.health, 20);
         assert!(!g.player.dead);
+    }
+    #[test]
+    fn options_cycle_render_distance_and_difficulty() {
+        let mut opts = GameOptions::default();
+        assert_eq!(opts.render_distance, 8);
+        opts.cycle_render_distance();
+        assert_eq!(opts.render_distance, 4);
+        assert_eq!(opts.difficulty, 2);
+        opts.cycle_difficulty();
+        assert_eq!(opts.difficulty, 3);
+        opts.cycle_difficulty();
+        assert_eq!(opts.difficulty, 0);
     }
 }

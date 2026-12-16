@@ -43,4 +43,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- Pistons: added 12-block `push_line` with bedrock/obsidian blocking in `crates/core/src/pistons.rs`. Verified with `piston_pushes_up_to_12_blocks`, `piston_blocked_by_obsidian_or_13_blocks`, and `cargo test --workspace`.
+- C13/options: expanded `GameOptions` with sensitivity, volume, invert_y, bobbing, and cycle helpers. Verified with `options_cycle_render_distance_and_difficulty` and `cargo test --workspace`.

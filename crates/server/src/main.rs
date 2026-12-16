@@ -245,17 +245,32 @@ fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
             Packet::PlayerPositionLook { x: 8.0, y: 81.62, stance: 83.24, z: 8.0, yaw: 0.0, pitch: 0.0, on_ground: false }.write_to(&mut stream)?;
             log_info!("server", "Sent spawn chunks; entering session loop");
             let mut last_keepalive = Instant::now();
+            let mut sent_chunks: std::collections::HashSet<(i32,i32)> = std::collections::HashSet::new();
+            for cz in -radius..=radius { for cx in -radius..=radius { sent_chunks.insert((cx,cz)); } }
+            let mut player_x = 8.0f64; let mut player_z = 8.0f64;
             loop {
                 if last_keepalive.elapsed() > Duration::from_secs(1) {
                     let _ = Packet::KeepAlive.write_to(&mut stream);
                     last_keepalive = Instant::now();
                 }
+                // stream chunks around player
+                let pcx = (player_x.floor() as i32).div_euclid(16);
+                let pcz = (player_z.floor() as i32).div_euclid(16);
+                for dz in -2..=2 { for dx in -2..=2 {
+                    let (cx,cz)=(pcx+dx,pcz+dz);
+                    if sent_chunks.insert((cx,cz)) {
+                        if world.get_chunk(cx,cz).is_none() { let chunk = generate_real_chunk(seed,cx,cz)?; world.put_chunk(chunk); }
+                        let chunk = world.get_chunk(cx,cz).unwrap().clone();
+                        Packet::PreChunk { chunk_x: cx, chunk_z: cz, load: true }.write_to(&mut stream)?;
+                        chunk.to_map_chunk_packet()?.write_to(&mut stream)?;
+                    }
+                }}
                 match Packet::read_from(&mut stream) {
                     Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut stream); }
                     Ok(Packet::PlayerOnGround { .. }) => {}
-                    Ok(Packet::PlayerPosition { .. }) => {}
+                    Ok(Packet::PlayerPosition { x, z, .. }) => { player_x=x; player_z=z; }
                     Ok(Packet::PlayerLook { .. }) => {}
-                    Ok(Packet::PlayerPositionLook { .. }) => {}
+                    Ok(Packet::PlayerPositionLook { x, z, .. }) => { player_x=x; player_z=z; }
                     Ok(Packet::Chat { message }) => { let _ = Packet::Chat { message: format!("<server> {}", message) }.write_to(&mut stream); }
                     Ok(Packet::PlayerDigging { status, x, y, z, .. }) => {
                         if status == 2 || status == 0 {

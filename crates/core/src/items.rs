@@ -9,6 +9,23 @@ impl ItemStack {
             _ => 64,
         }
     }
+    pub fn is_tool(&self) -> bool { matches!(self.id, 256..=286 | 290..=294 | 346) }
+    pub fn max_damage(&self) -> u16 {
+        match self.id {
+            268|269|270|271|290 => 59,
+            272|273|274|275|291 => 131,
+            256|257|258|267|292 => 250,
+            276|277|278|279|293 => 1561,
+            283|284|285|286|294 => 32,
+            346 => 64,
+            _ => 0,
+        }
+    }
+    pub fn damage_one(&mut self) -> bool {
+        if self.max_damage() == 0 { return false; }
+        self.damage = self.damage.saturating_add(1);
+        self.damage >= self.max_damage()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -65,5 +82,12 @@ mod tests {
         inv.add(ItemStack::new(277,1,0));
         assert!(inv.slots[0].is_some());
         assert!(inv.slots[1].is_some());
+    }
+    #[test]
+    fn tool_durability() {
+        let mut tool = ItemStack::new(270,1,0);
+        let mut broke = false;
+        for _ in 0..59 { broke = tool.damage_one(); }
+        assert!(broke);
     }
 }

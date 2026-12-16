@@ -169,6 +169,14 @@ impl Game {
         let def = crate::blocks::def(id);
         if def.hardness < 0.0 { return None; } // unbreakable
         self.world.set_block(x,y,z,0,0);
+        // tool durability
+        if let Some(slot) = self.inventory.slots.get_mut(self.inventory.selected) {
+            if let Some(st) = slot {
+                if st.is_tool() {
+                    if st.damage_one() { *slot = None; }
+                }
+            }
+        }
         let drop = def.drop_id;
         if drop != 0 {
             let stack = crate::items::ItemStack::new(drop, 1, 0);

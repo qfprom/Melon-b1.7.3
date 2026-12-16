@@ -18,7 +18,8 @@
 - [PARTIAL] Worldgen: shape, caves, surface, populate match jar references on sampled chunks (see PARITY_STATUS).
 - [PARTIAL] C17: weather state machine (rain/thunder timers) in core; particles/audio not started.
 - [PARTIAL] C18: Nether 1:8 coordinate scaling and 4x5 portal frame detection in core.
-- Not started: pistons, key bindings GUI, P4 parity passes.
+- [PARTIAL] Pistons: 12-block push line with bedrock/obsidian blocking in core.
+- Not started: key bindings GUI, P4 parity passes.
 
 ## Known risks
 
@@ -42,4 +43,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C18: added Nether 1:8 coordinate scaling and 4x5 obsidian portal frame detection in `crates/core/src/nether.rs`. Verified with `nether_coordinate_scaling`, `detects_4x5_obsidian_portal_frame`, and `cargo test --workspace`.
+- Pistons: added 12-block `push_line` with bedrock/obsidian blocking in `crates/core/src/pistons.rs`. Verified with `piston_pushes_up_to_12_blocks`, `piston_blocked_by_obsidian_or_13_blocks`, and `cargo test --workspace`.

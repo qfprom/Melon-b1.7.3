@@ -43,4 +43,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C9/mesher: added `light_brightness` curve and culled glass/ice internal faces in `crates/client/src/mesher.rs`. Verified with `light_brightness_scales_from_dark_to_full`, `water_to_water_faces_are_culled`, and `cargo test --workspace`.
+- C17/events: added `SoundEvent`, `ParticleEvent`, and `block_break_sound` in `crates/core/src/events.rs`. Verified with `sound_name_for_block_break`, `particle_event_records_position`, and `cargo test --workspace`.

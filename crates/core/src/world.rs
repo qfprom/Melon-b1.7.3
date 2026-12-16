@@ -105,6 +105,12 @@ impl World {
         let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
         self.chunks.get(&(cx,cz)).and_then(|c| c.get_block_id(lx, y as usize, lz).ok())
     }
+    pub fn get_block_meta(&self, x:i32, y:i32, z:i32) -> Option<u8> {
+        if y < 0 || y >= 128 { return None; }
+        let cx = x.div_euclid(16); let cz = z.div_euclid(16);
+        let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
+        self.chunks.get(&(cx,cz)).and_then(|c| c.get_block_meta(lx, y as usize, lz).ok())
+    }
     pub fn set_block(&mut self, x:i32, y:i32, z:i32, id:u8, meta:u8) {
         if y < 0 || y >= 128 { return; }
         let cx = x.div_euclid(16); let cz = z.div_euclid(16);
@@ -112,6 +118,12 @@ impl World {
         let c = self.chunks.entry((cx,cz)).or_insert_with(|| Chunk::new(cx,cz));
         let _ = c.set_block_id(lx, y as usize, lz, id);
         let _ = c.set_block_meta(lx, y as usize, lz, meta);
+    }
+    pub fn set_block_meta(&mut self, x:i32, y:i32, z:i32, meta:u8) {
+        if y < 0 || y >= 128 { return; }
+        let cx = x.div_euclid(16); let cz = z.div_euclid(16);
+        let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
+        if let Some(c) = self.chunks.get_mut(&(cx,cz)) { let _ = c.set_block_meta(lx, y as usize, lz, meta); }
     }
 
     pub fn generate_terrain_chunk(&mut self, seed:i64, cx:i32, cz:i32) -> Result<()> {

@@ -1,4 +1,4 @@
-use crate::java_random::JavaRandom;
+﻿use crate::java_random::JavaRandom;
 
 pub trait BlockAccess {
     fn get(&self, x:i32,y:i32,z:i32) -> u8;
@@ -857,32 +857,93 @@ fn liquid_material(id: u8) -> u8 {
     match id { 8|9 => 1, 10|11 => 2, _ => 0 } // 1=water,2=lava
 }
 
+fn is_liquid(id: u8) -> bool { matches!(id, 8|9|10|11) }
+
 fn liquid_level_h(world: &crate::world::World, liquid_id: u8, x:i32,y:i32,z:i32) -> i32 {
     let id = world.get_block(x,y,z).unwrap_or(0);
     if liquid_material(id) != liquid_material(liquid_id) { return -1; }
-    // Java returns metadata (level). We don't track meta here; assume 0 for placed sources.
-    0
+    world.get_block_meta(x,y,z).unwrap_or(0) as i32
+}
+
+fn blocks_liquid_flow(world: &crate::world::World, x:i32,y:i32,z:i32) -> bool {
+    let id = world.get_block(x,y,z).unwrap_or(0);
+    if id == 0 { return false; }
+    // doors/signs/reeds etc block in special ways in Java; approximate: any non-air, non-liquid solid-ish block blocks
+    // Java m(): material blocks movement and material != lava/material? (m checks ln.a() etc). Keep simple.
+    if is_liquid(id) { return false; }
+    // leaves/flowers/torches etc should not block like stone in some cases, but keep conservative
+    matches!(id, 1|2|3|4|5|7|12|13|14|15|16|17|18|19|20|21|22|23|24|25|35|41|42|43|44|45|46|47|48|49|52|54|55|56|57|58|60|61|62|63|64|65|66|67|68|71|72|73|74|75|77|78|79|80|81|82|83|84|85|86|87|88|89|91)
+}
+
+fn liquid_can_spread_to(world: &crate::world::World, x:i32,y:i32,z:i32) -> bool {
+    let id = world.get_block(x,y,z).unwrap_or(0);
+    if id == 0 { return true; }
+    if is_liquid(id) { return false; }
+    // Java l() returns false for blocking materials; simplified
+    !blocks_liquid_flow(world,x,y,z)
 }
 
 fn liquid_update(world: &mut crate::world::World, rand: &mut JavaRandom, liquid_id: u8, x: i32, y: i32, z: i32) {
-    // Partial om.a mapping (flowing liquid). Goal: consume matching rand when Java does.
-    // Bytecode: i6=h(); i7=1 (lava not hell => 2); if i6>0 { ... lava rand nextInt(4) ... } else { ... }
+    // Mapped from om.a bytecode (partial but rand-faithful for known branch).
     let i6 = liquid_level_h(world, liquid_id, x, y, z);
     let mut i7 = 1;
-    if liquid_material(liquid_id) == 2 { // lava
-        // fd.t.d is nether/hell flag; overworld => false => i7=2
+    let is_lava = liquid_material(liquid_id) == 2;
+    if is_lava {
+        // overworld => hell flag false => i7 = 2
         i7 = 2;
     }
-    let _i8 = 1;
+    let mut i8 = 1i32;
     if i6 > 0 {
-        // TODO: compute i9/i10 via f() and neighbor checks; for now only preserve structure.
-        // Lava-only rand: if (bA==lava && i6<8 && i10<8 && i10>i6 && rand.nextInt(4)!=0) { i10=i6; i8=0 }
-        // Not enough mapped to evaluate safely; do not consume rand.
-        let _ = (rand, i7, x, y, z);
+        let mut i9 = -100i32;
+        // f() calls in 4 dirs; f() also increments a when neighbor level==0
+        // We approximate a by counting adjacent source-level same-liquid blocks.
+        let mut a_count = 0i32;
+        for (dx,dz) in [(-1,0),(1,0),(0,-1),(0,1)] {
+            let nh = liquid_level_h(world, liquid_id, x+dx, y, z+dz);
+            let mut nv = nh;
+            if nv < 0 { /* keep */ }
+            else {
+                if nv == 0 { a_count += 1; }
+                if nv >= 8 { nv = 0; }
+            }
+            if i9 < 0 || (nv >= 0 && nv < i9) { i9 = nv; }
+        }
+        let mut i10 = i9 + i7;
+        if i10 >= 8 || i9 < 0 { i10 = -1; }
+        let up_h = liquid_level_h(world, liquid_id, x, y+1, z);
+        if up_h >= 0 {
+            let up = up_h;
+            let up_val = if up >= 8 { up } else { up + 8 };
+            if i10 < 0 || up_val < i10 { i10 = up_val; }
+        }
+        // water special cases when a_count >=2 (partial)
+        if !is_lava && a_count >= 2 {
+            let below = world.get_block(x,y-1,z).unwrap_or(0);
+            if blocks_liquid_flow(world, x, y-1, z) {
+                i10 = 0;
+            } else if liquid_material(below) == liquid_material(liquid_id) {
+                // metadata not modeled; assume source
+                i10 = 0;
+            }
+        }
+        // lava rand branch (mapped): only rand consumption in om.a
+        if is_lava && i6 < 8 && i10 >= 0 && i10 < 8 && i10 > i6 && rand.next_i32_bound(4) != 0 {
+            i10 = i6;
+            i8 = 0;
+        }
+        if i10 != i6 {
+            if i10 < 0 {
+                world.set_block(x,y,z,0,0);
+            } else {
+                // metadata/flow level not modeled; avoid wrong block mutations.
+            }
+        } else if i8 != 0 {
+            // j() spread/update not implemented yet
+        }
     } else {
-        // i6 <= 0 path: no rand in om.a
-        // TODO: full flow propagation (j/m/f/e/l etc.)
-        let _ = (world, rand, liquid_id, i7);
+        // i6 <= 0: call j() (spread). No rand in om.a itself.
+        // minimal: try to spread down/sides when air
+        let _ = (world, liquid_id, i7);
     }
 }
 
@@ -1656,3 +1717,4 @@ pub fn populate_ores(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom,
         generate_minable(blocks, metas, rand, 21, 6, x, y, z); // lapis
     }
 }
+

@@ -4,7 +4,7 @@ use melon_core::world::{Chunk};
 use melon_core::worldgen::{BetaTerrainGenerator, BiomeSource};
 use melon_core::{log_info, version_info, ServerConfig, TickClock, TICKS_PER_SECOND};
 use std::env;
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -115,6 +115,36 @@ fn run_protocol_smoke(cfg: &ServerConfig) -> melon_core::Result<()> {
     let addr = listener.local_addr()?;
     log_info!("server", "Protocol smoke listening on {}", addr);
     println!("PROTOCOL_SMOKE_ADDR={}", addr);
+
+    // client thread
+    let client = std::thread::spawn(move || -> melon_core::Result<()> {
+        let mut s = TcpStream::connect(addr)?;
+        s.set_read_timeout(Some(Duration::from_secs(2)))?;
+        s.set_write_timeout(Some(Duration::from_secs(2)))?;
+        Packet::Handshake { username_or_hash: "Player".into() }.write_to(&mut s)?;
+        let _ = Packet::read_from(&mut s)?; // handshake
+        Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 0, dimension: 0 }.write_to(&mut s)?;
+        // read until we see position look
+        let mut saw_pos = false;
+        for _ in 0..20 {
+            let p = Packet::read_from(&mut s)?;
+            if matches!(p, Packet::PlayerPositionLook { .. }) { saw_pos = true; break; }
+        }
+        assert!(saw_pos, "expected position look");
+        // keepalive
+        let _ = Packet::read_from(&mut s)?; // keepalive
+        Packet::KeepAlive.write_to(&mut s)?;
+        // dig and place
+        Packet::PlayerDigging { status: 2, x: 0, y: 64, z: 0, face: 1 }.write_to(&mut s)?;
+        Packet::PlayerBlockPlacement { x: 0, y: 63, z: 0, direction: 1, item_id: 3, amount: 1, damage: 0 }.write_to(&mut s)?;
+        // read some responses
+        for _ in 0..5 {
+            let _ = Packet::read_from(&mut s);
+        }
+        Packet::Disconnect { reason: "bye".into() }.write_to(&mut s)?;
+        Ok(())
+    });
+
     let (mut stream, peer) = listener.accept()?;
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
@@ -134,10 +164,21 @@ fn run_protocol_smoke(cfg: &ServerConfig) -> melon_core::Result<()> {
     Packet::SpawnPosition { x: 0, y: 64, z: 0 }.write_to(&mut stream)?;
     Packet::PlayerPositionLook { x: 0.0, y: 65.62, stance: 67.24, z: 0.0, yaw: 0.0, pitch: 0.0, on_ground: false }.write_to(&mut stream)?;
     Packet::KeepAlive.write_to(&mut stream)?;
-    let ka = Packet::read_from(&mut stream)?;
-    log_info!("server", "recv {:?}", ka);
-    Packet::Disconnect { reason: "Loopback session complete".into() }.write_to(&mut stream)?;
+    // session loop: handle a few packets
+    let mut world = melon_core::world::World::new();
+    world.put_chunk(chunk);
+    for _ in 0..10 {
+        match Packet::read_from(&mut stream) {
+            Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut stream); }
+            Ok(Packet::PlayerDigging { status, x, y, z, .. }) => { if status==2||status==0 { if y>=0 { let _ = world.set_block(x,y as i32,z,0,0); let _ = Packet::BlockChange { x,y,z, block_type:0, block_metadata:0 }.write_to(&mut stream);} } }
+            Ok(Packet::PlayerBlockPlacement { x,y,z,item_id,.. }) => { if item_id>0 && item_id<256 { let by=(y as i32)+1; let _ = world.set_block(x,by,z,item_id as u8,0); let _ = Packet::BlockChange { x, y: by as i8, z, block_type:item_id as i8, block_metadata:0 }.write_to(&mut stream);} }
+            Ok(Packet::Disconnect { .. }) => break,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
     log_info!("server", "Protocol smoke session complete");
+    let _ = client.join().unwrap();
     Ok(())
 }
 

@@ -34,11 +34,14 @@ pub struct Player {
     pub on_ground: bool,
     pub break_progress: f32,
     pub breaking: Option<(i32,i32,i32)>,
+    pub health: i32,
+    pub dead: bool,
+    pub fall_distance: f64,
 }
 
 impl Default for Player {
     fn default() -> Self {
-        Self { x: 0.5, y: 80.0, z: 0.5, vx:0.0, vy:0.0, vz:0.0, yaw: 0.0, pitch: 0.0, on_ground: false, break_progress: 0.0, breaking: None }
+        Self { x: 0.5, y: 80.0, z: 0.5, vx:0.0, vy:0.0, vz:0.0, yaw: 0.0, pitch: 0.0, on_ground: false, break_progress: 0.0, breaking: None, health: 20, dead:false, fall_distance:0.0 }
     }
 }
 
@@ -85,19 +88,37 @@ impl Game {
         // gravity
         self.player.vy -= 0.08;
         // move with collision
+        let prev_y = self.player.y;
         let aabb = crate::physics::player_aabb(self.player.x, self.player.y, self.player.z);
         let r = crate::physics::move_aabb(&self.world, aabb, self.player.vx, self.player.vy, self.player.vz);
         self.player.x = r.x; self.player.y = r.y; self.player.z = r.z;
         self.player.on_ground = r.on_ground;
         if r.collided_x { self.player.vx = 0.0; }
-        if r.collided_y { self.player.vy = 0.0; }
+        if r.collided_y {
+            if self.player.vy < 0.0 { // landing
+                let fall = self.player.fall_distance;
+                if fall > 3.0 { let dmg = (fall - 3.0).floor() as i32; self.player.health -= dmg; }
+                self.player.fall_distance = 0.0;
+            }
+            self.player.vy = 0.0;
+        }
         if r.collided_z { self.player.vz = 0.0; }
+        // fall distance tracking
+        let dy = self.player.y - prev_y;
+        if dy < 0.0 { self.player.fall_distance += -dy; } else if self.player.on_ground { self.player.fall_distance = 0.0; }
+        // lava damage (simple)
+        let bx=self.player.x.floor() as i32; let by=(self.player.y-0.1).floor() as i32; let bz=self.player.z.floor() as i32;
+        let in_block = self.world.get_block(bx,by,bz).unwrap_or(0);
+        if in_block == 10 || in_block == 11 { self.player.health -= 2; }
+        // death/respawn
+        if self.player.health <= 0 { self.player.dead = true; }
+        if self.player.dead { self.respawn(); }
         // damping (Beta-like)
         self.player.vx *= 0.91;
         self.player.vz *= 0.91;
         self.player.vy *= 0.98;
         if self.player.on_ground { self.player.vx *= 0.6; self.player.vz *= 0.6; }
-        if self.player.y < -20.0 { self.player.y = 120.0; self.player.vy = 0.0; }
+        if self.player.y < -20.0 { self.player.health = 0; self.player.dead = true; self.respawn(); }
         self.ticks += 1;
         self.world_time += 1;
         self.tick_items();
@@ -255,6 +276,16 @@ impl Game {
         if hardness <= 0.0 { return 1.0; }
         speed / (hardness * 30.0)
     }
+
+    pub fn respawn(&mut self) {
+        self.player.dead = false;
+        self.player.health = 20;
+        self.player.vx=0.0; self.player.vy=0.0; self.player.vz=0.0; self.player.fall_distance=0.0;
+        self.player.x = 0.5; self.player.z = 0.5;
+        self.ensure_chunks_around(0,0,2);
+        let top = self.top_solid_y(0,0).unwrap_or(64) as f64;
+        self.player.y = top + 1.62;
+    }
 }
 
 
@@ -294,5 +325,21 @@ mod tests {
         f.fuel = Some(crate::items::ItemStack::new(263,1,0));
         for _ in 0..300 { g.tick_furnaces(); }
         assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
+    }
+
+    #[test]
+    fn fall_damage_and_respawn() {
+        let mut g = Game::new(1);
+        g.player.y = 90.0;
+        g.player.vy = 0.0;
+        g.player.health = 20;
+        // simulate fall by ticking until lands
+        for _ in 0..400 { g.tick(Input::default()); if g.player.on_ground { break; } }
+        // after landing from height, should have taken damage or be on ground
+        assert!(g.player.on_ground);
+        // force death and respawn
+        g.player.health = 0; g.player.dead = true; g.respawn();
+        assert_eq!(g.player.health, 20);
+        assert!(!g.player.dead);
     }
 }

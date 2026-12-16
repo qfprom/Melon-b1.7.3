@@ -346,13 +346,17 @@ impl Game {
     }
 
     pub fn place_block(&mut self, x:i32,y:i32,z:i32, id:u8) -> bool {
+        self.place_block_meta(x,y,z,id,0)
+    }
+
+    pub fn place_block_meta(&mut self, x:i32,y:i32,z:i32, id:u8, meta:u8) -> bool {
         if y < 0 || y >= 128 { return false; }
         if let Some(cur) = self.world.get_block(x,y,z) { if cur != 0 { return false; } }
         // don't place inside player
         let aabb = crate::physics::player_aabb(self.player.x, self.player.y, self.player.z);
         let block = crate::physics::Aabb::new(x as f64,y as f64,z as f64,x as f64+1.0,y as f64+1.0,z as f64+1.0);
         if aabb.intersects(&block) { return false; }
-        self.world.set_block(x,y,z,id,0);
+        self.world.set_block(x,y,z,id,meta);
         let (cx,cz)=(x.div_euclid(16), z.div_euclid(16));
         crate::lighting::recalc_sky_light(&mut self.world, cx, cz);
         crate::lighting::recalc_block_light_simple(&mut self.world, cx, cz);
@@ -794,6 +798,18 @@ mod tests {
         let broken = g.break_block(x,y,z);
         assert_eq!(broken, Some(3));
         assert_eq!(g.world.get_block(x,y,z), Some(0));
+    }
+
+    #[test]
+    fn place_block_meta_preserves_meta() {
+        let mut g = Game::new(1);
+        let x = g.player.x.floor() as i32;
+        let z = g.player.z.floor() as i32;
+        let y = (g.player.y as i32) + 2;
+        g.world.set_block(x,y,z,0,0);
+        assert!(g.place_block_meta(x,y,z,35,14)); // red wool
+        assert_eq!(g.world.get_block(x,y,z), Some(35));
+        assert_eq!(g.world.get_block_meta(x,y,z), Some(14));
     }
 
     #[test]

@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13 commands: `/give cookie` and `/give bowl` now resolve by name (were unknown). Verified by `game::tests::give_cookie_by_name` + full `cargo test --workspace` (153 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba, e9de50c, f241f2c, c419998, fca4774, 6469644, 5373425, 6e2a07c, 2028495, a436c20, e04e6d3, 68ca9a4, 1045036, 69f1eb0. Cross-chunk block-light seeding confirmed present.
+- C14 place: added `place_block_meta` so block placement can preserve meta (e.g. wool color) while `place_block` keeps meta 0. Verified by `game::tests::place_block_meta_preserves_meta` + full `cargo test --workspace` (154 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..f0bcd28 (15 commits). Cross-chunk block-light seeding confirmed present.

@@ -6,6 +6,7 @@ pub fn block_emission(id:u8)->u8 {
         10|11 => 15, // lava
         50 => 14, // torch
         51 => 15, // fire
+        76 => 7,  // redstone torch
         89 => 15, // glowstone
         91 => 15, // jack o lantern
         62 => 13, // lit furnace
@@ -167,5 +168,16 @@ mod tests {
         recalc_block_light_simple(&mut w, -1, 0);
         recalc_block_light_simple(&mut w, 0, 0);
         assert_eq!(w.chunks.get(&(0, 0)).unwrap().get_block_light(0, 64, 8).unwrap(), 13);
+    }
+
+    #[test]
+    fn redstone_torch_emits_light() {
+        let mut w = World::new();
+        let mut c = Chunk::new(0,0);
+        c.set_block_id(8,64,8,76).unwrap(); // redstone torch (on)
+        w.chunks.insert((0,0), c);
+        recalc_block_light_simple(&mut w, 0,0);
+        let c = w.chunks.get(&(0,0)).unwrap();
+        assert_eq!(c.get_block_light(8,64,8).unwrap(), 7);
     }
 }

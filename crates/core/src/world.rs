@@ -454,7 +454,7 @@ impl Chunk {
                     if opacity >= 15 { sky = 0; }
                     else if opacity > 0 { sky = sky.saturating_sub(opacity); }
                     self.set_sky_light(x,y,z,sky)?;
-                    let emit = match id { 10|11|50|51|89 => 14, 76 => 9, _ => 0u8 };
+                    let emit = match id { 10|11|50|51|89 => 14, 62 => 13, 76 => 7, 74 => 9, _ => 0u8 };
                     self.set_block_light(x,y,z,emit)?;
                 }
             }

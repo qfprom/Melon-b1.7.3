@@ -704,7 +704,7 @@ pub fn generate_cactus(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRando
 }
 
 /// xo/WorldGenLiquids: places a flowing liquid source when surrounded by stone in exact pattern.
-pub fn generate_liquid(blocks: &mut [u8], metas: &mut [u8], liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
+pub fn generate_liquid(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
     // xo.a bytecode-mapped (chunk-bounded): stone above/below, 3 stone + 1 air horizontal neighbors.
     if x <= 0 || x >= 15 || z <= 0 || z >= 15 || y <= 0 || y >= 127 { return true; }
     let id = |bx:i32,by:i32,bz:i32| -> u8 { blocks[((bz*16+bx)*128+by) as usize] };
@@ -723,7 +723,9 @@ pub fn generate_liquid(blocks: &mut [u8], metas: &mut [u8], liquid_id: u8, x: i3
     if stone_neighbors == 3 && air_neighbors == 1 {
         let idx = ((z*16+x)*128+y) as usize;
         blocks[idx] = liquid_id; metas[idx] = 0;
-        // TODO: fluid update tick (uu.m[liquid].a) not simulated here
+        // Java xo.a: fd.a=true; uu.m[liquid].a(fd,x,y,z,rand); fd.a=false
+        // TODO: map om.a for chunk-bounded path (must consume matching rand when triggered)
+        let _ = rand;
     }
     true
 }
@@ -831,7 +833,7 @@ pub fn generate_cactus_world(world: &mut crate::world::World, rand: &mut JavaRan
     }
     true
 }
-pub fn generate_liquid_world(world: &mut crate::world::World, liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
+pub fn generate_liquid_world(world: &mut crate::world::World, rand: &mut JavaRandom, liquid_id: u8, x: i32, y: i32, z: i32) -> bool {
     // xo.a bytecode: requires stone above and below; counts stone/air horizontal neighbors.
     // if stone==3 and air==1: place liquid and trigger block update (fluid tick not simulated here).
     if y<=0||y>=127 { return true; }
@@ -845,9 +847,14 @@ pub fn generate_liquid_world(world: &mut crate::world::World, liquid_id: u8, x: 
     }
     if stone_neighbors==3 && air_neighbors==1 {
         world.set_block(x,y,z,liquid_id,0);
-        // TODO: emulate fd.a=true; uu.m[liquid].a(fd,x,y,z,rand); fd.a=false
+        // Java xo.a: fd.a=true; uu.m[liquid].a(fd,x,y,z,rand); fd.a=false
+        liquid_update(world, rand, liquid_id, x, y, z);
     }
     true
+}
+
+fn liquid_update(_world: &mut crate::world::World, _rand: &mut JavaRandom, _liquid_id: u8, _x: i32, _y: i32, _z: i32) {
+    // TODO: map om.a (flowing liquid update). Must consume matching rand when triggered.
 }
 
 pub fn generate_minable_world(world: &mut crate::world::World, rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {
@@ -1292,8 +1299,8 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         for _ in 0..10 { let x=base_x+rand.next_i32_bound(16)+8; let y=rand.next_i32_bound(128); let z=base_z+rand.next_i32_bound(16)+8; generate_cactus_world(world, rand, x,y,z); }
     }
     // liquids (yf: 50 water springs, 20 lava springs) - simplified placement
-    for _ in 0..50 { let x=base_x+rand.next_i32_bound(16)+8; let r = rand.next_i32_bound(120)+8; let y=rand.next_i32_bound(r); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, 8, x,y,z); }
-    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16)+8; let r1 = rand.next_i32_bound(112)+8; let r2 = rand.next_i32_bound(r1)+8; let y=rand.next_i32_bound(r2); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, 10, x,y,z); }
+    for _ in 0..50 { let x=base_x+rand.next_i32_bound(16)+8; let r = rand.next_i32_bound(120)+8; let y=rand.next_i32_bound(r); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, rand, 8, x,y,z); }
+    for _ in 0..20 { let x=base_x+rand.next_i32_bound(16)+8; let r1 = rand.next_i32_bound(112)+8; let r2 = rand.next_i32_bound(r1)+8; let y=rand.next_i32_bound(r2); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, rand, 10, x,y,z); }
 
 
     // Snow/ice post-pass (yf tail, mapped from yf.a bytecode around 2655..2906).
@@ -1525,7 +1532,7 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let ybound = rand.next_i32_bound(120) + 8;
         let y = rand.next_i32_bound(ybound);
         let z = rand.next_i32_bound(16) + 8;
-        let _ = generate_liquid(blocks, metas, 8, x, y, z);
+        let _ = generate_liquid(blocks, metas, rand, 8, x, y, z);
     }
     for _ in 0..20 {
         let x = rand.next_i32_bound(16) + 8;
@@ -1533,7 +1540,7 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let y2 = rand.next_i32_bound(y1) + 8;
         let y = rand.next_i32_bound(y2);
         let z = rand.next_i32_bound(16) + 8;
-        let _ = generate_liquid(blocks, metas, 10, x, y, z);
+        let _ = generate_liquid(blocks, metas, rand, 10, x, y, z);
     }
 
     // Snow/ice post-pass (yf tail, mapped from yf.a bytecode around 2655..2906).

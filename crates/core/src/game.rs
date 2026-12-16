@@ -229,9 +229,17 @@ impl Game {
             }
         }
         let can_drop = if requires_pick { is_pick } else { true };
-        let drop = if can_drop { def.drop_id } else { 0 };
+        let (drop, drop_count) = if can_drop {
+            match id {
+                82 => (337u16, 4u8), // clay block -> clay balls
+                78 => (332, 1), // snow layer -> snowball
+                80 => (332, 4), // snow block -> snowballs
+                89 => (348, 1), // glowstone -> glowstone dust (simplified)
+                _ => (def.drop_id, 1u8),
+            }
+        } else { (0u16, 0u8) };
         if drop != 0 {
-            let stack = crate::items::ItemStack::new(drop, 1, 0);
+            let stack = crate::items::ItemStack::new(drop, drop_count, 0);
             let next_id = self.item_entities.len() as u32 + 1;
             self.item_entities.push(crate::items::ItemEntity { id: next_id, x: x as f64 + 0.5, y: y as f64 + 0.5, z: z as f64 + 0.5, vx:0.0, vy:0.1, vz:0.0, stack, age:0 });
         }
@@ -561,6 +569,17 @@ mod tests {
         let c = g.world.get_chunk(x.div_euclid(16), z.div_euclid(16)).unwrap();
         let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
         assert!(c.get_block_light(lx, y as usize, lz).unwrap() >= 14);
+    }
+
+    #[test]
+    fn clay_block_drops_clay_balls() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,82,0);
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(277,1,0)); // shovel
+        g.inventory.selected = 0;
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 337 && e.stack.count == 4));
     }
 
     #[test]

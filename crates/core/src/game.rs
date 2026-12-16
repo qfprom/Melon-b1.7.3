@@ -45,13 +45,15 @@ impl Default for Player {
 pub struct Game {
     pub world: World,
     pub player: Player,
+    pub inventory: crate::items::Inventory,
+    pub item_entities: Vec<crate::items::ItemEntity>,
     pub seed: i64,
     pub ticks: u64,
 }
 
 impl Game {
     pub fn new(seed: i64) -> Self {
-        let mut game = Self { world: World::new(), player: Player::default(), seed, ticks: 0 };
+        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), seed, ticks: 0 };
         // ensure spawn chunks exist so we can place player on ground
         game.ensure_chunks_around(0, 0, 2);
         let (sx, sz) = (0i32, 0i32);
@@ -95,6 +97,7 @@ impl Game {
         if self.player.on_ground { self.player.vx *= 0.6; self.player.vz *= 0.6; }
         if self.player.y < -20.0 { self.player.y = 120.0; self.player.vy = 0.0; }
         self.ticks += 1;
+        self.tick_items();
     }
 
     pub fn tick(&mut self, input: Input) {
@@ -112,7 +115,30 @@ impl Game {
         let def = crate::blocks::def(id);
         if def.hardness < 0.0 { return None; } // unbreakable
         self.world.set_block(x,y,z,0,0);
+        let drop = def.drop_id;
+        if drop != 0 {
+            let stack = crate::items::ItemStack::new(drop, 1, 0);
+            let next_id = self.item_entities.len() as u32 + 1;
+            self.item_entities.push(crate::items::ItemEntity { id: next_id, x: x as f64 + 0.5, y: y as f64 + 0.5, z: z as f64 + 0.5, vx:0.0, vy:0.1, vz:0.0, stack, age:0 });
+        }
         Some(id)
+    }
+
+    pub fn tick_items(&mut self) {
+        // simple pickup
+        let px=self.player.x; let py=self.player.y; let pz=self.player.z;
+        let mut remaining = Vec::new();
+        for mut e in self.item_entities.drain(..) {
+            e.age += 1;
+            e.vy -= 0.04; e.y += e.vy; if e.y < 0.0 { e.y = 0.0; e.vy=0.0; }
+            let dx=e.x-px; let dy=e.y-(py-1.0); let dz=e.z-pz;
+            if dx*dx+dy*dy+dz*dz < 1.5*1.5 {
+                if let Some(_left) = self.inventory.add(e.stack) { /* drop back not handled */ }
+            } else {
+                remaining.push(e);
+            }
+        }
+        self.item_entities = remaining;
     }
 
     pub fn place_block(&mut self, x:i32,y:i32,z:i32, id:u8) -> bool {

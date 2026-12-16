@@ -20,6 +20,7 @@ pub mod big_tree;
 pub mod game;
 pub mod physics;
 pub mod blocks;
+pub mod items;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

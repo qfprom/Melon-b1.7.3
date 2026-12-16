@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C10 fluids: fixed water/lava falling into opposite fluid to produce cobblestone (was ignored, leaving lava/water intact). Verified by `fluids::tests::water_falling_into_lava_makes_cobblestone` + full `cargo test --workspace` (140 passed, 0 failed, 3 ignored).
-- Confirmed prior C9 cross-chunk block-light fix is present and safe (border-face seeding, no negative-to-usize). `game::tests::attack_mob_drops_item` passes.
+- C7/C8 furnace: lava bucket fuel now returns an empty bucket (was consumed with no remainder). Verified by `furnace::tests::lava_bucket_fuel_returns_bucket` + full `cargo test --workspace` (141 passed, 0 failed, 3 ignored).
+- Prior chunk (19d6eba): fluids vertical-fall opposite-fluid -> cobble. Cross-chunk block-light seeding confirmed present.

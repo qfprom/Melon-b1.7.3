@@ -42,8 +42,12 @@ impl FurnaceState {
                 let ft = fuel_ticks(fuel.id);
                 if ft > 0 {
                     self.burn_total = ft; self.burn_time = ft;
-                    fuel.count = fuel.count.saturating_sub(1);
-                    if fuel.count == 0 { self.fuel = None; }
+                    if fuel.id == 327 {
+                        fuel.id = 325; // lava bucket -> empty bucket
+                    } else {
+                        fuel.count = fuel.count.saturating_sub(1);
+                        if fuel.count == 0 { self.fuel = None; }
+                    }
                 }
             }
         }
@@ -79,5 +83,17 @@ mod tests {
         for _ in 0..1605 { f.tick(); }
         assert_eq!(f.output.unwrap().id, 265);
         assert!(f.input.is_none());
+    }
+
+    #[test]
+    fn lava_bucket_fuel_returns_bucket() {
+        let mut f = FurnaceState::default();
+        f.input = Some(ItemStack::new(15,1,0));
+        f.fuel = Some(ItemStack::new(327,1,0)); // lava bucket
+        f.tick(); // consumes fuel (then decrements once)
+        assert_eq!(f.burn_time, 19999);
+        let fuel = f.fuel.expect("bucket should remain");
+        assert_eq!(fuel.id, 325);
+        assert_eq!(fuel.count, 1);
     }
 }

@@ -43,4 +43,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13/options: expanded `GameOptions` with sensitivity, volume, invert_y, bobbing, and cycle helpers. Verified with `options_cycle_render_distance_and_difficulty` and `cargo test --workspace`.
+- C9/mesher: added `light_brightness` curve and culled glass/ice internal faces in `crates/client/src/mesher.rs`. Verified with `light_brightness_scales_from_dark_to_full`, `water_to_water_faces_are_culled`, and `cargo test --workspace`.

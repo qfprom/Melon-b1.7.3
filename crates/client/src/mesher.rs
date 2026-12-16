@@ -15,7 +15,14 @@ pub fn should_render_face(id: u8, neighbor: u8) -> bool {
     if is_opaque(neighbor) { return false; }
     if matches!(id, 8|9) && matches!(neighbor, 8|9) { return false; }
     if matches!(id, 10|11) && matches!(neighbor, 10|11) { return false; }
+    if id == 20 && neighbor == 20 { return false; }
+    if id == 79 && neighbor == 79 { return false; }
     true
+}
+
+pub fn light_brightness(sky: u8, block: u8) -> f32 {
+    let l = sky.max(block).min(15) as f32 / 15.0;
+    0.12 + 0.88 * l
 }
 
 fn tile(id: u8, face: usize) -> (f32,f32) {
@@ -117,6 +124,14 @@ mod tests {
         assert!(!should_render_face(8, 9));
         assert!(!should_render_face(9, 8));
         assert!(!should_render_face(10, 11));
+        assert!(!should_render_face(20, 20));
+        assert!(!should_render_face(79, 79));
         assert!(should_render_face(9, 0));
+    }
+    #[test]
+    fn light_brightness_scales_from_dark_to_full() {
+        assert!((light_brightness(0, 0) - 0.12).abs() < 1e-5);
+        assert!((light_brightness(15, 0) - 1.0).abs() < 1e-5);
+        assert!((light_brightness(0, 15) - 1.0).abs() < 1e-5);
     }
 }

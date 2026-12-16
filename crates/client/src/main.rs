@@ -49,11 +49,46 @@ fn spawn_chunk_worker(seed: i64) -> (mpsc::Sender<(i32,i32)>, mpsc::Receiver<Chu
     (tx_req, rx_out)
 }
 
+fn run_net_smoke(addr: &str) -> melon_core::Result<()> {
+    use std::net::TcpStream;
+    use melon_core::packets::Packet;
+    let mut s = TcpStream::connect(addr)?;
+    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    s.set_write_timeout(Some(Duration::from_secs(5)))?;
+    Packet::Handshake { username_or_hash: "Player".into() }.write_to(&mut s)?;
+    let _ = Packet::read_from(&mut s)?; // handshake
+    Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 0, dimension: 0 }.write_to(&mut s)?;
+    let mut chunks = 0i32;
+    let mut got_pos = false;
+    for _ in 0..200 {
+        let p = Packet::read_from(&mut s)?;
+        match p {
+            Packet::MapChunk { .. } => { chunks += 1; }
+            Packet::PlayerPositionLook { x,y,z, yaw, pitch, on_ground, .. } => {
+                got_pos = true;
+                // respond with position look
+                Packet::PlayerPositionLook { x, y, stance: y+1.62, z, yaw, pitch, on_ground }.write_to(&mut s)?;
+            }
+            Packet::KeepAlive => { Packet::KeepAlive.write_to(&mut s)?; }
+            Packet::Disconnect { reason } => { println!("NET_SMOKE disconnect={}", reason); break; }
+            _ => {}
+        }
+        if got_pos && chunks >= 1 { break; }
+    }
+    Packet::Disconnect { reason: "net smoke done".into() }.write_to(&mut s).ok();
+    println!("NET_SMOKE chunks={} got_pos={}", chunks, got_pos);
+    Ok(())
+}
+
 fn run() -> melon_core::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if let Some(pos) = args.iter().position(|a| a == "--smoke") {
         let n: u64 = args.get(pos+1).and_then(|s| s.parse().ok()).unwrap_or(200);
         return run_smoke(n);
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--net-smoke") {
+        let addr = args.get(pos+1).cloned().unwrap_or_else(|| "127.0.0.1:25565".into());
+        return run_net_smoke(&addr);
     }
     run_windowed()
 }

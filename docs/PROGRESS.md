@@ -27,7 +27,7 @@
 
 ## Blockers
 
-- GOAL.md requires P1-P3 gates passed and P4 parity reports per area. P1/P2/P3 gates need play/real two-client runs; P4 needs measured parity reports. I can self-test via automated commands, but not honestly claim manual play-gate parity without user confirmation.
+- GOAL.md requires P1-P3 gates passed and P4 parity reports per area. P4 report artifact added (`docs/P4_PARITY_REPORT.md`) but reports incomplete parity and gates are not passed (P1/P2/P3 need play/real two-client evidence).
 
 ## Waiting on user
 
@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13 commands: added `/seed` command reporting world seed. Verified by `game::tests::seed_command_reports_seed` + full `cargo test --workspace` (165 passed, 0 failed, 3 ignored). Self-tested server: `cargo run -p melon-server -- --ticks 5` stopped cleanly at tick=5.
-- Prior chunks this session: 19d6eba..e3b751e (26 commits). Cross-chunk block-light seeding confirmed present.
+- P4 docs: added `docs/P4_PARITY_REPORT.md` (per-area automated status + known differences). Verified by `cargo test --workspace` (165 passed, 0 failed, 3 ignored) and server self-test (`--ticks 5` clean stop).
+- Prior chunks this session: 19d6eba..43c353e (27 commits). Cross-chunk block-light seeding confirmed present.

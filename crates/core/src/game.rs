@@ -295,6 +295,7 @@ impl Game {
         let (drop, drop_count, drop_meta) = if can_drop {
             match id {
                 21 => (351u16, 4u8, 4u16), // lapis ore -> lapis lazuli (dye meta 4), fixed 4
+                26 => (355u16, 1u8, 0u16), // bed block -> bed item
                 43 => (44u16, 2u8, 0u16),  // double slab -> two slabs
                 47 => (340u16, 3u8, 0u16), // bookshelf -> 3 books
                 59 => (295u16, 1u8, 0u16), // wheat crop -> seeds (simplified)
@@ -748,6 +749,15 @@ mod tests {
         g.world.set_block(x,y,z,89,0); // glowstone
         g.break_block(x,y,z);
         assert!(g.item_entities.iter().any(|e| e.stack.id == 348 && e.stack.count == 2));
+    }
+
+    #[test]
+    fn bed_drops_bed_item() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,26,0); // bed block
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 355 && e.stack.count == 1));
     }
 
     #[test]

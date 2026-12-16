@@ -275,6 +275,7 @@ impl Game {
         if y < 0 || y >= 128 { return None; }
         let id = self.world.get_block(x,y,z)?;
         if id == 0 { return None; }
+        let meta = self.world.get_block_meta(x,y,z).unwrap_or(0);
         let def = crate::blocks::def(id);
         if def.hardness < 0.0 { return None; } // unbreakable
         let tool = self.inventory.selected_stack().map(|s| s.id).unwrap_or(0);
@@ -297,6 +298,7 @@ impl Game {
             match id {
                 21 => (351u16, 4u8, 4u16), // lapis ore -> lapis lazuli (dye meta 4), fixed 4
                 26 => (355u16, 1u8, 0u16), // bed block -> bed item
+                35 => (35u16, 1u8, meta as u16), // wool keeps color
                 43 => (44u16, 2u8, 0u16),  // double slab -> two slabs
                 47 => (340u16, 3u8, 0u16), // bookshelf -> 3 books
                 59 => (295u16, 1u8, 0u16), // wheat crop -> seeds (simplified)
@@ -763,6 +765,15 @@ mod tests {
         g.world.set_block(x,y,z,26,0); // bed block
         g.break_block(x,y,z);
         assert!(g.item_entities.iter().any(|e| e.stack.id == 355 && e.stack.count == 1));
+    }
+
+    #[test]
+    fn wool_drops_preserve_color() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,35,14); // red wool
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 35 && e.stack.count == 1 && e.stack.damage == 14));
     }
 
     #[test]

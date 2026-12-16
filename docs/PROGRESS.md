@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C5 items: mushroom stew and other non-stackable items (doors/boats/minecarts/records/cake/bed etc.) now max-stack to 1. Verified by `items::tests::mushroom_stew_does_not_stack` + full `cargo test --workspace` (157 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..9ce2735 (18 commits). Cross-chunk block-light seeding confirmed present.
+- C14 drops: wool now drops with its color meta preserved (was always white). Verified by `game::tests::wool_drops_preserve_color` + full `cargo test --workspace` (158 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..aff4355 (19 commits). Cross-chunk block-light seeding confirmed present.

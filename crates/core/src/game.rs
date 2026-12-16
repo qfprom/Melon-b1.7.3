@@ -213,6 +213,14 @@ impl Game {
             let next_id = self.item_entities.len() as u32 + 1;
             self.item_entities.push(crate::items::ItemEntity { id: next_id, x: x as f64 + 0.5, y: y as f64 + 0.5, z: z as f64 + 0.5, vx:0.0, vy:0.1, vz:0.0, stack, age:0 });
         }
+        if id == 61 || id == 62 {
+            if let Some(f) = self.furnaces.remove(&(x,y,z)) {
+                for st in [f.input, f.fuel, f.output].into_iter().flatten() {
+                    let next_id = self.item_entities.len() as u32 + 1;
+                    self.item_entities.push(crate::items::ItemEntity { id: next_id, x: x as f64 + 0.5, y: y as f64 + 0.5, z: z as f64 + 0.5, vx:0.0, vy:0.1, vz:0.0, stack: st, age:0 });
+                }
+            }
+        }
         Some(id)
     }
 
@@ -241,6 +249,9 @@ impl Game {
         let block = crate::physics::Aabb::new(x as f64,y as f64,z as f64,x as f64+1.0,y as f64+1.0,z as f64+1.0);
         if aabb.intersects(&block) { return false; }
         self.world.set_block(x,y,z,id,0);
+        if id == 61 || id == 62 {
+            self.furnaces.entry((x,y,z)).or_insert_with(crate::furnace::FurnaceState::default);
+        }
         true
     }
 
@@ -406,6 +417,32 @@ impl Game {
                 else { self.chat.push("Missing input or coal".into()); }
             }
         }
+        if let Some(rest) = msg.strip_prefix("/give ") {
+            let mut parts = rest.split_whitespace();
+            if let (Some(id_s), Some(n_s)) = (parts.next(), parts.next()) {
+                if let (Ok(id), Ok(n)) = (id_s.parse::<u16>(), n_s.parse::<u8>()) {
+                    self.inventory.add(crate::items::ItemStack::new(id,n,0));
+                    self.chat.push(format!("Gave {} x{}", id, n));
+                }
+            }
+        }
+        if msg == "/fput" || msg == "/ffuel" || msg == "/ftake" {
+            let px=self.player.x.floor() as i32; let py=self.player.y.floor() as i32; let pz=self.player.z.floor() as i32;
+            let mut found = None;
+            'outer: for dy in -2..=2 { for dx in -3..=3 { for dz in -3..=3 { let k=(px+dx,py+dy,pz+dz); if self.furnaces.contains_key(&k) { found=Some(k); break 'outer; } } } }
+            if let Some(k)=found {
+                let sel = self.inventory.selected;
+                if msg == "/ftake" {
+                    if let Some(f)=self.furnaces.get_mut(&k) { if let Some(out)=f.output.take() { self.inventory.add(out); self.chat.push("Took furnace output".into()); } }
+                } else if let Some(st) = self.inventory.slots.get(sel).and_then(|s| *s) {
+                    if let Some(slot)=self.inventory.slots.get_mut(sel) { *slot=None; }
+                    if let Some(f)=self.furnaces.get_mut(&k) {
+                        if msg == "/fput" { f.input = Some(st); self.chat.push("Put furnace input".into()); }
+                        else { f.fuel = Some(st); self.chat.push("Put furnace fuel".into()); }
+                    }
+                }
+            } else { self.chat.push("No furnace nearby".into()); }
+        }
     }
 
     fn take_item(&mut self, id:u16, count:u8) -> bool {
@@ -478,6 +515,25 @@ mod tests {
         f.fuel = Some(crate::items::ItemStack::new(263,1,0));
         for _ in 0..300 { g.tick_furnaces(); }
         assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
+    }
+
+    #[test]
+    fn furnace_place_and_smelt_command_flow() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32, g.player.z.floor() as i32);
+        assert!(g.place_block(x,y+2,z,61)); // furnace
+        assert!(g.furnaces.contains_key(&(x,y+2,z)));
+        g.inventory = crate::items::Inventory::new();
+        g.inventory.add(crate::items::ItemStack::new(15,1,0));
+        g.inventory.selected = 0;
+        g.send_chat("/fput");
+        g.inventory.add(crate::items::ItemStack::new(263,1,0));
+        // selected is 0 again (empty slot maybe); find coal
+        for i in 0..36 { if g.inventory.slots[i].map(|s|s.id==263).unwrap_or(false) { g.inventory.selected=i; break; } }
+        g.send_chat("/ffuel");
+        for _ in 0..300 { g.tick_furnaces(); }
+        g.send_chat("/ftake");
+        assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==265 && st.count>=1).unwrap_or(false)));
     }
 
     #[test]

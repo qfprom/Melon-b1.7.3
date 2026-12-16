@@ -18,7 +18,7 @@ pub const BLOCKS: [BlockDef; 256] = [
     BlockDef{id:13,name:"gravel",hardness:0.6f32,solid:true,opaque:true,drop_id:13},
     BlockDef{id:14,name:"gold_ore",hardness:3e+00f32,solid:true,opaque:true,drop_id:14},
     BlockDef{id:15,name:"iron_ore",hardness:3e+00f32,solid:true,opaque:true,drop_id:15},
-    BlockDef{id:16,name:"coal_ore",hardness:3e+00f32,solid:true,opaque:true,drop_id:16},
+    BlockDef{id:16,name:"coal_ore",hardness:3e+00f32,solid:true,opaque:true,drop_id:263},
     BlockDef{id:17,name:"log",hardness:2e+00f32,solid:true,opaque:true,drop_id:17},
     BlockDef{id:18,name:"leaves",hardness:0.2f32,solid:true,opaque:false,drop_id:0},
     BlockDef{id:19,name:"sponge",hardness:0.6f32,solid:true,opaque:true,drop_id:19},

@@ -239,7 +239,11 @@ impl Game {
         let mut remaining = Vec::new();
         for mut e in self.item_entities.drain(..) {
             e.age += 1;
-            e.vy -= 0.04; e.y += e.vy; if e.y < 0.0 { e.y = 0.0; e.vy=0.0; }
+            e.vy -= 0.04; e.y += e.vy;
+            let bx = e.x.floor() as i32; let by = e.y.floor() as i32; let bz = e.z.floor() as i32;
+            let below = self.world.get_block(bx, by-1, bz).unwrap_or(0);
+            if below != 0 && e.vy < 0.0 { e.y = (by as f64); e.vy = 0.0; }
+            if e.y < 0.0 { e.y = 0.0; e.vy=0.0; }
             let dx=e.x-px; let dy=e.y-(py-1.0); let dz=e.z-pz;
             if dx*dx+dy*dy+dz*dz < 1.5*1.5 {
                 if let Some(_left) = self.inventory.add(e.stack) { /* drop back not handled */ }

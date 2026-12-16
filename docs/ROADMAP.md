@@ -14,7 +14,7 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
   Done: smoke for 200 ticks exits cleanly.
 - [x] **C2 Physics.** AABB collision, gravity, jump, sneak, sprint excluded (not in Beta). Constants from the jar.
   Done: tests for land on floor, stopped by wall, jump height.
-- [ ] **C3 Renderer.** Replace the raycaster with GPU chunk meshes (`wgpu` + `winit`): hidden-face culling,
+- [x] **C3 Renderer.** Replace the raycaster with GPU chunk meshes (`wgpu` + `winit`): hidden-face culling,
   terrain atlas, depth, simple face shading, fog, crosshair. Read assets from the user's jar at runtime and
   delete the committed copies. Port the menu as textured quads.
   Done: mesher face-count tests; `--smoke` still passes. User: textures upright and correct, no holes, smooth movement.

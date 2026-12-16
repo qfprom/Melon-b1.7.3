@@ -104,28 +104,9 @@ fn run() -> melon_core::Result<()> {
 }
 
 fn generate_real_chunk(seed: i64, cx: i32, cz: i32) -> melon_core::Result<Chunk> {
-    let biome_source = BiomeSource::new(seed);
-    let (temps, hums, top, fill) = biome_source.sample_chunk(cx, cz);
-    let mut terrain = BetaTerrainGenerator::new(seed);
-    let mut blocks = terrain.generate_shape(cx, cz, &temps, &hums);
-    let mut caves = MapGenCaves::new();
-    caves.generate(seed, cx, cz, &mut blocks);
-    terrain.generate_surface(cx, cz, &mut blocks, &top, &fill);
-    let mut chunk = Chunk::new(cx, cz);
-    chunk.blocks = blocks;
-    chunk.recalc_heightmap()?;
-    // basic skylight pass (simple): not Beta-faithful yet.
-    for x in 0..16usize { for z in 0..16usize {
-        let mut sky: u8 = 15;
-        for y in (0..128usize).rev() {
-            let id = chunk.get_block_id(x, y, z)?;
-            chunk.set_sky_light(x, y, z, sky)?;
-            if id != 0 && id != 8 && id != 9 && id != 18 && id != 20 && id != 79 {
-                sky = 0;
-            } else if (id == 8 || id == 9) && sky > 0 { sky = sky.saturating_sub(1); }
-        }
-    }}
-    Ok(chunk)
+    // Use same generation as Game (shape+caves+surface+populate+basic light) for consistency.
+    let game = melon_core::game::Game::new(seed);
+    Ok(game.generate_chunk(cx, cz))
 }
 
 fn run_protocol_smoke(cfg: &ServerConfig) -> melon_core::Result<()> {

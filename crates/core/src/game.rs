@@ -513,6 +513,11 @@ impl Game {
             self.chat.push("Crafting table: use /craft <name>".into());
             return true;
         }
+        if id == 26 { // bed
+            self.spawn_x = x; self.spawn_y = y; self.spawn_z = z;
+            self.chat.push("Spawn point set (bed)".into());
+            return true;
+        }
         false
     }
 
@@ -597,6 +602,16 @@ mod tests {
         f.fuel = Some(crate::items::ItemStack::new(263,1,0));
         for _ in 0..300 { g.tick_furnaces(); }
         assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
+    }
+
+    #[test]
+    fn bed_sets_spawn() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,26,0);
+        assert!(g.interact_block(x,y,z));
+        assert_eq!(g.spawn_x, x);
+        assert_eq!(g.spawn_z, z);
     }
 
     #[test]

@@ -76,28 +76,31 @@ fn run() -> melon_core::Result<()> {
         return run_serve(&cfg);
     }
 
-    let mut clock = TickClock::new(TICKS_PER_SECOND);
-    let max_ticks_per_advance = 10;
-    let mut ran: u64 = 0;
-    log_info!("server", "Headless tick loop starting ({} tps).", TICKS_PER_SECOND);
-
-    loop {
-        let now = Instant::now();
-        let ticks = clock.advance(now, max_ticks_per_advance);
-        for _ in 0..ticks {
-            ran += 1;
-            if let Some(limit) = ticks_to_run {
-                if ran >= limit {
-                    log_info!("server", "Reached --ticks limit ({}). Stopping.", limit);
-                    log_info!("server", "Stopped cleanly at tick={}.", clock.tick());
-                    return Ok(());
+    if ticks_to_run.is_some() {
+        let mut clock = TickClock::new(TICKS_PER_SECOND);
+        let max_ticks_per_advance = 10;
+        let mut ran: u64 = 0;
+        log_info!("server", "Headless tick loop starting ({} tps).", TICKS_PER_SECOND);
+        loop {
+            let now = Instant::now();
+            let ticks = clock.advance(now, max_ticks_per_advance);
+            for _ in 0..ticks {
+                ran += 1;
+                if let Some(limit) = ticks_to_run {
+                    if ran >= limit {
+                        log_info!("server", "Reached --ticks limit ({}). Stopping.", limit);
+                        log_info!("server", "Stopped cleanly at tick={}.", clock.tick());
+                        return Ok(());
+                    }
                 }
             }
-        }
-        if ticks == 0 {
-            thread::sleep(clock.tick_duration() / 4);
+            if ticks == 0 {
+                thread::sleep(clock.tick_duration() / 4);
+            }
         }
     }
+    // Default: serve offline clients (single-client sequential) so the server is usable out of the box.
+    run_serve(&cfg)
 }
 
 fn generate_real_chunk(seed: i64, cx: i32, cz: i32) -> melon_core::Result<Chunk> {

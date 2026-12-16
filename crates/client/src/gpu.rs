@@ -87,11 +87,14 @@ fn load_menu_art(device:&wgpu::Device, queue:&wgpu::Queue, layout:&wgpu::BindGro
     Some(MenuArt { background: get("gui/background.png")?, gui: get("gui/gui.png")?, logo: get("gui/logo.png")?, font: get("font/default.png")? })
 }
 
-/// Menu button rectangles in pixels: [singleplayer, quit], as (x0,y0,x1,y1).
-pub fn menu_buttons(w:f32, h:f32) -> [(f32,f32,f32,f32);2] {
-    let bw = 400.0f32.min(w * 0.8); let bh = 40.0;
-    let x0 = (w - bw) * 0.5; let y0 = h * 0.5;
-    [(x0, y0, x0+bw, y0+bh), (x0, y0+56.0, x0+bw, y0+56.0+bh)]
+/// Menu button rectangles in pixels, top to bottom: Singleplayer, Multiplayer, Mods and Texture Packs, Options.
+/// Only Singleplayer does anything yet; the others are drawn to match Beta's layout.
+pub fn menu_buttons(w:f32, h:f32) -> [(f32,f32,f32,f32);4] {
+    // Proportions measured from the Beta 1.7.3 title screen: buttons 46% of width, 8.2% of height, 9.8% apart.
+    let bw = w * 0.46; let bh = h * 0.082;
+    let x0 = (w - bw) * 0.5; let y0 = h * 0.444;
+    let step = h * 0.098;
+    std::array::from_fn(|i| { let y = y0 + step * i as f32; (x0, y, x0 + bw, y + bh) })
 }
 
 /// Index of the menu button under a pixel position, if any.
@@ -269,15 +272,16 @@ impl GpuState {
                 groups.push((0, bg));
                 // Logo centred near the top, at up to 1.5x its size.
                 let mut logo = Vec::new();
-                let s = 1.5f32.min(w * 0.8 / art.logo.w);
-                let (lw, lh) = (art.logo.w * s, art.logo.h * s);
-                let (lx, ly) = ((w - lw) * 0.5, h * 0.12);
+                let lw = w * 0.625; let lh = lw * art.logo.h / art.logo.w;
+                let (lx, ly) = ((w - lw) * 0.5, h * 0.127);
                 push_quad(&mut logo, lx, ly, lx + lw, ly + lh, [0.0, 0.0, 1.0, 1.0], white, w, h);
                 groups.push((1, logo));
                 // Buttons: gui.png sprite at y=66 (normal) or y=86 (hover), 200x20 px.
                 let mut sprites = Vec::new();
                 let mut labels = Vec::new();
-                let names = ["Singleplayer", "Quit Game"];
+                let names = ["Singleplayer", "Multiplayer", "Mods and Texture Packs", "Options..."];
+                // Small version label top-left, as on Beta's title screen.
+                push_text(&mut labels, &art.font, "Minecraft Beta 1.7.3", 6.0, 6.0, 1.0, [0.45, 0.45, 0.45, 1.0], w, h);
                 for (i, &(x0, y0, x1, y1)) in buttons.iter().enumerate() {
                     let v0 = if hover == Some(i) { 86.0 } else { 66.0 };
                     push_quad(&mut sprites, x0, y0, x1, y1, [0.0, v0 / art.gui.h, 200.0 / art.gui.w, (v0 + 20.0) / art.gui.h], white, w, h);

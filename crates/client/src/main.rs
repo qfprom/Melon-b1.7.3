@@ -342,7 +342,6 @@ fn run_windowed() -> melon_core::Result<()> {
                                     mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false);
                                     let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked));
                                 }
-                                Some(1) => { let _ = game.save_to(&world_dir); elwt.exit(); }
                                 _ => {}
                             }
                         } else if mode == Mode::Playing && mouse_captured {

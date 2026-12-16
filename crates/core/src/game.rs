@@ -157,9 +157,9 @@ impl Game {
         self.world_time += 1;
         self.tick_items();
         self.tick_furnaces();
-        if self.ticks % 10 == 0 {
+        {
             let px=self.player.x.floor() as i32; let py=self.player.y.floor() as i32; let pz=self.player.z.floor() as i32;
-            crate::fluids::tick_fluids_around(&mut self.world, px,py,pz, 8);
+            crate::fluids::tick_fluids_around(&mut self.world, px,py,pz, 8, self.ticks);
         }
         self.tick_mobs();
     }

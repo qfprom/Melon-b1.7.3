@@ -40,6 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-Rendering fix: camera matrix multiplied in the wrong order (world drew as stretched slivers) — fixed, with a unit test that fails on the old order. Title menu now uses the jar's gui/background, gui/logo, gui/gui sprites and font/default text; Singleplayer and Quit Game are clickable. Options and Multiplayer are not shown yet. Visual result not checked by the agent; see the checklist.
+Fixed (2169aea): camera matrix multiplied in the wrong order (world drew as stretched slivers) — fixed, with a unit test that fails on the old order. Title menu now uses the jar's gui/background, gui/logo, gui/gui sprites and font/default text; Singleplayer and Quit Game are clickable. Options and Multiplayer are not shown yet. Visual result not checked by the agent; see the checklist.
 
-Reconciled docs with git history and pushed `77fb111` (`/give` item names). Verified: `cargo check --workspace` clean (warnings only); `cargo test --workspace` all green.

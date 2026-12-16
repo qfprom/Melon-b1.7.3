@@ -515,7 +515,10 @@ impl Game {
     pub fn send_chat(&mut self, msg:&str) {
         self.chat.push(msg.to_string());
         if msg == "/help" {
-            self.chat.push("Commands: /give /craft /time day|night /spawnpoint /status /fstatus /fput /ffuel /ftake".into());
+            self.chat.push("Commands: /give /craft /time day|night /spawnpoint /status /fstatus /fput /ffuel /ftake /seed".into());
+        }
+        if msg == "/seed" {
+            self.chat.push(format!("Seed: {}", self.seed));
         }
         if msg == "/time day" { self.world_time = 1000; }
         if msg == "/time night" { self.world_time = 13000; }
@@ -1050,6 +1053,13 @@ mod tests {
         g.send_chat("/help");
         assert!(g.chat.iter().any(|m| m.contains("/give")));
         assert!(g.chat.iter().any(|m| m.contains("/time")));
+    }
+
+    #[test]
+    fn seed_command_reports_seed() {
+        let mut g = Game::new(123);
+        g.send_chat("/seed");
+        assert!(g.chat.iter().any(|m| m.contains("Seed: 123")));
     }
 
     #[test]

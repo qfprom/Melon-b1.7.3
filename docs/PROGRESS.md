@@ -27,7 +27,7 @@
 
 ## Blockers
 
-- GOAL.md requires P1-P3 gates passed and P4 parity reports per area. P1/P2/P3 gates need user-play/manual real two-client runs; P4 needs measured parity reports. These cannot be completed autonomously without user action/artifacts.
+- GOAL.md requires P1-P3 gates passed and P4 parity reports per area. P1/P2/P3 gates need play/real two-client runs; P4 needs measured parity reports. I can self-test via automated commands, but not honestly claim manual play-gate parity without user confirmation.
 
 ## Waiting on user
 
@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 place: blocks can replace water/lava source/flowing blocks when placed (was rejected as occupied). Verified by `game::tests::place_block_replaces_water` + full `cargo test --workspace` (164 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..5453e01 (25 commits). Cross-chunk block-light seeding confirmed present.
+- C13 commands: added `/seed` command reporting world seed. Verified by `game::tests::seed_command_reports_seed` + full `cargo test --workspace` (165 passed, 0 failed, 3 ignored). Self-tested server: `cargo run -p melon-server -- --ticks 5` stopped cleanly at tick=5.
+- Prior chunks this session: 19d6eba..e3b751e (26 commits). Cross-chunk block-light seeding confirmed present.

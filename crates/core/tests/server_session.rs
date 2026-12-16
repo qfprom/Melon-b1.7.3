@@ -157,3 +157,15 @@ fn loopback_login_sends_beta_shape_chunk() {
     }
     server.join().unwrap();
 }
+
+#[test]
+fn packet_roundtrip_multiple_frames_in_buffer() {
+    let mut buf: Vec<u8> = Vec::new();
+    Packet::KeepAlive.write_to(&mut buf).unwrap();
+    Packet::Chat { message: "hello".into() }.write_to(&mut buf).unwrap();
+    Packet::Disconnect { reason: "bye".into() }.write_to(&mut buf).unwrap();
+    let mut cur = std::io::Cursor::new(buf);
+    assert_eq!(Packet::read_from(&mut cur).unwrap(), Packet::KeepAlive);
+    assert_eq!(Packet::read_from(&mut cur).unwrap(), Packet::Chat { message: "hello".into() });
+    assert_eq!(Packet::read_from(&mut cur).unwrap(), Packet::Disconnect { reason: "bye".into() });
+}

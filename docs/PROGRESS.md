@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 place: added `place_block_meta` so block placement can preserve meta (e.g. wool color) while `place_block` keeps meta 0. Verified by `game::tests::place_block_meta_preserves_meta` + full `cargo test --workspace` (154 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..f0bcd28 (15 commits). Cross-chunk block-light seeding confirmed present.
+- C16 framing: added a buffer roundtrip test for multiple concatenated packets (keepalive/chat/disconnect) to guard framing. Verified by `cargo test -p melon-core --test server_session -- --nocapture` + full `cargo test --workspace` (155 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..b8a659b (16 commits). Cross-chunk block-light seeding confirmed present.

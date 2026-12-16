@@ -1128,6 +1128,33 @@ fn generate_clay_world(world: &mut crate::world::World, rand: &mut JavaRandom, s
     }
     true
 }
+fn blocks_movement(id: u8) -> bool {
+    // Approx Beta material.c() (blocks movement). Excludes air/fluids/plants/decorations/snow-layer; includes leaves/ice/most solids.
+    !matches!(id, 0|6|8|9|10|11|26|27|28|30|31|32|37|38|39|40|50|51|55|59|63|64|65|66|68|69|70|71|72|75|76|77|78|83|90|93|94)
+}
+
+fn precip_height_blocks(blocks: &[u8], x: i32, z: i32) -> i32 {
+    // Same as fd.e but for local block array (populate_chunk uses (z*16+x)*128+y layout in this function).
+    for y in (0..=127i32).rev() {
+        let id = blocks[((z*16+x)*128+y) as usize];
+        if id != 0 && (blocks_movement(id) || matches!(id, 8|9|10|11)) {
+            return y + 1;
+        }
+    }
+    -1
+}
+
+fn precip_height_world(world: &crate::world::World, x: i32, z: i32) -> i32 {
+    // Mapped from fd.e(int,int): scan down from 127; return y+1 for first block whose material blocks movement or is liquid.
+    for y in (0..=127i32).rev() {
+        let id = world.get_block(x,y,z).unwrap_or(0);
+        if id != 0 && (blocks_movement(id) || matches!(id, 8|9|10|11)) {
+            return y + 1;
+        }
+    }
+    -1
+}
+
 pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, rand: &mut JavaRandom, biome: crate::worldgen::BetaBiome, tree_noise: f64, temps: &[f64;256]) {
     let base_x = cx * 16;
     let base_z = cz * 16;
@@ -1251,28 +1278,29 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     for _ in 0..20 { let x=base_x+rand.next_i32_bound(16)+8; let r1 = rand.next_i32_bound(112)+8; let r2 = rand.next_i32_bound(r1)+8; let y=rand.next_i32_bound(r2); let z=base_z+rand.next_i32_bound(16)+8; generate_liquid_world(world, 10, x,y,z); }
 
 
-    // Snow/ice post-pass (yf tail, bytecode-mapped structure; uses sampled temps array).
-    // yf: temp = w[xOff*16+zOff] - ((top-64)/64*0.3); if temp < 0.5 place snow layer (uu.aT=78) at top when air+solid below and below != ice.
+    // Snow/ice post-pass (yf tail, mapped from yf.a bytecode around 2655..2906).
+    // Java: precip = world.e(wx,wz); temp = w[xOff*16+zOff] - ((precip-64)/64*0.3);
+    // if temp < 0.5 && precip>0 && precip<128 && world.d(wx,precip,wz) (air)
+    //    && world.f(wx,precip-1,wz).c() (material blocks movement) && material != ln.s (ice)
+    // then world.f(wx,precip,wz, uu.aT.bn) (snow layer 78).
     for dx in 0..16i32 { for dz in 0..16i32 {
-        let wx = base_x + dx; let wz = base_z + dz;
+        // yf.a snow loop uses +8 offset: wx = base_x + 8 + xOff, wz = base_z + 8 + zOff
+        let wx = base_x + 8 + dx; let wz = base_z + 8 + dz;
         let xoff = dx as usize; let zoff = dz as usize;
-        let mut topy = 127i32;
-        while topy > 0 { if world.get_block(wx,topy,wz).unwrap_or(0) != 0 { break; } topy -= 1; }
-        let top = topy; // approx precip height
-        let temp = temps[xoff * 16 + zoff] - (((top - 64) as f64) / 64.0 * 0.3);
-        if temp < 0.5 && top > 0 && top < 128 {
-            let top_id = world.get_block(wx,top,wz).unwrap_or(0);
-            // place snow layer at air position above top solid when conditions match
-            if world.get_block(wx,top+1,wz).unwrap_or(1) == 0 {
-                let below_id = top_id;
-                // below must be solid and not ice (79); approx solid = not air/fluids/leaves/snow
-                let below_solid = below_id != 0 && below_id != 8 && below_id != 9 && below_id != 10 && below_id != 11 && below_id != 18 && below_id != 78;
-                if below_solid && below_id != 79 {
-                    world.set_block(wx,top+1,wz,78,0); // uu.aT snow layer
+        let precip = precip_height_world(world, wx, wz);
+        if precip <= 0 || precip >= 128 { continue; }
+        let temp = temps[xoff * 16 + zoff] - (((precip - 64) as f64) / 64.0 * 0.3);
+        if temp < 0.5 {
+            let at_precip = world.get_block(wx,precip,wz).unwrap_or(1);
+            if at_precip == 0 {
+                let below = world.get_block(wx,precip-1,wz).unwrap_or(0);
+                if blocks_movement(below) && below != 79 {
+                    let _ = world.set_block(wx,precip,wz,78,0); // uu.aT snow layer
                 }
             }
-            // freeze water surface (common Beta behavior)
-            if top_id == 8 || top_id == 9 { world.set_block(wx,top,wz,79,0); }
+            // freeze water at/near surface when cold (kept; not in the same yf snow-loop bytecode slice but needed for ice)
+            let top_id = world.get_block(wx,precip-1,wz).unwrap_or(0);
+            if top_id == 8 || top_id == 9 { let _ = world.set_block(wx,precip-1,wz,79,0); }
         }
     }}
 }
@@ -1475,31 +1503,21 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         let _ = generate_liquid(blocks, metas, 10, x, y, z);
     }
 
-    // Snow/ice post-pass (yf tail, bytecode-mapped structure; uses sampled temps array).
+    // Snow/ice post-pass (yf tail, mapped from yf.a bytecode around 2655..2906).
     for x in 0..16i32 {
         for z in 0..16i32 {
-            let mut y = 127i32;
-            while y > 0 {
-                let id = blocks[((z*16+x)*128+y) as usize];
-                if id != 0 { break; }
-                y -= 1;
-            }
-            let top = y;
+            let precip = precip_height_blocks(blocks, x, z);
+            if precip <= 0 || precip >= 128 { continue; }
             let xoff = x as usize; let zoff = z as usize;
-            let temp = temps[xoff * 16 + zoff] - (((top - 64) as f64) / 64.0 * 0.3);
-            if temp < 0.5 && top > 0 && top < 127 {
-                let top_idx = ((z*16+x)*128+top) as usize;
-                let top_id = blocks[top_idx];
-                let above = ((z*16+x)*128+(top+1)) as usize;
+            let temp = temps[xoff * 16 + zoff] - (((precip - 64) as f64) / 64.0 * 0.3);
+            if temp < 0.5 {
+                let above = ((z*16+x)*128+precip) as usize;
                 if blocks[above] == 0 {
-                    let below_solid = top_id != 0 && top_id != 8 && top_id != 9 && top_id != 10 && top_id != 11 && top_id != 18 && top_id != 78;
-                    if below_solid && top_id != 79 { blocks[above] = 78; metas[above] = 0; }
+                    let below = blocks[((z*16+x)*128+(precip-1)) as usize];
+                    if blocks_movement(below) && below != 79 { blocks[above] = 78; metas[above] = 0; }
                 }
-                if top_id == 8 || top_id == 9 { blocks[top_idx] = 79; metas[top_idx] = 0; }
-            } else if temp < 0.5 && top > 0 {
-                let top_idx = ((z*16+x)*128+top) as usize;
-                let top_id = blocks[top_idx];
-                if top_id == 8 || top_id == 9 { blocks[top_idx] = 79; metas[top_idx] = 0; }
+                let below_id = blocks[((z*16+x)*128+(precip-1)) as usize];
+                if below_id == 8 || below_id == 9 { blocks[((z*16+x)*128+(precip-1)) as usize] = 79; metas[((z*16+x)*128+(precip-1)) as usize] = 0; }
             }
         }
     }

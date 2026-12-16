@@ -636,7 +636,7 @@ impl Game {
         let sel = self.inventory.selected;
         let Some(st) = self.inventory.slots.get(sel).and_then(|s| *s) else { return false; };
         // food
-        let heal = match st.id { 319=>3,320=>8,363=>3,364=>8,365=>2,366=>6,260=>4,297=>5,349=>2,350=>5,282=>10,322=>20, _=>0 };
+        let heal = match st.id { 319=>3,320=>8,363=>3,364=>8,365=>2,366=>6,260=>4,297=>5,349=>2,350=>5,282=>10,322=>20,357=>1, _=>0 };
         if heal > 0 && self.player.health < 20 {
             self.player.health = (self.player.health + heal).min(20);
             if let Some(slot) = self.inventory.slots.get_mut(sel) {
@@ -940,6 +940,16 @@ mod tests {
         let slot = g.inventory.slots[0].expect("bowl should remain");
         assert_eq!(slot.id, 281);
         assert_eq!(slot.count, 1);
+    }
+
+    #[test]
+    fn cookie_heals_one() {
+        let mut g = Game::new(1);
+        g.player.health = 10;
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(357,1,0)); // cookie
+        g.inventory.selected = 0;
+        assert!(g.use_selected());
+        assert_eq!(g.player.health, 11);
     }
 
     #[test]

@@ -854,7 +854,9 @@ pub fn generate_liquid_world(world: &mut crate::world::World, rand: &mut JavaRan
 }
 
 fn liquid_update(_world: &mut crate::world::World, _rand: &mut JavaRandom, _liquid_id: u8, _x: i32, _y: i32, _z: i32) {
-    // TODO: map om.a (flowing liquid update). Must consume matching rand when triggered.
+    // TODO: map om.a (flowing liquid update). Java calls this on xo.a spring placement.
+    // om.a bytecode has one nextInt(4) (offset 289) in lava decay branch; full control flow not mapped yet.
+    // Do not consume rand here until mapped (wrong consumption harms parity).
 }
 
 pub fn generate_minable_world(world: &mut crate::world::World, rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {

@@ -16,7 +16,8 @@
 - [PARTIAL] C14/C15: common block drops, multi-count drops, basic redstone power, torch powering.
 - [PARTIAL] C16: server path in serve mode (handshake, login, chunks, dig/place, time). Two-client gate not run.
 - [PARTIAL] Worldgen: shape, caves, surface, populate match jar references on sampled chunks (see PARITY_STATUS).
-- Not started: C17 weather/particles/audio, C18 Nether, pistons, pause/options GUI.
+- [PARTIAL] C17: weather state machine (rain/thunder timers) in core; particles/audio not started.
+- Not started: C18 Nether, pistons, key bindings GUI.
 
 ## Known risks
 
@@ -40,4 +41,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13: added pause menu (`Mode::Paused`) with Back to Game and Save and Quit to Title. Verified with `pause_button_at_hits_back_and_quit` and `cargo test --workspace`.
+- C17: added `WeatherState` (rain and thunder timers) in `crates/core/src/weather.rs`. Verified with `rain_toggles_when_timer_expires`, `thunder_toggles_when_timer_expires`, and `cargo test --workspace`.

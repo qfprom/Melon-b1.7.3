@@ -853,10 +853,37 @@ pub fn generate_liquid_world(world: &mut crate::world::World, rand: &mut JavaRan
     true
 }
 
-fn liquid_update(_world: &mut crate::world::World, _rand: &mut JavaRandom, _liquid_id: u8, _x: i32, _y: i32, _z: i32) {
-    // TODO: map om.a (flowing liquid update). Java calls this on xo.a spring placement.
-    // om.a bytecode has one nextInt(4) (offset 289) in lava decay branch; full control flow not mapped yet.
-    // Do not consume rand here until mapped (wrong consumption harms parity).
+fn liquid_material(id: u8) -> u8 {
+    match id { 8|9 => 1, 10|11 => 2, _ => 0 } // 1=water,2=lava
+}
+
+fn liquid_level_h(world: &crate::world::World, liquid_id: u8, x:i32,y:i32,z:i32) -> i32 {
+    let id = world.get_block(x,y,z).unwrap_or(0);
+    if liquid_material(id) != liquid_material(liquid_id) { return -1; }
+    // Java returns metadata (level). We don't track meta here; assume 0 for placed sources.
+    0
+}
+
+fn liquid_update(world: &mut crate::world::World, rand: &mut JavaRandom, liquid_id: u8, x: i32, y: i32, z: i32) {
+    // Partial om.a mapping (flowing liquid). Goal: consume matching rand when Java does.
+    // Bytecode: i6=h(); i7=1 (lava not hell => 2); if i6>0 { ... lava rand nextInt(4) ... } else { ... }
+    let i6 = liquid_level_h(world, liquid_id, x, y, z);
+    let mut i7 = 1;
+    if liquid_material(liquid_id) == 2 { // lava
+        // fd.t.d is nether/hell flag; overworld => false => i7=2
+        i7 = 2;
+    }
+    let _i8 = 1;
+    if i6 > 0 {
+        // TODO: compute i9/i10 via f() and neighbor checks; for now only preserve structure.
+        // Lava-only rand: if (bA==lava && i6<8 && i10<8 && i10>i6 && rand.nextInt(4)!=0) { i10=i6; i8=0 }
+        // Not enough mapped to evaluate safely; do not consume rand.
+        let _ = (rand, i7, x, y, z);
+    } else {
+        // i6 <= 0 path: no rand in om.a
+        // TODO: full flow propagation (j/m/f/e/l etc.)
+        let _ = (world, rand, liquid_id, i7);
+    }
 }
 
 pub fn generate_minable_world(world: &mut crate::world::World, rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {

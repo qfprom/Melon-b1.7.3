@@ -3,6 +3,7 @@
 #[derive(Debug, Clone)]
 pub struct JavaRandom {
     seed: i64,
+    pub calls: u64,
 }
 
 const MULTIPLIER: i64 = 0x5DEECE66D;
@@ -11,7 +12,7 @@ const MASK: i64 = (1i64 << 48) - 1;
 
 impl JavaRandom {
     pub fn new(seed: i64) -> Self {
-        let mut r = Self { seed: 0 };
+        let mut r = Self { seed: 0, calls: 0 };
         r.set_seed(seed);
         r
     }
@@ -21,6 +22,7 @@ impl JavaRandom {
     }
 
     fn next(&mut self, bits: i32) -> i32 {
+        self.calls += 1;
         self.seed = (self.seed.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND)) & MASK;
         ((self.seed as u64) >> (48 - bits)) as i32
     }

@@ -1,6 +1,6 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P1 Playable. **Next chunk:** C0.
+**Date:** 2026-12-16. **Phase:** P1 Playable. **Next chunk:** C1.
 
 Tags: **[REPORTED]** claimed by the previous agent, treated as true, **not verified**.
 **[SEEN]** read in the source on 2026-12-16, not run. Nothing was built or tested during this replan.
@@ -35,4 +35,4 @@ Nothing yet. Chunk checklists go here; continue without waiting for replies.
 
 ## Last chunk
 
-Replan only (docs). No code changed.
+C0 Setup (commit dddfc0d): replan docs/.claude settings committed; dev profile opt-levels added to Cargo.toml; `cargo check --workspace` passed.

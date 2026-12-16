@@ -61,6 +61,9 @@ fn run() -> melon_core::Result<()> {
 struct Keys { w:bool,a:bool,s:bool,d:bool,space:bool,shift:bool }
 impl Keys { fn new()->Self{Self{w:false,a:false,s:false,d:false,space:false,shift:false}} }
 
+#[derive(Clone,Copy,PartialEq)]
+enum Mode { Menu, Playing }
+
 fn run_windowed() -> melon_core::Result<()> {
     let event_loop = EventLoop::new().map_err(|e| melon_core::MelonError::Message(format!("event loop: {e}")))?;
     let window = std::sync::Arc::new(WindowBuilder::new().with_title("Melon b1.7.3").with_inner_size(PhysicalSize::new(1280u32,720u32)).build(&event_loop).map_err(|e| melon_core::MelonError::Message(format!("window: {e}")))?);
@@ -73,9 +76,9 @@ fn run_windowed() -> melon_core::Result<()> {
     let mut keys = Keys::new();
     let mut last_tick = Instant::now();
     let tick_dt = Duration::from_millis(50);
-    let mut mouse_captured = true;
-    let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked));
-    window.set_cursor_visible(false);
+    let mut mode = Mode::Menu;
+    let mut mouse_captured = false;
+    window.set_cursor_visible(true);
 
     event_loop.run(move |event, elwt| {
         match event {
@@ -86,7 +89,13 @@ fn run_windowed() -> melon_core::Result<()> {
                     let pressed = event.state == ElementState::Pressed;
                     if let PhysicalKey::Code(code) = event.physical_key {
                         match code {
-                            KeyCode::Escape => elwt.exit(),
+                            KeyCode::Escape => {
+                                if mode == Mode::Playing { mode = Mode::Menu; mouse_captured=false; window.set_cursor_visible(true); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None); }
+                                else { elwt.exit(); }
+                            }
+                            KeyCode::Enter => {
+                                if mode == Mode::Menu { mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked)); }
+                            }
                             KeyCode::KeyW => keys.w = pressed,
                             KeyCode::KeyA => keys.a = pressed,
                             KeyCode::KeyS => keys.s = pressed,
@@ -98,37 +107,52 @@ fn run_windowed() -> melon_core::Result<()> {
                     }
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
-                    if state == ElementState::Pressed && mouse_captured {
-                        let (hit, prev) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
-                        match button {
-                            MouseButton::Left => { if let Some((hx,hy,hz)) = hit { if hy>=0&&hy<128 { game.world.set_block(hx,hy,hz,0,0); gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } } }
-                            MouseButton::Right => { if let Some((px,py,pz)) = prev { if py>=0&&py<128 { game.world.set_block(px,py,pz,3,0); gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16))); } } }
-                            _ => {}
+                    if state == ElementState::Pressed {
+                        if mode == Mode::Menu && button == MouseButton::Left {
+                            // simple: any click on left button starts game (button rects approximate)
+                            mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false);
+                            let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked));
+                        } else if mode == Mode::Playing && mouse_captured {
+                            let (hit, prev) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
+                            match button {
+                                MouseButton::Left => { if let Some((hx,hy,hz)) = hit { if hy>=0&&hy<128 { game.world.set_block(hx,hy,hz,0,0); gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } } }
+                                MouseButton::Right => { if let Some((px,py,pz)) = prev { if py>=0&&py<128 { game.world.set_block(px,py,pz,3,0); gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16))); } } }
+                                _ => {}
+                            }
                         }
                     }
                 }
                 WindowEvent::RedrawRequested => {
-                    // integrate chunks
-                    loop { match rx_chunks.try_recv() { Ok(chunk)=>{ requested.insert((chunk.x,chunk.z)); game.world.put_chunk(chunk); }, Err(TryRecvError::Empty)=>break, Err(TryRecvError::Disconnected)=>break } }
-                    for (cx,cz) in game.wanted_chunks(6) { if requested.insert((cx,cz)) { let _ = tx_req.send((cx,cz)); } }
-                    // tick
-                    if last_tick.elapsed() >= tick_dt {
-                        let mut input = Input::default();
-                        input.yaw = game.player.yaw; input.pitch = game.player.pitch;
-                        input.forward = keys.w; input.back = keys.s; input.left = keys.a; input.right = keys.d; input.jump = keys.space; input.sneak = keys.shift;
-                        game.step_player(input);
-                        last_tick = Instant::now();
-                    }
-                    // mesh around player
-                    let pcx = (game.player.x.floor() as i32).div_euclid(16);
-                    let pcz = (game.player.z.floor() as i32).div_euclid(16);
-                    for dz in -4..=4 { for dx in -4..=4 { gpu.ensure_chunk_mesh(&game, pcx+dx, pcz+dz); } }
-                    gpu.update_camera(&game);
-                    match gpu.render() {
-                        Ok(_) => {}
-                        Err(wgpu::SurfaceError::Lost) => { let s = window.inner_size(); gpu.resize(s.width, s.height); }
-                        Err(wgpu::SurfaceError::OutOfMemory) => elwt.exit(),
-                        Err(_) => {}
+                    if mode == Mode::Menu {
+                        match gpu.render_menu() {
+                            Ok(_) => {}
+                            Err(wgpu::SurfaceError::Lost) => { let s = window.inner_size(); gpu.resize(s.width, s.height); }
+                            Err(wgpu::SurfaceError::OutOfMemory) => elwt.exit(),
+                            Err(_) => {}
+                        }
+                    } else {
+                        // integrate chunks
+                        loop { match rx_chunks.try_recv() { Ok(chunk)=>{ requested.insert((chunk.x,chunk.z)); game.world.put_chunk(chunk); }, Err(TryRecvError::Empty)=>break, Err(TryRecvError::Disconnected)=>break } }
+                        for (cx,cz) in game.wanted_chunks(6) { if requested.insert((cx,cz)) { let _ = tx_req.send((cx,cz)); } }
+                        // tick
+                        if last_tick.elapsed() >= tick_dt {
+                            let mut input = Input::default();
+                            input.yaw = game.player.yaw; input.pitch = game.player.pitch;
+                            input.forward = keys.w; input.back = keys.s; input.left = keys.a; input.right = keys.d; input.jump = keys.space; input.sneak = keys.shift;
+                            game.step_player(input);
+                            last_tick = Instant::now();
+                        }
+                        // mesh around player
+                        let pcx = (game.player.x.floor() as i32).div_euclid(16);
+                        let pcz = (game.player.z.floor() as i32).div_euclid(16);
+                        for dz in -4..=4 { for dx in -4..=4 { gpu.ensure_chunk_mesh(&game, pcx+dx, pcz+dz); } }
+                        gpu.update_camera(&game);
+                        match gpu.render() {
+                            Ok(_) => {}
+                            Err(wgpu::SurfaceError::Lost) => { let s = window.inner_size(); gpu.resize(s.width, s.height); }
+                            Err(wgpu::SurfaceError::OutOfMemory) => elwt.exit(),
+                            Err(_) => {}
+                        }
                     }
                 }
                 _ => {}

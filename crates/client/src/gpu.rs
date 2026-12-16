@@ -162,6 +162,45 @@ impl GpuState {
         self.queue.submit(Some(enc.finish()));
         frame.present(); Ok(())
     }
+
+    pub fn render_menu(&mut self) -> Result<(), wgpu::SurfaceError> {
+        let frame = self.surface.get_current_texture()?;
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("menu_enc") });
+        {
+            // background
+            let _rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("menu_bg"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view:&view, resolve_target:None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color{r:0.25,g:0.25,b:0.25,a:1.0}), store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
+            });
+        }
+        // buttons as quads
+        let verts: [UiVertex; 18] = [
+            // title bar
+            UiVertex{pos:[-0.5,0.35],color:[0.2,0.2,0.2,0.9]}, UiVertex{pos:[0.5,0.35],color:[0.2,0.2,0.2,0.9]}, UiVertex{pos:[0.5,0.55],color:[0.2,0.2,0.2,0.9]},
+            UiVertex{pos:[-0.5,0.35],color:[0.2,0.2,0.2,0.9]}, UiVertex{pos:[0.5,0.55],color:[0.2,0.2,0.2,0.9]}, UiVertex{pos:[-0.5,0.55],color:[0.2,0.2,0.2,0.9]},
+            // singleplayer button
+            UiVertex{pos:[-0.4,-0.05],color:[0.45,0.45,0.45,1.0]}, UiVertex{pos:[0.4,-0.05],color:[0.45,0.45,0.45,1.0]}, UiVertex{pos:[0.4,0.10],color:[0.45,0.45,0.45,1.0]},
+            UiVertex{pos:[-0.4,-0.05],color:[0.45,0.45,0.45,1.0]}, UiVertex{pos:[0.4,0.10],color:[0.45,0.45,0.45,1.0]}, UiVertex{pos:[-0.4,0.10],color:[0.45,0.45,0.45,1.0]},
+            // quit button
+            UiVertex{pos:[-0.4,-0.30],color:[0.35,0.35,0.35,1.0]}, UiVertex{pos:[0.4,-0.30],color:[0.35,0.35,0.35,1.0]}, UiVertex{pos:[0.4,-0.15],color:[0.35,0.35,0.35,1.0]},
+            UiVertex{pos:[-0.4,-0.30],color:[0.35,0.35,0.35,1.0]}, UiVertex{pos:[0.4,-0.15],color:[0.35,0.35,0.35,1.0]}, UiVertex{pos:[-0.4,-0.15],color:[0.35,0.35,0.35,1.0]},
+        ];
+        let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("menu"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX });
+        {
+            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("menu_ui"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view:&view, resolve_target:None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
+            });
+            rp.set_pipeline(&self.ui_pipeline);
+            rp.set_vertex_buffer(0, buf.slice(..));
+            rp.draw(0..verts.len() as u32, 0..1);
+        }
+        self.queue.submit(Some(enc.finish()));
+        frame.present(); Ok(())
+    }
 }
 
 fn make_depth(device:&wgpu::Device, config:&wgpu::SurfaceConfiguration)->wgpu::TextureView{

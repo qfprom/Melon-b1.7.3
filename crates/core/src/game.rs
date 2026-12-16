@@ -381,7 +381,29 @@ impl Game {
                 if self.take_item(inp,need) { self.inventory.add(crate::items::ItemStack::new(out_id,out_n,0)); self.chat.push(format!("Crafted {}", name.trim())); }
                 else { self.chat.push(format!("Missing materials for {}", name.trim())); }
             } else {
-                self.chat.push("Unknown recipe".into());
+                // try matching by common names
+                let simple = match name.trim() {
+                    "door" => Some((5,6,324,1)),
+                    "ladder" => Some((280,7,65,2)),
+                    "fence" => Some((280,6,85,2)),
+                    "slab" => Some((1,3,44,3)),
+                    "bread" => Some((296,3,297,1)),
+                    _ => None,
+                };
+                if let Some((inp,need,out_id,out_n)) = simple {
+                    if self.take_item(inp,need) { self.inventory.add(crate::items::ItemStack::new(out_id,out_n,0)); self.chat.push(format!("Crafted {}", name.trim())); }
+                    else { self.chat.push(format!("Missing materials for {}", name.trim())); }
+                } else {
+                    self.chat.push("Unknown recipe".into());
+                }
+            }
+        }
+        if let Some(name) = msg.strip_prefix("/smelt ") {
+            let inp = match name.trim() { "cobble"=>4u16,"sand"=>12,"iron"=>15,"gold"=>14,"log"=>17,"pork"=>319,"beef"=>363, _=>0 };
+            if inp==0 { self.chat.push("Unknown smelt".into()); }
+            else if let Some(out) = crate::furnace::smelt_result(inp) {
+                if self.take_item(inp,1) && self.take_item(263,1) { self.inventory.add(crate::items::ItemStack::new(out,1,0)); self.chat.push("Smelted".into()); }
+                else { self.chat.push("Missing input or coal".into()); }
             }
         }
     }

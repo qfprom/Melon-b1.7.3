@@ -229,21 +229,23 @@ impl Game {
     }
 
     pub fn generate_chunk(&self, cx: i32, cz: i32) -> Chunk {
-        let biome_source = BiomeSource::new(self.seed);
+        Self::generate_chunk_static(self.seed, cx, cz)
+    }
+
+    pub fn generate_chunk_static(seed:i64, cx: i32, cz: i32) -> Chunk {
+        let biome_source = BiomeSource::new(seed);
         let (temps, hums, top, fill) = biome_source.sample_chunk(cx, cz);
-        let mut terrain = BetaTerrainGenerator::new(self.seed);
+        let mut terrain = BetaTerrainGenerator::new(seed);
         let mut blocks = terrain.generate_shape(cx, cz, &temps, &hums);
         let mut caves = MapGenCaves::new();
-        caves.generate(self.seed, cx, cz, &mut blocks);
+        caves.generate(seed, cx, cz, &mut blocks);
         terrain.generate_surface(cx, cz, &mut blocks, &top, &fill);
         let mut chunk = Chunk::new(cx, cz);
         chunk.blocks = blocks;
         chunk.recalc_heightmap().ok();
-        // populate using existing worldgen (as-is) in a temporary world containing this chunk
-        // NOTE: full population needs neighbor chunks; for now populate the chunk alone.
         let mut tmp = World::new();
         tmp.put_chunk(chunk);
-        let mut rand = Self::chunk_rand(self.seed, cx, cz);
+        let mut rand = Self::chunk_rand(seed, cx, cz);
         let bt = biome_source.get_temperatures(cx * 16 + 16, cz * 16 + 16, 1, 1);
         let bh = biome_source.get_humidities(cx * 16 + 16, cz * 16 + 16, 1, 1);
         let biome = biome_from_climate(bt[0] as f32, bh[0] as f32);

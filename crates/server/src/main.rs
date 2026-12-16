@@ -105,8 +105,7 @@ fn run() -> melon_core::Result<()> {
 
 fn generate_real_chunk(seed: i64, cx: i32, cz: i32) -> melon_core::Result<Chunk> {
     // Use same generation as Game (shape+caves+surface+populate+basic light) for consistency.
-    let game = melon_core::game::Game::new(seed);
-    Ok(game.generate_chunk(cx, cz))
+    Ok(melon_core::game::Game::generate_chunk_static(seed, cx, cz))
 }
 
 fn run_protocol_smoke(cfg: &ServerConfig) -> melon_core::Result<()> {

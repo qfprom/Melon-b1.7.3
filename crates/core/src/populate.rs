@@ -1220,10 +1220,11 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
         _ => {}
     }
     // first tree loop (yf.a: for i15 in 0..i14)
+    // Java order: x=nextInt(16)+8, z=nextInt(16)+8, select=kd.a(rand), then generate at height
     for _ in 0..i14 {
-        let kind = select_tree(rand, biome);
         let x = base_x + rand.next_i32_bound(16) + 8;
         let z = base_z + rand.next_i32_bound(16) + 8;
+        let kind = select_tree(rand, biome);
         let mut y = 127i32;
         while y > 0 { if world.get_block(x,y,z).unwrap_or(0) != 0 { break; } y -= 1; }
         let y = y + 1;
@@ -1241,9 +1242,9 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     // yf.a: i14 -= 20; second tree loop
     i14 -= 20;
     for _ in 0..i14 {
-        let kind = select_tree(rand, biome);
         let x = base_x + rand.next_i32_bound(16) + 8;
         let z = base_z + rand.next_i32_bound(16) + 8;
+        let kind = select_tree(rand, biome);
         let mut y = 127i32;
         while y > 0 { if world.get_block(x,y,z).unwrap_or(0) != 0 { break; } y -= 1; }
         let y = y + 1;
@@ -1374,9 +1375,10 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
         _ => {}
     }
     for _ in 0..i14 {
-        let kind = select_tree(rand, biome);
+        // Java order: x, z, select, generate
         let x = rand.next_i32_bound(16) + 8;
         let z = rand.next_i32_bound(16) + 8;
+        let kind = select_tree(rand, biome);
         let lx = x; let lz = z;
         if lx >= 0 && lx < 16 && lz >= 0 && lz < 16 {
             let mut y = 127i32;
@@ -1397,9 +1399,10 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
     }
     i14 -= 20;
     for _ in 0..i14 {
-        let kind = select_tree(rand, biome);
+        // Java order: x, z, select, generate
         let x = rand.next_i32_bound(16) + 8;
         let z = rand.next_i32_bound(16) + 8;
+        let kind = select_tree(rand, biome);
         let lx = x; let lz = z;
         if lx >= 0 && lx < 16 && lz >= 0 && lz < 16 {
             let mut y = 127i32;

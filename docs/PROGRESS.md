@@ -1,6 +1,6 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** C9/C10 finish (light propagation, lava), then C13 menus.
+**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** C9 block light across chunk borders (see AGENT_WORKFLOW.md "Known traps"), then C10 lava check, then C13 menus. Read `docs/AGENT_WORKFLOW.md` first.
 
 ## What exists
 
@@ -40,5 +40,9 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-Fixed (2169aea): camera matrix multiplied in the wrong order (world drew as stretched slivers) — fixed, with a unit test that fails on the old order. Title menu now uses the jar's gui/background, gui/logo, gui/gui sprites and font/default text; Singleplayer and Quit Game are clickable. Options and Multiplayer are not shown yet. Visual result not checked by the agent; see the checklist.
+## Last chunk
 
+- 3825588: fluid flow timing/reach (water 5 ticks/7, lava 30/3), water+lava to cobble; title menu Beta layout.
+- b2888f1: sky light spreads into overhangs. Verified by `sky_light_spreads_into_overhang`.
+- Attempted, reverted: cross-chunk block light. Causes a 64 GB allocation in `game::tests::attack_mob_drops_item`.
+- Workspace suite green at HEAD. Title menu verified by screenshot only; the user has not yet confirmed it.

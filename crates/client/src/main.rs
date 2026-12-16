@@ -60,23 +60,36 @@ fn run_net_smoke(addr: &str) -> melon_core::Result<()> {
     Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 0, dimension: 0 }.write_to(&mut s)?;
     let mut chunks = 0i32;
     let mut got_pos = false;
+    let mut block_changes = 0i32;
     for _ in 0..200 {
         let p = Packet::read_from(&mut s)?;
         match p {
             Packet::MapChunk { .. } => { chunks += 1; }
             Packet::PlayerPositionLook { x,y,z, yaw, pitch, on_ground, .. } => {
                 got_pos = true;
-                // respond with position look
                 Packet::PlayerPositionLook { x, y, stance: y+1.62, z, yaw, pitch, on_ground }.write_to(&mut s)?;
             }
             Packet::KeepAlive => { Packet::KeepAlive.write_to(&mut s)?; }
+            Packet::BlockChange { .. } => { block_changes += 1; }
             Packet::Disconnect { reason } => { println!("NET_SMOKE disconnect={}", reason); break; }
             _ => {}
         }
         if got_pos && chunks >= 1 { break; }
     }
+    // test dig/place
+    Packet::PlayerDigging { status: 2, x: 8, y: 64, z: 8, face: 1 }.write_to(&mut s)?;
+    Packet::PlayerBlockPlacement { x: 8, y: 63, z: 8, direction: 1, item_id: 3, amount: 1, damage: 0 }.write_to(&mut s)?;
+    for _ in 0..20 {
+        match Packet::read_from(&mut s) {
+            Ok(Packet::BlockChange { .. }) => { block_changes += 1; if block_changes >= 2 { break; } }
+            Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut s); }
+            Ok(Packet::Disconnect { .. }) => break,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
     Packet::Disconnect { reason: "net smoke done".into() }.write_to(&mut s).ok();
-    println!("NET_SMOKE chunks={} got_pos={}", chunks, got_pos);
+    println!("NET_SMOKE chunks={} got_pos={} block_changes={}", chunks, got_pos, block_changes);
     Ok(())
 }
 

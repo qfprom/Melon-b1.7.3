@@ -45,6 +45,10 @@ impl Default for Player {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct GameOptions { pub render_distance:i32, pub difficulty:u8 }
+impl Default for GameOptions { fn default()->Self{ Self{render_distance:8, difficulty:2} } }
+
 pub struct Game {
     pub world: World,
     pub player: Player,
@@ -56,11 +60,13 @@ pub struct Game {
     pub seed: i64,
     pub ticks: u64,
     pub world_time: i64,
+    pub chat: Vec<String>,
+    pub options: GameOptions,
 }
 
 impl Game {
     pub fn new(seed: i64) -> Self {
-        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0 };
+        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default() };
         // ensure spawn chunks exist so we can place player on ground
         game.ensure_chunks_around(0, 0, 2);
         let (sx, sz) = (0i32, 0i32);
@@ -275,7 +281,7 @@ impl Game {
 
     pub fn load_from(dir: &std::path::Path) -> crate::Result<Self> {
         let (world, seed) = crate::save::load_world(dir)?;
-        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0 };
+        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default() };
         if let Some((p, inv)) = crate::save::load_player(dir)? { game.player = p; game.inventory = inv; }
         Ok(game)
     }
@@ -304,6 +310,13 @@ impl Game {
         self.ensure_chunks_around(0,0,2);
         let top = self.top_solid_y(0,0).unwrap_or(64) as f64;
         self.player.y = top + 1.62;
+        self.chat.push("You respawned.".into());
+    }
+
+    pub fn send_chat(&mut self, msg:&str) {
+        self.chat.push(msg.to_string());
+        if msg == "/time day" { self.world_time = 1000; }
+        if msg == "/time night" { self.world_time = 13000; }
     }
 }
 

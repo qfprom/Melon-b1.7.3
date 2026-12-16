@@ -51,6 +51,13 @@ pub fn tick_fluids_around(world: &mut World, cx: i32, cy: i32, cz: i32, r: i32, 
                     put(&mut writes, (x, y - 1, z), flowing_id(k), 1);
                     continue;
                 }
+                if let Some(other) = kind_of(below) {
+                    if other != k {
+                        put(&mut writes, (x, y - 1, z), 4, 0);
+                        continue;
+                    }
+                    // same fluid below: no vertical pour, but allow sideways spread
+                }
                 let next = lvl + 1;
                 if next > reach(k) { continue; }
                 for (nx, nz) in [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)] {
@@ -116,5 +123,14 @@ mod tests {
         w.set_block(9, 41, 8, 11, 0); // lava source next to it
         tick_fluids_around(&mut w, 8, 41, 8, 4, LAVA_DELAY); // multiple of 5 and 30
         assert_eq!(w.get_block(9, 41, 8), Some(4));
+    }
+
+    #[test]
+    fn water_falling_into_lava_makes_cobblestone() {
+        let mut w = floor_world(40);
+        w.set_block(8, 42, 8, 11, 0); // lava below
+        w.set_block(8, 43, 8, 9, 0);  // water above
+        tick_fluids_around(&mut w, 8, 43, 8, 4, WATER_DELAY);
+        assert_eq!(w.get_block(8, 42, 8), Some(4));
     }
 }

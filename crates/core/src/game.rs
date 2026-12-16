@@ -50,11 +50,12 @@ pub struct Game {
     pub furnaces: std::collections::HashMap<(i32,i32,i32), crate::furnace::FurnaceState>,
     pub seed: i64,
     pub ticks: u64,
+    pub world_time: i64,
 }
 
 impl Game {
     pub fn new(seed: i64) -> Self {
-        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), seed, ticks: 0 };
+        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), seed, ticks: 0, world_time: 0 };
         // ensure spawn chunks exist so we can place player on ground
         game.ensure_chunks_around(0, 0, 2);
         let (sx, sz) = (0i32, 0i32);
@@ -98,6 +99,7 @@ impl Game {
         if self.player.on_ground { self.player.vx *= 0.6; self.player.vz *= 0.6; }
         if self.player.y < -20.0 { self.player.y = 120.0; self.player.vy = 0.0; }
         self.ticks += 1;
+        self.world_time += 1;
         self.tick_items();
         self.tick_furnaces();
     }
@@ -200,6 +202,8 @@ impl Game {
         snow_temps.copy_from_slice(&snow_t);
         let tree_density = terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5);
         crate::populate::populate_chunk_world(&mut tmp, cx, cz, &mut rand, biome, tree_density, &snow_temps);
+        crate::lighting::recalc_sky_light(&mut tmp, cx, cz);
+        crate::lighting::recalc_block_light_simple(&mut tmp, cx, cz);
         tmp.remove_chunk(cx, cz).unwrap_or_else(|| Chunk::new(cx, cz))
     }
 
@@ -227,7 +231,7 @@ impl Game {
 
     pub fn load_from(dir: &std::path::Path) -> crate::Result<Self> {
         let (world, seed) = crate::save::load_world(dir)?;
-        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), seed, ticks: 0 };
+        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), seed, ticks: 0, world_time: 0 };
         if let Some((p, inv)) = crate::save::load_player(dir)? { game.player = p; game.inventory = inv; }
         Ok(game)
     }

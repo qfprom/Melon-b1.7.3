@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 drops: wool now drops with its color meta preserved (was always white). Verified by `game::tests::wool_drops_preserve_color` + full `cargo test --workspace` (158 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..aff4355 (19 commits). Cross-chunk block-light seeding confirmed present.
+- C6 save: player save/load now preserves air and selected hotbar slot (were lost on reload). Verified by `save::tests::save_reload_selected_slot_and_air` + full `cargo test --workspace` (159 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..0e0163f (20 commits). Cross-chunk block-light seeding confirmed present.

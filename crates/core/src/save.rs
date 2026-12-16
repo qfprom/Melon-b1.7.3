@@ -94,6 +94,8 @@ pub fn save_player(dir:&Path, player:&crate::game::Player, inv:&crate::items::In
     data.insert("Yaw".into(), NbtTag::Float(player.yaw));
     data.insert("Pitch".into(), NbtTag::Float(player.pitch));
     data.insert("Health".into(), NbtTag::Short(player.health as i16));
+    data.insert("Air".into(), NbtTag::Short(player.air as i16));
+    data.insert("SelectedSlot".into(), NbtTag::Int(inv.selected as i32));
     // inventory
     let mut items = Vec::new();
     for (i, slot) in inv.slots.iter().enumerate() {
@@ -124,7 +126,9 @@ pub fn load_player(dir:&Path) -> Result<Option<(crate::game::Player, crate::item
     if let Some(NbtTag::Float(v)) = data.get("Yaw") { p.yaw=*v; }
     if let Some(NbtTag::Float(v)) = data.get("Pitch") { p.pitch=*v; }
     if let Some(NbtTag::Short(v)) = data.get("Health") { p.health=*v as i32; }
+    if let Some(NbtTag::Short(v)) = data.get("Air") { p.air=*v as i32; }
     let mut inv = crate::items::Inventory::new();
+    if let Some(NbtTag::Int(v)) = data.get("SelectedSlot") { let s = *v as usize; if s < inv.slots.len() { inv.selected = s; } }
     if let Some(NbtTag::List{items,..}) = data.get("Inventory") {
         for it in items {
             if let NbtTag::Compound(m) = it {
@@ -193,6 +197,22 @@ mod tests {
         assert_eq!(g2.spawn_x, 10);
         assert_eq!(g2.spawn_z, -5);
         assert_eq!(g2.player.health, 13);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_reload_selected_slot_and_air() {
+        let mut g = crate::game::Game::new(77);
+        g.player.air = 123;
+        g.inventory = crate::items::Inventory::new();
+        g.inventory.selected = 5;
+        g.inventory.add(crate::items::ItemStack::new(1,1,0));
+        let dir = std::env::temp_dir().join(format!("melon_save_sel_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        g.save_to(&dir).unwrap();
+        let g2 = crate::game::Game::load_from(&dir).unwrap();
+        assert_eq!(g2.player.air, 123);
+        assert_eq!(g2.inventory.selected, 5);
         let _ = fs::remove_dir_all(&dir);
     }
 }

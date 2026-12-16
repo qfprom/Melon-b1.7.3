@@ -203,17 +203,50 @@ impl BigTree {
         }
     }
 
+    /// ih.a(int,int,int) - leaf cluster at node
     fn place_leaf_cluster(&mut self, world: &mut World, x: i32, y: i32, z: i32) {
-        let t = self.n_leaf_distance_limit;
-        for dy in 0..=t {
-            let r = if dy == 0 { 2 } else if dy == 1 { 2 } else { 1 };
-            for dx in -r..=r { for dz in -r..=r {
-                if i32::abs(dx) == r && i32::abs(dz) == r && r > 1 { continue; }
-                let id = world.get_block(x+dx, y+dy, z+dz).unwrap_or(1);
-                if id == 0 || id == 18 {
-                    world.set_block(x+dx, y+dy, z+dz, 18, 0);
+        let mut yy = y;
+        let y_end = y + self.n_leaf_distance_limit;
+        while yy < y_end {
+            let f6 = self.leaf_radius(yy - y);
+            self.place_leaf_layer(world, x, yy, z, f6, 1, 18);
+            yy += 1;
+        }
+    }
+
+    /// ih.b(int)
+    fn leaf_radius(&self, i: i32) -> f32 {
+        if i < 0 || i >= self.n_leaf_distance_limit { return -1.0; }
+        if i == 0 || i == self.n_leaf_distance_limit - 1 { return 2.0; }
+        3.0
+    }
+
+    /// ih.a(int,int,int,float,byte,int) - approximate leaf ellipsoid placement.
+    fn place_leaf_layer(&mut self, world: &mut World, x: i32, y: i32, z: i32, radius: f32, axis: i8, block: u8) {
+        let r = (radius as f64 + 0.618).floor() as i32;
+        let b8 = A[axis as usize] as i32;
+        let b9 = A[(axis + 3) as usize] as i32;
+        let mut center = [x,y,z];
+        let mut pos = [0i32,0,0];
+        let mut n12 = -r;
+        while n12 <= r {
+            pos[b8 as usize] = center[b8 as usize] + n12;
+            let mut n13 = -r;
+            while n13 <= r {
+                // distance check (approx of ih)
+                let d = (( (n12 as f64).abs() + 0.5 ).powi(2) + ((n13 as f64).abs() + 0.5).powi(2)).sqrt();
+                if d > (radius as f64) {
+                    n13 += 1;
+                    continue;
                 }
-            }}
+                pos[b9 as usize] = center[b9 as usize] + n13;
+                let id = world.get_block(pos[0], pos[1], pos[2]).unwrap_or(0);
+                if id == 0 || id == 18 {
+                    world.set_block(pos[0], pos[1], pos[2], block, 0);
+                }
+                n13 += 1;
+            }
+            n12 += 1;
         }
     }
 

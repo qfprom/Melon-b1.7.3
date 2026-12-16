@@ -1,0 +1,80 @@
+use crate::items::ItemStack;
+
+#[derive(Debug, Clone)]
+pub struct Recipe {
+    pub pattern: Vec<Option<u16>>, // row-major, width*height
+    pub width: usize,
+    pub height: usize,
+    pub out: ItemStack,
+    pub shapeless: bool,
+}
+
+pub fn recipe_book() -> Vec<Recipe> {
+    let mut v = Vec::new();
+    // shapeless/log->planks
+    v.push(Recipe{pattern:vec![Some(17)], width:1, height:1, out:ItemStack::new(5,4,0), shapeless:true});
+    // planks 2x2 -> crafting table
+    v.push(Recipe{pattern:vec![Some(5),Some(5),Some(5),Some(5)], width:2, height:2, out:ItemStack::new(58,1,0), shapeless:false});
+    // sticks
+    v.push(Recipe{pattern:vec![Some(5),Some(5)], width:1, height:2, out:ItemStack::new(280,4,0), shapeless:false});
+    // torch
+    v.push(Recipe{pattern:vec![Some(263),Some(280)], width:1, height:2, out:ItemStack::new(50,4,0), shapeless:false});
+    // furnace
+    v.push(Recipe{pattern:vec![Some(4),Some(4),Some(4),Some(4),None,Some(4),Some(4),Some(4),Some(4)], width:3, height:3, out:ItemStack::new(61,1,0), shapeless:false});
+    // chest
+    v.push(Recipe{pattern:vec![Some(5),Some(5),Some(5),Some(5),None,Some(5),Some(5),Some(5),Some(5)], width:3, height:3, out:ItemStack::new(54,1,0), shapeless:false});
+    // wooden pickaxe
+    v.push(Recipe{pattern:vec![Some(5),Some(5),Some(5),None,Some(280),None,None,Some(280),None], width:3, height:3, out:ItemStack::new(270,1,0), shapeless:false});
+    // stone pickaxe
+    v.push(Recipe{pattern:vec![Some(4),Some(4),Some(4),None,Some(280),None,None,Some(280),None], width:3, height:3, out:ItemStack::new(274,1,0), shapeless:false});
+    // iron ingot not craftable; but iron pickaxe
+    v.push(Recipe{pattern:vec![Some(265),Some(265),Some(265),None,Some(280),None,None,Some(280),None], width:3, height:3, out:ItemStack::new(257,1,0), shapeless:false});
+    // diamond pickaxe
+    v.push(Recipe{pattern:vec![Some(264),Some(264),Some(264),None,Some(280),None,None,Some(280),None], width:3, height:3, out:ItemStack::new(278,1,0), shapeless:false});
+    v
+}
+
+fn normalize(grid: &[Option<u16>], w:usize, h:usize) -> (Vec<Option<u16>>,usize,usize) {
+    let mut min_x=w; let mut min_y=h; let mut max_x=0; let mut max_y=0; let mut any=false;
+    for y in 0..h { for x in 0..w { if grid[y*w+x].is_some() { any=true; min_x=min_x.min(x); min_y=min_y.min(y); max_x=max_x.max(x); max_y=max_y.max(y); } } }
+    if !any { return (vec![],0,0); }
+    let nw=max_x-min_x+1; let nh=max_y-min_y+1;
+    let mut out=vec![None;nw*nh];
+    for y in 0..nh { for x in 0..nw { out[y*nw+x]=grid[(min_y+y)*w + (min_x+x)]; } }
+    (out,nw,nh)
+}
+
+pub fn craft(grid:&[Option<u16>], w:usize, h:usize) -> Option<ItemStack> {
+    let (ng,nw,nh)=normalize(grid,w,h);
+    if ng.is_empty() { return None; }
+    for r in recipe_book() {
+        if r.shapeless {
+            let mut a: Vec<u16> = ng.iter().filter_map(|x| *x).collect();
+            let mut b: Vec<u16> = r.pattern.iter().filter_map(|x| *x).collect();
+            a.sort(); b.sort();
+            if a==b { return Some(r.out); }
+        } else {
+            if r.width==nw && r.height==nh && r.pattern==ng { return Some(r.out); }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn craft_planks_and_table() {
+        let out = craft(&[Some(17)],1,1).unwrap();
+        assert_eq!(out.id,5); assert_eq!(out.count,4);
+        let out2 = craft(&[Some(5),Some(5),Some(5),Some(5)],2,2).unwrap();
+        assert_eq!(out2.id,58);
+    }
+    #[test]
+    fn craft_stick_and_pickaxe() {
+        let stick = craft(&[Some(5),Some(5)],1,2).unwrap();
+        assert_eq!(stick.id,280);
+        let pick = craft(&[Some(4),Some(4),Some(4),None,Some(280),None,None,Some(280),None],3,3).unwrap();
+        assert_eq!(pick.id,274);
+    }
+}

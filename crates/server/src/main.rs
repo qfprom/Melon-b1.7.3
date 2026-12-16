@@ -231,8 +231,20 @@ fn run_listen_once(cfg: &ServerConfig) -> melon_core::Result<()> {
             Ok(Packet::PlayerLook { .. }) => {}
             Ok(Packet::PlayerPositionLook { .. }) => {}
             Ok(Packet::Chat { message }) => { let _ = Packet::Chat { message: format!("<server> {}", message) }.write_to(&mut stream); }
+            Ok(Packet::PlayerDigging { status, x, y, z, .. }) => {
+                if status == 2 || status == 0 {
+                    if y >= 0 { let _ = world.set_block(x, y as i32, z, 0, 0); let _ = Packet::BlockChange { x, y, z, block_type: 0, block_metadata: 0 }.write_to(&mut stream); }
+                }
+            }
+            Ok(Packet::PlayerBlockPlacement { x, y, z, item_id, .. }) => {
+                if item_id > 0 && item_id < 256 {
+                    let by = (y as i32) + 1;
+                    if by >= 0 && by < 128 { let _ = world.set_block(x,by,z,item_id as u8,0); let _ = Packet::BlockChange { x, y: by as i8, z, block_type: item_id as i8, block_metadata: 0 }.write_to(&mut stream); }
+                }
+            }
+            Ok(Packet::HoldingChange { .. }) => {}
             Ok(Packet::Disconnect { .. }) => { log_info!("server", "Client disconnected"); break; }
-            Ok(other) => { log_info!("server", "recv {:?}", other); }
+            Ok(_) => {}
             Err(e) => {
                 let msg = format!("{}", e);
                 if msg.contains("TimedOut") || msg.contains("WouldBlock") || msg.contains("timed out") { continue; }

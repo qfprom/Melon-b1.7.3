@@ -299,6 +299,13 @@ fn read_payload_into<R: std::io::Read>(buf: &mut ByteBuf, r: &mut R, id: u8) -> 
         11 => { buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_bool(read_bool(r)?); }
         12 => { buf.write_f32(read_f32(r)?); buf.write_f32(read_f32(r)?); buf.write_bool(read_bool(r)?); }
         13 => { buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f64(read_f64(r)?); buf.write_f32(read_f32(r)?); buf.write_f32(read_f32(r)?); buf.write_bool(read_bool(r)?); }
+        14 => { buf.write_i8(read_i8(r)?); buf.write_i32(read_i32(r)?); buf.write_i8(read_i8(r)?); buf.write_i32(read_i32(r)?); buf.write_i8(read_i8(r)?); }
+        15 => {
+            let x=read_i32(r)?; let y=read_i8(r)?; let z=read_i32(r)?; let direction=read_i8(r)?; let item_id=read_i16(r)?;
+            buf.write_i32(x); buf.write_i8(y); buf.write_i32(z); buf.write_i8(direction); buf.write_i16(item_id);
+            if item_id >= 0 { buf.write_i8(read_i8(r)?); buf.write_i16(read_i16(r)?); }
+        }
+        16 => { buf.write_i16(read_i16(r)?); }
         50 => { buf.write_i32(read_i32(r)?); buf.write_i32(read_i32(r)?); buf.write_bool(read_bool(r)?); }
         51 => {
             let x=read_i32(r)?; let y=read_i16(r)?; let z=read_i32(r)?;

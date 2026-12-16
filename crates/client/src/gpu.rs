@@ -48,7 +48,78 @@ pub struct GpuState {
     pub pipeline: wgpu::RenderPipeline, pub camera_buf: wgpu::Buffer, pub camera_bg: wgpu::BindGroup,
     pub tex_bg: wgpu::BindGroup, pub depth_view: wgpu::TextureView, pub meshes: HashMap<(i32,i32), ChunkMesh>,
     pub ui_pipeline: wgpu::RenderPipeline,
+    ui_tex_pipeline: wgpu::RenderPipeline, ui_tex_bgl: wgpu::BindGroupLayout, ui_sampler: wgpu::Sampler,
+    menu_art: Option<MenuArt>, white: Tex,
 }
+
+/// Menu textures from the user's install (gui/background, gui/gui, gui/logo, font/default).
+struct Tex { bg: wgpu::BindGroup, w: f32, h: f32 }
+struct MenuArt { background: Tex, gui: Tex, logo: Tex, font: Tex }
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct TexVertex { pos: [f32;2], uv: [f32;2], color: [f32;4] }
+impl TexVertex {
+    fn layout() -> wgpu::VertexBufferLayout<'static> {
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<TexVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute { offset:0, shader_location:0, format: wgpu::VertexFormat::Float32x2 },
+                wgpu::VertexAttribute { offset:8, shader_location:1, format: wgpu::VertexFormat::Float32x2 },
+                wgpu::VertexAttribute { offset:16, shader_location:2, format: wgpu::VertexFormat::Float32x4 },
+            ],
+        }
+    }
+}
+
+fn make_tex(device:&wgpu::Device, queue:&wgpu::Queue, layout:&wgpu::BindGroupLayout, sampler:&wgpu::Sampler, w:u32, h:u32, rgba:&[u8]) -> Tex {
+    let tex = device.create_texture(&wgpu::TextureDescriptor { label:Some("ui_tex"), size: wgpu::Extent3d{width:w,height:h,depth_or_array_layers:1}, mip_level_count:1, sample_count:1, dimension:wgpu::TextureDimension::D2, format:wgpu::TextureFormat::Rgba8UnormSrgb, usage: wgpu::TextureUsages::TEXTURE_BINDING|wgpu::TextureUsages::COPY_DST, view_formats:&[] });
+    queue.write_texture(wgpu::ImageCopyTexture { texture:&tex, mip_level:0, origin:wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, rgba, wgpu::ImageDataLayout { offset:0, bytes_per_row: Some(4*w), rows_per_image: Some(h) }, wgpu::Extent3d{width:w,height:h,depth_or_array_layers:1});
+    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label:Some("ui_tex_bg"), layout, entries:&[wgpu::BindGroupEntry{binding:0, resource: wgpu::BindingResource::TextureView(&view)}, wgpu::BindGroupEntry{binding:1, resource: wgpu::BindingResource::Sampler(sampler)}] });
+    Tex { bg, w: w as f32, h: h as f32 }
+}
+
+fn load_menu_art(device:&wgpu::Device, queue:&wgpu::Queue, layout:&wgpu::BindGroupLayout, sampler:&wgpu::Sampler) -> Option<MenuArt> {
+    let assets = RuntimeAssets::locate()?;
+    let mut get = |name:&str| -> Option<Tex> { let (w,h,rgba) = assets.load_png_rgba(name)?; Some(make_tex(device, queue, layout, sampler, w, h, &rgba)) };
+    Some(MenuArt { background: get("gui/background.png")?, gui: get("gui/gui.png")?, logo: get("gui/logo.png")?, font: get("font/default.png")? })
+}
+
+/// Menu button rectangles in pixels: [singleplayer, quit], as (x0,y0,x1,y1).
+pub fn menu_buttons(w:f32, h:f32) -> [(f32,f32,f32,f32);2] {
+    let bw = 400.0f32.min(w * 0.8); let bh = 40.0;
+    let x0 = (w - bw) * 0.5; let y0 = h * 0.5;
+    [(x0, y0, x0+bw, y0+bh), (x0, y0+56.0, x0+bw, y0+56.0+bh)]
+}
+
+/// Index of the menu button under a pixel position, if any.
+pub fn menu_button_at(w:f32, h:f32, x:f32, y:f32) -> Option<usize> {
+    menu_buttons(w,h).iter().position(|&(x0,y0,x1,y1)| x >= x0 && x <= x1 && y >= y0 && y <= y1)
+}
+
+fn px_to_ndc(x:f32, y:f32, w:f32, h:f32) -> [f32;2] { [x / w * 2.0 - 1.0, 1.0 - y / h * 2.0] }
+
+fn push_quad(out:&mut Vec<TexVertex>, x0:f32,y0:f32,x1:f32,y1:f32, uv:[f32;4], color:[f32;4], w:f32, h:f32) {
+    let a = px_to_ndc(x0,y0,w,h); let b = px_to_ndc(x1,y0,w,h); let c = px_to_ndc(x1,y1,w,h); let d = px_to_ndc(x0,y1,w,h);
+    let [u0,v0,u1,v1] = uv;
+    let v = |p:[f32;2], u:f32, vv:f32| TexVertex { pos:p, uv:[u,vv], color };
+    for t in [v(a,u0,v0), v(b,u1,v0), v(c,u1,v1), v(a,u0,v0), v(c,u1,v1), v(d,u0,v1)] { out.push(t); }
+}
+
+/// Draws a string with the 16x16 glyph grid of font/default.png (8px cells).
+fn push_text(out:&mut Vec<TexVertex>, font:&Tex, text:&str, x:f32, y:f32, scale:f32, color:[f32;4], w:f32, h:f32) {
+    let mut cx = x;
+    for ch in text.bytes() {
+        let (col, row) = ((ch % 16) as f32, (ch / 16) as f32);
+        let uv = [col*8.0/font.w, row*8.0/font.h, (col*8.0+8.0)/font.w, (row*8.0+8.0)/font.h];
+        push_quad(out, cx, y, cx + 8.0*scale, y + 8.0*scale, uv, color, w, h);
+        cx += 8.0 * scale;
+    }
+}
+
+pub fn text_width(text:&str, scale:f32) -> f32 { text.len() as f32 * 8.0 * scale }
 
 impl GpuState {
     pub async fn new(window: std::sync::Arc<winit::window::Window>) -> Self {
@@ -95,8 +166,26 @@ impl GpuState {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(), multiview: None,
         });
+        let ui_sampler = device.create_sampler(&wgpu::SamplerDescriptor { address_mode_u: wgpu::AddressMode::Repeat, address_mode_v: wgpu::AddressMode::Repeat, mag_filter: wgpu::FilterMode::Nearest, min_filter: wgpu::FilterMode::Nearest, mipmap_filter: wgpu::FilterMode::Nearest, ..Default::default() });
+        let ui_tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label:Some("ui_tex_bgl"), entries: &[
+            wgpu::BindGroupLayoutEntry { binding:0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled:false }, count:None },
+            wgpu::BindGroupLayoutEntry { binding:1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count:None },
+        ]});
+        let ui_tex_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ui_tex"), source: wgpu::ShaderSource::Wgsl(UI_TEX_SHADER.into()) });
+        let ui_tex_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("uitexpl"), bind_group_layouts: &[&ui_tex_bgl], push_constant_ranges: &[] });
+        let ui_tex_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ui_tex_pipeline"), layout: Some(&ui_tex_pl),
+            vertex: wgpu::VertexState { module:&ui_tex_shader, entry_point:"vs_main", buffers:&[TexVertex::layout()], compilation_options: Default::default() },
+            fragment: Some(wgpu::FragmentState { module:&ui_tex_shader, entry_point:"fs_main", targets:&[Some(wgpu::ColorTargetState { format: config.format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })], compilation_options: Default::default() }),
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(), multiview: None,
+        });
+        let menu_art = load_menu_art(&device, &queue, &ui_tex_bgl, &ui_sampler);
+        let white = make_tex(&device, &queue, &ui_tex_bgl, &ui_sampler, 1, 1, &[255, 255, 255, 255]);
+        if menu_art.is_none() { eprintln!("menu art not found (set MELON_BETA_JAR); menu will be untextured"); }
         let depth_view = make_depth(&device, &config);
-        Self { surface, device, queue, config, pipeline, camera_buf, camera_bg, tex_bg, depth_view, meshes: HashMap::new(), ui_pipeline }
+        Self { surface, device, queue, config, pipeline, camera_buf, camera_bg, tex_bg, depth_view, meshes: HashMap::new(), ui_pipeline, ui_tex_pipeline, ui_tex_bgl, ui_sampler, menu_art, white }
     }
 
     pub fn resize(&mut self, w:u32,h:u32) { if w==0||h==0 { return; } self.config.width=w; self.config.height=h; self.surface.configure(&self.device,&self.config); self.depth_view = make_depth(&self.device, &self.config); }
@@ -104,9 +193,8 @@ impl GpuState {
         let yaw=(game.player.yaw as f32).to_radians(); let pitch=(game.player.pitch as f32).to_radians();
         let dir=[yaw.sin()*pitch.cos(), -pitch.sin(), -yaw.cos()*pitch.cos()];
         let eye=[game.player.x as f32, game.player.y as f32, game.player.z as f32];
-        let view = mat_look(eye, dir, [0.0,1.0,0.0]);
-        let proj = mat_perspective(70f32.to_radians(), self.config.width as f32 / self.config.height.max(1) as f32, 0.1, 240.0);
-        let cam = CameraUniform { view_proj: mat_mul(proj, view) };
+        let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
+        let cam = CameraUniform { view_proj: camera_view_proj(eye, dir, aspect) };
         self.queue.write_buffer(&self.camera_buf, 0, bytemuck::bytes_of(&cam));
     }
     pub fn ensure_chunk_mesh(&mut self, game:&Game, cx:i32, cz:i32) {
@@ -163,43 +251,114 @@ impl GpuState {
         frame.present(); Ok(())
     }
 
-    pub fn render_menu(&mut self) -> Result<(), wgpu::SurfaceError> {
+    pub fn render_menu(&self, hover: Option<usize>) -> Result<(), wgpu::SurfaceError> {
         let frame = self.surface.get_current_texture()?;
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("menu_enc") });
-        {
-            // background
-            let _rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("menu_bg"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view:&view, resolve_target:None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color{r:0.25,g:0.25,b:0.25,a:1.0}), store: wgpu::StoreOp::Store } })],
-                depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
-            });
+        let enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("menu_enc") });
+        let (w, h) = (self.config.width as f32, self.config.height as f32);
+        let buttons = menu_buttons(w, h);
+        let white = [1.0f32, 1.0, 1.0, 1.0];
+        // (kind, quads): kind 0=background 1=logo 2=button sprites 3=text 4=flat panel (no assets)
+        let mut groups: Vec<(u8, Vec<TexVertex>)> = Vec::new();
+        match self.menu_art.as_ref() {
+            Some(art) => {
+                let mut bg = Vec::new();
+                // Dirt tile over the screen, darkened like the Beta title screen.
+                let tile = 4.0;
+                push_quad(&mut bg, 0.0, 0.0, w, h, [0.0, 0.0, w / (art.background.w * tile), h / (art.background.h * tile)], [0.25, 0.25, 0.25, 1.0], w, h);
+                groups.push((0, bg));
+                // Logo centred near the top, at up to 1.5x its size.
+                let mut logo = Vec::new();
+                let s = 1.5f32.min(w * 0.8 / art.logo.w);
+                let (lw, lh) = (art.logo.w * s, art.logo.h * s);
+                let (lx, ly) = ((w - lw) * 0.5, h * 0.12);
+                push_quad(&mut logo, lx, ly, lx + lw, ly + lh, [0.0, 0.0, 1.0, 1.0], white, w, h);
+                groups.push((1, logo));
+                // Buttons: gui.png sprite at y=66 (normal) or y=86 (hover), 200x20 px.
+                let mut sprites = Vec::new();
+                let mut labels = Vec::new();
+                let names = ["Singleplayer", "Quit Game"];
+                for (i, &(x0, y0, x1, y1)) in buttons.iter().enumerate() {
+                    let v0 = if hover == Some(i) { 86.0 } else { 66.0 };
+                    push_quad(&mut sprites, x0, y0, x1, y1, [0.0, v0 / art.gui.h, 200.0 / art.gui.w, (v0 + 20.0) / art.gui.h], white, w, h);
+                    let scale = 2.0;
+                    let tx = x0 + ((x1 - x0) - text_width(names[i], scale)) * 0.5;
+                    let ty = y0 + ((y1 - y0) - 8.0 * scale) * 0.5;
+                    let color = if hover == Some(i) { [1.0, 1.0, 0.63, 1.0] } else { [0.88, 0.88, 0.88, 1.0] };
+                    push_text(&mut labels, &art.font, names[i], tx, ty, scale, color, w, h);
+                }
+                groups.push((2, sprites));
+                groups.push((3, labels));
+                self.draw_menu_groups(frame, enc, &view, groups, false)
+            }
+            None => {
+                // No assets: flat panels so the layout still shows.
+                let mut flat = Vec::new();
+                for &(x0, y0, x1, y1) in buttons.iter() { push_quad(&mut flat, x0, y0, x1, y1, [0.0; 4], [0.45, 0.45, 0.45, 1.0], w, h); }
+                groups.push((4, flat));
+                self.draw_menu_groups(frame, enc, &view, groups, true)
+            }
         }
-        // buttons as quads
-        let verts: [UiVertex; 18] = [
-            // title bar
-            UiVertex{pos:[-0.5,0.35],color:[0.2,0.2,0.2,0.9]}, UiVertex{pos:[0.5,0.35],color:[0.2,0.2,0.2,0.9]}, UiVertex{pos:[0.5,0.55],color:[0.2,0.2,0.2,0.9]},
-            UiVertex{pos:[-0.5,0.35],color:[0.2,0.2,0.2,0.9]}, UiVertex{pos:[0.5,0.55],color:[0.2,0.2,0.2,0.9]}, UiVertex{pos:[-0.5,0.55],color:[0.2,0.2,0.2,0.9]},
-            // singleplayer button
-            UiVertex{pos:[-0.4,-0.05],color:[0.45,0.45,0.45,1.0]}, UiVertex{pos:[0.4,-0.05],color:[0.45,0.45,0.45,1.0]}, UiVertex{pos:[0.4,0.10],color:[0.45,0.45,0.45,1.0]},
-            UiVertex{pos:[-0.4,-0.05],color:[0.45,0.45,0.45,1.0]}, UiVertex{pos:[0.4,0.10],color:[0.45,0.45,0.45,1.0]}, UiVertex{pos:[-0.4,0.10],color:[0.45,0.45,0.45,1.0]},
-            // quit button
-            UiVertex{pos:[-0.4,-0.30],color:[0.35,0.35,0.35,1.0]}, UiVertex{pos:[0.4,-0.30],color:[0.35,0.35,0.35,1.0]}, UiVertex{pos:[0.4,-0.15],color:[0.35,0.35,0.35,1.0]},
-            UiVertex{pos:[-0.4,-0.30],color:[0.35,0.35,0.35,1.0]}, UiVertex{pos:[0.4,-0.15],color:[0.35,0.35,0.35,1.0]}, UiVertex{pos:[-0.4,-0.15],color:[0.35,0.35,0.35,1.0]},
-        ];
-        let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("menu"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX });
+    }
+
+    fn draw_menu_groups(&self, frame: wgpu::SurfaceTexture, mut enc: wgpu::CommandEncoder, view: &wgpu::TextureView, groups: Vec<(u8, Vec<TexVertex>)>, flat: bool) -> Result<(), wgpu::SurfaceError> {
+        let bufs: Vec<(wgpu::Buffer, u32, u8)> = groups.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| {
+            let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("menu_group"), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX });
+            (buf, v.len() as u32, *k)
+        }).collect();
         {
             let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("menu_ui"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view:&view, resolve_target:None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, resolve_target:None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color{r:0.1,g:0.1,b:0.1,a:1.0}), store: wgpu::StoreOp::Store } })],
                 depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
             });
-            rp.set_pipeline(&self.ui_pipeline);
-            rp.set_vertex_buffer(0, buf.slice(..));
-            rp.draw(0..verts.len() as u32, 0..1);
+            rp.set_pipeline(&self.ui_tex_pipeline);
+            for (buf, count, kind) in &bufs {
+                let bind = if flat { &self.white.bg } else {
+                    let Some(a) = self.menu_art.as_ref() else { continue };
+                    match *kind { 0 => &a.background.bg, 1 => &a.logo.bg, 2 => &a.gui.bg, _ => &a.font.bg }
+                };
+                rp.set_bind_group(0, bind, &[]);
+                rp.set_vertex_buffer(0, buf.slice(..));
+                rp.draw(0..*count, 0..1);
+            }
         }
         self.queue.submit(Some(enc.finish()));
         frame.present(); Ok(())
+    }
+}
+
+/// Projection * view, in the column-major layout the shader expects.
+/// `mat_mul(a, b)` yields `B * A` on the GPU, so the view matrix goes first.
+pub fn camera_view_proj(eye:[f32;3], dir:[f32;3], aspect:f32)->[[f32;4];4]{
+    let view = mat_look(eye, dir, [0.0,1.0,0.0]);
+    let proj = mat_perspective(70f32.to_radians(), aspect, 0.1, 240.0);
+    mat_mul(view, proj)
+}
+
+/// Applies a column-major matrix to a point and returns clip-space (x,y,z,w).
+fn transform(m:[[f32;4];4], p:[f32;3])->[f32;4]{
+    let v=[p[0],p[1],p[2],1.0];
+    let mut r=[0f32;4];
+    for row in 0..4 { r[row]=m[0][row]*v[0]+m[1][row]*v[1]+m[2][row]*v[2]+m[3][row]*v[3]; }
+    r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn view_centre_projects_to_ndc_centre_with_offset_eye() {
+        // Eye away from the origin, looking down -Z: a point straight ahead must land at NDC (0,0).
+        let eye=[2.0f32,64.0,3.0];
+        let m = camera_view_proj(eye, [0.0,0.0,-1.0], 16.0/9.0);
+        let c = transform(m, [2.0,64.0,-5.0]);
+        assert!(c[3] > 0.0);
+        assert!((c[0]/c[3]).abs() < 1e-4, "x ndc {}", c[0]/c[3]);
+        assert!((c[1]/c[3]).abs() < 1e-4, "y ndc {}", c[1]/c[3]);
+        // A point to the right of view centre must project to positive NDC x.
+        let r = transform(m, [4.0,64.0,-5.0]);
+        assert!(r[0]/r[3] > 0.0);
     }
 }
 
@@ -238,6 +397,14 @@ impl UiVertex {
     }
 }
 
+const UI_TEX_SHADER: &str = r#"
+@group(0) @binding(0) var ui_tex: texture_2d<f32>;
+@group(0) @binding(1) var ui_samp: sampler;
+struct Vin { @location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32> };
+struct Vout { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) color: vec4<f32> };
+@vertex fn vs_main(v: Vin) -> Vout { var o:Vout; o.pos=vec4<f32>(v.pos,0.0,1.0); o.uv=v.uv; o.color=v.color; return o; }
+@fragment fn fs_main(v: Vout) -> @location(0) vec4<f32> { return textureSample(ui_tex, ui_samp, v.uv) * v.color; }
+"#;
 const UI_SHADER: &str = r#"
 struct Vin { @location(0) pos: vec2<f32>, @location(1) color: vec4<f32> };
 struct Vout { @builtin(position) pos: vec4<f32>, @location(0) color: vec4<f32> };

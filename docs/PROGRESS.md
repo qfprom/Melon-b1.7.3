@@ -32,12 +32,14 @@ None.
 ## Waiting on user
 
 Run `cargo run -p melon-client` and check (up to 5, yes/no):
-1. Main menu opens and Enter starts a world.
+1. Main menu shows the dirt background, logo, and labelled buttons; hover highlights; Singleplayer starts a world.
 2. Terrain textures are upright and no holes show.
 3. Mining a block with a pickaxe holds for a while and drops the item.
 4. Crafting via chat (`/give planks 4`, then the recipe path) gives the expected result.
 5. Walking into water and lava: water spreads, lava does not yet (expected gap).
 
 ## Last chunk
+
+Rendering fix: camera matrix multiplied in the wrong order (world drew as stretched slivers) — fixed, with a unit test that fails on the old order. Title menu now uses the jar's gui/background, gui/logo, gui/gui sprites and font/default text; Singleplayer and Quit Game are clickable. Options and Multiplayer are not shown yet. Visual result not checked by the agent; see the checklist.
 
 Reconciled docs with git history and pushed `77fb111` (`/give` item names). Verified: `cargo check --workspace` clean (warnings only); `cargo test --workspace` all green.

@@ -203,6 +203,9 @@ impl Game {
         if id == 0 { return None; }
         let def = crate::blocks::def(id);
         if def.hardness < 0.0 { return None; } // unbreakable
+        let tool = self.inventory.selected_stack().map(|s| s.id).unwrap_or(0);
+        let is_pick = matches!(tool, 257|270|274|278|285);
+        let requires_pick = matches!(id, 1|4|14|15|16|21|22|23|41|42|43|44|45|48|49|56|57|61|62|67|71|73|74|97);
         self.world.set_block(x,y,z,0,0);
         // tool durability
         if let Some(slot) = self.inventory.slots.get_mut(self.inventory.selected) {
@@ -212,7 +215,8 @@ impl Game {
                 }
             }
         }
-        let drop = def.drop_id;
+        let can_drop = if requires_pick { is_pick } else { true };
+        let drop = if can_drop { def.drop_id } else { 0 };
         if drop != 0 {
             let stack = crate::items::ItemStack::new(drop, 1, 0);
             let next_id = self.item_entities.len() as u32 + 1;
@@ -509,6 +513,24 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stone_needs_pickaxe_to_drop() {
+        let mut g = Game::new(1);
+        g.inventory = crate::items::Inventory::new(); // no pickaxe
+        let (x,y,z) = (g.player.x.floor() as i32, (g.player.y as i32)+2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,1,0);
+        g.break_block(x,y,z);
+        g.tick_items();
+        assert!(!g.item_entities.iter().any(|e| e.stack.id == 4)); // no cobble drop
+        // with pickaxe
+        g.world.set_block(x,y,z,1,0);
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(278,1,0));
+        g.inventory.selected = 0;
+        g.break_block(x,y,z);
+        g.tick_items();
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 4));
+    }
+
     #[test]
     fn break_and_place_through_game() {
         let mut g = Game::new(1);

@@ -316,6 +316,30 @@ fn shape_jar_parity_seed_3365863294776449022_chunk0() {
 }
 
 #[test]
+#[test]
+#[test]
+#[test]
+#[test]
+#[test]
+#[test]
+#[test]
+fn shape_jar_parity_seed_3365863294776449022_chunk10_10() {
+    // Jar-grounded via YfShapeDump reflection harness (seed=3365863294776449022, cx=10, cz=10)
+    // Java shape: hash8=beb96071e70c58af stone=16615
+    let seed=3365863294776449022i64;
+    let bs = melon_core::worldgen::BiomeSource::new(seed);
+    let (temps, hums, _top, _fill) = bs.sample_chunk(10,10);
+    let mut g = melon_core::worldgen::BetaTerrainGenerator::new(seed);
+    let shape = g.generate_shape(10,10,&temps,&hums);
+    let stone = shape.iter().filter(|&&b| b==1).count();
+    assert_eq!(stone, 16615);
+    // FNV-1a 64 over jar-exact shape bytes
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in &shape { h ^= b as u64; h = h.wrapping_mul(0x100000001b3); }
+    assert_eq!(h, 0x7056eeff6925e161);
+}
+
+#[test]
 fn density_jar_parity_seed_3365863294776449022_chunk0() {
     // Jar-grounded via reflection harness (YfDensReal with fd/xa/xv shim): seed=3365863294776449022 cx=0 cz=0
     // density args (cx*4,0,cz*4,5,17,5), temps/hums filled by xv.a(kd[],...) for 16x16 at cx*16,cz*16.

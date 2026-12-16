@@ -420,8 +420,23 @@ impl BetaTerrainGenerator {
                             let step_z = 0.25f64;
                             let mut dens = v35;
                             let v50 = (v37 - v35) * step_z;
-                            for _sz in 0..4 {
-                                let block_id = if dens > 0.0 { 1u8 } else { 0u8 }; // stone else air (water placed by surface/sea-level rules)
+                            for sz in 0..4 {
+                                let y = (iy * 8 + sy) as i32;
+                                let mut block_id = 0u8;
+                                if y < 64 { // i7 (sea level) in yf shape pass
+                                    let tx = (ix * 4 + sx) as usize;
+                                    let tz = (iz * 4 + sz) as usize;
+                                    let tempv = temps[tx * 16 + tz];
+                                    // Java: if (temp < 0.5 && y >= 63) ice (uu.aU=79) else water (uu.C=9)
+                                    if tempv < 0.5 && y >= 63 {
+                                        block_id = 79;
+                                    } else {
+                                        block_id = 9;
+                                    }
+                                }
+                                if dens > 0.0 {
+                                    block_id = 1; // stone
+                                }
                                 blocks[index as usize] = block_id;
                                 index += 128;
                                 dens += v50;

@@ -353,7 +353,10 @@ impl Game {
 
     pub fn place_block_meta(&mut self, x:i32,y:i32,z:i32, id:u8, meta:u8) -> bool {
         if y < 0 || y >= 128 { return false; }
-        if let Some(cur) = self.world.get_block(x,y,z) { if cur != 0 { return false; } }
+        if let Some(cur) = self.world.get_block(x,y,z) {
+            let replaceable = cur == 0 || matches!(cur, 8|9|10|11); // air or fluid
+            if !replaceable { return false; }
+        }
         // don't place inside player
         let aabb = crate::physics::player_aabb(self.player.x, self.player.y, self.player.z);
         let block = crate::physics::Aabb::new(x as f64,y as f64,z as f64,x as f64+1.0,y as f64+1.0,z as f64+1.0);
@@ -833,6 +836,17 @@ mod tests {
         assert!(g.place_block_meta(x,y,z,35,14)); // red wool
         assert_eq!(g.world.get_block(x,y,z), Some(35));
         assert_eq!(g.world.get_block_meta(x,y,z), Some(14));
+    }
+
+    #[test]
+    fn place_block_replaces_water() {
+        let mut g = Game::new(1);
+        let x = g.player.x.floor() as i32;
+        let z = g.player.z.floor() as i32;
+        let y = (g.player.y as i32) + 2;
+        g.world.set_block(x,y,z,9,0); // water source
+        assert!(g.place_block(x,y,z,3));
+        assert_eq!(g.world.get_block(x,y,z), Some(3));
     }
 
     #[test]

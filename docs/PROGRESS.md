@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13 commands: `/give sapling` and `/give sugar` now resolve by name. Verified by `game::tests::give_sapling_by_name` + full `cargo test --workspace` (163 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..8b40ec5 (24 commits). Cross-chunk block-light seeding confirmed present.
+- C14 place: blocks can replace water/lava source/flowing blocks when placed (was rejected as occupied). Verified by `game::tests::place_block_replaces_water` + full `cargo test --workspace` (164 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..5453e01 (25 commits). Cross-chunk block-light seeding confirmed present.

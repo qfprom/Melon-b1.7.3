@@ -32,11 +32,13 @@ pub struct Player {
     pub yaw: f32,
     pub pitch: f32,
     pub on_ground: bool,
+    pub break_progress: f32,
+    pub breaking: Option<(i32,i32,i32)>,
 }
 
 impl Default for Player {
     fn default() -> Self {
-        Self { x: 0.5, y: 80.0, z: 0.5, vx:0.0, vy:0.0, vz:0.0, yaw: 0.0, pitch: 0.0, on_ground: false }
+        Self { x: 0.5, y: 80.0, z: 0.5, vx:0.0, vy:0.0, vz:0.0, yaw: 0.0, pitch: 0.0, on_ground: false, break_progress: 0.0, breaking: None }
     }
 }
 
@@ -103,6 +105,27 @@ impl Game {
         self.ensure_chunks_around(pcx, pcz, 4);
     }
 
+    pub fn break_block(&mut self, x:i32,y:i32,z:i32) -> Option<u8> {
+        if y < 0 || y >= 128 { return None; }
+        let id = self.world.get_block(x,y,z)?;
+        if id == 0 { return None; }
+        let def = crate::blocks::def(id);
+        if def.hardness < 0.0 { return None; } // unbreakable
+        self.world.set_block(x,y,z,0,0);
+        Some(id)
+    }
+
+    pub fn place_block(&mut self, x:i32,y:i32,z:i32, id:u8) -> bool {
+        if y < 0 || y >= 128 { return false; }
+        if let Some(cur) = self.world.get_block(x,y,z) { if cur != 0 { return false; } }
+        // don't place inside player
+        let aabb = crate::physics::player_aabb(self.player.x, self.player.y, self.player.z);
+        let block = crate::physics::Aabb::new(x as f64,y as f64,z as f64,x as f64+1.0,y as f64+1.0,z as f64+1.0);
+        if aabb.intersects(&block) { return false; }
+        self.world.set_block(x,y,z,id,0);
+        true
+    }
+
     pub fn wanted_chunks(&self, radius: i32) -> Vec<(i32,i32)> {
         let pcx = (self.player.x.floor() as i32).div_euclid(16);
         let pcz = (self.player.z.floor() as i32).div_euclid(16);
@@ -166,5 +189,27 @@ impl Game {
         let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
         for y in (0..128i32).rev() { if c.get_block_id(lx, y as usize, lz).ok()? != 0 { return Some(y); } }
         None
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn break_and_place_through_game() {
+        let mut g = Game::new(1);
+        // place a block near player space above ground
+        let x = g.player.x.floor() as i32;
+        let z = g.player.z.floor() as i32;
+        let y = (g.player.y as i32) + 2;
+        assert!(g.place_block(x,y,z,3));
+        assert_eq!(g.world.get_block(x,y,z), Some(3));
+        // cannot place where block exists
+        assert!(!g.place_block(x,y,z,1));
+        // break
+        let broken = g.break_block(x,y,z);
+        assert_eq!(broken, Some(3));
+        assert_eq!(g.world.get_block(x,y,z), Some(0));
     }
 }

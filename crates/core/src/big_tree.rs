@@ -265,13 +265,18 @@ impl BigTree {
 
     /// ih.d() branches
     fn place_branches(&mut self, world: &mut World) {
-        for i in 0..self.o_nodes.len() {
+        let n_nodes = self.o_nodes.len();
+        let mut base = self.d_base;
+        let mut i = 0usize;
+        while i < n_nodes {
             let n = self.o_nodes[i];
-            let rel_y = n[1] - self.d_base[1];
-            if !self.should_place_branch(rel_y) { continue; }
-            let from = [n[0], n[1], n[2]];
-            let to = [n[0], n[3], n[2]];
-            self.place_line(world, from, to, 17);
+            let node = [n[0], n[1], n[2]];
+            base[1] = n[3];
+            let rel = base[1] - self.d_base[1];
+            if self.should_place_branch(rel) {
+                self.place_line(world, base, node, 17);
+            }
+            i += 1;
         }
     }
 }

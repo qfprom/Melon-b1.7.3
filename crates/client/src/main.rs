@@ -1,4 +1,5 @@
 mod assets;
+mod gpu;
 mod mesher;
 
 use melon_core::game::{Game, Input};

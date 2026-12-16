@@ -1,3 +1,6 @@
+mod assets;
+mod mesher;
+
 use melon_core::game::{Game, Input};
 use melon_core::world::{Chunk, World};
 use minifb::{Key, MouseButton, MouseMode, Window, WindowOptions};

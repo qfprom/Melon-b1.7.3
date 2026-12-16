@@ -281,10 +281,10 @@ impl Chunk {
         let (temps, hums, top, fill) = biome_source.sample_chunk(self.x, self.z);
         let mut gen = BetaTerrainGenerator::new(seed);
         let mut blocks = gen.generate_shape(self.x, self.z, &temps, &hums);
-        gen.generate_surface(self.x, self.z, &mut blocks, &top, &fill);
-        // Cave pass (sq/fv) - structure mapped, inner carve simplified (NOT parity).
+        // Beta order: shape -> caves (sq/fv) -> surface (yf). Caves carve stone before surface paints.
         let mut caves = crate::caves::MapGenCaves::new();
         caves.generate(seed, self.x, self.z, &mut blocks);
+        gen.generate_surface(self.x, self.z, &mut blocks, &top, &fill);
         // Ore/population pass (partial): counts/ranges mapped from yf, minable shape simplified.
         let mut metas = vec![0u8; CHUNK_BLOCK_COUNT];
         let mut rand = crate::java_random::JavaRandom::new(seed);

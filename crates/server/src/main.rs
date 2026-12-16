@@ -202,9 +202,11 @@ fn run_listen_once(cfg: &ServerConfig) -> melon_core::Result<()> {
     Packet::Login { protocol_version: 14, username: "".into(), map_seed: seed, dimension: 0 }.write_to(&mut stream)?;
 
     let radius = 1i32;
+    let mut world = melon_core::world::World::new();
     for cz in -radius..=radius {
         for cx in -radius..=radius {
             let chunk = generate_real_chunk(seed, cx, cz)?;
+            world.put_chunk(chunk.clone());
             Packet::PreChunk { chunk_x: cx, chunk_z: cz, load: true }.write_to(&mut stream)?;
             let pkt = chunk.to_map_chunk_packet()?;
             pkt.write_to(&mut stream)?;

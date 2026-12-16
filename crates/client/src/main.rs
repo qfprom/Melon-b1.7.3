@@ -101,8 +101,8 @@ fn run_windowed() -> melon_core::Result<()> {
                     if state == ElementState::Pressed && mouse_captured {
                         let (hit, prev) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
                         match button {
-                            MouseButton::Left => { if let Some((hx,hy,hz)) = hit { if hy>=0&&hy<128 { game.world.set_block(hx,hy,hz,0,0); } } }
-                            MouseButton::Right => { if let Some((px,py,pz)) = prev { if py>=0&&py<128 { game.world.set_block(px,py,pz,3,0); } } }
+                            MouseButton::Left => { if let Some((hx,hy,hz)) = hit { if hy>=0&&hy<128 { game.world.set_block(hx,hy,hz,0,0); gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } } }
+                            MouseButton::Right => { if let Some((px,py,pz)) = prev { if py>=0&&py<128 { game.world.set_block(px,py,pz,3,0); gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16))); } } }
                             _ => {}
                         }
                     }

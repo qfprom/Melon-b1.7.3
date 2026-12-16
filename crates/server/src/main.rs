@@ -22,6 +22,7 @@ fn run() -> melon_core::Result<()> {
     let mut props_path = PathBuf::from("server.properties");
     let mut protocol_smoke = false;
     let mut listen_once = false;
+    let mut serve = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -41,8 +42,11 @@ fn run() -> melon_core::Result<()> {
             "--listen-once" => {
                 listen_once = true;
             }
+            "--serve" => {
+                serve = true;
+            }
             "--help" | "-h" => {
-                println!("Usage: melon-server [--properties <path>] [--ticks <n>] [--protocol-smoke] [--listen-once]");
+                println!("Usage: melon-server [--properties <path>] [--ticks <n>] [--protocol-smoke] [--listen-once] [--serve]");
                 return Ok(());
             }
             other => {
@@ -67,6 +71,9 @@ fn run() -> melon_core::Result<()> {
     }
     if listen_once {
         return run_listen_once(&cfg);
+    }
+    if serve {
+        return run_serve(&cfg);
     }
 
     let mut clock = TickClock::new(TICKS_PER_SECOND);
@@ -209,4 +216,68 @@ fn run_listen_once(cfg: &ServerConfig) -> melon_core::Result<()> {
     }
     log_info!("server", "Listen-once session ended");
     Ok(())
+}
+
+fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
+    let bind = format!("{}:{}", if cfg.server_ip.is_empty() { "127.0.0.1" } else { &cfg.server_ip }, cfg.server_port);
+    let listener = TcpListener::bind(&bind)?;
+    let addr = listener.local_addr()?;
+    log_info!("server", "Serving (offline, single-client sequential) on {}", addr);
+    println!("SERVE_ADDR={}", addr);
+    loop {
+        let (mut stream, peer) = match listener.accept() {
+            Ok(v) => v,
+            Err(e) => { log_info!("server", "accept error: {}", e); continue; }
+        };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+        log_info!("server", "Accepted connection from {}", peer);
+        let res = (|| -> melon_core::Result<()> {
+            let hs = Packet::read_from(&mut stream)?;
+            log_info!("server", "recv {:?}", hs);
+            Packet::Handshake { username_or_hash: "-".into() }.write_to(&mut stream)?;
+            let login = Packet::read_from(&mut stream)?;
+            log_info!("server", "recv {:?}", login);
+            let seed: i64 = 1;
+            Packet::Login { protocol_version: 14, username: "".into(), map_seed: seed, dimension: 0 }.write_to(&mut stream)?;
+            let radius = 1i32;
+            for cz in -radius..=radius {
+                for cx in -radius..=radius {
+                    let chunk = generate_real_chunk(seed, cx, cz)?;
+                    Packet::PreChunk { chunk_x: cx, chunk_z: cz, load: true }.write_to(&mut stream)?;
+                    let pkt = chunk.to_map_chunk_packet()?;
+                    pkt.write_to(&mut stream)?;
+                }
+            }
+            Packet::SpawnPosition { x: 8, y: 80, z: 8 }.write_to(&mut stream)?;
+            Packet::PlayerPositionLook { x: 8.0, y: 81.62, stance: 83.24, z: 8.0, yaw: 0.0, pitch: 0.0, on_ground: false }.write_to(&mut stream)?;
+            log_info!("server", "Sent spawn chunks; entering session loop");
+            let mut last_keepalive = Instant::now();
+            loop {
+                if last_keepalive.elapsed() > Duration::from_secs(1) {
+                    let _ = Packet::KeepAlive.write_to(&mut stream);
+                    last_keepalive = Instant::now();
+                }
+                match Packet::read_from(&mut stream) {
+                    Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut stream); }
+                    Ok(Packet::PlayerOnGround { .. }) => {}
+                    Ok(Packet::PlayerPosition { .. }) => {}
+                    Ok(Packet::PlayerLook { .. }) => {}
+                    Ok(Packet::PlayerPositionLook { .. }) => {}
+                    Ok(Packet::Chat { message }) => { let _ = Packet::Chat { message: format!("<server> {}", message) }.write_to(&mut stream); }
+                    Ok(Packet::Disconnect { .. }) => { log_info!("server", "Client disconnected"); break; }
+                    Ok(other) => { log_info!("server", "recv {:?}", other); }
+                    Err(e) => {
+                        let msg = format!("{}", e);
+                        if msg.contains("TimedOut") || msg.contains("WouldBlock") || msg.contains("timed out") { continue; }
+                        log_info!("server", "Connection ended: {}", msg);
+                        break;
+                    }
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = res { log_info!("server", "session error: {}", e); }
+        log_info!("server", "Session ended; waiting for next connection");
+    }
 }

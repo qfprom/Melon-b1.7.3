@@ -11,6 +11,13 @@ pub fn is_opaque(id: u8) -> bool {
     matches!(id, 1|2|3|4|5|7|12|13|14|15|16|17|18|19|20|24|35|41|42|43|44|45|46|47|48|49|52|54|56|57|58|60|61|62|73|74|78|79|80|81|82|86|87|88|89|91)
 }
 
+pub fn should_render_face(id: u8, neighbor: u8) -> bool {
+    if is_opaque(neighbor) { return false; }
+    if matches!(id, 8|9) && matches!(neighbor, 8|9) { return false; }
+    if matches!(id, 10|11) && matches!(neighbor, 10|11) { return false; }
+    true
+}
+
 fn tile(id: u8, face: usize) -> (f32,f32) {
     // (col,row) in 16x16 terrain atlas; face: 0=+X 1=-X 2=+Y(top) 3=-Y(bottom) 4=+Z 5=-Z
     let (c,r) = match id {
@@ -72,12 +79,12 @@ pub fn mesh_chunk(chunk: &Chunk, get_neighbor: impl Fn(i32,i32,i32)->u8) -> Vec<
             let id = chunk.get_block_id(x as usize, y as usize, z as usize).unwrap_or(0);
             if id == 0 { continue; }
             let wx=bx+x; let wz=bz+z;
-            if !is_opaque(get_neighbor(wx+1,y,wz)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 0, id); }
-            if !is_opaque(get_neighbor(wx-1,y,wz)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 1, id); }
-            if y==127 || !is_opaque(get_neighbor(wx,y+1,wz)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 2, id); }
-            if y==0 || !is_opaque(get_neighbor(wx,y-1,wz)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 3, id); }
-            if !is_opaque(get_neighbor(wx,y,wz+1)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 4, id); }
-            if !is_opaque(get_neighbor(wx,y,wz-1)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 5, id); }
+            if should_render_face(id, get_neighbor(wx+1,y,wz)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 0, id); }
+            if should_render_face(id, get_neighbor(wx-1,y,wz)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 1, id); }
+            if y==127 || should_render_face(id, get_neighbor(wx,y+1,wz)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 2, id); }
+            if y==0 || should_render_face(id, get_neighbor(wx,y-1,wz)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 3, id); }
+            if should_render_face(id, get_neighbor(wx,y,wz+1)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 4, id); }
+            if should_render_face(id, get_neighbor(wx,y,wz-1)) { push_face(&mut out, wx as f32, y as f32, wz as f32, 5, id); }
         }}
     }
     out
@@ -104,5 +111,12 @@ mod tests {
         w.put_chunk(c.clone());
         let verts = mesh_chunk(&c, |x,y,z| w.get_block(x,y,z).unwrap_or(0));
         assert_eq!(verts.len(), 10*6);
+    }
+    #[test]
+    fn water_to_water_faces_are_culled() {
+        assert!(!should_render_face(8, 9));
+        assert!(!should_render_face(9, 8));
+        assert!(!should_render_face(10, 11));
+        assert!(should_render_face(9, 0));
     }
 }

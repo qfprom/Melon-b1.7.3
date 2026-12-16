@@ -1,6 +1,6 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** Fix water/transparent face culling (screenshot bug) and C10 lava check, then C13 menus. Read `docs/AGENT_WORKFLOW.md` first.
+**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** C10 lava check, then C13 menus. Read `docs/AGENT_WORKFLOW.md` first.
 
 ## What exists
 
@@ -40,4 +40,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C9: block light spreads across chunk borders by seeding from adjacent chunk border faces. Verified by `block_light_crosses_chunk_border_after_neighbor_relight`, `block_light_crosses_negative_chunk_border`, and `cargo test --workspace`.
+- C4/mesher: cull internal water-to-water and lava-to-lava faces in `should_render_face`. Verified with `water_to_water_faces_are_culled` and `cargo test --workspace`.

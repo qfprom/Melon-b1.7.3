@@ -216,6 +216,19 @@ impl Game {
         for y in (0..128i32).rev() { if c.get_block_id(lx, y as usize, lz).ok()? != 0 { return Some(y); } }
         None
     }
+
+    pub fn save_to(&self, dir: &std::path::Path) -> crate::Result<()> {
+        crate::save::save_world(&self.world, dir, self.seed)?;
+        crate::save::save_player(dir, &self.player, &self.inventory)?;
+        Ok(())
+    }
+
+    pub fn load_from(dir: &std::path::Path) -> crate::Result<Self> {
+        let (world, seed) = crate::save::load_world(dir)?;
+        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), seed, ticks: 0 };
+        if let Some((p, inv)) = crate::save::load_player(dir)? { game.player = p; game.inventory = inv; }
+        Ok(game)
+    }
 }
 
 

@@ -59,25 +59,67 @@ pub fn load_world(dir:&Path) -> Result<(World, i64)> {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().to_string();
             if !name.starts_with("r.") || !name.ends_with(".mcr") { continue; }
-            let parts: Vec<&str> = name.split('.').collect();
-            if parts.len() < 4 { continue; }
-            let rx: i32 = parts[1].parse().unwrap_or(0);
-            let rz: i32 = parts[2].parse().unwrap_or(0);
             let rf = RegionFile::load(&entry.path())?;
             for lz in 0..32i32 { for lx in 0..32i32 {
                 if let Some(named) = rf.read_chunk_nbt(lx,lz)? {
                     if let Ok(chunk) = Chunk::from_nbt(&named) { world.put_chunk(chunk); }
-                    else {
-                        // ignore bad chunk
-                    }
-                } else {
-                    // try reading raw? no
                 }
-                let _ = (rx, rz); // coords already stored in chunk nbt
             }}
         }
     }
     Ok((world, seed))
+}
+
+pub fn save_player(dir:&Path, player:&crate::game::Player, inv:&crate::items::Inventory) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let mut data = BTreeMap::new();
+    data.insert("X".into(), NbtTag::Double(player.x));
+    data.insert("Y".into(), NbtTag::Double(player.y));
+    data.insert("Z".into(), NbtTag::Double(player.z));
+    data.insert("Yaw".into(), NbtTag::Float(player.yaw));
+    data.insert("Pitch".into(), NbtTag::Float(player.pitch));
+    // inventory
+    let mut items = Vec::new();
+    for (i, slot) in inv.slots.iter().enumerate() {
+        if let Some(s) = slot {
+            let mut m = BTreeMap::new();
+            m.insert("Slot".into(), NbtTag::Byte(i as i8));
+            m.insert("id".into(), NbtTag::Short(s.id as i16));
+            m.insert("Count".into(), NbtTag::Byte(s.count as i8));
+            m.insert("Damage".into(), NbtTag::Short(s.damage as i16));
+            items.push(NbtTag::Compound(m));
+        }
+    }
+    data.insert("Inventory".into(), NbtTag::List { element_type: 10, items });
+    let named = NamedTag::new("", NbtTag::Compound(data));
+    fs::write(dir.join("player.dat"), nbt::write_gzip(&named)?)?;
+    Ok(())
+}
+
+pub fn load_player(dir:&Path) -> Result<Option<(crate::game::Player, crate::items::Inventory)>> {
+    let path = dir.join("player.dat");
+    if !path.exists() { return Ok(None); }
+    let named = nbt::read_gzip(&fs::read(path)?)?;
+    let NbtTag::Compound(data) = &named.tag else { return Ok(None); };
+    let mut p = crate::game::Player::default();
+    if let Some(NbtTag::Double(v)) = data.get("X") { p.x=*v; }
+    if let Some(NbtTag::Double(v)) = data.get("Y") { p.y=*v; }
+    if let Some(NbtTag::Double(v)) = data.get("Z") { p.z=*v; }
+    if let Some(NbtTag::Float(v)) = data.get("Yaw") { p.yaw=*v; }
+    if let Some(NbtTag::Float(v)) = data.get("Pitch") { p.pitch=*v; }
+    let mut inv = crate::items::Inventory::new();
+    if let Some(NbtTag::List{items,..}) = data.get("Inventory") {
+        for it in items {
+            if let NbtTag::Compound(m) = it {
+                let slot = match m.get("Slot") { Some(NbtTag::Byte(v)) => *v as usize, _ => continue };
+                let id = match m.get("id") { Some(NbtTag::Short(v)) => *v as u16, _ => continue };
+                let count = match m.get("Count") { Some(NbtTag::Byte(v)) => *v as u8, _ => continue };
+                let damage = match m.get("Damage") { Some(NbtTag::Short(v)) => *v as u16, _ => 0 };
+                if slot < inv.slots.len() { inv.slots[slot] = Some(crate::items::ItemStack::new(id,count,damage)); }
+            }
+        }
+    }
+    Ok(Some((p, inv)))
 }
 
 #[cfg(test)]
@@ -98,6 +140,24 @@ mod tests {
         assert_eq!(seed, 123);
         let c2 = w2.get_chunk(0,0).unwrap();
         assert_eq!(c2.get_block_id(1,64,2).unwrap(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn save_reload_blocks_and_inventory() {
+        let mut g = crate::game::Game::new(42);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32, g.player.z.floor() as i32);
+        g.world.set_block(x,y-2,z,5,0);
+        g.inventory.add(crate::items::ItemStack::new(3,12,0));
+        let dir = std::env::temp_dir().join(format!("melon_save_inv_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        save_world(&g.world, &dir, g.seed).unwrap();
+        save_player(&dir, &g.player, &g.inventory).unwrap();
+        let (w2, seed) = load_world(&dir).unwrap();
+        let (p2, inv2) = load_player(&dir).unwrap().unwrap();
+        assert_eq!(seed, 42);
+        assert_eq!(w2.get_block(x,y-2,z), Some(5));
+        assert_eq!(p2.x, g.player.x);
+        assert_eq!(inv2.slots[0].unwrap(), crate::items::ItemStack::new(3,12,0));
         let _ = fs::remove_dir_all(&dir);
     }
 }

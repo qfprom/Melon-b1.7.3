@@ -402,6 +402,7 @@ impl Game {
             "stone_sword"=>272,"wood_sword"=>268,"iron_sword"=>267,"diamond_sword"=>276,
             "stone_axe"=>275,"iron_axe"=>258,"diamond_axe"=>279,"stone_shovel"=>273,"iron_shovel"=>256,"diamond_shovel"=>277,
             "wood_axe"=>271,"wood_shovel"=>269,"bow"=>261,"arrow"=>262,
+            "gold_sword"=>283,"bowl"=>281,"trapdoor"=>96,"wood_pressure_plate"=>72,"stone_pressure_plate"=>70,"iron_door"=>330,
             _ => return false,
         };
         // try to satisfy a recipe from recipe_book

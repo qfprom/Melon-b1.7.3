@@ -108,7 +108,11 @@ fn compare_generated_chunks_to_real_beta_world() {
             if real.blocks[i]!=0 { real_nonair+=1; }
             if gen[i]!=0 { gen_nonair+=1; }
         }
-        eprintln!("chunk ({},{}) match={}/{} real_nonair={} gen_nonair={}", real.x, real.z, same, real.blocks.len(), real_nonair, gen_nonair);
+        let biome_source_dbg = melon_core::worldgen::BiomeSource::new(seed);
+        let bt = biome_source_dbg.get_temperatures(real.x * 16 + 16, real.z * 16 + 16, 1, 1);
+        let bh = biome_source_dbg.get_humidities(real.x * 16 + 16, real.z * 16 + 16, 1, 1);
+        let biome_dbg = melon_core::worldgen::biome_from_climate(bt[0] as f32, bh[0] as f32);
+        eprintln!("chunk ({},{}) match={}/{} real_nonair={} gen_nonair={} biome={:?} temp={:.3} hum={:.3}", real.x, real.z, same, real.blocks.len(), real_nonair, gen_nonair, biome_dbg, bt[0], bh[0]);
         if (real.x,real.z)==(0,0) || (real.x,real.z)==(15,15) {
             let mut pairs: Vec<_> = mismatch_by_pair.into_iter().collect();
             pairs.sort_by(|a,b| b.1.cmp(&a.1));

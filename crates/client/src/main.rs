@@ -182,6 +182,8 @@ fn run_windowed() -> melon_core::Result<()> {
                         let pcx = (game.player.x.floor() as i32).div_euclid(16);
                         let pcz = (game.player.z.floor() as i32).div_euclid(16);
                         for dz in -4..=4 { for dx in -4..=4 { gpu.ensure_chunk_mesh(&game, pcx+dx, pcz+dz); } }
+                        let sel_name = game.inventory.selected_stack().map(|s| format!("id{} x{}", s.id, s.count)).unwrap_or_else(|| "empty".into());
+                        window.set_title(&format!("Melon b1.7.3 | HP {} | Sel {} [{}] | {:.1} {:.1} {:.1}", game.player.health, game.inventory.selected+1, sel_name, game.player.x, game.player.y, game.player.z));
                         gpu.update_camera(&game);
                         match gpu.render() {
                             Ok(_) => {}

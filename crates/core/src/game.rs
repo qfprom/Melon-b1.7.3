@@ -207,6 +207,41 @@ impl Game {
         self.ensure_chunks_around(pcx, pcz, 4);
     }
 
+    pub fn start_breaking(&mut self, x:i32,y:i32,z:i32) {
+        if y < 0 || y >= 128 { self.player.breaking=None; self.player.break_progress=0.0; return; }
+        let id = self.world.get_block(x,y,z).unwrap_or(0);
+        if id == 0 { self.player.breaking=None; self.player.break_progress=0.0; return; }
+        let def = crate::blocks::def(id);
+        if def.hardness < 0.0 { self.player.breaking=None; self.player.break_progress=0.0; return; }
+        if self.player.breaking != Some((x,y,z)) {
+            self.player.breaking = Some((x,y,z));
+            self.player.break_progress = 0.0;
+        }
+    }
+
+    pub fn cancel_breaking(&mut self) {
+        self.player.breaking = None;
+        self.player.break_progress = 0.0;
+    }
+
+    pub fn tick_breaking(&mut self) -> Option<(i32,i32,i32,u8)> {
+        let Some((x,y,z)) = self.player.breaking else { return None; };
+        let id = self.world.get_block(x,y,z).unwrap_or(0);
+        if id == 0 { self.cancel_breaking(); return None; }
+        let def = crate::blocks::def(id);
+        let tool = self.inventory.selected_stack().map(|s| s.id).unwrap_or(0);
+        let speed = crate::tools::tool_speed(tool, id);
+        let hardness = def.hardness.max(0.0);
+        let damage = if hardness <= 0.0 { 1.0 } else { (speed / hardness) / 30.0 };
+        self.player.break_progress += damage;
+        if self.player.break_progress >= 1.0 {
+            self.cancel_breaking();
+            let broken = self.break_block(x,y,z)?;
+            return Some((x,y,z,broken));
+        }
+        None
+    }
+
     pub fn break_block(&mut self, x:i32,y:i32,z:i32) -> Option<u8> {
         if y < 0 || y >= 128 { return None; }
         let id = self.world.get_block(x,y,z)?;
@@ -569,6 +604,18 @@ mod tests {
         let c = g.world.get_chunk(x.div_euclid(16), z.div_euclid(16)).unwrap();
         let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
         assert!(c.get_block_light(lx, y as usize, lz).unwrap() >= 14);
+    }
+
+    #[test]
+    fn timed_breaking_breaks_block() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,3,0); // dirt
+        g.start_breaking(x,y,z);
+        let mut broken = None;
+        for _ in 0..200 { if let Some(b)=g.tick_breaking() { broken=Some(b); break; } }
+        assert!(broken.is_some());
+        assert_eq!(g.world.get_block(x,y,z), Some(0));
     }
 
     #[test]

@@ -273,6 +273,7 @@ fn run_windowed() -> melon_core::Result<()> {
     let tick_dt = Duration::from_millis(50);
     let mut mode = Mode::Menu;
     let mut mouse_captured = false;
+    let mut left_held = false;
     window.set_cursor_visible(true);
 
     event_loop.run(move |event, elwt| {
@@ -320,6 +321,10 @@ fn run_windowed() -> melon_core::Result<()> {
                     }
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
+                    if button == MouseButton::Left {
+                        left_held = state == ElementState::Pressed;
+                        if !left_held { game.cancel_breaking(); }
+                    }
                     if state == ElementState::Pressed {
                         if mode == Mode::Menu && button == MouseButton::Left {
                             // simple: any click on left button starts game (button rects approximate)
@@ -330,7 +335,7 @@ fn run_windowed() -> melon_core::Result<()> {
                             match button {
                                 MouseButton::Left => {
                                     if let Some((hx,hy,hz)) = hit {
-                                        if game.break_block(hx,hy,hz).is_some() { gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); }
+                                        game.start_breaking(hx,hy,hz);
                                     } else {
                                         let _ = game.attack_nearby_mob();
                                     }
@@ -383,6 +388,17 @@ fn run_windowed() -> melon_core::Result<()> {
                             input.yaw = game.player.yaw; input.pitch = game.player.pitch;
                             input.forward = keys.w; input.back = keys.s; input.left = keys.a; input.right = keys.d; input.jump = keys.space; input.sneak = keys.shift;
                             game.step_player(input);
+                            if left_held && mode == Mode::Playing && mouse_captured {
+                                let (hit, _) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
+                                if let Some((hx,hy,hz)) = hit {
+                                    game.start_breaking(hx,hy,hz);
+                                    if let Some((bx,by,bz,_)) = game.tick_breaking() {
+                                        gpu.meshes.remove(&(bx.div_euclid(16), bz.div_euclid(16)));
+                                    }
+                                } else {
+                                    game.cancel_breaking();
+                                }
+                            }
                             last_tick = Instant::now();
                         }
                         // mesh around player

@@ -492,11 +492,33 @@ impl Game {
         }
         if let Some(rest) = msg.strip_prefix("/give ") {
             let mut parts = rest.split_whitespace();
-            if let (Some(id_s), Some(n_s)) = (parts.next(), parts.next()) {
-                if let (Ok(id), Ok(n)) = (id_s.parse::<u16>(), n_s.parse::<u8>()) {
-                    self.inventory.add(crate::items::ItemStack::new(id,n,0));
-                    self.chat.push(format!("Gave {} x{}", id, n));
-                }
+            let a = parts.next().unwrap_or("");
+            let b = parts.next();
+            if a == "starter" { /* handled above */ }
+            else {
+                let (id, n) = if let (Ok(id), Some(n_s)) = (a.parse::<u16>(), b) {
+                    (Some(id), n_s.parse::<u8>().unwrap_or(1))
+                } else {
+                    let name = a;
+                    let n = b.and_then(|x| x.parse::<u8>().ok()).unwrap_or(64);
+                    let id = match name {
+                        "dirt"=>Some(3u16),"stone"=>Some(1),"cobble"=>Some(4),"planks"=>Some(5),"log"=>Some(17),"sand"=>Some(12),"gravel"=>Some(13),"glass"=>Some(20),
+                        "torch"=>Some(50),"coal"=>Some(263),"iron"=>Some(265),"gold"=>Some(266),"diamond"=>Some(264),"stick"=>Some(280),"iron_ore"=>Some(15),"gold_ore"=>Some(14),"diamond_ore"=>Some(56),
+                        "pork"=>Some(319),"beef"=>Some(363),"bread"=>Some(297),"apple"=>Some(260),"furnace"=>Some(61),"crafting_table"=>Some(58),"chest"=>Some(54),
+                        "wood_pickaxe"=>Some(270),"stone_pickaxe"=>Some(274),"iron_pickaxe"=>Some(257),"diamond_pickaxe"=>Some(278),
+                        "wood_axe"=>Some(271),"stone_axe"=>Some(275),"iron_axe"=>Some(258),"diamond_axe"=>Some(279),
+                        "wood_shovel"=>Some(269),"stone_shovel"=>Some(273),"iron_shovel"=>Some(256),"diamond_shovel"=>Some(277),
+                        "wood_sword"=>Some(268),"stone_sword"=>Some(272),"iron_sword"=>Some(267),"diamond_sword"=>Some(276),
+                        "bucket"=>Some(325),"water_bucket"=>Some(326),"lava_bucket"=>Some(327),"flint_and_steel"=>Some(259),
+                        "feather"=>Some(288),"string"=>Some(287),"leather"=>Some(334),"wool"=>Some(35),"bed"=>Some(355),"door"=>Some(324),"ladder"=>Some(65),"fence"=>Some(85),"sign"=>Some(323),
+                        "clay"=>Some(82),"clay_ball"=>Some(337),"brick"=>Some(336),"reed"=>Some(338),"paper"=>Some(339),"book"=>Some(340),"bow"=>Some(261),"arrow"=>Some(262),
+                        "cooked_pork"=>Some(320),"cooked_fish"=>Some(350),"fish"=>Some(349),"mushroom_stew"=>Some(282),
+                        _ => None
+                    };
+                    (id, n)
+                };
+                if let Some(id)=id { self.inventory.add(crate::items::ItemStack::new(id,n,0)); self.chat.push(format!("Gave {} x{}", id, n)); }
+                else { self.chat.push("Unknown item".into()); }
             }
         }
         if msg == "/spawnpoint" {

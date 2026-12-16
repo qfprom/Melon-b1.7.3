@@ -1,6 +1,6 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P1 Playable. **Next chunk:** C2.
+**Date:** 2026-12-16. **Phase:** P1 Playable. **Next chunk:** C3.
 
 ## What exists
 
@@ -8,7 +8,8 @@
 - [REPORTED] Shape+caves+surface byte-identical to jar on sampled chunks; populate partial.
 - [SEEN] Client: minifb window, per-pixel software raycast with flat block colors.
 - [DONE] C0: replan docs + `.claude/settings.json` committed; dev profile opt-levels added. `cargo check --workspace` passed.
-- [DONE] C1: `melon-core::game::Game` + `tick/step_player` at 20 TPS; in-process windowed singleplayer (no socket/server); chunk generation/streaming off main thread (worker channel); `melon-client --smoke N` (no window). Smoke 200 ticks exits cleanly.
+- [DONE] C1: in-process Game + tick/step_player 20 TPS; windowed singleplayer (no socket); chunk gen/stream off main thread; `--smoke N`. Smoke 200 ticks clean.
+- [DONE] C2: AABB physics (gravity/jump/axis-separated collision, solid block table) wired into Game. Tests: land on floor, stopped by wall, jump height pass. Smoke 200 ticks clean.
 
 ## Known risks
 
@@ -26,4 +27,4 @@ Nothing yet. Chunk checklists go here; continue without waiting for replies.
 
 ## Last chunk
 
-C1 (commits e4bed87, 42a2e20): in-process Game + smoke + windowed client wired to Game (no socket) with background chunk generation worker. Verified: `cargo check -p melon-client`; `cargo run -p melon-client -- --smoke 200` => `SMOKE ticks=200 x=0.500 y=65.620 z=-19.500 chunks_loaded=99`.
+C2 (44fa318): physics module + Game integration. Verified: `cargo test -p melon-core --lib physics::tests` (3 passed); `cargo run -p melon-client -- --smoke 200` => `SMOKE ticks=200 x=0.500 y=56.620 z=-1.700 chunks_loaded=90`.

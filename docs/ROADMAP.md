@@ -12,7 +12,7 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
   main thread. Generate through the existing shape, caves, surface and populate code **as is**.
   Add `melon-client --smoke N`: no window, scripted input, prints position and loaded chunks, exits.
   Done: smoke for 200 ticks exits cleanly.
-- [ ] **C2 Physics.** AABB collision, gravity, jump, sneak, sprint excluded (not in Beta). Constants from the jar.
+- [x] **C2 Physics.** AABB collision, gravity, jump, sneak, sprint excluded (not in Beta). Constants from the jar.
   Done: tests for land on floor, stopped by wall, jump height.
 - [ ] **C3 Renderer.** Replace the raycaster with GPU chunk meshes (`wgpu` + `winit`): hidden-face culling,
   terrain atlas, depth, simple face shading, fog, crosshair. Read assets from the user's jar at runtime and

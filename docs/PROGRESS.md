@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 drops: wheat crop (59) now drops 1 seed (295; was no drop). Verified by `game::tests::wheat_drops_seed` + full `cargo test --workspace` (146 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba (fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf), c419998 (redstone ore), fca4774 (lapis ore), 6469644 (double slab). Cross-chunk block-light seeding confirmed present.
+- C14 drops: glowstone (89) now drops 2 dust (was 1; Beta 2-4). Verified by `game::tests::glowstone_drops_two_dust` + full `cargo test --workspace` (147 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba (fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf), c419998 (redstone ore), fca4774 (lapis ore), 6469644 (double slab), 5373425 (wheat seed). Cross-chunk block-light seeding confirmed present.

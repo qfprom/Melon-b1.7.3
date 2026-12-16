@@ -302,7 +302,7 @@ impl Game {
                 82 => (337u16, 4u8, 0u16), // clay block -> clay balls
                 78 => (332u16, 1u8, 0u16), // snow layer -> snowball
                 80 => (332u16, 4u8, 0u16), // snow block -> snowballs
-                89 => (348u16, 1u8, 0u16), // glowstone -> glowstone dust (simplified)
+                89 => (348u16, 2u8, 0u16), // glowstone -> glowstone dust (fixed 2; Beta 2-4)
                 _ => (def.drop_id, 1u8, 0u16),
             }
         } else { (0u16, 0u8, 0u16) };
@@ -733,6 +733,15 @@ mod tests {
         g.world.set_block(x,y,z,59,0); // wheat crop
         g.break_block(x,y,z);
         assert!(g.item_entities.iter().any(|e| e.stack.id == 295 && e.stack.count == 1));
+    }
+
+    #[test]
+    fn glowstone_drops_two_dust() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,89,0); // glowstone
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 348 && e.stack.count == 2));
     }
 
     #[test]

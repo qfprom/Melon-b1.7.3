@@ -272,17 +272,17 @@ fn cave_carver_runs_deterministically() {
 #[test]
 fn kd_biome_lookup_bytecode_cases() {
     use melon_core::worldgen::{biome_from_climate, BetaBiome};
-    // Jar-grounded expectations from Beta 1.7.3 kd.a(temp,hum) table.
-    assert_eq!(biome_from_climate(0.05, 0.5), BetaBiome::Tundra);
-    assert_eq!(biome_from_climate(0.5, 0.1), BetaBiome::Tundra);
-    assert_eq!(biome_from_climate(0.96, 0.1), BetaBiome::Desert);
-    assert_eq!(biome_from_climate(0.6, 0.9), BetaBiome::Shrubland);
-    assert_eq!(biome_from_climate(0.4, 0.9), BetaBiome::Tundra);
-    assert_eq!(biome_from_climate(0.8, 0.4), BetaBiome::Shrubland);
-    assert_eq!(biome_from_climate(0.8, 0.6), BetaBiome::Forest);
-    assert_eq!(biome_from_climate(0.98, 0.4), BetaBiome::Forest);
-    assert_eq!(biome_from_climate(0.98, 0.6), BetaBiome::Forest);
-    assert_eq!(biome_from_climate(0.98, 0.95), BetaBiome::Forest);
+    // Jar-grounded expectations from Beta 1.7.3 kd.a(float,float) (bytecode-verified via jar harness).
+    assert_eq!(biome_from_climate(0.05, 0.5), BetaBiome::Tundra);      // k
+    assert_eq!(biome_from_climate(0.5, 0.1), BetaBiome::Savanna);       // e
+    assert_eq!(biome_from_climate(0.96, 0.1), BetaBiome::Desert);       // h
+    assert_eq!(biome_from_climate(0.6, 0.9), BetaBiome::Swampland);     // b
+    assert_eq!(biome_from_climate(0.4, 0.9), BetaBiome::Taiga);         // g
+    assert_eq!(biome_from_climate(0.8, 0.4), BetaBiome::Shrubland);     // f
+    assert_eq!(biome_from_climate(0.8, 0.6), BetaBiome::Forest);        // d
+    assert_eq!(biome_from_climate(0.98, 0.4), BetaBiome::Plains);       // i
+    assert_eq!(biome_from_climate(0.98, 0.6), BetaBiome::SeasonalForest); // c
+    assert_eq!(biome_from_climate(0.98, 0.95), BetaBiome::Rainforest);  // a
 }
 
 #[test]

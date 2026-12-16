@@ -1205,27 +1205,25 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
     for _ in 0..1 { let x=base_x+rand.next_i32_bound(16); let y=rand.next_i32_bound(16)+rand.next_i32_bound(16); let z=base_z+rand.next_i32_bound(16); generate_minable_world(world, rand, 21, 6, x,y,z); } // lapis (yf: x, y=rand(16)+rand(16), z)
 
 
-    // trees/plants/etc follow (order still partial vs yf: ores should be here before trees)
-    // trees only (cross-chunk) - rest still done by single-chunk path
+    // trees (yf.a bytecode 1210-1478): i13 from c noise + rand.nextDouble; i14 base + biome bonuses.
     let i13 = ((tree_noise / 8.0 + rand.next_f64() * 4.0 + 4.0) / 3.0) as i32;
-    let mut tree_count = 0i32;
-    if rand.next_i32_bound(10) == 0 { tree_count += 1; }
+    let mut i14 = 0i32;
+    if rand.next_i32_bound(10) == 0 { i14 += 1; }
     match biome {
-        crate::worldgen::BetaBiome::Forest => { tree_count += i13 + 5; }
-        crate::worldgen::BetaBiome::Rainforest => { tree_count += i13 + 5; }
-        crate::worldgen::BetaBiome::SeasonalForest => { tree_count += i13 + 2; }
-        crate::worldgen::BetaBiome::Taiga => { tree_count += i13 + 5; }
-        crate::worldgen::BetaBiome::Desert => { tree_count -= 20; }
-        crate::worldgen::BetaBiome::Tundra => { tree_count -= 20; }
-        crate::worldgen::BetaBiome::Plains => { tree_count -= 20; }
+        crate::worldgen::BetaBiome::Forest => { i14 = i14 + i13 + 5; }          // kd.d
+        crate::worldgen::BetaBiome::Rainforest => { i14 = i14 + i13 + 5; }      // kd.a
+        crate::worldgen::BetaBiome::SeasonalForest => { i14 = i14 + i13 + 2; }  // kd.c
+        crate::worldgen::BetaBiome::Taiga => { i14 = i14 + i13 + 5; }            // kd.g (bytecode: +i13+5)
+        crate::worldgen::BetaBiome::Desert => { i14 -= 20; }                    // kd.h
+        crate::worldgen::BetaBiome::Tundra => { i14 -= 20; }                    // kd.k
+        crate::worldgen::BetaBiome::Plains => { i14 -= 20; }                    // kd.i
         _ => {}
     }
-    if tree_count < 0 { tree_count = 0; }
-    for _ in 0..tree_count {
+    // first tree loop (yf.a: for i15 in 0..i14)
+    for _ in 0..i14 {
         let kind = select_tree(rand, biome);
         let x = base_x + rand.next_i32_bound(16) + 8;
         let z = base_z + rand.next_i32_bound(16) + 8;
-        // find top
         let mut y = 127i32;
         while y > 0 { if world.get_block(x,y,z).unwrap_or(0) != 0 { break; } y -= 1; }
         let y = y + 1;
@@ -1234,6 +1232,23 @@ pub fn populate_chunk_world(world: &mut crate::world::World, cx: i32, cz: i32, r
                 let mut bt = crate::big_tree::BigTree::new();
                 let _ = bt.generate(world, rand, x, y, z);
             }
+            TreeKind::ForestK => { let _ = generate_birch_tree_world(world, rand, x, y, z); }
+            TreeKind::TaigaPw => { let _ = generate_spruce_pw_world(world, rand, x, y, z); }
+            TreeKind::TaigaWs => { let _ = generate_spruce_ws_world(world, rand, x, y, z); }
+            TreeKind::Normal => { let _ = generate_tree_world(world, rand, x, y, z); }
+        }
+    }
+    // yf.a: i14 -= 20; second tree loop
+    i14 -= 20;
+    for _ in 0..i14 {
+        let kind = select_tree(rand, biome);
+        let x = base_x + rand.next_i32_bound(16) + 8;
+        let z = base_z + rand.next_i32_bound(16) + 8;
+        let mut y = 127i32;
+        while y > 0 { if world.get_block(x,y,z).unwrap_or(0) != 0 { break; } y -= 1; }
+        let y = y + 1;
+        match kind {
+            TreeKind::Big => { let mut bt = crate::big_tree::BigTree::new(); let _ = bt.generate(world, rand, x, y, z); }
             TreeKind::ForestK => { let _ = generate_birch_tree_world(world, rand, x, y, z); }
             TreeKind::TaigaPw => { let _ = generate_spruce_pw_world(world, rand, x, y, z); }
             TreeKind::TaigaWs => { let _ = generate_spruce_ws_world(world, rand, x, y, z); }
@@ -1344,44 +1359,57 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
     }
     populate_ores(blocks, metas, rand, base_x, base_z);
 
-    // Tree pass. yf: i13 from noise+rand; i14 base 0 (+1 if rand(10)==0) + biome bonuses; then i14 attempts.
-    // Noise term uses generator noise (mapping approx). Biome mapping approximate to kd a-m.
+    // Tree pass (yf.a bytecode 1210-1478): same formula/bonuses as world path.
     let i13 = ((tree_noise / 8.0 + rand.next_f64() * 4.0 + 4.0) / 3.0) as i32;
-    let mut tree_count = 0i32;
-    if rand.next_i32_bound(10) == 0 { tree_count += 1; }
+    let mut i14 = 0i32;
+    if rand.next_i32_bound(10) == 0 { i14 += 1; }
     match biome {
-        crate::worldgen::BetaBiome::Forest => { tree_count += i13 + 5; }          // kd.d
-        crate::worldgen::BetaBiome::Rainforest => { tree_count += i13 + 5; }      // kd.a
-        crate::worldgen::BetaBiome::SeasonalForest => { tree_count += i13 + 2; }  // kd.c
-        crate::worldgen::BetaBiome::Taiga => { tree_count += i13 + 5; }            // kd.g
-        crate::worldgen::BetaBiome::Desert => { tree_count -= 20; }                // kd.h
-        crate::worldgen::BetaBiome::Tundra => { tree_count -= 20; }                // kd.k
-        crate::worldgen::BetaBiome::Plains => { tree_count -= 20; }                // kd.i
+        crate::worldgen::BetaBiome::Forest => { i14 = i14 + i13 + 5; }          // kd.d
+        crate::worldgen::BetaBiome::Rainforest => { i14 = i14 + i13 + 5; }      // kd.a
+        crate::worldgen::BetaBiome::SeasonalForest => { i14 = i14 + i13 + 2; }  // kd.c
+        crate::worldgen::BetaBiome::Taiga => { i14 = i14 + i13 + 5; }            // kd.g
+        crate::worldgen::BetaBiome::Desert => { i14 -= 20; }                    // kd.h
+        crate::worldgen::BetaBiome::Tundra => { i14 -= 20; }                    // kd.k
+        crate::worldgen::BetaBiome::Plains => { i14 -= 20; }                    // kd.i
         _ => {}
     }
-    if tree_count < 0 { tree_count = 0; }
-    for _ in 0..tree_count {
+    for _ in 0..i14 {
         let kind = select_tree(rand, biome);
-        let x = rand.next_i32_bound(16) + 8; // yf: baseX + rand(16)+8
+        let x = rand.next_i32_bound(16) + 8;
         let z = rand.next_i32_bound(16) + 8;
-        // find top solid/grass block (approx heightmap) in local chunk coords if in-bounds
-        let lx = x;
-        let lz = z;
+        let lx = x; let lz = z;
         if lx >= 0 && lx < 16 && lz >= 0 && lz < 16 {
             let mut y = 127i32;
-            while y > 0 {
-                let id = blocks[((lz*16+lx)*128+y) as usize];
-                if id != 0 { break; }
-                y -= 1;
-            }
+            while y > 0 { let id = blocks[((lz*16+lx)*128+y) as usize]; if id != 0 { break; } y -= 1; }
             let y = y + 1;
             match kind {
                 TreeKind::Big => { let _ = generate_big_tree(blocks, metas, rand, lx, y, lz); }
-                // TODO: faithful k/pw/ws generators (forest/taiga). Selection RNG is now bytecode-mapped.
                 TreeKind::Normal | TreeKind::ForestK | TreeKind::TaigaPw | TreeKind::TaigaWs => { let _ = generate_tree(blocks, metas, rand, lx, y, lz); }
             }
         } else {
-            // out of local chunk: still consume tree RNG by generating into a dummy buffer
+            let mut dummy_blocks = [0u8; 16*128*16];
+            let mut dummy_meta = [0u8; 16*128*16];
+            match kind {
+                TreeKind::Big => { let _ = generate_big_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8); }
+                TreeKind::Normal | TreeKind::ForestK | TreeKind::TaigaPw | TreeKind::TaigaWs => { let _ = generate_tree(&mut dummy_blocks, &mut dummy_meta, rand, 8, 64, 8); }
+            }
+        }
+    }
+    i14 -= 20;
+    for _ in 0..i14 {
+        let kind = select_tree(rand, biome);
+        let x = rand.next_i32_bound(16) + 8;
+        let z = rand.next_i32_bound(16) + 8;
+        let lx = x; let lz = z;
+        if lx >= 0 && lx < 16 && lz >= 0 && lz < 16 {
+            let mut y = 127i32;
+            while y > 0 { let id = blocks[((lz*16+lx)*128+y) as usize]; if id != 0 { break; } y -= 1; }
+            let y = y + 1;
+            match kind {
+                TreeKind::Big => { let _ = generate_big_tree(blocks, metas, rand, lx, y, lz); }
+                TreeKind::Normal | TreeKind::ForestK | TreeKind::TaigaPw | TreeKind::TaigaWs => { let _ = generate_tree(blocks, metas, rand, lx, y, lz); }
+            }
+        } else {
             let mut dummy_blocks = [0u8; 16*128*16];
             let mut dummy_meta = [0u8; 16*128*16];
             match kind {

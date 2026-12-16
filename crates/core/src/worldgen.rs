@@ -338,7 +338,7 @@ impl BetaTerrainGenerator {
             let i18 = xi * step16 + step16 / 2;
             for zi in 0..z_size {
                 let i20 = zi * step16 + step16 / 2;
-                let biome_idx = (i18 + i20 * 16) as usize; // bytecode: i18 + i20*16
+                let biome_idx = (i18 * 16 + i20) as usize; // bytecode: i18*16 + i20 (x*16+z)
                 let temp = temps.get(biome_idx).copied().unwrap_or(0.5);
                 let hum = humidities.get(biome_idx).copied().unwrap_or(0.5);
                 let d23 = hum * temp;

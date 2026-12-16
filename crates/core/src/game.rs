@@ -384,6 +384,17 @@ impl Game {
                 "table" => Some((5,4,58,1)),
                 "chest" => Some((5,8,54,1)),
                 "furnace" => Some((4,8,61,1)),
+                "ladder" => Some((280,7,65,2)),
+                "fence" => Some((280,6,85,2)),
+                "door" => Some((5,6,324,1)),
+                "bucket" => Some((265,3,325,1)),
+                "sign" => Some((5,6,323,1)), // simplified
+                "stone_pickaxe" => None,
+                "stone_axe" => None,
+                "stone_sword" => None,
+                "stone_shovel" => None,
+                "iron_pickaxe" => None,
+                "wood_pickaxe" => None,
                 _ => None,
             };
             if name.trim() == "torch" {
@@ -403,9 +414,33 @@ impl Game {
                     "fence" => Some((280,6,85,2)),
                     "slab" => Some((1,3,44,3)),
                     "bread" => Some((296,3,297,1)),
+                    "stone_pickaxe" => Some((0,0,274u16,1u8)), // special
                     _ => None,
                 };
-                if let Some((inp,need,out_id,out_n)) = simple {
+                if name.trim() == "stone_pickaxe" {
+                    let (c,sn)=(4u16,280u16);
+                    let have_c = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==c).map(|st|st.count as i32).sum::<i32>();
+                    let have_s = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==sn).map(|st|st.count as i32).sum::<i32>();
+                    if have_c>=3 && have_s>=2 { self.take_item(c,3); self.take_item(sn,2); self.inventory.add(crate::items::ItemStack::new(274,1,0)); self.chat.push("Crafted stone_pickaxe".into()); }
+                    else { self.chat.push("Missing materials for stone_pickaxe".into()); }
+                } else if name.trim() == "wood_pickaxe" {
+                    let (c,sn)=(5u16,280u16);
+                    let have_c = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==c).map(|st|st.count as i32).sum::<i32>();
+                    let have_s = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==sn).map(|st|st.count as i32).sum::<i32>();
+                    if have_c>=3 && have_s>=2 { self.take_item(c,3); self.take_item(sn,2); self.inventory.add(crate::items::ItemStack::new(270,1,0)); self.chat.push("Crafted wood_pickaxe".into()); }
+                    else { self.chat.push("Missing materials for wood_pickaxe".into()); }
+                } else if name.trim() == "iron_pickaxe" {
+                    let (c,sn)=(265u16,280u16);
+                    let have_c = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==c).map(|st|st.count as i32).sum::<i32>();
+                    let have_s = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==sn).map(|st|st.count as i32).sum::<i32>();
+                    if have_c>=3 && have_s>=2 { self.take_item(c,3); self.take_item(sn,2); self.inventory.add(crate::items::ItemStack::new(257,1,0)); self.chat.push("Crafted iron_pickaxe".into()); }
+                    else { self.chat.push("Missing materials for iron_pickaxe".into()); }
+                } else if name.trim() == "stone_sword" {
+                    let have_c = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==4).map(|st|st.count as i32).sum::<i32>();
+                    let have_s = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==280).map(|st|st.count as i32).sum::<i32>();
+                    if have_c>=2 && have_s>=1 { self.take_item(4,2); self.take_item(280,1); self.inventory.add(crate::items::ItemStack::new(272,1,0)); self.chat.push("Crafted stone_sword".into()); }
+                    else { self.chat.push("Missing materials for stone_sword".into()); }
+                } else if let Some((inp,need,out_id,out_n)) = simple {
                     if self.take_item(inp,need) { self.inventory.add(crate::items::ItemStack::new(out_id,out_n,0)); self.chat.push(format!("Crafted {}", name.trim())); }
                     else { self.chat.push(format!("Missing materials for {}", name.trim())); }
                 } else {
@@ -544,6 +579,16 @@ mod tests {
         for _ in 0..300 { g.tick_furnaces(); }
         g.send_chat("/ftake");
         assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==265 && st.count>=1).unwrap_or(false)));
+    }
+
+    #[test]
+    fn chat_craft_stone_pickaxe() {
+        let mut g = Game::new(1);
+        g.inventory = crate::items::Inventory::new();
+        g.inventory.add(crate::items::ItemStack::new(4,3,0));
+        g.inventory.add(crate::items::ItemStack::new(280,2,0));
+        g.send_chat("/craft stone_pickaxe");
+        assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==274).unwrap_or(false)));
     }
 
     #[test]

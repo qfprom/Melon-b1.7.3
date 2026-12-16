@@ -129,7 +129,13 @@ fn run_windowed() -> melon_core::Result<()> {
                         } else if mode == Mode::Playing && mouse_captured {
                             let (hit, prev) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
                             match button {
-                                MouseButton::Left => { if let Some((hx,hy,hz)) = hit { if game.break_block(hx,hy,hz).is_some() { gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } } }
+                                MouseButton::Left => {
+                                    if let Some((hx,hy,hz)) = hit {
+                                        if game.break_block(hx,hy,hz).is_some() { gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); }
+                                    } else {
+                                        let _ = game.attack_nearby_mob();
+                                    }
+                                }
                                 MouseButton::Right => {
                                     let sel = game.inventory.selected_stack();
                                     let is_block = sel.map(|s| s.id > 0 && s.id < 256).unwrap_or(false);

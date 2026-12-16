@@ -65,6 +65,13 @@ pub fn attack_player(m:&Mob, player_x:f64, player_y:f64, player_z:f64) -> i32 {
     if dx*dx+dy*dy+dz*dz < 2.0*2.0 { 2 } else { 0 }
 }
 
+pub fn mob_drop(kind: MobKind) -> Option<(u16,u8)> {
+    match kind {
+        MobKind::Pig => Some((319,1)), // raw pork
+        MobKind::Zombie => Some((288,1)), // feather placeholder? no - rotten flesh not in beta; use feather as placeholder? better none or feather
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

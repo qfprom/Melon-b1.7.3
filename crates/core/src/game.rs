@@ -162,7 +162,26 @@ impl Game {
         let mut dmg = 0;
         for m in &self.mobs { dmg += crate::mobs::attack_player(m, px,py,pz); }
         if dmg>0 { self.player.health -= dmg; }
+        // drops for dead mobs
+        let mut drops = Vec::new();
+        for m in &self.mobs { if m.dead { if let Some((id,n)) = crate::mobs::mob_drop(m.kind) { drops.push((m.x,m.y,m.z,id,n)); } } }
+        for (x,y,z,id,n) in drops {
+            let next_id = self.item_entities.len() as u32 + 1000;
+            self.item_entities.push(crate::items::ItemEntity { id: next_id, x, y, z, vx:0.0, vy:0.1, vz:0.0, stack: crate::items::ItemStack::new(id,n,0), age:0 });
+        }
         self.mobs.retain(|m| !m.dead);
+    }
+
+    pub fn attack_nearby_mob(&mut self) -> bool {
+        let (px,py,pz)=(self.player.x,self.player.y,self.player.z);
+        let mut best: Option<usize> = None;
+        let mut best_d2 = 9.0;
+        for (i,m) in self.mobs.iter().enumerate() {
+            let dx=m.x-px; let dy=m.y-py; let dz=m.z-pz; let d2=dx*dx+dy*dy+dz*dz;
+            if d2 < best_d2 { best_d2=d2; best=Some(i); }
+        }
+        if let Some(i)=best { self.mobs[i].health -= 4; if self.mobs[i].health <= 0 { self.mobs[i].dead=true; } return true; }
+        false
     }
 
     pub fn tick(&mut self, input: Input) {
@@ -437,6 +456,18 @@ mod tests {
         f.fuel = Some(crate::items::ItemStack::new(263,1,0));
         for _ in 0..300 { g.tick_furnaces(); }
         assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
+    }
+
+    #[test]
+    fn attack_mob_drops_item() {
+        let mut g = Game::new(1);
+        g.mobs.push(crate::mobs::Mob::new(1, crate::mobs::MobKind::Pig, g.player.x+1.0, g.player.y, g.player.z));
+        let hit = g.attack_nearby_mob();
+        assert!(hit);
+        // kill it
+        for _ in 0..10 { g.attack_nearby_mob(); }
+        g.tick_mobs();
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 319));
     }
 
     #[test]

@@ -208,6 +208,7 @@ fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
                             let _ = game.world.set_block(x, y as i32, z, block_type as u8, block_metadata as u8);
                             gpu.meshes.remove(&(x.div_euclid(16), z.div_euclid(16)));
                         }
+                        Ok(Packet::TimeUpdate { time }) => { game.world_time = time; }
                         Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut stream); }
                         Ok(Packet::Disconnect { .. }) => { elwt.exit(); }
                         Ok(_) => {}

@@ -291,7 +291,14 @@ fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
             let mut sent_chunks: std::collections::HashSet<(i32,i32)> = std::collections::HashSet::new();
             for cz in -radius..=radius { for cx in -radius..=radius { sent_chunks.insert((cx,cz)); } }
             let mut player_x = 8.0f64; let mut player_z = 8.0f64;
+            let mut world_time: i64 = 0;
+            let mut last_time_send = Instant::now();
             loop {
+                if last_time_send.elapsed() > Duration::from_secs(1) {
+                    world_time += 20;
+                    let _ = Packet::TimeUpdate { time: world_time }.write_to(&mut stream);
+                    last_time_send = Instant::now();
+                }
                 if last_keepalive.elapsed() > Duration::from_secs(1) {
                     let _ = Packet::KeepAlive.write_to(&mut stream);
                     last_keepalive = Instant::now();
@@ -314,7 +321,11 @@ fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
                     Ok(Packet::PlayerPosition { x, z, .. }) => { player_x=x; player_z=z; }
                     Ok(Packet::PlayerLook { .. }) => {}
                     Ok(Packet::PlayerPositionLook { x, z, .. }) => { player_x=x; player_z=z; }
-                    Ok(Packet::Chat { message }) => { let _ = Packet::Chat { message: format!("<server> {}", message) }.write_to(&mut stream); }
+                    Ok(Packet::Chat { message }) => {
+                        if message == "/time day" { world_time = 1000; let _ = Packet::TimeUpdate { time: world_time }.write_to(&mut stream); }
+                        else if message == "/time night" { world_time = 13000; let _ = Packet::TimeUpdate { time: world_time }.write_to(&mut stream); }
+                        let _ = Packet::Chat { message: format!("<server> {}", message) }.write_to(&mut stream);
+                    }
                     Ok(Packet::PlayerDigging { status, x, y, z, .. }) => {
                         if status == 2 || status == 0 {
                             if y >= 0 { let _ = world.set_block(x, y as i32, z, 0, 0); let _ = Packet::BlockChange { x, y, z, block_type: 0, block_metadata: 0 }.write_to(&mut stream); }

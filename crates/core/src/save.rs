@@ -147,6 +147,7 @@ mod tests {
         let mut g = crate::game::Game::new(42);
         let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32, g.player.z.floor() as i32);
         g.world.set_block(x,y-2,z,5,0);
+        g.inventory = crate::items::Inventory::new();
         g.inventory.add(crate::items::ItemStack::new(3,12,0));
         let dir = std::env::temp_dir().join(format!("melon_save_inv_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

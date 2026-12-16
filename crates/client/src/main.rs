@@ -107,6 +107,15 @@ fn run_windowed() -> melon_core::Result<()> {
                             KeyCode::KeyD => keys.d = pressed,
                             KeyCode::Space => keys.space = pressed,
                             KeyCode::ShiftLeft => keys.shift = pressed,
+                            KeyCode::Digit1 => if pressed { game.inventory.selected = 0; },
+                            KeyCode::Digit2 => if pressed { game.inventory.selected = 1; },
+                            KeyCode::Digit3 => if pressed { game.inventory.selected = 2; },
+                            KeyCode::Digit4 => if pressed { game.inventory.selected = 3; },
+                            KeyCode::Digit5 => if pressed { game.inventory.selected = 4; },
+                            KeyCode::Digit6 => if pressed { game.inventory.selected = 5; },
+                            KeyCode::Digit7 => if pressed { game.inventory.selected = 6; },
+                            KeyCode::Digit8 => if pressed { game.inventory.selected = 7; },
+                            KeyCode::Digit9 => if pressed { game.inventory.selected = 8; },
                             _ => {}
                         }
                     }
@@ -120,8 +129,18 @@ fn run_windowed() -> melon_core::Result<()> {
                         } else if mode == Mode::Playing && mouse_captured {
                             let (hit, prev) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
                             match button {
-                                MouseButton::Left => { if let Some((hx,hy,hz)) = hit { if hy>=0&&hy<128 { game.world.set_block(hx,hy,hz,0,0); gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } } }
-                                MouseButton::Right => { if let Some((px,py,pz)) = prev { if py>=0&&py<128 { game.world.set_block(px,py,pz,3,0); gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16))); } } }
+                                MouseButton::Left => { if let Some((hx,hy,hz)) = hit { if game.break_block(hx,hy,hz).is_some() { gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } } }
+                                MouseButton::Right => { if let Some((px,py,pz)) = prev {
+                                    let place_id = game.inventory.selected_stack().map(|s| if s.id < 256 { s.id as u8 } else { 0 }).unwrap_or(3);
+                                    let place_id = if place_id == 0 { 3 } else { place_id };
+                                    if game.place_block(px,py,pz, place_id) {
+                                        // consume one from selected stack
+                                        if let Some(slot) = game.inventory.slots.get_mut(game.inventory.selected) {
+                                            if let Some(st) = slot { if st.count > 1 { st.count -= 1; } else { *slot = None; } }
+                                        }
+                                        gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16)));
+                                    }
+                                } }
                                 _ => {}
                             }
                         }

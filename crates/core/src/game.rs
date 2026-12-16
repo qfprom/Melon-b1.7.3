@@ -74,6 +74,17 @@ impl Game {
         game.player.x = sx as f64 + 0.5;
         game.player.z = sz as f64 + 0.5;
         game.player.y = top + 1.62;
+        // starter hotbar for playability
+        game.inventory.slots[0] = Some(crate::items::ItemStack::new(277,1,0)); // diamond shovel? no, pickaxe better
+        game.inventory.slots[0] = Some(crate::items::ItemStack::new(278,1,0)); // diamond pick
+        game.inventory.slots[1] = Some(crate::items::ItemStack::new(3,64,0)); // dirt
+        game.inventory.slots[2] = Some(crate::items::ItemStack::new(4,64,0)); // cobble
+        game.inventory.slots[3] = Some(crate::items::ItemStack::new(5,64,0)); // planks
+        game.inventory.slots[4] = Some(crate::items::ItemStack::new(17,32,0)); // logs
+        game.inventory.slots[5] = Some(crate::items::ItemStack::new(50,16,0)); // torches
+        game.inventory.slots[6] = Some(crate::items::ItemStack::new(61,1,0)); // furnace
+        game.inventory.slots[7] = Some(crate::items::ItemStack::new(58,1,0)); // crafting table
+        game.inventory.slots[8] = Some(crate::items::ItemStack::new(20,16,0)); // glass
         game
     }
 

@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13 commands: `/give redstone` and `/give redstone_torch` now resolve by name. Verified by `game::tests::give_redstone_by_name` + full `cargo test --workspace` (167 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..4cdd9d9 (29 commits). Cross-chunk block-light seeding confirmed present.
+- C13 commands: `/give flint` now resolves by name. Verified by `game::tests::give_flint_by_name` + full `cargo test --workspace` (168 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..2ac60aa (30 commits). Cross-chunk block-light seeding confirmed present.

@@ -561,7 +561,7 @@ impl Game {
                         "wood_shovel"=>Some(269),"stone_shovel"=>Some(273),"iron_shovel"=>Some(256),"diamond_shovel"=>Some(277),
                         "wood_sword"=>Some(268),"stone_sword"=>Some(272),"iron_sword"=>Some(267),"diamond_sword"=>Some(276),
                         "bucket"=>Some(325),"water_bucket"=>Some(326),"lava_bucket"=>Some(327),"flint_and_steel"=>Some(259),
-                        "feather"=>Some(288),"string"=>Some(287),"leather"=>Some(334),"wool"=>Some(35),"bed"=>Some(355),"door"=>Some(324),"ladder"=>Some(65),"fence"=>Some(85),"sign"=>Some(323),
+                        "feather"=>Some(288),"string"=>Some(287),"leather"=>Some(334),"wool"=>Some(35),"bed"=>Some(355),"door"=>Some(324),"ladder"=>Some(65),"fence"=>Some(85),"sign"=>Some(323),"flint"=>Some(318),
                         "clay"=>Some(82),"clay_ball"=>Some(337),"brick"=>Some(336),"reed"=>Some(338),"paper"=>Some(339),"book"=>Some(340),"bow"=>Some(261),"arrow"=>Some(262),
                         "cooked_pork"=>Some(320),"cooked_fish"=>Some(350),"fish"=>Some(349),"mushroom_stew"=>Some(282),"cookie"=>Some(357),"bowl"=>Some(281),"seeds"=>Some(295),"wheat"=>Some(296),
                         _ => None
@@ -1054,6 +1054,14 @@ mod tests {
         g.inventory = crate::items::Inventory::new();
         g.send_chat("/give redstone 4");
         assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==331 && st.count==4).unwrap_or(false)));
+    }
+
+    #[test]
+    fn give_flint_by_name() {
+        let mut g = Game::new(1);
+        g.inventory = crate::items::Inventory::new();
+        g.send_chat("/give flint 1");
+        assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==318 && st.count==1).unwrap_or(false)));
     }
 
     #[test]

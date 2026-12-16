@@ -511,6 +511,9 @@ impl Game {
 
     pub fn send_chat(&mut self, msg:&str) {
         self.chat.push(msg.to_string());
+        if msg == "/help" {
+            self.chat.push("Commands: /give /craft /time day|night /spawnpoint /status /fstatus /fput /ffuel /ftake".into());
+        }
         if msg == "/time day" { self.world_time = 1000; }
         if msg == "/time night" { self.world_time = 13000; }
         if msg == "/give starter" {
@@ -1017,6 +1020,14 @@ mod tests {
         g.inventory = crate::items::Inventory::new();
         g.send_chat("/give seeds 3");
         assert!(g.inventory.slots.iter().any(|s| s.map(|st| st.id==295 && st.count==3).unwrap_or(false)));
+    }
+
+    #[test]
+    fn help_command_lists_commands() {
+        let mut g = Game::new(1);
+        g.send_chat("/help");
+        assert!(g.chat.iter().any(|m| m.contains("/give")));
+        assert!(g.chat.iter().any(|m| m.contains("/time")));
     }
 
     #[test]

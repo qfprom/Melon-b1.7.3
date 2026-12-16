@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13 commands: `/give seeds` and `/give wheat` now resolve by name. Verified by `game::tests::give_seeds_by_name` + full `cargo test --workspace` (161 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..c61346c (22 commits). Cross-chunk block-light seeding confirmed present.
+- C13 commands: added `/help` listing core commands. Verified by `game::tests::help_command_lists_commands` + full `cargo test --workspace` (162 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..c444878 (23 commits). Cross-chunk block-light seeding confirmed present.

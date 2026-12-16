@@ -295,6 +295,7 @@ impl Game {
         let (drop, drop_count, drop_meta) = if can_drop {
             match id {
                 21 => (351u16, 4u8, 4u16), // lapis ore -> lapis lazuli (dye meta 4), fixed 4
+                43 => (44u16, 2u8, 0u16),  // double slab -> two slabs
                 47 => (340u16, 3u8, 0u16), // bookshelf -> 3 books
                 73 | 74 => (331u16, 4u8, 0u16), // redstone ore -> redstone dust (fixed 4; Beta 4-5)
                 82 => (337u16, 4u8, 0u16), // clay block -> clay balls
@@ -711,6 +712,17 @@ mod tests {
         g.inventory.selected = 0;
         g.break_block(x,y,z);
         assert!(g.item_entities.iter().any(|e| e.stack.id == 351 && e.stack.count == 4 && e.stack.damage == 4));
+    }
+
+    #[test]
+    fn double_slab_drops_two_slabs() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,43,0); // double slab
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(274,1,0)); // stone pick
+        g.inventory.selected = 0;
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 44 && e.stack.count == 2));
     }
 
     #[test]

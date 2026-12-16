@@ -616,6 +616,20 @@ mod tests {
     }
 
     #[test]
+    fn drowning_reduces_health() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32, g.player.z.floor() as i32);
+        // place water at head level
+        g.world.set_block(x, y+1, z, 9, 0);
+        g.world.set_block(x, y, z, 9, 0);
+        g.player.x = x as f64 + 0.5; g.player.z = z as f64 + 0.5; g.player.y = y as f64;
+        g.player.air = 1;
+        g.player.health = 20;
+        g.step_player(Input::default());
+        assert!(g.player.health < 20);
+    }
+
+    #[test]
     fn bed_sets_spawn() {
         let mut g = Game::new(1);
         let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32, g.player.z.floor() as i32);

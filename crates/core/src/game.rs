@@ -329,14 +329,14 @@ impl Game {
     }
 
     pub fn save_to(&self, dir: &std::path::Path) -> crate::Result<()> {
-        crate::save::save_world(&self.world, dir, self.seed)?;
+        crate::save::save_world_meta(&self.world, dir, self.seed, self.world_time, self.spawn_x, self.spawn_y, self.spawn_z)?;
         crate::save::save_player(dir, &self.player, &self.inventory)?;
         Ok(())
     }
 
     pub fn load_from(dir: &std::path::Path) -> crate::Result<Self> {
-        let (world, seed) = crate::save::load_world(dir)?;
-        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default(), spawn_x: 0, spawn_y: 80, spawn_z: 0 };
+        let (world, seed, time, sx, sy, sz) = crate::save::load_world_meta(dir)?;
+        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: time, chat: Vec::new(), options: GameOptions::default(), spawn_x: sx, spawn_y: sy, spawn_z: sz };
         if let Some((p, inv)) = crate::save::load_player(dir)? { game.player = p; game.inventory = inv; }
         Ok(game)
     }

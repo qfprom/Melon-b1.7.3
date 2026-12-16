@@ -7,13 +7,17 @@ use std::fs;
 use std::path::Path;
 
 pub fn save_world(world:&World, dir:&Path, seed:i64) -> Result<()> {
+    save_world_meta(world, dir, seed, 0, 0, 64, 0)
+}
+
+pub fn save_world_meta(world:&World, dir:&Path, seed:i64, time:i64, spawn_x:i32, spawn_y:i32, spawn_z:i32) -> Result<()> {
     fs::create_dir_all(dir.join("region"))?;
     let mut data = BTreeMap::new();
     data.insert("RandomSeed".into(), NbtTag::Long(seed));
-    data.insert("Time".into(), NbtTag::Long(0));
-    data.insert("SpawnX".into(), NbtTag::Int(0));
-    data.insert("SpawnY".into(), NbtTag::Int(64));
-    data.insert("SpawnZ".into(), NbtTag::Int(0));
+    data.insert("Time".into(), NbtTag::Long(time));
+    data.insert("SpawnX".into(), NbtTag::Int(spawn_x));
+    data.insert("SpawnY".into(), NbtTag::Int(spawn_y));
+    data.insert("SpawnZ".into(), NbtTag::Int(spawn_z));
     let mut root = BTreeMap::new();
     root.insert("Data".into(), NbtTag::Compound(data));
     let named = NamedTag::new("", NbtTag::Compound(root));
@@ -41,8 +45,15 @@ pub fn save_world(world:&World, dir:&Path, seed:i64) -> Result<()> {
 }
 
 pub fn load_world(dir:&Path) -> Result<(World, i64)> {
+    let (w, seed, _, _, _, _) = load_world_meta(dir)?;
+    Ok((w, seed))
+}
+
+pub fn load_world_meta(dir:&Path) -> Result<(World, i64, i64, i32, i32, i32)> {
     let mut world = World::new();
     let mut seed = 1i64;
+    let mut time = 0i64;
+    let mut spawn_x = 0i32; let mut spawn_y = 64i32; let mut spawn_z = 0i32;
     let level_path = dir.join("level.dat");
     if level_path.exists() {
         let bytes = fs::read(&level_path)?;
@@ -50,6 +61,10 @@ pub fn load_world(dir:&Path) -> Result<(World, i64)> {
         if let NbtTag::Compound(root) = &named.tag {
             if let Some(NbtTag::Compound(data)) = root.get("Data") {
                 if let Some(NbtTag::Long(s)) = data.get("RandomSeed") { seed=*s; }
+                if let Some(NbtTag::Long(t)) = data.get("Time") { time=*t; }
+                if let Some(NbtTag::Int(v)) = data.get("SpawnX") { spawn_x=*v; }
+                if let Some(NbtTag::Int(v)) = data.get("SpawnY") { spawn_y=*v; }
+                if let Some(NbtTag::Int(v)) = data.get("SpawnZ") { spawn_z=*v; }
             }
         }
     }
@@ -67,7 +82,7 @@ pub fn load_world(dir:&Path) -> Result<(World, i64)> {
             }}
         }
     }
-    Ok((world, seed))
+    Ok((world, seed, time, spawn_x, spawn_y, spawn_z))
 }
 
 pub fn save_player(dir:&Path, player:&crate::game::Player, inv:&crate::items::Inventory) -> Result<()> {
@@ -78,6 +93,7 @@ pub fn save_player(dir:&Path, player:&crate::game::Player, inv:&crate::items::In
     data.insert("Z".into(), NbtTag::Double(player.z));
     data.insert("Yaw".into(), NbtTag::Float(player.yaw));
     data.insert("Pitch".into(), NbtTag::Float(player.pitch));
+    data.insert("Health".into(), NbtTag::Short(player.health as i16));
     // inventory
     let mut items = Vec::new();
     for (i, slot) in inv.slots.iter().enumerate() {
@@ -107,6 +123,7 @@ pub fn load_player(dir:&Path) -> Result<Option<(crate::game::Player, crate::item
     if let Some(NbtTag::Double(v)) = data.get("Z") { p.z=*v; }
     if let Some(NbtTag::Float(v)) = data.get("Yaw") { p.yaw=*v; }
     if let Some(NbtTag::Float(v)) = data.get("Pitch") { p.pitch=*v; }
+    if let Some(NbtTag::Short(v)) = data.get("Health") { p.health=*v as i32; }
     let mut inv = crate::items::Inventory::new();
     if let Some(NbtTag::List{items,..}) = data.get("Inventory") {
         for it in items {
@@ -159,6 +176,23 @@ mod tests {
         assert_eq!(w2.get_block(x,y-2,z), Some(5));
         assert_eq!(p2.x, g.player.x);
         assert_eq!(inv2.slots[0].unwrap(), crate::items::ItemStack::new(3,12,0));
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn save_reload_meta_and_health() {
+        let mut g = crate::game::Game::new(99);
+        g.world_time = 12345;
+        g.spawn_x = 10; g.spawn_y = 70; g.spawn_z = -5;
+        g.player.health = 13;
+        let dir = std::env::temp_dir().join(format!("melon_save_meta_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        g.save_to(&dir).unwrap();
+        let g2 = crate::game::Game::load_from(&dir).unwrap();
+        assert_eq!(g2.seed, 99);
+        assert_eq!(g2.world_time, 12345);
+        assert_eq!(g2.spawn_x, 10);
+        assert_eq!(g2.spawn_z, -5);
+        assert_eq!(g2.player.health, 13);
         let _ = fs::remove_dir_all(&dir);
     }
 }

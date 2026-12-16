@@ -37,11 +37,12 @@ pub struct Player {
     pub health: i32,
     pub dead: bool,
     pub fall_distance: f64,
+    pub air: i32,
 }
 
 impl Default for Player {
     fn default() -> Self {
-        Self { x: 0.5, y: 80.0, z: 0.5, vx:0.0, vy:0.0, vz:0.0, yaw: 0.0, pitch: 0.0, on_ground: false, break_progress: 0.0, breaking: None, health: 20, dead:false, fall_distance:0.0 }
+        Self { x: 0.5, y: 80.0, z: 0.5, vx:0.0, vy:0.0, vz:0.0, yaw: 0.0, pitch: 0.0, on_ground: false, break_progress: 0.0, breaking: None, health: 20, dead:false, fall_distance:0.0, air: 300 }
     }
 }
 
@@ -134,6 +135,15 @@ impl Game {
         let bx=self.player.x.floor() as i32; let by=(self.player.y-0.1).floor() as i32; let bz=self.player.z.floor() as i32;
         let in_block = self.world.get_block(bx,by,bz).unwrap_or(0);
         if in_block == 10 || in_block == 11 { self.player.health -= 2; }
+        // drowning
+        let head_y = (self.player.y + 1.5).floor() as i32;
+        let head_block = self.world.get_block(bx, head_y, bz).unwrap_or(0);
+        if head_block == 8 || head_block == 9 {
+            self.player.air -= 1;
+            if self.player.air <= 0 { self.player.health -= 2; self.player.air = 0; }
+        } else {
+            self.player.air = 300;
+        }
         // death/respawn
         if self.player.health <= 0 { self.player.dead = true; }
         if self.player.dead { self.respawn(); }
@@ -375,6 +385,7 @@ impl Game {
     pub fn respawn(&mut self) {
         self.player.dead = false;
         self.player.health = 20;
+        self.player.air = 300;
         self.player.vx=0.0; self.player.vy=0.0; self.player.vz=0.0; self.player.fall_distance=0.0;
         self.player.x = self.spawn_x as f64 + 0.5; self.player.z = self.spawn_z as f64 + 0.5;
         self.ensure_chunks_around(self.spawn_x.div_euclid(16), self.spawn_z.div_euclid(16), 2);

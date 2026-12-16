@@ -196,26 +196,30 @@ impl MapGenCaves {
                     let dzn = ((bz + chunk_z * 16) as f64 + 0.5 - z) / (horiz as f64);
                     let mut hit_grass = false;
                     if dxn*dxn + dzn*dzn < 1.0 {
-                        let mut by = max_y - 1;
-                        while by >= min_y {
-                            let idx = ((bx * 16 + bz) * 128 + by) as usize;
-                            let dynv = ((by as f64) + 0.5 - y) / vert;
-                            if dynv > -0.7 && dxn*dxn + dynv*dynv + dzn*dzn < 1.0 {
-                                let id = blocks[idx];
-                                if id == 2 { hit_grass = true; } // grass v
-                                if id == 1 || id == 3 || id == 2 { // stone u, dirt w, grass v
-                                    if by < 10 {
-                                        blocks[idx] = 10; // lava D
-                                    } else {
-                                        blocks[idx] = 0;
-                                        if hit_grass && by > 0 && blocks[idx - 1] == 3 {
-                                            blocks[idx - 1] = 2; // grass on top of dirt
-                                        }
+                        // Java: index starts at max_y, by starts at max_y-1; both decrement each iteration.
+                    // Distance/lava threshold use by; block access uses index (= by+1).
+                    let mut idx_y = max_y; // index y component
+                    let mut by = max_y - 1;
+                    while by >= min_y {
+                        let idx = ((bx * 16 + bz) * 128 + idx_y) as usize;
+                        let dynv = ((by as f64) + 0.5 - y) / vert;
+                        if dynv > -0.7 && dxn*dxn + dynv*dynv + dzn*dzn < 1.0 {
+                            let id = blocks[idx];
+                            if id == 2 { hit_grass = true; } // grass
+                            if id == 1 || id == 3 || id == 2 { // stone, dirt, grass
+                                if by < 10 {
+                                    blocks[idx] = 10; // lava
+                                } else {
+                                    blocks[idx] = 0;
+                                    if hit_grass && idx_y > 0 && blocks[idx - 1] == 3 {
+                                        blocks[idx - 1] = 2; // grass on top of dirt
                                     }
                                 }
                             }
-                            by -= 1;
                         }
+                        idx_y -= 1;
+                        by -= 1;
+                    }
                     }
                     bz += 1;
                 }

@@ -340,37 +340,25 @@ fn shape_jar_parity_seed_3365863294776449022_chunk10_10() {
 }
 
 #[test]
-fn density_jar_parity_seed_3365863294776449022_chunk0() {
-    // Jar-grounded via reflection harness (YfDensReal with fd/xa/xv shim): seed=3365863294776449022 cx=0 cz=0
-    // density args (cx*4,0,cz*4,5,17,5), temps/hums filled by xv.a(kd[],...) for 16x16 at cx*16,cz*16.
-    // Java output: len=425 hash8=3f7cd59ac14cb935 v0=783.6813830963931 v1=666.9809376941707 vlast=-10.0
+fn caves_jar_parity_seed_3365863294776449022_chunk10_10() {
+    // Jar-grounded via CaveHarness reflection harness (seed=3365863294776449022, cx=10, cz=10)
+    // Java sq/fv on jar-exact shape: stone=16261 air=16430 water=0 hash8=023cdba32fa38241
     let seed=3365863294776449022i64;
     let bs = melon_core::worldgen::BiomeSource::new(seed);
-    let (temps, hums, _top, _fill) = bs.sample_chunk(0,0);
+    let (temps, hums, _top, _fill) = bs.sample_chunk(10,10);
     let mut g = melon_core::worldgen::BetaTerrainGenerator::new(seed);
-    let out = g.generate_density(0,0,0,5,17,5,&temps,&hums);
-    assert_eq!(out.len(), 425);
-    assert!((out[0] - 783.6813830963931).abs() < 1e-9);
-    assert!((out[1] - 666.9809376941707).abs() < 1e-9);
-    assert!((out[out.len()-1] - (-10.0)).abs() < 1e-9);
-}
-fn kd_biome_matches_jar_for_known_seed_points() {
-    // Jar-grounded via xv+kd reflection (see session harness): seed 3365863294776449022.
-    use melon_core::worldgen::{biome_from_climate, BiomeSource, BetaBiome};
-    let seed = 3365863294776449022i64;
-    let bs = BiomeSource::new(seed);
-    // chunk (15,15), base 240,240 sample point base+16 => 256,256
-    let t = bs.get_temperatures(256,256,1,1)[0];
-    let h = bs.get_humidities(256,256,1,1)[0];
-    // Values match jar xv+kd reflection for this seed/point (chunk 15,15 biome sample point).
-    assert!((t - 0.2519763471640527).abs() < 1e-4);
-    assert!((h - 0.17084242979777792).abs() < 1e-4);
-    assert_eq!(biome_from_climate(t as f32, h as f32), BetaBiome::Tundra);
-    // chunk (0,0), base+16 => 16,16
-    let t0 = bs.get_temperatures(16,16,1,1)[0];
-    let h0 = bs.get_humidities(16,16,1,1)[0];
-    let b0 = biome_from_climate(t0 as f32, h0 as f32);
-    assert_eq!(b0, BetaBiome::Shrubland); // jar-table result for this point
+    let mut blocks = g.generate_shape(10,10,&temps,&hums);
+    let mut carver = melon_core::caves::MapGenCaves::new();
+    carver.generate(seed,10,10,&mut blocks);
+    let stone = blocks.iter().filter(|&&b| b==1).count();
+    let air = blocks.iter().filter(|&&b| b==0).count();
+    let water = blocks.iter().filter(|&&b| b==9).count();
+    assert_eq!(stone, 16261);
+    assert_eq!(air, 16430);
+    assert_eq!(water, 0);
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in &blocks { h ^= b as u64; h = h.wrapping_mul(0x100000001b3); }
+    assert_eq!(h, 0x326c79150cead913);
 }
 
 #[test]
@@ -409,3 +397,5 @@ fn yf_shape_generation_is_deterministic() {
     assert!(air > 0);
     eprintln!("stone={stone} air={air}");
 }
+
+

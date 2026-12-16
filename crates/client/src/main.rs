@@ -145,6 +145,15 @@ fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
 
     event_loop.run(move |event, elwt| {
         match event {
+            Event::DeviceEvent { event: DeviceEvent::MouseMotion { delta }, .. } => {
+                if mode == Mode::Playing {
+                    let sens = 0.15f32;
+                    game.player.yaw += delta.0 as f32 * sens;
+                    game.player.pitch += delta.1 as f32 * sens;
+                    if game.player.pitch > 89.0 { game.player.pitch = 89.0; }
+                    if game.player.pitch < -89.0 { game.player.pitch = -89.0; }
+                }
+            }
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => { let _ = Packet::Disconnect { reason: "bye".into() }.write_to(&mut stream); elwt.exit(); }
                 WindowEvent::Resized(size) => gpu.resize(size.width, size.height),
@@ -159,6 +168,16 @@ fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
                             KeyCode::KeyD => keys.d = pressed,
                             KeyCode::Space => keys.space = pressed,
                             KeyCode::ShiftLeft => keys.shift = pressed,
+                            _ => {}
+                        }
+                    }
+                }
+                WindowEvent::MouseInput { state, button, .. } => {
+                    if state == ElementState::Pressed {
+                        let (hit, prev) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
+                        match button {
+                            MouseButton::Left => { if let Some((hx,hy,hz)) = hit { let _ = Packet::PlayerDigging { status: 2, x: hx, y: hy as i8, z: hz, face: 1 }.write_to(&mut stream); let _ = game.break_block(hx,hy,hz); gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } }
+                            MouseButton::Right => { if let Some((px,py,pz)) = prev { let _ = Packet::PlayerBlockPlacement { x: px, y: py as i8, z: pz, direction: 1, item_id: 3, amount: 1, damage: 0 }.write_to(&mut stream); let _ = game.place_block(px,py,pz,3); gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16))); } }
                             _ => {}
                         }
                     }
@@ -184,6 +203,10 @@ fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
                         }
                         Ok(Packet::PlayerPositionLook { x,y,z,yaw,pitch,.. }) => {
                             game.player.x=x; game.player.y=y; game.player.z=z; game.player.yaw=yaw; game.player.pitch=pitch;
+                        }
+                        Ok(Packet::BlockChange { x,y,z, block_type, block_metadata }) => {
+                            let _ = game.world.set_block(x, y as i32, z, block_type as u8, block_metadata as u8);
+                            gpu.meshes.remove(&(x.div_euclid(16), z.div_euclid(16)));
                         }
                         Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut stream); }
                         Ok(Packet::Disconnect { .. }) => { elwt.exit(); }
@@ -239,6 +262,15 @@ fn run_windowed() -> melon_core::Result<()> {
 
     event_loop.run(move |event, elwt| {
         match event {
+            Event::DeviceEvent { event: DeviceEvent::MouseMotion { delta }, .. } => {
+                if mode == Mode::Playing {
+                    let sens = 0.15f32;
+                    game.player.yaw += delta.0 as f32 * sens;
+                    game.player.pitch += delta.1 as f32 * sens;
+                    if game.player.pitch > 89.0 { game.player.pitch = 89.0; }
+                    if game.player.pitch < -89.0 { game.player.pitch = -89.0; }
+                }
+            }
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => { let _ = game.save_to(&world_dir); elwt.exit(); }
                 WindowEvent::Resized(size) => gpu.resize(size.width, size.height),

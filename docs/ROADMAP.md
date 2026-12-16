@@ -23,7 +23,7 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
   Done: table tests for a few IDs; break and place through `Game`.
 - [ ] **C5 Items.** Item entities, pickup, 36 slots, hotbar, inventory screen.
   Done: stack and pickup tests. User: clicks behave as expected.
-- [ ] **C6 Saves.** World select/create, seed, save and load with the existing NBT and region code.
+- [x] **C6 Saves.** World select/create, seed, save and load with the existing NBT and region code.
   Done: save, reload, blocks and inventory equal.
 - [ ] **GATE P1.** Full test suite, then user plays 10 minutes. Fix what blocks play before P2.
 

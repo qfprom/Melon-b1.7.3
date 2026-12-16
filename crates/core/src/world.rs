@@ -63,7 +63,17 @@ pub struct World {
 impl World {
     pub fn new() -> Self { Self { chunks: HashMap::new() } }
     pub fn can_see_sky(&self, x:i32, y:i32, z:i32) -> bool {
-        if y < 0 { return false; }
+        // Java lm.c: y >= heightmap[z<<4|x]
+        if y < 0 || y >= 128 { return false; }
+        let cx = x.div_euclid(16); let cz = z.div_euclid(16);
+        let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
+        if let Some(c) = self.chunks.get(&(cx,cz)) {
+            let hm = c.get_height(lx, lz).unwrap_or(0) as i32;
+            if hm > 0 {
+                return y >= hm;
+            }
+        }
+        // fallback scan when heightmap unavailable
         let mut yy = y;
         while yy < 128 {
             if let Some(id) = self.get_block(x, yy, z) {
@@ -182,6 +192,15 @@ impl Chunk {
 
     /// Minimal heightmap recompute (Beta-like top solid scan from top down).
     /// This is a placeholder; real opacity table comes later.
+    pub fn recalc_heightmap(&mut self) -> Result<()> {
+        for x in 0..CHUNK_SIZE_X {
+            for z in 0..CHUNK_SIZE_Z {
+                self.recalc_heightmap_column(x,z)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn recalc_heightmap_column(&mut self, x: usize, z: usize) -> Result<()> {
         let mut y: i32 = CHUNK_SIZE_Y as i32 - 1;
         while y > 0 {

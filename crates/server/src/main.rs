@@ -113,6 +113,7 @@ fn generate_real_chunk(seed: i64, cx: i32, cz: i32) -> melon_core::Result<Chunk>
     terrain.generate_surface(cx, cz, &mut blocks, &top, &fill);
     let mut chunk = Chunk::new(cx, cz);
     chunk.blocks = blocks;
+    chunk.recalc_heightmap()?;
     // basic skylight pass (simple): not Beta-faithful yet.
     for x in 0..16usize { for z in 0..16usize {
         let mut sky: u8 = 15;

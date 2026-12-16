@@ -1,6 +1,6 @@
 # Progress
 
-**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** C10 lava check, then C13 menus. Read `docs/AGENT_WORKFLOW.md` first.
+**Date:** 2026-12-16. **Phase:** P2 Survival (in progress). **Next chunk:** C13 options/key bindings, then C17 weather/particles/audio. Read `docs/AGENT_WORKFLOW.md` first.
 
 ## What exists
 
@@ -12,7 +12,7 @@
 - [PARTIAL] C5: item stacks, pickup, unstackable tools. Inventory screen and 36-slot UI not verified.
 - [PARTIAL] C9: sky light spreads sideways into overhangs; block light spreads across chunk borders. Day/night clock exists.
 - [PARTIAL] C10: water spread tick only. Lava not done.
-- [PARTIAL] C13: chat and /give (item names and IDs), options state, HUD in title. No pause menu, key bindings.
+- [PARTIAL] C13: chat and /give (item names and IDs), options state, HUD in title, pause menu (Back to Game / Save and Quit). No key bindings screen.
 - [PARTIAL] C14/C15: common block drops, multi-count drops, basic redstone power, torch powering.
 - [PARTIAL] C16: server path in serve mode (handshake, login, chunks, dig/place, time). Two-client gate not run.
 - [PARTIAL] Worldgen: shape, caves, surface, populate match jar references on sampled chunks (see PARITY_STATUS).
@@ -40,4 +40,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C4/mesher: cull internal water-to-water and lava-to-lava faces in `should_render_face`. Verified with `water_to_water_faces_are_culled` and `cargo test --workspace`.
+- C13: added pause menu (`Mode::Paused`) with Back to Game and Save and Quit to Title. Verified with `pause_button_at_hits_back_and_quit` and `cargo test --workspace`.

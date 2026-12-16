@@ -115,7 +115,7 @@ struct Keys { w:bool,a:bool,s:bool,d:bool,space:bool,shift:bool }
 impl Keys { fn new()->Self{Self{w:false,a:false,s:false,d:false,space:false,shift:false}} }
 
 #[derive(Clone,Copy,PartialEq)]
-enum Mode { Menu, Playing }
+enum Mode { Menu, Playing, Paused }
 
 
 fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
@@ -297,8 +297,11 @@ fn run_windowed() -> melon_core::Result<()> {
                     if let PhysicalKey::Code(code) = event.physical_key {
                         match code {
                             KeyCode::Escape => {
-                                if mode == Mode::Playing { let _ = game.save_to(&world_dir); mode = Mode::Menu; mouse_captured=false; window.set_cursor_visible(true); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None); }
-                                else { let _ = game.save_to(&world_dir); elwt.exit(); }
+                                if mode == Mode::Playing {
+                                    mode = Mode::Paused; mouse_captured=false; window.set_cursor_visible(true); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None);
+                                } else if mode == Mode::Paused {
+                                    mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked));
+                                } else { let _ = game.save_to(&world_dir); elwt.exit(); }
                             }
                             KeyCode::Enter => {
                                 if mode == Mode::Menu { mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked)); }
@@ -324,9 +327,11 @@ fn run_windowed() -> melon_core::Result<()> {
                 }
                 WindowEvent::CursorMoved { position, .. } => {
                     cursor = (position.x as f32, position.y as f32);
+                    let sz = window.inner_size();
                     if mode == Mode::Menu {
-                        let sz = window.inner_size();
                         menu_hover = gpu::menu_button_at(sz.width as f32, sz.height as f32, cursor.0, cursor.1);
+                    } else if mode == Mode::Paused {
+                        menu_hover = gpu::pause_button_at(sz.width as f32, sz.height as f32, cursor.0, cursor.1);
                     }
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
@@ -341,6 +346,20 @@ fn run_windowed() -> melon_core::Result<()> {
                                 Some(0) => {
                                     mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false);
                                     let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked));
+                                }
+                                _ => {}
+                            }
+                        } else if mode == Mode::Paused && button == MouseButton::Left {
+                            let sz = window.inner_size();
+                            match gpu::pause_button_at(sz.width as f32, sz.height as f32, cursor.0, cursor.1) {
+                                Some(0) => {
+                                    mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false);
+                                    let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked));
+                                }
+                                Some(1) => {
+                                    let _ = game.save_to(&world_dir);
+                                    mode = Mode::Menu; mouse_captured=false; window.set_cursor_visible(true);
+                                    let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None);
                                 }
                                 _ => {}
                             }
@@ -387,6 +406,13 @@ fn run_windowed() -> melon_core::Result<()> {
                 WindowEvent::RedrawRequested => {
                     if mode == Mode::Menu {
                         match gpu.render_menu(menu_hover) {
+                            Ok(_) => {}
+                            Err(wgpu::SurfaceError::Lost) => { let s = window.inner_size(); gpu.resize(s.width, s.height); }
+                            Err(wgpu::SurfaceError::OutOfMemory) => elwt.exit(),
+                            Err(_) => {}
+                        }
+                    } else if mode == Mode::Paused {
+                        match gpu.render_pause_menu(menu_hover) {
                             Ok(_) => {}
                             Err(wgpu::SurfaceError::Lost) => { let s = window.inner_size(); gpu.resize(s.width, s.height); }
                             Err(wgpu::SurfaceError::OutOfMemory) => elwt.exit(),

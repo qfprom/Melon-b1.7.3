@@ -102,6 +102,19 @@ pub fn menu_button_at(w:f32, h:f32, x:f32, y:f32) -> Option<usize> {
     menu_buttons(w,h).iter().position(|&(x0,y0,x1,y1)| x >= x0 && x <= x1 && y >= y0 && y <= y1)
 }
 
+/// Pause menu button rectangles in pixels: Back to Game, Save and Quit to Title.
+pub fn pause_buttons(w:f32, h:f32) -> [(f32,f32,f32,f32);2] {
+    let bw = w * 0.46; let bh = h * 0.082;
+    let x0 = (w - bw) * 0.5; let y0 = h * 0.42;
+    let step = h * 0.11;
+    std::array::from_fn(|i| { let y = y0 + step * i as f32; (x0, y, x0 + bw, y + bh) })
+}
+
+/// Index of the pause button under a pixel position, if any.
+pub fn pause_button_at(w:f32, h:f32, x:f32, y:f32) -> Option<usize> {
+    pause_buttons(w,h).iter().position(|&(x0,y0,x1,y1)| x >= x0 && x <= x1 && y >= y0 && y <= y1)
+}
+
 fn px_to_ndc(x:f32, y:f32, w:f32, h:f32) -> [f32;2] { [x / w * 2.0 - 1.0, 1.0 - y / h * 2.0] }
 
 fn push_quad(out:&mut Vec<TexVertex>, x0:f32,y0:f32,x1:f32,y1:f32, uv:[f32;4], color:[f32;4], w:f32, h:f32) {
@@ -305,6 +318,47 @@ impl GpuState {
         }
     }
 
+    pub fn render_pause_menu(&self, hover: Option<usize>) -> Result<(), wgpu::SurfaceError> {
+        let frame = self.surface.get_current_texture()?;
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pause_enc") });
+        let (w, h) = (self.config.width as f32, self.config.height as f32);
+        let buttons = pause_buttons(w, h);
+        let white = [1.0f32, 1.0, 1.0, 1.0];
+        let mut groups: Vec<(u8, Vec<TexVertex>)> = Vec::new();
+        match self.menu_art.as_ref() {
+            Some(art) => {
+                let mut bg = Vec::new();
+                let tile = 4.0;
+                push_quad(&mut bg, 0.0, 0.0, w, h, [0.0, 0.0, w / (art.background.w * tile), h / (art.background.h * tile)], [0.18, 0.18, 0.18, 1.0], w, h);
+                groups.push((0, bg));
+                let mut sprites = Vec::new();
+                let mut labels = Vec::new();
+                let title = "Game menu";
+                push_text(&mut labels, &art.font, title, (w - text_width(title, 2.0)) * 0.5, h * 0.28, 2.0, white, w, h);
+                let names = ["Back to Game", "Save and Quit to Title"];
+                for (i, &(x0, y0, x1, y1)) in buttons.iter().enumerate() {
+                    let v0 = if hover == Some(i) { 86.0 } else { 66.0 };
+                    push_quad(&mut sprites, x0, y0, x1, y1, [0.0, v0 / art.gui.h, 200.0 / art.gui.w, (v0 + 20.0) / art.gui.h], white, w, h);
+                    let scale = 2.0;
+                    let tx = x0 + ((x1 - x0) - text_width(names[i], scale)) * 0.5;
+                    let ty = y0 + ((y1 - y0) - 8.0 * scale) * 0.5;
+                    let color = if hover == Some(i) { [1.0, 1.0, 0.63, 1.0] } else { [0.88, 0.88, 0.88, 1.0] };
+                    push_text(&mut labels, &art.font, names[i], tx, ty, scale, color, w, h);
+                }
+                groups.push((2, sprites));
+                groups.push((3, labels));
+                self.draw_menu_groups(frame, enc, &view, groups, false)
+            }
+            None => {
+                let mut flat = Vec::new();
+                for &(x0, y0, x1, y1) in buttons.iter() { push_quad(&mut flat, x0, y0, x1, y1, [0.0; 4], [0.45, 0.45, 0.45, 1.0], w, h); }
+                groups.push((4, flat));
+                self.draw_menu_groups(frame, enc, &view, groups, true)
+            }
+        }
+    }
+
     fn draw_menu_groups(&self, frame: wgpu::SurfaceTexture, mut enc: wgpu::CommandEncoder, view: &wgpu::TextureView, groups: Vec<(u8, Vec<TexVertex>)>, flat: bool) -> Result<(), wgpu::SurfaceError> {
         let bufs: Vec<(wgpu::Buffer, u32, u8)> = groups.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| {
             let buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("menu_group"), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX });
@@ -363,6 +417,13 @@ mod tests {
         // A point to the right of view centre must project to positive NDC x.
         let r = transform(m, [4.0,64.0,-5.0]);
         assert!(r[0]/r[3] > 0.0);
+    }
+    #[test]
+    fn pause_button_at_hits_back_and_quit() {
+        let btns = pause_buttons(1280.0, 720.0);
+        assert_eq!(pause_button_at(1280.0, 720.0, (btns[0].0 + btns[0].2) * 0.5, (btns[0].1 + btns[0].3) * 0.5), Some(0));
+        assert_eq!(pause_button_at(1280.0, 720.0, (btns[1].0 + btns[1].2) * 0.5, (btns[1].1 + btns[1].3) * 0.5), Some(1));
+        assert_eq!(pause_button_at(1280.0, 720.0, 10.0, 10.0), None);
     }
 }
 

@@ -916,8 +916,12 @@ pub fn generate_flowers_world(world: &mut crate::world::World, rand: &mut JavaRa
         if by <= 0 || by >= 127 { continue; }
         if world.get_block(bx,by,bz).unwrap_or(1) != 0 { continue; }
         let below = world.get_block(bx,by-1,bz).unwrap_or(0);
-        let ok = match block_id { 37|38 => below==2||below==3||below==60, 39|40 => below==2||below==3||below==1, _ => below==2||below==3 };
-        if ok { world.set_block(bx,by,bz,block_id,0); }
+        let below_ok = match block_id { 37|38 => below==2||below==3||below==60, 39|40 => below==2||below==3||below==1, _ => below==2||below==3 };
+        let light_ok = match block_id {
+            37|38 => world.get_light(bx,by,bz) >= 8 || world.can_see_sky(bx,by,bz), // wb.g
+            _ => true, // TODO: mushroom light rule
+        };
+        if below_ok && light_ok { world.set_block(bx,by,bz,block_id,0); }
     }
     true
 }

@@ -62,6 +62,30 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self { Self { chunks: HashMap::new() } }
+    pub fn can_see_sky(&self, x:i32, y:i32, z:i32) -> bool {
+        if y < 0 { return false; }
+        let mut yy = y;
+        while yy < 128 {
+            if let Some(id) = self.get_block(x, yy, z) {
+                if id != 0 && id != 18 && id != 6 && id != 37 && id != 38 && id != 39 && id != 40 && id != 78 && id != 20 {
+                    return false;
+                }
+            }
+            yy += 1;
+        }
+        true
+    }
+
+    pub fn get_light(&self, x:i32, y:i32, z:i32) -> u8 {
+        if y < 0 || y >= 128 { return 0; }
+        let cx = x.div_euclid(16); let cz = z.div_euclid(16);
+        let lx = x.rem_euclid(16) as usize; let lz = z.rem_euclid(16) as usize;
+        if let Some(c) = self.chunks.get(&(cx,cz)) {
+            let s = c.sky_light.get(lx,y as usize,lz);
+            let b = c.block_light.get(lx,y as usize,lz);
+            if s>b {s} else {b}
+        } else { 15 }
+    }
     pub fn get_or_create_chunk(&mut self, cx:i32, cz:i32) -> &mut Chunk {
         self.chunks.entry((cx,cz)).or_insert_with(|| Chunk::new(cx,cz))
     }

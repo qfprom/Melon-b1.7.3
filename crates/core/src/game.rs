@@ -301,7 +301,7 @@ impl Game {
                 35 => (35u16, 1u8, meta as u16), // wool keeps color
                 43 => (44u16, 2u8, 0u16),  // double slab -> two slabs
                 47 => (340u16, 3u8, 0u16), // bookshelf -> 3 books
-                59 => (295u16, 1u8, 0u16), // wheat crop -> seeds (simplified)
+                59 => if meta >= 7 { (296u16, 1u8, 0u16) } else { (295u16, 1u8, 0u16) }, // wheat crop: mature->wheat, else->seed
                 73 | 74 => (331u16, 4u8, 0u16), // redstone ore -> redstone dust (fixed 4; Beta 4-5)
                 82 => (337u16, 4u8, 0u16), // clay block -> clay balls
                 78 => (332u16, 1u8, 0u16), // snow layer -> snowball
@@ -747,6 +747,15 @@ mod tests {
         g.world.set_block(x,y,z,59,0); // wheat crop
         g.break_block(x,y,z);
         assert!(g.item_entities.iter().any(|e| e.stack.id == 295 && e.stack.count == 1));
+    }
+
+    #[test]
+    fn mature_wheat_drops_wheat_item() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,59,7); // mature wheat
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 296 && e.stack.count == 1));
     }
 
     #[test]

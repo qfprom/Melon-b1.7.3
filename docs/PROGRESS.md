@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C6 save: player save/load now preserves air and selected hotbar slot (were lost on reload). Verified by `save::tests::save_reload_selected_slot_and_air` + full `cargo test --workspace` (159 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..0e0163f (20 commits). Cross-chunk block-light seeding confirmed present.
+- C14 drops: mature wheat (meta 7) now drops wheat item (296); immature drops seed (295). Verified by `game::tests::mature_wheat_drops_wheat_item` + `game::tests::wheat_drops_seed` + full `cargo test --workspace` (160 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..53f62aa (21 commits). Cross-chunk block-light seeding confirmed present.

@@ -292,19 +292,20 @@ impl Game {
             }
         }
         let can_drop = if requires_pick { is_pick } else { true };
-        let (drop, drop_count) = if can_drop {
+        let (drop, drop_count, drop_meta) = if can_drop {
             match id {
-                47 => (340u16, 3u8), // bookshelf -> 3 books
-                73 | 74 => (331u16, 4u8), // redstone ore -> redstone dust (fixed 4; Beta 4-5)
-                82 => (337u16, 4u8), // clay block -> clay balls
-                78 => (332, 1), // snow layer -> snowball
-                80 => (332, 4), // snow block -> snowballs
-                89 => (348, 1), // glowstone -> glowstone dust (simplified)
-                _ => (def.drop_id, 1u8),
+                21 => (351u16, 4u8, 4u16), // lapis ore -> lapis lazuli (dye meta 4), fixed 4
+                47 => (340u16, 3u8, 0u16), // bookshelf -> 3 books
+                73 | 74 => (331u16, 4u8, 0u16), // redstone ore -> redstone dust (fixed 4; Beta 4-5)
+                82 => (337u16, 4u8, 0u16), // clay block -> clay balls
+                78 => (332u16, 1u8, 0u16), // snow layer -> snowball
+                80 => (332u16, 4u8, 0u16), // snow block -> snowballs
+                89 => (348u16, 1u8, 0u16), // glowstone -> glowstone dust (simplified)
+                _ => (def.drop_id, 1u8, 0u16),
             }
-        } else { (0u16, 0u8) };
+        } else { (0u16, 0u8, 0u16) };
         if drop != 0 {
-            let stack = crate::items::ItemStack::new(drop, drop_count, 0);
+            let stack = crate::items::ItemStack::new(drop, drop_count, drop_meta);
             let next_id = self.item_entities.len() as u32 + 1;
             self.item_entities.push(crate::items::ItemEntity { id: next_id, x: x as f64 + 0.5, y: y as f64 + 0.5, z: z as f64 + 0.5, vx:0.0, vy:0.1, vz:0.0, stack, age:0 });
         }
@@ -699,6 +700,17 @@ mod tests {
         g.inventory.selected = 0;
         g.break_block(x,y,z);
         assert!(g.item_entities.iter().any(|e| e.stack.id == 331 && e.stack.count == 4));
+    }
+
+    #[test]
+    fn lapis_ore_drops_lapis_lazuli() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,21,0); // lapis ore
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(274,1,0)); // stone pick
+        g.inventory.selected = 0;
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 351 && e.stack.count == 4 && e.stack.damage == 4));
     }
 
     #[test]

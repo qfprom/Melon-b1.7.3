@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 drops: redstone ore (73/74) now drops 4 redstone dust (was 1). Verified by `game::tests::redstone_ore_drops_four_dust` + full `cargo test --workspace` (143 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba (C10 fluid vertical fall), e9de50c (C7/C8 lava bucket fuel), f241f2c (C14 bookshelf drop). Cross-chunk block-light seeding confirmed present.
+- C14 drops: lapis ore now drops 4 lapis lazuli (dye 351, meta 4; was dropping ore block). Verified by `game::tests::lapis_ore_drops_lapis_lazuli` + full `cargo test --workspace` (144 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba (C10 fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf drop), c419998 (redstone ore drop). Cross-chunk block-light seeding confirmed present.

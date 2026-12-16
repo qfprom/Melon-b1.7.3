@@ -225,13 +225,19 @@ impl BigTree {
         self.place_line(world, a0, a1, 17);
     }
 
+    /// ih.c(int) - whether node is high enough for branch trunk.
+    fn should_place_branch(&self, y: i32) -> bool {
+        (y as f64) >= (self.e_height as f64) * 0.2
+    }
+
     /// ih.d() branches
     fn place_branches(&mut self, world: &mut World) {
         for i in 0..self.o_nodes.len() {
             let n = self.o_nodes[i];
+            let rel_y = n[1] - self.d_base[1];
+            if !self.should_place_branch(rel_y) { continue; }
             let from = [n[0], n[1], n[2]];
             let to = [n[0], n[3], n[2]];
-            if from[1] == to[1] { continue; }
             self.place_line(world, from, to, 17);
         }
     }

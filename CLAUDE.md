@@ -1,7 +1,7 @@
 # Melon b1.7.3: agent entry point
 
-Read in this order, then work: `docs/PROGRESS.md` (where you are), `docs/ROADMAP.md` (what is next),
-`docs/TESTING_STRATEGY.md` (when to test). `GOAL.md` is the mission. Open other docs only when a task needs them.
+Read in this order, then work: `docs/AGENT_WORKFLOW.md` (how to work, short), `docs/PROGRESS.md` (where you are),
+`docs/ROADMAP.md` (what is next), `docs/TESTING_STRATEGY.md` (when to test). `GOAL.md` is the mission. Open other docs only when a task needs them.
 
 Commit attribution is mandatory:
 

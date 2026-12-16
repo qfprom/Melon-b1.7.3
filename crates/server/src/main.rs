@@ -339,11 +339,13 @@ fn run_serve(cfg: &ServerConfig) -> melon_core::Result<()> {
                         let _ = Packet::Chat { message: format!("<server> {}", message) }.write_to(&mut stream);
                     }
                     Ok(Packet::PlayerDigging { status, x, y, z, .. }) => {
+                        log_info!("server", "dig status={} {} {} {}", status, x, y, z);
                         if status == 2 || status == 0 {
                             if y >= 0 { let _ = world.set_block(x, y as i32, z, 0, 0); let _ = Packet::BlockChange { x, y, z, block_type: 0, block_metadata: 0 }.write_to(&mut stream); }
                         }
                     }
                     Ok(Packet::PlayerBlockPlacement { x, y, z, direction: _, item_id, .. }) => {
+                        log_info!("server", "place {} {} {} item={}", x, y, z, item_id);
                         if item_id > 0 && item_id < 256 {
                             let (bx,by,bz) = (x, (y as i32) + 1, z);
                             if by >= 0 && by < 128 { let _ = world.set_block(bx,by,bz, item_id as u8, 0); let _ = Packet::BlockChange { x: bx, y: by as i8, z: bz, block_type: item_id as i8, block_metadata: 0 }.write_to(&mut stream); }

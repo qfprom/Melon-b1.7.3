@@ -359,6 +359,10 @@ mod tests {
         roundtrip(Packet::PlayerPosition { x: 1.0, y: 2.0, stance: 3.62, z: 4.0, on_ground: false });
         roundtrip(Packet::PlayerLook { yaw: 90.0, pitch: -45.0, on_ground: true });
         roundtrip(Packet::PlayerPositionLook { x: 1.0, y: 2.0, stance: 3.62, z: 4.0, yaw: 90.0, pitch: -45.0, on_ground: true });
+
+        roundtrip(Packet::PlayerDigging { status: 2, x: 10, y: 64, z: -3, face: 1 });
+        roundtrip(Packet::PlayerBlockPlacement { x: 10, y: 64, z: -3, direction: 1, item_id: 3, amount: 1, damage: 0 });
+        roundtrip(Packet::HoldingChange { slot_id: 4 });
     }
     #[test] fn prechunk_roundtrip() { roundtrip(Packet::PreChunk { chunk_x: 1, chunk_z: -2, load: true }); }
     #[test] fn block_change_roundtrip() { roundtrip(Packet::BlockChange { x: 10, y: 64, z: -5, block_type: 3, block_metadata: 2 }); }

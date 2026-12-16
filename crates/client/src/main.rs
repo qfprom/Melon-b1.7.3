@@ -79,14 +79,15 @@ fn run_net_smoke(addr: &str) -> melon_core::Result<()> {
     // test dig/place
     Packet::PlayerDigging { status: 2, x: 8, y: 64, z: 8, face: 1 }.write_to(&mut s)?;
     Packet::PlayerBlockPlacement { x: 8, y: 63, z: 8, direction: 1, item_id: 3, amount: 1, damage: 0 }.write_to(&mut s)?;
-    for _ in 0..20 {
+    for _ in 0..200 {
         match Packet::read_from(&mut s) {
             Ok(Packet::BlockChange { .. }) => { block_changes += 1; if block_changes >= 2 { break; } }
             Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut s); }
             Ok(Packet::Disconnect { .. }) => break,
             Ok(_) => {}
-            Err(_) => break,
+            Err(_) => {}
         }
+        if block_changes >= 2 { break; }
     }
     Packet::Disconnect { reason: "net smoke done".into() }.write_to(&mut s).ok();
     println!("NET_SMOKE chunks={} got_pos={} block_changes={}", chunks, got_pos, block_changes);

@@ -51,6 +51,8 @@ pub struct Game {
     pub inventory: crate::items::Inventory,
     pub item_entities: Vec<crate::items::ItemEntity>,
     pub furnaces: std::collections::HashMap<(i32,i32,i32), crate::furnace::FurnaceState>,
+    pub mobs: Vec<crate::mobs::Mob>,
+    pub next_mob_id: u32,
     pub seed: i64,
     pub ticks: u64,
     pub world_time: i64,
@@ -58,7 +60,7 @@ pub struct Game {
 
 impl Game {
     pub fn new(seed: i64) -> Self {
-        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), seed, ticks: 0, world_time: 0 };
+        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0 };
         // ensure spawn chunks exist so we can place player on ground
         game.ensure_chunks_around(0, 0, 2);
         let (sx, sz) = (0i32, 0i32);
@@ -127,6 +129,23 @@ impl Game {
             let px=self.player.x.floor() as i32; let py=self.player.y.floor() as i32; let pz=self.player.z.floor() as i32;
             crate::fluids::tick_fluids_around(&mut self.world, px,py,pz, 8);
         }
+        self.tick_mobs();
+    }
+
+    pub fn tick_mobs(&mut self) {
+        // simple spawn
+        if self.ticks % 200 == 0 && self.mobs.len() < 8 {
+            let px=self.player.x.floor() as i32; let pz=self.player.z.floor() as i32;
+            let day = crate::lighting::is_day(self.world_time);
+            if let Some(m) = crate::mobs::spawn_basic(&self.world, self.next_mob_id, px+8, pz+8, day) { self.next_mob_id+=1; self.mobs.push(m); }
+        }
+        let (px,py,pz)=(self.player.x,self.player.y,self.player.z);
+        for m in &mut self.mobs { crate::mobs::tick_mob(m, &self.world, px,py,pz); }
+        // simple combat
+        let mut dmg = 0;
+        for m in &self.mobs { dmg += crate::mobs::attack_player(m, px,py,pz); }
+        if dmg>0 { self.player.health -= dmg; }
+        self.mobs.retain(|m| !m.dead);
     }
 
     pub fn tick(&mut self, input: Input) {
@@ -256,7 +275,7 @@ impl Game {
 
     pub fn load_from(dir: &std::path::Path) -> crate::Result<Self> {
         let (world, seed) = crate::save::load_world(dir)?;
-        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), seed, ticks: 0, world_time: 0 };
+        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0 };
         if let Some((p, inv)) = crate::save::load_player(dir)? { game.player = p; game.inventory = inv; }
         Ok(game)
     }

@@ -453,9 +453,12 @@ impl BetaTerrainGenerator {
         let mut s = vec![0.0f64; 256];
         let mut t = vec![0.0f64; 256];
         let d6 = 0.03125f64;
-        self.n.fill_3d(&mut r, (cx*16) as f64, 0.0, (cz*16) as f64, 16, 16, 1, d6, d6, 1.0);
+        // Java yf.b(): n.a(r, i*16, i2*16, 0.0D, 16,16,1, d6,d6,1.0D) => x=cx*16,y=cz*16,z=0
+        self.n.fill_3d(&mut r, (cx*16) as f64, (cz*16) as f64, 0.0, 16, 16, 1, d6, d6, 1.0);
+        // n.a(s, i*16, 109.0134D, i2*16, 16,1,16, d6,1.0D,d6)
         self.n.fill_3d(&mut s, (cx*16) as f64, 109.0134, (cz*16) as f64, 16, 1, 16, d6, 1.0, d6);
-        self.o.fill_3d(&mut t, (cx*16) as f64, 0.0, (cz*16) as f64, 16, 16, 1, d6*2.0, d6*2.0, d6*2.0);
+        // o.a(t, i*16, i2*16, 0.0D, 16,16,1, d6*2, d6*2, d6*2)
+        self.o.fill_3d(&mut t, (cx*16) as f64, (cz*16) as f64, 0.0, 16, 16, 1, d6*2.0, d6*2.0, d6*2.0);
 
         for x in 0..16i32 { // iload 8
             for z in 0..16i32 { // iload 9

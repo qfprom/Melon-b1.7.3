@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 drops: mature wheat (meta 7) now drops wheat item (296); immature drops seed (295). Verified by `game::tests::mature_wheat_drops_wheat_item` + `game::tests::wheat_drops_seed` + full `cargo test --workspace` (160 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..53f62aa (21 commits). Cross-chunk block-light seeding confirmed present.
+- C13 commands: `/give seeds` and `/give wheat` now resolve by name. Verified by `game::tests::give_seeds_by_name` + full `cargo test --workspace` (161 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..c61346c (22 commits). Cross-chunk block-light seeding confirmed present.

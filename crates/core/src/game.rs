@@ -163,6 +163,7 @@ impl Game {
         let bx=self.player.x.floor() as i32; let by=(self.player.y-0.1).floor() as i32; let bz=self.player.z.floor() as i32;
         let in_block = self.world.get_block(bx,by,bz).unwrap_or(0);
         if in_block == 10 || in_block == 11 { self.player.health -= 2; }
+        if in_block == 8 || in_block == 9 || in_block == 10 || in_block == 11 { self.player.fall_distance = 0.0; }
         // drowning
         let head_y = (self.player.y + 1.5).floor() as i32;
         let head_block = self.world.get_block(bx, head_y, bz).unwrap_or(0);
@@ -825,6 +826,20 @@ mod tests {
         g.player.health = 20;
         g.step_player(Input::default());
         assert!(g.player.health < 20);
+    }
+
+    #[test]
+    fn water_cancels_fall_distance() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32, g.player.z.floor() as i32);
+        g.world.set_block(x, y-1, z, 9, 0); // water at feet
+        g.world.set_block(x, y, z, 0, 0);
+        g.world.set_block(x, y+1, z, 0, 0);
+        g.player.x = x as f64 + 0.5; g.player.z = z as f64 + 0.5; g.player.y = y as f64;
+        g.player.fall_distance = 12.0;
+        g.player.vy = -0.2;
+        g.step_player(Input::default());
+        assert_eq!(g.player.fall_distance, 0.0);
     }
 
     #[test]

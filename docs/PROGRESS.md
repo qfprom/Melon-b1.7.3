@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C9/C15 light: redstone torch (76) now emits light level 7 in block-light recalc (was missing) and basic chunk lighting uses consistent emission values. Verified by `lighting::tests::redstone_torch_emits_light` + full `cargo test --workspace` (151 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba (fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf), c419998 (redstone ore), fca4774 (lapis ore), 6469644 (double slab), 5373425 (wheat seed), 6e2a07c (glowstone), 2028495 (stew bowl), a436c20 (bed drop), e04e6d3 (stew heal), 68ca9a4 (cookie). Cross-chunk block-light seeding confirmed present.
+- C11 physics: being in water/lava now clears fall distance (prevents fall damage after fluid entry). Verified by `game::tests::water_cancels_fall_distance` + full `cargo test --workspace` (152 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba (fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf), c419998 (redstone ore), fca4774 (lapis ore), 6469644 (double slab), 5373425 (wheat seed), 6e2a07c (glowstone), 2028495 (stew bowl), a436c20 (bed drop), e04e6d3 (stew heal), 68ca9a4 (cookie), 1045036 (redstone torch light). Cross-chunk block-light seeding confirmed present.

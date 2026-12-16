@@ -24,6 +24,7 @@ pub mod items;
 pub mod save;
 pub mod crafting;
 pub mod furnace;
+pub mod tools;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

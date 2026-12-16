@@ -40,11 +40,12 @@ fn floor_f64(v: f64) -> i32 {
 /// Bytecode-mapped minable (fl / WorldGenMinable), single-chunk bounded.
 /// Original uses world.get/set; this clamps to chunk 0..16,0..128,0..16 so cross-chunk placement is lost.
 pub fn generate_minable(blocks: &mut [u8], _metas: &mut [u8], rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {
-    let f = rand.next_f32() * std::f32::consts::PI;
-    let x0 = (x as f32 + 8.0 + (f.sin() * (size as f32)) / 8.0) as f64;
-    let x1 = (x as f32 + 8.0 - (f.sin() * (size as f32)) / 8.0) as f64;
-    let z0 = (z as f32 + 8.0 + (f.cos() * (size as f32)) / 8.0) as f64;
-    let z1 = (z as f32 + 8.0 - (f.cos() * (size as f32)) / 8.0) as f64;
+    // Mapped from fl.a: Java 3.1415927f and Beta MathHelper sin/cos (in.a/in.b).
+    let f = rand.next_f32() * 3.1415927f32;
+    let x0 = (x as f32 + 8.0 + (crate::math_helper::sin(f) * (size as f32)) / 8.0) as f64;
+    let x1 = (x as f32 + 8.0 - (crate::math_helper::sin(f) * (size as f32)) / 8.0) as f64;
+    let z0 = (z as f32 + 8.0 + (crate::math_helper::cos(f) * (size as f32)) / 8.0) as f64;
+    let z1 = (z as f32 + 8.0 - (crate::math_helper::cos(f) * (size as f32)) / 8.0) as f64;
     let y0 = (y + rand.next_i32_bound(3) + 2) as f64;
     let y1 = (y + rand.next_i32_bound(3) + 2) as f64;
 
@@ -54,8 +55,8 @@ pub fn generate_minable(blocks: &mut [u8], _metas: &mut [u8], rand: &mut JavaRan
         let cy = y0 + (y1 - y0) * (i as f64) / (size as f64);
         let cz = z0 + (z1 - z0) * (i as f64) / (size as f64);
         let spread = rand.next_f64() * (size as f64) / 16.0;
-        let r_xz = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
-        let r_y = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let r_xz = ((crate::math_helper::sin((i as f32) * 3.1415927f32 / (size as f32)) + 1.0) as f64) * spread + 1.0;
+        let r_y = ((crate::math_helper::sin((i as f32) * 3.1415927f32 / (size as f32)) + 1.0) as f64) * spread + 1.0;
 
         let min_x = floor_f64(cx - r_xz / 2.0);
         let min_y = floor_f64(cy - r_y / 2.0);
@@ -850,11 +851,12 @@ pub fn generate_liquid_world(world: &mut crate::world::World, liquid_id: u8, x: 
 }
 
 pub fn generate_minable_world(world: &mut crate::world::World, rand: &mut JavaRandom, ore_id: u8, size: i32, x: i32, y: i32, z: i32) -> bool {
-    let f = rand.next_f32() * std::f32::consts::PI;
-    let x0 = (x as f32 + 8.0 + (f.sin() * (size as f32)) / 8.0) as f64;
-    let x1 = (x as f32 + 8.0 - (f.sin() * (size as f32)) / 8.0) as f64;
-    let z0 = (z as f32 + 8.0 + (f.cos() * (size as f32)) / 8.0) as f64;
-    let z1 = (z as f32 + 8.0 - (f.cos() * (size as f32)) / 8.0) as f64;
+    // Mapped from fl.a (bytecode): uses Java 3.1415927f and Beta MathHelper sin/cos (in.a/in.b).
+    let f = rand.next_f32() * 3.1415927f32;
+    let x0 = (x as f32 + 8.0 + (crate::math_helper::sin(f) * (size as f32)) / 8.0) as f64;
+    let x1 = (x as f32 + 8.0 - (crate::math_helper::sin(f) * (size as f32)) / 8.0) as f64;
+    let z0 = (z as f32 + 8.0 + (crate::math_helper::cos(f) * (size as f32)) / 8.0) as f64;
+    let z1 = (z as f32 + 8.0 - (crate::math_helper::cos(f) * (size as f32)) / 8.0) as f64;
     let y0 = (y + rand.next_i32_bound(3) + 2) as f64;
     let y1 = (y + rand.next_i32_bound(3) + 2) as f64;
     let mut i = 0;
@@ -863,8 +865,8 @@ pub fn generate_minable_world(world: &mut crate::world::World, rand: &mut JavaRa
         let cy = y0 + (y1 - y0) * (i as f64) / (size as f64);
         let cz = z0 + (z1 - z0) * (i as f64) / (size as f64);
         let spread = rand.next_f64() * (size as f64) / 16.0;
-        let r_xz = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
-        let r_y = (((i as f32) * std::f32::consts::PI / (size as f32)).sin() + 1.0) as f64 * spread + 1.0;
+        let r_xz = ((crate::math_helper::sin((i as f32) * 3.1415927f32 / (size as f32)) + 1.0) as f64) * spread + 1.0;
+        let r_y = ((crate::math_helper::sin((i as f32) * 3.1415927f32 / (size as f32)) + 1.0) as f64) * spread + 1.0;
         let min_x = floor_f64(cx - r_xz / 2.0);
         let min_y = floor_f64(cy - r_y / 2.0);
         let min_z = floor_f64(cz - r_xz / 2.0);

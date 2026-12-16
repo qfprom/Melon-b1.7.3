@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 drops: bed block (26) now drops bed item (355; was dropping block id). Verified by `game::tests::bed_drops_bed_item` + full `cargo test --workspace` (149 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba (fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf), c419998 (redstone ore), fca4774 (lapis ore), 6469644 (double slab), 5373425 (wheat seed), 6e2a07c (glowstone), 2028495 (stew bowl). Cross-chunk block-light seeding confirmed present.
+- C11 food: corrected mushroom stew heal to 10 (Beta 1.7.3; was 6) and kept bowl return. Verified by `game::tests::eating_stew_returns_bowl` + full `cargo test --workspace` (149 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba (fluid vertical fall), e9de50c (lava bucket fuel), f241f2c (bookshelf), c419998 (redstone ore), fca4774 (lapis ore), 6469644 (double slab), 5373425 (wheat seed), 6e2a07c (glowstone), 2028495 (stew bowl), a436c20 (bed drop). Cross-chunk block-light seeding confirmed present.

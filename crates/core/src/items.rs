@@ -5,7 +5,7 @@ impl ItemStack {
     pub fn is_empty(&self)->bool{ self.id==0 || self.count==0 }
     pub fn max_stack(&self)->u8{
         match self.id {
-            256..=258|267..=279|283..=286|290..=294|298..=317|325|326|327|335|346 => 1,
+            256..=258|267..=279|282..=286|290..=294|298..=317|323..=330|333|335|342|343|346|354|355|2256..=2267 => 1,
             _ => 64,
         }
     }
@@ -89,5 +89,14 @@ mod tests {
         let mut broke = false;
         for _ in 0..59 { broke = tool.damage_one(); }
         assert!(broke);
+    }
+
+    #[test]
+    fn mushroom_stew_does_not_stack() {
+        let mut inv = Inventory::new();
+        inv.add(ItemStack::new(282,1,0));
+        inv.add(ItemStack::new(282,1,0));
+        assert_eq!(inv.slots[0].unwrap().count, 1);
+        assert_eq!(inv.slots[1].unwrap().count, 1);
     }
 }

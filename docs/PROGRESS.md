@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C16 protocol smoke: added sequential two-client handshake/login loopback test (not the real-server two-client gate). Verified by `cargo test -p melon-core --test server_session -- --nocapture` + full `cargo test --workspace` (156 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..8cf6a7a (17 commits). Cross-chunk block-light seeding confirmed present.
+- C5 items: mushroom stew and other non-stackable items (doors/boats/minecarts/records/cake/bed etc.) now max-stack to 1. Verified by `items::tests::mushroom_stew_does_not_stack` + full `cargo test --workspace` (157 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..9ce2735 (18 commits). Cross-chunk block-light seeding confirmed present.

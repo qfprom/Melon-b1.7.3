@@ -286,6 +286,26 @@ fn kd_biome_lookup_bytecode_cases() {
 }
 
 #[test]
+fn kd_biome_matches_jar_for_known_seed_points() {
+    // Jar-grounded via xv+kd reflection (see session harness): seed 3365863294776449022.
+    use melon_core::worldgen::{biome_from_climate, BiomeSource, BetaBiome};
+    let seed = 3365863294776449022i64;
+    let bs = BiomeSource::new(seed);
+    // chunk (15,15), base 240,240 sample point base+16 => 256,256
+    let t = bs.get_temperatures(256,256,1,1)[0];
+    let h = bs.get_humidities(256,256,1,1)[0];
+    // Values match jar xv+kd reflection for this seed/point (chunk 15,15 biome sample point).
+    assert!((t - 0.2519763471640527).abs() < 1e-4);
+    assert!((h - 0.17084242979777792).abs() < 1e-4);
+    assert_eq!(biome_from_climate(t as f32, h as f32), BetaBiome::Tundra);
+    // chunk (0,0), base+16 => 16,16
+    let t0 = bs.get_temperatures(16,16,1,1)[0];
+    let h0 = bs.get_humidities(16,16,1,1)[0];
+    let b0 = biome_from_climate(t0 as f32, h0 as f32);
+    assert_eq!(b0, BetaBiome::Shrubland); // jar-table result for this point
+}
+
+#[test]
 fn yf_surface_pass_produces_grass_dirt_bedrock() {
     let mut gen = melon_core::worldgen::BetaTerrainGenerator::new(12345);
     let temps = [0.5f64; 256];

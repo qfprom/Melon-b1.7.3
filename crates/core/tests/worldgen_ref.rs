@@ -286,6 +286,20 @@ fn kd_biome_lookup_bytecode_cases() {
 }
 
 #[test]
+fn density_jar_parity_seed_3365863294776449022_chunk0() {
+    // Jar-grounded via reflection harness (YfDensReal with fd/xa/xv shim): seed=3365863294776449022 cx=0 cz=0
+    // density args (cx*4,0,cz*4,5,17,5), temps/hums filled by xv.a(kd[],...) for 16x16 at cx*16,cz*16.
+    // Java output: len=425 hash8=3f7cd59ac14cb935 v0=783.6813830963931 v1=666.9809376941707 vlast=-10.0
+    let seed=3365863294776449022i64;
+    let bs = melon_core::worldgen::BiomeSource::new(seed);
+    let (temps, hums, _top, _fill) = bs.sample_chunk(0,0);
+    let mut g = melon_core::worldgen::BetaTerrainGenerator::new(seed);
+    let out = g.generate_density(0,0,0,5,17,5,&temps,&hums);
+    assert_eq!(out.len(), 425);
+    assert!((out[0] - 783.6813830963931).abs() < 1e-9);
+    assert!((out[1] - 666.9809376941707).abs() < 1e-9);
+    assert!((out[out.len()-1] - (-10.0)).abs() < 1e-9);
+}
 fn kd_biome_matches_jar_for_known_seed_points() {
     // Jar-grounded via xv+kd reflection (see session harness): seed 3365863294776449022.
     use melon_core::worldgen::{biome_from_climate, BiomeSource, BetaBiome};

@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C13 commands: `/give flint` now resolves by name. Verified by `game::tests::give_flint_by_name` + full `cargo test --workspace` (168 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba..2ac60aa (30 commits). Cross-chunk block-light seeding confirmed present.
+- C14 mining/drops: obsidian now requires a diamond pickaxe to drop (stone pick no longer drops). Verified by `game::tests::obsidian_needs_diamond_pick_to_drop` + full `cargo test --workspace` (169 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba..331223c (31 commits). Cross-chunk block-light seeding confirmed present.

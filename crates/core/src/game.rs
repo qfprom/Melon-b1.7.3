@@ -280,6 +280,7 @@ impl Game {
         if def.hardness < 0.0 { return None; } // unbreakable
         let tool = self.inventory.selected_stack().map(|s| s.id).unwrap_or(0);
         let is_pick = matches!(tool, 257|270|274|278|285);
+        let is_diamond_pick = tool == 278;
         let requires_pick = matches!(id, 1|4|14|15|16|21|22|23|41|42|43|44|45|48|49|56|57|61|62|67|71|73|74|97);
         self.world.set_block(x,y,z,0,0);
         let (cx,cz)=(x.div_euclid(16), z.div_euclid(16));
@@ -293,7 +294,7 @@ impl Game {
                 }
             }
         }
-        let can_drop = if requires_pick { is_pick } else { true };
+        let can_drop = if requires_pick { is_pick && (id != 49 || is_diamond_pick) } else { true };
         let (drop, drop_count, drop_meta) = if can_drop {
             match id {
                 21 => (351u16, 4u8, 4u16), // lapis ore -> lapis lazuli (dye meta 4), fixed 4
@@ -811,6 +812,23 @@ mod tests {
         g.break_block(x,y,z);
         g.tick_items();
         assert!(g.item_entities.iter().any(|e| e.stack.id == 4));
+    }
+
+    #[test]
+    fn obsidian_needs_diamond_pick_to_drop() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, (g.player.y as i32)+2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,49,0); // obsidian
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(274,1,0)); // stone pick
+        g.inventory.selected = 0;
+        g.break_block(x,y,z);
+        assert!(!g.item_entities.iter().any(|e| e.stack.id == 49));
+        // diamond pick should drop
+        g.world.set_block(x,y,z,49,0);
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(278,1,0)); // diamond pick
+        g.inventory.selected = 0;
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 49));
     }
 
     #[test]

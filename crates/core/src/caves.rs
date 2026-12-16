@@ -109,13 +109,13 @@ impl MapGenCaves {
         let steep = local_rand.next_i32_bound(6) == 0;
 
         while pos < max_pos {
-            let horiz = 1.5 + ( (pos as f32) * std::f32::consts::PI / (max_pos as f32) ).sin() * radius * 1.0;
+            let horiz = 1.5 + crate::math_helper::sin((pos as f32) * std::f32::consts::PI / (max_pos as f32)) * radius * 1.0;
             let vert = (horiz as f64) * vert_scale;
-            let cos_pitch = pitch.cos();
-            let sin_pitch = pitch.sin();
-            x += (yaw.cos() * cos_pitch) as f64;
+            let cos_pitch = crate::math_helper::cos(pitch);
+            let sin_pitch = crate::math_helper::sin(pitch);
+            x += (crate::math_helper::cos(yaw) * cos_pitch) as f64;
             y += sin_pitch as f64;
-            z += (yaw.sin() * cos_pitch) as f64;
+            z += (crate::math_helper::sin(yaw) * cos_pitch) as f64;
 
             if steep { pitch *= 0.92; } else { pitch *= 0.7; }
             pitch += f22 * 0.1;

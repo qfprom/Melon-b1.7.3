@@ -12,6 +12,7 @@ pub mod world;
 pub mod region;
 pub mod java_random;
 pub mod noise;
+pub mod math_helper;
 pub mod worldgen;
 pub mod caves;
 pub mod populate;

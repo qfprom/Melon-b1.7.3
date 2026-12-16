@@ -69,7 +69,12 @@ fn run_windowed() -> melon_core::Result<()> {
     let window = std::sync::Arc::new(WindowBuilder::new().with_title("Melon b1.7.3").with_inner_size(PhysicalSize::new(1280u32,720u32)).build(&event_loop).map_err(|e| melon_core::MelonError::Message(format!("window: {e}")))?);
     let mut gpu = pollster::block_on(gpu::GpuState::new(window.clone()));
     let seed: i64 = 1;
-    let mut game = Game::new(seed);
+    let world_dir = std::path::PathBuf::from("world");
+    let mut game = if world_dir.join("level.dat").exists() {
+        Game::load_from(&world_dir).unwrap_or_else(|_| Game::new(seed))
+    } else {
+        Game::new(seed)
+    };
     let (tx_req, rx_chunks) = spawn_chunk_worker(seed);
     let mut requested: HashSet<(i32,i32)> = HashSet::new();
     for (&k, _) in &game.world.chunks { requested.insert(k); }
@@ -83,15 +88,15 @@ fn run_windowed() -> melon_core::Result<()> {
     event_loop.run(move |event, elwt| {
         match event {
             Event::WindowEvent { event, .. } => match event {
-                WindowEvent::CloseRequested => elwt.exit(),
+                WindowEvent::CloseRequested => { let _ = game.save_to(&world_dir); elwt.exit(); }
                 WindowEvent::Resized(size) => gpu.resize(size.width, size.height),
                 WindowEvent::KeyboardInput { event, .. } => {
                     let pressed = event.state == ElementState::Pressed;
                     if let PhysicalKey::Code(code) = event.physical_key {
                         match code {
                             KeyCode::Escape => {
-                                if mode == Mode::Playing { mode = Mode::Menu; mouse_captured=false; window.set_cursor_visible(true); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None); }
-                                else { elwt.exit(); }
+                                if mode == Mode::Playing { let _ = game.save_to(&world_dir); mode = Mode::Menu; mouse_captured=false; window.set_cursor_visible(true); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None); }
+                                else { let _ = game.save_to(&world_dir); elwt.exit(); }
                             }
                             KeyCode::Enter => {
                                 if mode == Mode::Menu { mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false); let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked)); }

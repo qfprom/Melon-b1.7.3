@@ -69,10 +69,7 @@ impl MapGenCaves {
             while t < tunnels {
                 let yaw = self.base.rand.next_f32() * std::f32::consts::PI * 2.0;
                 let pitch = (self.base.rand.next_f32() - 0.5) * 2.0 / 8.0;
-                let mut radius = self.base.rand.next_f32() * 2.0 + self.base.rand.next_f32();
-                if self.base.rand.next_i32_bound(10) == 0 {
-                    radius *= self.base.rand.next_f32() * self.base.rand.next_f32() * 3.0 + 1.0;
-                }
+                let radius = self.base.rand.next_f32() * 2.0 + self.base.rand.next_f32();
                 self.carve_tunnel(target_chunk_x, target_chunk_z, blocks, x, y, z, radius, yaw, pitch, 0, 0, 1.0);
                 t += 1;
             }
@@ -83,7 +80,8 @@ impl MapGenCaves {
     /// Mapped from sq.a(int,int,byte[],double,double,double)
     fn carve_room(&mut self, chunk_x: i32, chunk_z: i32, blocks: &mut [u8], x: f64, y: f64, z: f64) {
         let r = 1.0 + self.base.rand.next_f32() * 6.0;
-        self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, r, 0.0, 0.0, -1, 0, 0.5);
+        // Java passes pos=-1, maxPos=-1, vertScale=0.5
+        self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, r, 0.0, 0.0, -1, -1, 0.5);
     }
 
     /// Mapped from sq.a(int,int,byte[],double,double,double,float,float,float,int,int,double) (11-arg).
@@ -133,6 +131,7 @@ impl MapGenCaves {
                 self.carve_tunnel(chunk_x, chunk_z, blocks, x, y, z, r2, yaw + 1.5707964, pitch / 3.0, pos, max_pos, 1.0);
                 return;
             }
+            // Java: if not room and random skip (1/4), skip this carving step
             if !is_room && local_rand.next_i32_bound(4) == 0 {
                 pos += 1;
                 continue;

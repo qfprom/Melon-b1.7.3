@@ -55,6 +55,30 @@ pub fn recipe_book() -> Vec<Recipe> {
     v.push(Recipe{pattern:vec![Some(5),None,Some(5),Some(5),Some(5),Some(5)], width:3, height:2, out:ItemStack::new(333,1,0), shapeless:false});
     // bed
     v.push(Recipe{pattern:vec![Some(35),Some(35),Some(35),Some(5),Some(5),Some(5)], width:3, height:2, out:ItemStack::new(355,1,0), shapeless:false});
+    // stone axe
+    v.push(Recipe{pattern:vec![Some(4),Some(4),Some(4),Some(280),None,Some(280)], width:2, height:3, out:ItemStack::new(275,1,0), shapeless:false});
+    // stone shovel
+    v.push(Recipe{pattern:vec![Some(4),Some(280),Some(280)], width:1, height:3, out:ItemStack::new(273,1,0), shapeless:false});
+    // iron pickaxe
+    v.push(Recipe{pattern:vec![Some(265),Some(265),Some(265),None,Some(280),None,None,Some(280),None], width:3, height:3, out:ItemStack::new(257,1,0), shapeless:false});
+    // iron axe
+    v.push(Recipe{pattern:vec![Some(265),Some(265),Some(265),Some(280),None,Some(280)], width:2, height:3, out:ItemStack::new(258,1,0), shapeless:false});
+    // iron shovel
+    v.push(Recipe{pattern:vec![Some(265),Some(280),Some(280)], width:1, height:3, out:ItemStack::new(256,1,0), shapeless:false});
+    // bowl
+    v.push(Recipe{pattern:vec![Some(5),None,Some(5),None,Some(5),None], width:3, height:2, out:ItemStack::new(281,4,0), shapeless:false});
+    // chest minecart shape? skip. sign
+    v.push(Recipe{pattern:vec![Some(5),Some(5),Some(5),Some(5),Some(5),Some(5),None,Some(280),None], width:3, height:3, out:ItemStack::new(323,1,0), shapeless:false});
+    // bucket
+    v.push(Recipe{pattern:vec![Some(265),None,Some(265),None,Some(265),None], width:3, height:2, out:ItemStack::new(325,1,0), shapeless:false});
+    // iron door
+    v.push(Recipe{pattern:vec![Some(265),Some(265),Some(265),Some(265),Some(265),Some(265)], width:2, height:3, out:ItemStack::new(330,1,0), shapeless:false});
+    // trapdoor
+    v.push(Recipe{pattern:vec![Some(5),Some(5),Some(5),Some(5),Some(5),Some(5)], width:3, height:2, out:ItemStack::new(96,2,0), shapeless:false});
+    // pressure plate wood
+    v.push(Recipe{pattern:vec![Some(5),Some(5)], width:2, height:1, out:ItemStack::new(72,1,0), shapeless:false});
+    // pressure plate stone
+    v.push(Recipe{pattern:vec![Some(1),Some(1)], width:2, height:1, out:ItemStack::new(70,1,0), shapeless:false});
     v
 }
 
@@ -109,5 +133,9 @@ mod tests {
         assert_eq!(bread.id,297);
         let bed = craft(&[Some(35),Some(35),Some(35),Some(5),Some(5),Some(5)],3,2).unwrap();
         assert_eq!(bed.id,355);
+        let bucket = craft(&[Some(265),None,Some(265),None,Some(265),None],3,2).unwrap();
+        assert_eq!(bucket.id,325);
+        let sign = craft(&[Some(5),Some(5),Some(5),Some(5),Some(5),Some(5),None,Some(280),None],3,3).unwrap();
+        assert_eq!(sign.id,323);
     }
 }

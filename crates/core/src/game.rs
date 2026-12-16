@@ -62,11 +62,14 @@ pub struct Game {
     pub world_time: i64,
     pub chat: Vec<String>,
     pub options: GameOptions,
+    pub spawn_x: i32,
+    pub spawn_y: i32,
+    pub spawn_z: i32,
 }
 
 impl Game {
     pub fn new(seed: i64) -> Self {
-        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default() };
+        let mut game = Self { world: World::new(), player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default(), spawn_x: 0, spawn_y: 80, spawn_z: 0 };
         // ensure spawn chunks exist so we can place player on ground
         game.ensure_chunks_around(0, 0, 2);
         let (sx, sz) = (0i32, 0i32);
@@ -74,6 +77,7 @@ impl Game {
         game.player.x = sx as f64 + 0.5;
         game.player.z = sz as f64 + 0.5;
         game.player.y = top + 1.62;
+        game.spawn_x = sx; game.spawn_z = sz; game.spawn_y = (top as i32) + 2;
         // starter hotbar for playability
         game.inventory.slots[0] = Some(crate::items::ItemStack::new(277,1,0)); // diamond shovel? no, pickaxe better
         game.inventory.slots[0] = Some(crate::items::ItemStack::new(278,1,0)); // diamond pick
@@ -332,7 +336,7 @@ impl Game {
 
     pub fn load_from(dir: &std::path::Path) -> crate::Result<Self> {
         let (world, seed) = crate::save::load_world(dir)?;
-        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default() };
+        let mut game = Self { world, player: Player::default(), inventory: crate::items::Inventory::new(), item_entities: Vec::new(), furnaces: std::collections::HashMap::new(), mobs: Vec::new(), next_mob_id: 1, seed, ticks: 0, world_time: 0, chat: Vec::new(), options: GameOptions::default(), spawn_x: 0, spawn_y: 80, spawn_z: 0 };
         if let Some((p, inv)) = crate::save::load_player(dir)? { game.player = p; game.inventory = inv; }
         Ok(game)
     }
@@ -357,9 +361,9 @@ impl Game {
         self.player.dead = false;
         self.player.health = 20;
         self.player.vx=0.0; self.player.vy=0.0; self.player.vz=0.0; self.player.fall_distance=0.0;
-        self.player.x = 0.5; self.player.z = 0.5;
-        self.ensure_chunks_around(0,0,2);
-        let top = self.top_solid_y(0,0).unwrap_or(64) as f64;
+        self.player.x = self.spawn_x as f64 + 0.5; self.player.z = self.spawn_z as f64 + 0.5;
+        self.ensure_chunks_around(self.spawn_x.div_euclid(16), self.spawn_z.div_euclid(16), 2);
+        let top = self.top_solid_y(self.spawn_x, self.spawn_z).unwrap_or(self.spawn_y as i32) as f64;
         self.player.y = top + 1.62;
         self.chat.push("You respawned.".into());
     }
@@ -425,6 +429,12 @@ impl Game {
                     self.chat.push(format!("Gave {} x{}", id, n));
                 }
             }
+        }
+        if msg == "/spawnpoint" {
+            self.spawn_x = self.player.x.floor() as i32;
+            self.spawn_y = self.player.y.floor() as i32;
+            self.spawn_z = self.player.z.floor() as i32;
+            self.chat.push("Spawn point set".into());
         }
         if msg == "/fput" || msg == "/ffuel" || msg == "/ftake" {
             let px=self.player.x.floor() as i32; let py=self.player.y.floor() as i32; let pz=self.player.z.floor() as i32;

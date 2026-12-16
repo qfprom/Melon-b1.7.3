@@ -90,6 +90,10 @@ fn run() -> melon_core::Result<()> {
         let addr = args.get(pos+1).cloned().unwrap_or_else(|| "127.0.0.1:25565".into());
         return run_net_smoke(&addr);
     }
+    if let Some(pos) = args.iter().position(|a| a == "--connect") {
+        let addr = args.get(pos+1).cloned().unwrap_or_else(|| "127.0.0.1:25565".into());
+        return run_windowed_net(&addr);
+    }
     run_windowed()
 }
 
@@ -99,6 +103,119 @@ impl Keys { fn new()->Self{Self{w:false,a:false,s:false,d:false,space:false,shif
 #[derive(Clone,Copy,PartialEq)]
 enum Mode { Menu, Playing }
 
+
+fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
+    use std::net::TcpStream;
+    use melon_core::packets::Packet;
+    let mut stream = TcpStream::connect(addr)?;
+    stream.set_read_timeout(Some(Duration::from_millis(10)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    Packet::Handshake { username_or_hash: "Player".into() }.write_to(&mut stream)?;
+    let _ = Packet::read_from(&mut stream)?; // handshake
+    Packet::Login { protocol_version: 14, username: "Player".into(), map_seed: 0, dimension: 0 }.write_to(&mut stream)?;
+
+    let (tx, rx) = mpsc::channel::<Packet>();
+    let mut read_stream = stream.try_clone()?;
+    read_stream.set_read_timeout(Some(Duration::from_millis(50)))?;
+    thread::spawn(move || {
+        loop {
+            match Packet::read_from(&mut read_stream) {
+                Ok(p) => { if tx.send(p).is_err() { break; } }
+                Err(e) => {
+                    let msg = format!("{}", e);
+                    if msg.contains("TimedOut") || msg.contains("WouldBlock") || msg.contains("timed out") { continue; }
+                    break;
+                }
+            }
+        }
+    });
+
+    let event_loop = EventLoop::new().map_err(|e| melon_core::MelonError::Message(format!("event loop: {e}")))?;
+    let window = std::sync::Arc::new(WindowBuilder::new().with_title("Melon b1.7.3 (MP)").with_inner_size(PhysicalSize::new(1280u32,720u32)).build(&event_loop).map_err(|e| melon_core::MelonError::Message(format!("window: {e}")))?);
+    let mut gpu = pollster::block_on(gpu::GpuState::new(window.clone()));
+    let mut game = Game::new(1);
+    let mut keys = Keys::new();
+    let mut last_tick = Instant::now();
+    let tick_dt = Duration::from_millis(50);
+    let mut mode = Mode::Playing;
+    let mut mouse_captured = true;
+    window.set_cursor_visible(false);
+    let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked));
+    let mut last_net = Instant::now();
+
+    event_loop.run(move |event, elwt| {
+        match event {
+            Event::WindowEvent { event, .. } => match event {
+                WindowEvent::CloseRequested => { let _ = Packet::Disconnect { reason: "bye".into() }.write_to(&mut stream); elwt.exit(); }
+                WindowEvent::Resized(size) => gpu.resize(size.width, size.height),
+                WindowEvent::KeyboardInput { event, .. } => {
+                    let pressed = event.state == ElementState::Pressed;
+                    if let PhysicalKey::Code(code) = event.physical_key {
+                        match code {
+                            KeyCode::Escape => { let _ = Packet::Disconnect { reason: "bye".into() }.write_to(&mut stream); elwt.exit(); }
+                            KeyCode::KeyW => keys.w = pressed,
+                            KeyCode::KeyA => keys.a = pressed,
+                            KeyCode::KeyS => keys.s = pressed,
+                            KeyCode::KeyD => keys.d = pressed,
+                            KeyCode::Space => keys.space = pressed,
+                            KeyCode::ShiftLeft => keys.shift = pressed,
+                            _ => {}
+                        }
+                    }
+                }
+                WindowEvent::RedrawRequested => {
+                    // apply network packets
+                    loop { match rx.try_recv() {
+                        Ok(Packet::MapChunk { x,y,z, x_size_minus1,y_size_minus1,z_size_minus1, compressed_data }) => {
+                            // decode into chunk
+                            if let Ok(data) = melon_core::world::inflate_zlib(&compressed_data, 16*128*16*5/2) {
+                                // naive: only full chunk for now
+                                if x_size_minus1==15 && y_size_minus1==127 && z_size_minus1==15 {
+                                    let mut chunk = Chunk::new(x>>4, z>>4);
+                                    let n = 16*128*16;
+                                    if data.len() >= n*5/2 {
+                                        chunk.blocks.copy_from_slice(&data[0..n]);
+                                        // skip meta/light for now
+                                        let _ = chunk.recalc_heightmap();
+                                        game.world.put_chunk(chunk);
+                                    }
+                                }
+                            }
+                        }
+                        Ok(Packet::PlayerPositionLook { x,y,z,yaw,pitch,.. }) => {
+                            game.player.x=x; game.player.y=y; game.player.z=z; game.player.yaw=yaw; game.player.pitch=pitch;
+                        }
+                        Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut stream); }
+                        Ok(Packet::Disconnect { .. }) => { elwt.exit(); }
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }}
+                    if last_tick.elapsed() >= tick_dt {
+                        let mut input = Input::default();
+                        input.yaw = game.player.yaw; input.pitch = game.player.pitch;
+                        input.forward = keys.w; input.back = keys.s; input.left = keys.a; input.right = keys.d; input.jump = keys.space; input.sneak = keys.shift;
+                        game.step_player(input);
+                        last_tick = Instant::now();
+                    }
+                    if last_net.elapsed() >= Duration::from_millis(50) {
+                        let _ = Packet::PlayerPositionLook { x: game.player.x, y: game.player.y, stance: game.player.y + 1.62, z: game.player.z, yaw: game.player.yaw, pitch: game.player.pitch, on_ground: game.player.on_ground }.write_to(&mut stream);
+                        last_net = Instant::now();
+                    }
+                    let pcx = (game.player.x.floor() as i32).div_euclid(16);
+                    let pcz = (game.player.z.floor() as i32).div_euclid(16);
+                    for dz in -4..=4 { for dx in -4..=4 { gpu.ensure_chunk_mesh(&game, pcx+dx, pcz+dz); } }
+                    window.set_title(&format!("Melon b1.7.3 MP | {:.1} {:.1} {:.1}", game.player.x, game.player.y, game.player.z));
+                    gpu.update_camera(&game);
+                    match gpu.render() { Ok(_) => {}, Err(wgpu::SurfaceError::Lost)=>{let s=window.inner_size(); gpu.resize(s.width,s.height);}, Err(wgpu::SurfaceError::OutOfMemory)=>elwt.exit(), Err(_)=>{} }
+                }
+                _ => {}
+            },
+            Event::AboutToWait => window.request_redraw(),
+            _ => {}
+        }
+    }).map_err(|e| melon_core::MelonError::Message(format!("event loop: {e}")))?;
+    Ok(())
+}
 fn run_windowed() -> melon_core::Result<()> {
     let event_loop = EventLoop::new().map_err(|e| melon_core::MelonError::Message(format!("event loop: {e}")))?;
     let window = std::sync::Arc::new(WindowBuilder::new().with_title("Melon b1.7.3").with_inner_size(PhysicalSize::new(1280u32,720u32)).build(&event_loop).map_err(|e| melon_core::MelonError::Message(format!("window: {e}")))?);

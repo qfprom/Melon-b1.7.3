@@ -57,7 +57,7 @@ impl Game {
         game
     }
 
-    pub fn tick(&mut self, input: Input) {
+    pub fn step_player(&mut self, input: Input) {
         self.player.yaw = input.yaw;
         self.player.pitch = input.pitch.clamp(-89.9, 89.9);
         let speed = 0.1f64; // placeholder; C2 will add proper physics
@@ -84,11 +84,24 @@ impl Game {
         if !ground && !input.jump { self.player.y -= 0.08; if self.player.y < -20.0 { self.player.y = 80.0; } }
         self.player.on_ground = ground;
         self.ticks += 1;
+    }
 
-        // stream chunks around player
+    pub fn tick(&mut self, input: Input) {
+        self.step_player(input);
+        // stream chunks around player (sync; used by smoke/tests)
         let pcx = (self.player.x.floor() as i32).div_euclid(16);
         let pcz = (self.player.z.floor() as i32).div_euclid(16);
         self.ensure_chunks_around(pcx, pcz, 4);
+    }
+
+    pub fn wanted_chunks(&self, radius: i32) -> Vec<(i32,i32)> {
+        let pcx = (self.player.x.floor() as i32).div_euclid(16);
+        let pcz = (self.player.z.floor() as i32).div_euclid(16);
+        let mut out = Vec::new();
+        for dz in -radius..=radius { for dx in -radius..=radius {
+            let x=pcx+dx; let z=pcz+dz; if !self.world.has_chunk(x,z) { out.push((x,z)); }
+        }}
+        out
     }
 
     pub fn ensure_chunks_around(&mut self, cx: i32, cz: i32, radius: i32) {
@@ -103,7 +116,7 @@ impl Game {
         }
     }
 
-    fn generate_chunk(&self, cx: i32, cz: i32) -> Chunk {
+    pub fn generate_chunk(&self, cx: i32, cz: i32) -> Chunk {
         let biome_source = BiomeSource::new(self.seed);
         let (temps, hums, top, fill) = biome_source.sample_chunk(cx, cz);
         let mut terrain = BetaTerrainGenerator::new(self.seed);

@@ -294,6 +294,7 @@ impl Game {
         let can_drop = if requires_pick { is_pick } else { true };
         let (drop, drop_count) = if can_drop {
             match id {
+                47 => (340u16, 3u8), // bookshelf -> 3 books
                 82 => (337u16, 4u8), // clay block -> clay balls
                 78 => (332, 1), // snow layer -> snowball
                 80 => (332, 4), // snow block -> snowballs
@@ -677,6 +678,15 @@ mod tests {
         g.inventory.selected = 0;
         g.break_block(x,y,z);
         assert!(g.item_entities.iter().any(|e| e.stack.id == 337 && e.stack.count == 4));
+    }
+
+    #[test]
+    fn bookshelf_drops_three_books() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,47,0); // bookshelf
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 340 && e.stack.count == 3));
     }
 
     #[test]

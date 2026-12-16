@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C7/C8 furnace: lava bucket fuel now returns an empty bucket (was consumed with no remainder). Verified by `furnace::tests::lava_bucket_fuel_returns_bucket` + full `cargo test --workspace` (141 passed, 0 failed, 3 ignored).
-- Prior chunk (19d6eba): fluids vertical-fall opposite-fluid -> cobble. Cross-chunk block-light seeding confirmed present.
+- C14 drops: bookshelf now drops 3 books (was no drop). Verified by `game::tests::bookshelf_drops_three_books` + full `cargo test --workspace` (142 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba (C10 fluid vertical-fall opposite-fluid -> cobble), e9de50c (C7/C8 lava bucket fuel returns empty bucket). Cross-chunk block-light seeding confirmed present.

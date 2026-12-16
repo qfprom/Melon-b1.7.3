@@ -7,7 +7,7 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
 - [x] **C0 Setup.** Commit the new docs and `.claude/settings.json`. Add `[profile.dev.package."*"] opt-level = 3`
   and `[profile.dev.package.melon-core] opt-level = 2`.
   Done: `cargo check --workspace`; `git log -1` shows the trailer.
-- [ ] **C1 In-process game.** `melon-core::game::Game { world, player }` with `tick(input)` at 20 TPS.
+- [x] **C1 In-process game.** `melon-core::game::Game { world, player }` with `tick(input)` at 20 TPS.
   Client calls it directly; no socket or spawned server in singleplayer. Stream chunks around the player off the
   main thread. Generate through the existing shape, caves, surface and populate code **as is**.
   Add `melon-client --smoke N`: no window, scripted input, prints position and loaded chunks, exits.

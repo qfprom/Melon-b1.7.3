@@ -281,4 +281,13 @@ mod tests {
         assert!(def(7).hardness < 0.0);
         assert_eq!(def(56).drop_id, 264);
     }
+    #[test]
+    fn common_beta_drops() {
+        assert_eq!(def(2).drop_id, 3); // grass -> dirt
+        assert_eq!(def(16).drop_id, 263); // coal ore -> coal
+        assert_eq!(def(73).drop_id, 331); // redstone ore -> redstone
+        assert_eq!(def(20).drop_id, 0); // glass
+        assert!(!def(18).opaque); // leaves
+        assert_eq!(def(60).drop_id, 3); // farmland -> dirt
+    }
 }

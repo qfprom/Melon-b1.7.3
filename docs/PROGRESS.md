@@ -43,4 +43,4 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C17/events: added `SoundEvent`, `ParticleEvent`, and `block_break_sound` in `crates/core/src/events.rs`. Verified with `sound_name_for_block_break`, `particle_event_records_position`, and `cargo test --workspace`.
+- Pistons: added `retract_sticky` for sticky piston retraction in `crates/core/src/pistons.rs`. Verified with `sticky_piston_retracts_adjacent_block` and `cargo test --workspace`.

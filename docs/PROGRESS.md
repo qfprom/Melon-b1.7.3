@@ -40,5 +40,5 @@ Run `cargo run -p melon-client` and check (up to 5, yes/no):
 
 ## Last chunk
 
-- C14 drops: bookshelf now drops 3 books (was no drop). Verified by `game::tests::bookshelf_drops_three_books` + full `cargo test --workspace` (142 passed, 0 failed, 3 ignored).
-- Prior chunks this session: 19d6eba (C10 fluid vertical-fall opposite-fluid -> cobble), e9de50c (C7/C8 lava bucket fuel returns empty bucket). Cross-chunk block-light seeding confirmed present.
+- C14 drops: redstone ore (73/74) now drops 4 redstone dust (was 1). Verified by `game::tests::redstone_ore_drops_four_dust` + full `cargo test --workspace` (143 passed, 0 failed, 3 ignored).
+- Prior chunks this session: 19d6eba (C10 fluid vertical fall), e9de50c (C7/C8 lava bucket fuel), f241f2c (C14 bookshelf drop). Cross-chunk block-light seeding confirmed present.

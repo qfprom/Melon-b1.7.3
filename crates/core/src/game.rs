@@ -295,6 +295,7 @@ impl Game {
         let (drop, drop_count) = if can_drop {
             match id {
                 47 => (340u16, 3u8), // bookshelf -> 3 books
+                73 | 74 => (331u16, 4u8), // redstone ore -> redstone dust (fixed 4; Beta 4-5)
                 82 => (337u16, 4u8), // clay block -> clay balls
                 78 => (332, 1), // snow layer -> snowball
                 80 => (332, 4), // snow block -> snowballs
@@ -687,6 +688,17 @@ mod tests {
         g.world.set_block(x,y,z,47,0); // bookshelf
         g.break_block(x,y,z);
         assert!(g.item_entities.iter().any(|e| e.stack.id == 340 && e.stack.count == 3));
+    }
+
+    #[test]
+    fn redstone_ore_drops_four_dust() {
+        let mut g = Game::new(1);
+        let (x,y,z) = (g.player.x.floor() as i32, g.player.y.floor() as i32 + 2, g.player.z.floor() as i32);
+        g.world.set_block(x,y,z,73,0); // redstone ore
+        g.inventory.slots[0] = Some(crate::items::ItemStack::new(274,1,0)); // stone pick
+        g.inventory.selected = 0;
+        g.break_block(x,y,z);
+        assert!(g.item_entities.iter().any(|e| e.stack.id == 331 && e.stack.count == 4));
     }
 
     #[test]

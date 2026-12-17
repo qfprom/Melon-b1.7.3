@@ -1,26 +1,12 @@
 use crate::world::World;
 use std::collections::VecDeque;
 
-pub fn block_emission(id:u8)->u8 {
-    match id {
-        10|11 => 15, // lava
-        50 => 14, // torch
-        51 => 15, // fire
-        76 => 7,  // redstone torch
-        89 => 15, // glowstone
-        91 => 15, // jack o lantern
-        62 => 13, // lit furnace
-        74 => 9,  // lit redstone ore
-        _ => 0,
-    }
-}
-pub fn opacity(id:u8)->u8 {
-    match id {
-        0|6|20|37|38|39|40|50|51|55|59|63|64|65|66|69|70|71|72|75|76|77|78|83|90|93|94|96 => 0,
-        8|9|18|79 => 2,
-        _ => 15,
-    }
-}
+// Beta 1.7.3 lightOpacity (uu.q) and lightValue (uu.s), observed via oracle (BlockTableOracle).
+const OPACITY_TABLE: [u8; 256] = [0,255,255,255,255,255,0,255,3,3,255,255,255,255,255,255,255,255,1,255,0,255,255,255,255,255,0,0,0,0,1,0,0,0,0,255,0,0,0,0,0,255,255,255,255,255,255,255,255,255,0,0,0,255,255,0,255,255,255,0,255,255,255,0,0,0,0,255,0,0,0,0,0,255,255,0,0,0,0,3,255,0,255,0,255,0,255,255,255,255,0,255,0,0,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+const EMISSION_TABLE: [u8; 256] = [0,0,0,0,0,0,0,0,0,0,15,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,14,15,0,0,0,0,0,0,0,0,0,0,13,0,0,0,0,0,0,0,0,0,0,0,9,0,7,0,0,0,0,0,0,0,0,0,0,0,0,15,11,15,0,0,9,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+
+pub fn block_emission(id:u8)->u8 { EMISSION_TABLE[id as usize] }
+pub fn opacity(id:u8)->u8 { OPACITY_TABLE[id as usize] }
 
 /// Sky light for one chunk. Open-sky columns start at 15 and that light then spreads
 /// into overhangs: one step per block sideways or up, no loss straight down through
@@ -32,11 +18,26 @@ pub fn recalc_sky_light(world:&mut World, cx:i32, cz:i32) {
         let mut open = true;
         for y in (0..128usize).rev() {
             let id = chunk.get_block_id(x,y,z).unwrap_or(0);
-            let opaque = opacity(id) >= 15;
-            let v = if open && !opaque { 15 } else { 0 };
+            let op = opacity(id);
+            let v = if open && op == 0 { 15 } else { 0 };
             let _ = chunk.set_sky_light(x,y,z,v);
             if v == 15 { q.push_back((x,y,z)); }
-            if opaque { open = false; }
+            if op == 255 { open = false; }
+            else if open && op > 0 {
+                // translucent column (water/leaves/ice): keep going but light is reduced below
+                let mut lv: i16 = 15 - op as i16;
+                for yy in (0..y).rev() {
+                    let id2 = chunk.get_block_id(x,yy,z).unwrap_or(0);
+                    let op2 = opacity(id2);
+                    if op2 == 255 { break; }
+                    let vv = if lv > 0 { lv as u8 } else { 0 };
+                    let _ = chunk.set_sky_light(x,yy,z,vv);
+                    if vv > 0 { q.push_back((x,yy,z)); }
+                    lv -= if op2 == 0 { 0 } else { op2 as i16 };
+                    if lv <= 0 && op2 != 0 { /* keep scanning but values are 0 */ }
+                }
+                open = false;
+            }
         }
     }}
     while let Some((x,y,z)) = q.pop_front() {
@@ -50,7 +51,7 @@ pub fn recalc_sky_light(world:&mut World, cx:i32, cz:i32) {
             let (ux,uy,uz) = (nx as usize, ny as usize, nz as usize);
             let id = chunk.get_block_id(ux,uy,uz).unwrap_or(0);
             let op = opacity(id);
-            if op >= 15 { continue; }
+            if op == 255 { continue; }
             let nl = if down { l.saturating_sub(op) } else { l.saturating_sub(op.max(1)) };
             if nl > chunk.get_sky_light(ux,uy,uz).unwrap_or(0) {
                 let _ = chunk.set_sky_light(ux,uy,uz,nl);
@@ -98,7 +99,7 @@ pub fn recalc_block_light_simple(world:&mut World, cx:i32, cz:i32) {
         for (nx,ny,nz) in [(x+1,y,z),(x-1,y,z),(x,y+1,z),(x,y-1,z),(x,y,z+1),(x,y,z-1)] {
             if ny<0||ny>=128 { continue; }
             let id = world.get_block(nx,ny,nz).unwrap_or(0);
-            if opacity(id)>=15 && id!=0 { continue; }
+            if opacity(id) == 255 { continue; }
             let ccx = nx.div_euclid(16); let ccz=nz.div_euclid(16);
             let lx = nx.rem_euclid(16) as usize; let lz = nz.rem_euclid(16) as usize;
             if let Some(c)=world.chunks.get_mut(&(ccx,ccz)) {

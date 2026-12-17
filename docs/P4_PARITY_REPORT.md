@@ -44,6 +44,9 @@ Date: 2026-12-16. Scope: Beta 1.7.3 target. This is not a full parity claim; it 
 - Evidence: no automated visual parity. Client smoke not fully captured here.
 - Known differences: textures/GUI/audio not parity-verified; assets loaded from local install.
 
+## Harnesses (jar oracle vs Rust probe)
+- block_table: PASS (96 blocks) — hardness, light opacity (0-255), light emission match Beta 1.7.3 jar.
+
 ## Gates (GOAL.md)
 - P1/P2/P3 gates: NOT PASSED (no user-play/real two-client gate evidence).
 - P4: this report exists, but parity is incomplete and many differences remain.

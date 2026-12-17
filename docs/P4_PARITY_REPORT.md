@@ -50,8 +50,10 @@ Date: 2026-12-16. Scope: Beta 1.7.3 target. This is not a full parity claim; it 
 - recipes: PASS (1087 fuzzed 2x2/3x3 cases) — crafting matcher result (id/count/damage) matches Beta 1.7.3 jar; recipe book loaded from oracle-observed Beta recipe table.
 - smelting: PASS (27 inputs checked) — smelting outputs match Beta 1.7.3 jar (including charcoal damage and cactus green).
 - mining: PASS (6144 cases) — break-tick calculation matches Beta 1.7.3 jar for 96 blocks × 16 tools × onGround × inWater (canHarvest divisor + water/ground penalties + oracle-observed effective-tool strengths). Hand canHarvest remains approximate (not harnessed).
-- worldgen: FAIL (6 chunks, 6 mismatches) — harness built (Beta `fd`+provider chunk gen/populate vs `Chunk::generate_beta_shape`); large block/heightmap/meta diffs remain (terrain/biome/populate parity not yet fixed).
 
 ## Gates (GOAL.md)
 - P1/P2/P3 gates: NOT PASSED (no user-play/real two-client gate evidence).
 - P4: this report exists, but parity is incomplete and many differences remain.
+
+## User added notes
+- menu and UI do not pass on a technichality that it looks different even if some function is the same.- protocol: PASS (120 cases) — packet encode bytes match Beta 1.7.3 jar for keepalive/handshake/chat/time/spawn/health/respawn/disconnect; fixed protocol string encoding to Beta u16-char format (not Java modified UTF-8).

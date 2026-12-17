@@ -1,4 +1,4 @@
-﻿use crate::binio::ByteBuf;
+use crate::binio::ByteBuf;
 use crate::Result;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,12 +138,12 @@ impl Packet {
             Packet::KeepAlive => {}
             Packet::Login { protocol_version, username, map_seed, dimension } => {
                 buf.write_i32(*protocol_version);
-                buf.write_java_utf(username)?;
+                buf.write_b17_string(username)?;
                 buf.write_i64(*map_seed);
                 buf.write_i8(*dimension);
             }
-            Packet::Handshake { username_or_hash } => buf.write_java_utf(username_or_hash)?,
-            Packet::Chat { message } => buf.write_java_utf(message)?,
+            Packet::Handshake { username_or_hash } => buf.write_b17_string(username_or_hash)?,
+            Packet::Chat { message } => buf.write_b17_string(message)?,
             Packet::TimeUpdate { time } => buf.write_i64(*time),
             Packet::SpawnPosition { x, y, z } => { buf.write_i32(*x); buf.write_i32(*y); buf.write_i32(*z); }
             Packet::UpdateHealth { health } => buf.write_i16(*health),
@@ -190,7 +190,7 @@ impl Packet {
             Packet::BlockChange { x, y, z, block_type, block_metadata } => {
                 buf.write_i32(*x); buf.write_i8(*y); buf.write_i32(*z); buf.write_i8(*block_type); buf.write_i8(*block_metadata);
             }
-            Packet::Disconnect { reason } => buf.write_java_utf(reason)?,
+            Packet::Disconnect { reason } => buf.write_b17_string(reason)?,
         }
         Ok(())
     }
@@ -201,12 +201,12 @@ impl Packet {
             0 => Ok(Packet::KeepAlive),
             1 => Ok(Packet::Login {
                 protocol_version: buf.read_i32()?,
-                username: buf.read_java_utf_max(16)?,
+                username: buf.read_b17_string_max(16)?,
                 map_seed: buf.read_i64()?,
                 dimension: buf.read_i8()?,
             }),
-            2 => Ok(Packet::Handshake { username_or_hash: buf.read_java_utf_max(32)? }),
-            3 => Ok(Packet::Chat { message: buf.read_java_utf_max(119)? }),
+            2 => Ok(Packet::Handshake { username_or_hash: buf.read_b17_string_max(32)? }),
+            3 => Ok(Packet::Chat { message: buf.read_b17_string_max(119)? }),
             4 => Ok(Packet::TimeUpdate { time: buf.read_i64()? }),
             6 => Ok(Packet::SpawnPosition { x: buf.read_i32()?, y: buf.read_i32()?, z: buf.read_i32()? }),
             8 => Ok(Packet::UpdateHealth { health: buf.read_i16()? }),
@@ -246,7 +246,7 @@ impl Packet {
                 Ok(Packet::MultiBlockChange { chunk_x, chunk_z, coords, types, metadata })
             }
             53 => Ok(Packet::BlockChange { x: buf.read_i32()?, y: buf.read_i8()?, z: buf.read_i32()?, block_type: buf.read_i8()?, block_metadata: buf.read_i8()? }),
-            255 => Ok(Packet::Disconnect { reason: buf.read_java_utf_max(100)? }),
+            255 => Ok(Packet::Disconnect { reason: buf.read_b17_string_max(100)? }),
             _ => Err(crate::MelonError::Parse(format!("unsupported/unknown packet id: {id}"))),
         }
     }
@@ -278,19 +278,19 @@ fn read_i32<R: std::io::Read>(r: &mut R) -> Result<i32> { let mut b=[0u8;4]; r.r
 fn read_i64<R: std::io::Read>(r: &mut R) -> Result<i64> { let mut b=[0u8;8]; r.read_exact(&mut b)?; Ok(i64::from_be_bytes(b)) }
 fn read_f32<R: std::io::Read>(r: &mut R) -> Result<f32> { let mut b=[0u8;4]; r.read_exact(&mut b)?; Ok(f32::from_be_bytes(b)) }
 fn read_f64<R: std::io::Read>(r: &mut R) -> Result<f64> { let mut b=[0u8;8]; r.read_exact(&mut b)?; Ok(f64::from_be_bytes(b)) }
-fn read_java_utf<R: std::io::Read>(r: &mut R) -> Result<String> {
+fn read_b17_string<R: std::io::Read>(r: &mut R) -> Result<String> {
     let len = read_u16(r)? as usize;
-    let mut bytes = vec![0u8; len];
-    r.read_exact(&mut bytes)?;
-    crate::binio::decode_java_modified_utf8(&bytes)
+    let mut chars = Vec::with_capacity(len);
+    for _ in 0..len { chars.push(read_u16(r)?); }
+    String::from_utf16(&chars).map_err(|e| crate::MelonError::Parse(format!("invalid UTF-16 string: {e}")))
 }
 
 fn read_payload_into<R: std::io::Read>(buf: &mut ByteBuf, r: &mut R, id: u8) -> Result<()> {
     match id {
         0 => {}
-        1 => { buf.write_i32(read_i32(r)?); let s=read_java_utf(r)?; buf.write_java_utf(&s)?; buf.write_i64(read_i64(r)?); buf.write_i8(read_i8(r)?); }
-        2 => { let s=read_java_utf(r)?; buf.write_java_utf(&s)?; }
-        3 => { let s=read_java_utf(r)?; buf.write_java_utf(&s)?; }
+        1 => { buf.write_i32(read_i32(r)?); let s=read_b17_string(r)?; buf.write_b17_string(&s)?; buf.write_i64(read_i64(r)?); buf.write_i8(read_i8(r)?); }
+        2 => { let s=read_b17_string(r)?; buf.write_b17_string(&s)?; }
+        3 => { let s=read_b17_string(r)?; buf.write_b17_string(&s)?; }
         4 => { buf.write_i64(read_i64(r)?); }
         6 => { buf.write_i32(read_i32(r)?); buf.write_i32(read_i32(r)?); buf.write_i32(read_i32(r)?); }
         8 => { buf.write_i16(read_i16(r)?); }
@@ -325,7 +325,7 @@ fn read_payload_into<R: std::io::Read>(buf: &mut ByteBuf, r: &mut R, id: u8) -> 
             let mut meta=vec![0u8;count]; r.read_exact(&mut meta)?; buf.write_bytes(&meta);
         }
         53 => { buf.write_i32(read_i32(r)?); buf.write_i8(read_i8(r)?); buf.write_i32(read_i32(r)?); buf.write_i8(read_i8(r)?); buf.write_i8(read_i8(r)?); }
-        255 => { let s=read_java_utf(r)?; buf.write_java_utf(&s)?; }
+        255 => { let s=read_b17_string(r)?; buf.write_b17_string(&s)?; }
         _ => return Err(crate::MelonError::Parse(format!("unsupported/unknown packet id: {id}"))),
     }
     Ok(())

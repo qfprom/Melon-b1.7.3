@@ -87,6 +87,34 @@ impl ByteBuf {
         }
         Ok(s)
     }
+
+    /// Beta 1.7.3 packet string: u16 char count, then each char as u16 (Java writeChar).
+    pub fn write_b17_string(&mut self, s: &str) -> Result<()> {
+        let chars: Vec<u16> = s.encode_utf16().collect();
+        if chars.len() > i16::MAX as usize {
+            return Err(MelonError::Parse(format!("string too long: {} chars", chars.len())));
+        }
+        self.write_u16(chars.len() as u16);
+        for c in chars { self.write_u16(c); }
+        Ok(())
+    }
+
+    pub fn read_b17_string(&mut self) -> Result<String> {
+        let len = self.read_u16()? as usize;
+        let mut chars = Vec::with_capacity(len);
+        for _ in 0..len { chars.push(self.read_u16()?); }
+        String::from_utf16(&chars).map_err(|e| MelonError::Parse(format!("invalid UTF-16 string: {e}")))
+    }
+
+    pub fn read_b17_string_max(&mut self, max_chars: usize) -> Result<String> {
+        let len = self.read_u16()? as usize;
+        if len > max_chars {
+            return Err(MelonError::Parse(format!("string longer than max {} chars", max_chars)));
+        }
+        let mut chars = Vec::with_capacity(len);
+        for _ in 0..len { chars.push(self.read_u16()?); }
+        String::from_utf16(&chars).map_err(|e| MelonError::Parse(format!("invalid UTF-16 string: {e}")))
+    }
 }
 
 /// Encode to Java modified UTF-8 (DataInput/DataOutput format).

@@ -347,6 +347,7 @@ fn run_windowed() -> melon_core::Result<()> {
                                     mode = Mode::Playing; mouse_captured=true; window.set_cursor_visible(false);
                                     let _ = window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(|_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked));
                                 }
+                                Some(4) => { std::process::exit(0); }
                                 _ => {}
                             }
                         } else if mode == Mode::Paused && button == MouseButton::Left {

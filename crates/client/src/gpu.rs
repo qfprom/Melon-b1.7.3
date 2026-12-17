@@ -52,7 +52,7 @@ pub struct GpuState {
     menu_art: Option<MenuArt>, white: Tex,
 }
 
-/// Menu textures from the user's install (gui/background, gui/gui, gui/logo, font/default).
+/// Menu textures from the user's install (gui/background, gui/gui, title/mclogo, font/default).
 struct Tex { bg: wgpu::BindGroup, w: f32, h: f32 }
 struct MenuArt { background: Tex, gui: Tex, logo: Tex, font: Tex }
 
@@ -84,17 +84,21 @@ fn make_tex(device:&wgpu::Device, queue:&wgpu::Queue, layout:&wgpu::BindGroupLay
 fn load_menu_art(device:&wgpu::Device, queue:&wgpu::Queue, layout:&wgpu::BindGroupLayout, sampler:&wgpu::Sampler) -> Option<MenuArt> {
     let assets = RuntimeAssets::locate()?;
     let mut get = |name:&str| -> Option<Tex> { let (w,h,rgba) = assets.load_png_rgba(name)?; Some(make_tex(device, queue, layout, sampler, w, h, &rgba)) };
-    Some(MenuArt { background: get("gui/background.png")?, gui: get("gui/gui.png")?, logo: get("gui/logo.png")?, font: get("font/default.png")? })
+    Some(MenuArt { background: get("gui/background.png")?, gui: get("gui/gui.png")?, logo: get("title/mclogo.png")?, font: get("font/default.png")? })
 }
 
-/// Menu button rectangles in pixels, top to bottom: Singleplayer, Multiplayer, Mods and Texture Packs, Options.
-/// Only Singleplayer does anything yet; the others are drawn to match Beta's layout.
-pub fn menu_buttons(w:f32, h:f32) -> [(f32,f32,f32,f32);4] {
+/// Menu button rectangles in pixels, top to bottom: Singleplayer, Multiplayer, Mods and Texture Packs, Options..., Quit Game.
+/// Only Singleplayer/Quit do anything yet; the others are drawn to match Beta's layout.
+pub fn menu_buttons(w:f32, h:f32) -> [(f32,f32,f32,f32);5] {
     // Proportions measured from the Beta 1.7.3 title screen: buttons 46% of width, 8.2% of height, 9.8% apart.
     let bw = w * 0.46; let bh = h * 0.082;
     let x0 = (w - bw) * 0.5; let y0 = h * 0.444;
     let step = h * 0.098;
-    std::array::from_fn(|i| { let y = y0 + step * i as f32; (x0, y, x0 + bw, y + bh) })
+    std::array::from_fn(|i| {
+        let extra = if i >= 4 { step * 0.5 } else { 0.0 }; // small gap before Quit
+        let y = y0 + step * i as f32 + extra;
+        (x0, y, x0 + bw, y + bh)
+    })
 }
 
 /// Index of the menu button under a pixel position, if any.
@@ -283,18 +287,24 @@ impl GpuState {
                 let tile = 4.0;
                 push_quad(&mut bg, 0.0, 0.0, w, h, [0.0, 0.0, w / (art.background.w * tile), h / (art.background.h * tile)], [0.25, 0.25, 0.25, 1.0], w, h);
                 groups.push((0, bg));
-                // Logo centred near the top, at up to 1.5x its size.
+                // Logo centred near the top. Beta splits title/mclogo.png into two 155x44 pieces (v=0 and v=45).
                 let mut logo = Vec::new();
-                let lw = w * 0.625; let lh = lw * art.logo.h / art.logo.w;
-                let (lx, ly) = ((w - lw) * 0.5, h * 0.127);
-                push_quad(&mut logo, lx, ly, lx + lw, ly + lh, [0.0, 0.0, 1.0, 1.0], white, w, h);
+                let (src_w, src_h, src_v2) = (155.0f32, 44.0f32, 45.0f32);
+                let lw = w * 0.625; let piece_w = lw * 0.5; let piece_h = piece_w * (src_h / src_w);
+                let lx = (w - lw) * 0.5; let ly = h * 0.127;
+                let u0 = 0.0f32; let u1 = src_w / art.logo.w;
+                push_quad(&mut logo, lx, ly, lx + piece_w, ly + piece_h, [u0, 0.0 / art.logo.h, u1, src_h / art.logo.h], white, w, h);
+                push_quad(&mut logo, lx + piece_w, ly, lx + lw, ly + piece_h, [u0, src_v2 / art.logo.h, u1, (src_v2 + src_h) / art.logo.h], white, w, h);
                 groups.push((1, logo));
                 // Buttons: gui.png sprite at y=66 (normal) or y=86 (hover), 200x20 px.
                 let mut sprites = Vec::new();
                 let mut labels = Vec::new();
-                let names = ["Singleplayer", "Multiplayer", "Mods and Texture Packs", "Options..."];
+                let names = ["Singleplayer", "Multiplayer", "Mods and Texture Packs", "Options...", "Quit Game"];
                 // Small version label top-left, as on Beta's title screen.
                 push_text(&mut labels, &art.font, "Minecraft Beta 1.7.3", 6.0, 6.0, 1.0, [0.45, 0.45, 0.45, 1.0], w, h);
+                let copy = "Copyright Mojang AB. Do not distribute.";
+                let cw = text_width(copy, 1.0);
+                push_text(&mut labels, &art.font, copy, w - cw - 6.0, h - 14.0, 1.0, [1.0, 1.0, 1.0, 1.0], w, h);
                 for (i, &(x0, y0, x1, y1)) in buttons.iter().enumerate() {
                     let v0 = if hover == Some(i) { 86.0 } else { 66.0 };
                     push_quad(&mut sprites, x0, y0, x1, y1, [0.0, v0 / art.gui.h, 200.0 / art.gui.w, (v0 + 20.0) / art.gui.h], white, w, h);

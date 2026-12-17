@@ -1,6 +1,6 @@
 # Melon b1.7.3: agent entry point
 
-Read in this order, then work: `docs/PARITY_LOOP.md` (the main work mode), `docs/AGENT_WORKFLOW.md` (how to work, short), `docs/PROGRESS.md` (where you are),
+Read in this order, then work: `docs/HARNESS_METHOD.md` (build jar-oracle harnesses first; Block class is `uu`: `m` list, `bn` id, `bo` hardness, `q` opacity, `s` light), `docs/PARITY_LOOP.md` (the main work mode), `docs/AGENT_WORKFLOW.md` (how to work, short), `docs/PROGRESS.md` (where you are),
 `docs/ROADMAP.md` (what is next), `docs/TESTING_STRATEGY.md` (when to test). `GOAL.md` is the mission. Open other docs only when a task needs them.
 
 Commit attribution is mandatory:

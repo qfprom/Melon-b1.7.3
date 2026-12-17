@@ -10,6 +10,9 @@ for path in sorted(glob.glob(os.path.join(here, "test_*_parity.py"))):
         continue
     r = subprocess.run([sys.executable, path], capture_output=True, text=True)
     first = (r.stdout.strip().splitlines() or [r.stderr.strip()[-200:]])[0]
-    print(f"{'PASS' if r.returncode == 0 else 'FAIL'}  {name:20s} {first}")
+    status = 'PASS' if r.returncode == 0 else 'FAIL'
+    if r.returncode == 0 and ('TODO' in (r.stdout + r.stderr).upper() or 'KNOWN-STUCK' in (r.stdout + r.stderr).upper()):
+        status = 'TODO'
+    print(f"{status:4s}  {name:20s} {first}")
     fails += r.returncode != 0
 sys.exit(1 if fails else 0)

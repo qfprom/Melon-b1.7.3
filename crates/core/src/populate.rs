@@ -14,11 +14,11 @@ impl<'a> BlockAccess for ChunkAccess<'a> {
     fn in_bounds(&self, x:i32,y:i32,z:i32) -> bool { x>=0&&x<16&&z>=0&&z<16&&y>=0&&y<128 }
     fn get(&self, x:i32,y:i32,z:i32) -> u8 {
         if !self.in_bounds(x,y,z) { return 0; }
-        self.blocks[((z*16+x)*128+y) as usize]
+        self.blocks[((x*16+z)*128+y) as usize]
     }
     fn set(&mut self, x:i32,y:i32,z:i32, id:u8, meta:u8) {
         if !self.in_bounds(x,y,z) { return; }
-        let idx=((z*16+x)*128+y) as usize;
+        let idx=((x*16+z)*128+y) as usize;
         self.blocks[idx]=id; self.metas[idx]=meta;
     }
 }
@@ -104,7 +104,7 @@ pub fn generate_lake(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom,
     let mut x = x - 8;
     let mut z = z - 8;
     // dj adjusts y down while in air (approx local check)
-    while y > 0 && x >= 0 && x < 16 && z >= 0 && z < 16 && blocks[((z*16+x)*128 + y as i32) as usize] == 0 { y -= 1; }
+    while y > 0 && x >= 0 && x < 16 && z >= 0 && z < 16 && blocks[((x*16+z)*128 + y as i32) as usize] == 0 { y -= 1; }
     y -= 4;
     if y <= 4 || y >= 120 { return false; }
     let mut mask = [false; 2048];
@@ -309,7 +309,7 @@ pub fn generate_flowers(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRand
 /// kt (dead bush) generator, chunk-local bytecode-mapped loop shape.
 pub fn generate_dead_bush(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom, block_id: u8, x: i32, mut y: i32, z: i32) -> bool {
     loop {
-        let id = if x>=0&&x<16&&z>=0&&z<16&&y>=0&&y<128 { blocks[((z*16+x)*128+y) as usize] } else { 1 };
+        let id = if x>=0&&x<16&&z>=0&&z<16&&y>=0&&y<128 { blocks[((x*16+z)*128+y) as usize] } else { 1 };
         if (id == 0 || id == 18) && y > 0 { y -= 1; continue; }
         break;
     }
@@ -612,7 +612,7 @@ pub fn generate_tree(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom,
     // trunk
     for ty in y..(y+h) {
         if x < 0 || x >= 16 || z < 0 || z >= 16 || ty < 0 || ty >= 128 { continue; }
-        let idx = ((z*16+x)*128+ty) as usize;
+        let idx = ((x*16+z)*128+ty) as usize;
         let id = blocks[idx];
         if id == 0 || id == 18 {
             blocks[idx] = 17; metas[idx] = 0;
@@ -653,7 +653,7 @@ pub fn generate_reeds(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
 
 fn is_water(blocks: &[u8], x:i32,y:i32,z:i32) -> bool {
     if x < 0 || x >= 16 || z < 0 || z >= 16 || y < 0 || y >= 128 { return false; }
-    let id = blocks[((z*16+x)*128+y) as usize];
+    let id = blocks[((x*16+z)*128+y) as usize];
     id == 8 || id == 9
 }
 
@@ -721,7 +721,7 @@ pub fn generate_liquid(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRando
     if id(x,y,z-1) == 0 { air_neighbors += 1; }
     if id(x,y,z+1) == 0 { air_neighbors += 1; }
     if stone_neighbors == 3 && air_neighbors == 1 {
-        let idx = ((z*16+x)*128+y) as usize;
+        let idx = ((x*16+z)*128+y) as usize;
         blocks[idx] = liquid_id; metas[idx] = 0;
         // Java xo.a: fd.a=true; uu.m[liquid].a(fd,x,y,z,rand); fd.a=false
         // TODO: map om.a for chunk-bounded path (must consume matching rand when triggered)
@@ -1237,9 +1237,9 @@ fn blocks_movement(id: u8) -> bool {
 }
 
 fn precip_height_blocks(blocks: &[u8], x: i32, z: i32) -> i32 {
-    // Same as fd.e but for local block array (populate_chunk uses (z*16+x)*128+y layout in this function).
+    // Same as fd.e but for local block array (populate_chunk uses (x*16+z)*128+y layout in this function).
     for y in (0..=127i32).rev() {
-        let id = blocks[((z*16+x)*128+y) as usize];
+        let id = blocks[((x*16+z)*128+y) as usize];
         if id != 0 && (blocks_movement(id) || matches!(id, 8|9|10|11)) {
             return y + 1;
         }
@@ -1645,13 +1645,13 @@ pub fn populate_chunk(blocks: &mut [u8], metas: &mut [u8], rand: &mut JavaRandom
             let xoff = x as usize; let zoff = z as usize;
             let temp = temps[xoff * 16 + zoff] - (((precip - 64) as f64) / 64.0 * 0.3);
             if temp < 0.5 {
-                let above = ((z*16+x)*128+precip) as usize;
+                let above = ((x*16+z)*128+precip) as usize;
                 if blocks[above] == 0 {
-                    let below = blocks[((z*16+x)*128+(precip-1)) as usize];
+                    let below = blocks[((x*16+z)*128+(precip-1)) as usize];
                     if blocks_movement(below) && below != 79 { blocks[above] = 78; metas[above] = 0; }
                 }
-                let below_id = blocks[((z*16+x)*128+(precip-1)) as usize];
-                if below_id == 8 || below_id == 9 { blocks[((z*16+x)*128+(precip-1)) as usize] = 79; metas[((z*16+x)*128+(precip-1)) as usize] = 0; }
+                let below_id = blocks[((x*16+z)*128+(precip-1)) as usize];
+                if below_id == 8 || below_id == 9 { blocks[((x*16+z)*128+(precip-1)) as usize] = 79; metas[((x*16+z)*128+(precip-1)) as usize] = 0; }
             }
         }
     }

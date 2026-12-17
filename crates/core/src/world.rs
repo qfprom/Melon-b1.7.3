@@ -1,4 +1,4 @@
-﻿use crate::nbt::{NamedTag, NbtTag};
+use crate::nbt::{NamedTag, NbtTag};
 use crate::{MelonError, Result};
 use std::collections::BTreeMap;
 
@@ -407,14 +407,14 @@ impl Chunk {
             for z in 0..CHUNK_SIZE_Z {
                 let i2 = z + x * 16;
                 let mut topy = 127i32;
-                while topy > 0 { let id = blocks[((z*CHUNK_SIZE_X+x)*CHUNK_SIZE_Y + topy as usize)]; if id != 0 { break; } topy -= 1; }
+                while topy > 0 { let id = blocks[(x * CHUNK_SIZE_Z + z) * CHUNK_SIZE_Y + topy as usize]; if id != 0 { break; } topy -= 1; }
                 let temp = temps[i2] - ((topy - 64) as f64 / 64.0) * 0.3;
                 if temp < 0.5 {
                     let mut y = 127i32;
-                    while y > 0 { let id = blocks[((z*CHUNK_SIZE_X+x)*CHUNK_SIZE_Y + y as usize)]; if id != 0 { break; } y -= 1; }
+                    while y > 0 { let id = blocks[(x * CHUNK_SIZE_Z + z) * CHUNK_SIZE_Y + y as usize]; if id != 0 { break; } y -= 1; }
                     if y <= 0 || y >= 127 { continue; }
-                    let idx = ((z*CHUNK_SIZE_X+x)*CHUNK_SIZE_Y + y as usize);
-                    let above = ((z*CHUNK_SIZE_X+x)*CHUNK_SIZE_Y + (y as usize + 1));
+                    let idx = (x * CHUNK_SIZE_Z + z) * CHUNK_SIZE_Y + y as usize;
+                    let above = (x * CHUNK_SIZE_Z + z) * CHUNK_SIZE_Y + (y as usize + 1);
                     let id = blocks[idx];
                     if id == 8 || id == 9 { blocks[idx]=79; metas[idx]=0; } // water -> ice
                     else if blocks[above] == 0 && id != 0 && id != 79 && blocks[above] != 78 {

@@ -1,6 +1,6 @@
 ﻿# Progress
 
-**Date:** 2026-12-16. **Phase:** P2/P3 in progress. **Next small gap:** pick next unchecked ROADMAP item (C13 key bindings/options polish, or C14/C15 breadth) after verifying with tests. Read `docs/AGENT_WORKFLOW.md` first.
+**Date:** 2026-12-16. **Mode:** parity loop. Read `docs/PARITY_LOOP.md` first. **Next:** title menu vs real Beta (splash, copyright, button font scale), then the screen list in PARITY_LOOP step 1.
 
 ## What exists (trust git log over this list)
 

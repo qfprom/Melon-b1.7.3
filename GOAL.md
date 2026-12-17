@@ -2,7 +2,7 @@
 
 An independently written Rust version of **Minecraft Java Edition Beta 1.7.3**: a client first, then a dedicated server.
 
-**Target:** mostly parity. A Beta player should feel at home and hit no obvious wrong behavior.
+**Target:** 1:1 parity with the real Beta 1.7.3 client, verified against the running game.
 Byte-identical worlds and pixel-identical frames are not required.
 
 **Order:** fastest playable game, with the most accuracy that costs no extra time, then parity passes.
@@ -37,5 +37,5 @@ Chunk-level detail is in `docs/ROADMAP.md`.
 
 ## Done
 
-P1 to P3 pass their gates, and P4 has a report per area listing what still differs.
+Every screen and system in `docs/PARITY_LOOP.md` step 1 matches the real Beta 1.7.3 client when captured side by side, gates P1-P3 are run by the agent with capture evidence, and `docs/P4_PARITY_REPORT.md` lists only differences that could not be fixed after three attempts.
 Agent rules and commit attribution: `CLAUDE.md`.

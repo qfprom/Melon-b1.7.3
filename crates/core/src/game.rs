@@ -253,15 +253,27 @@ impl Game {
         self.player.break_progress = 0.0;
     }
 
+    fn is_player_in_water(&self) -> bool {
+        let x = self.player.x.floor() as i32;
+        let y = (self.player.y + 1.62).floor() as i32; // eye position
+        let z = self.player.z.floor() as i32;
+        matches!(self.world.get_block(x,y,z).unwrap_or(0), 8 | 9)
+    }
+
     pub fn tick_breaking(&mut self) -> Option<(i32,i32,i32,u8)> {
         let Some((x,y,z)) = self.player.breaking else { return None; };
         let id = self.world.get_block(x,y,z).unwrap_or(0);
         if id == 0 { self.cancel_breaking(); return None; }
         let def = crate::blocks::def(id);
         let tool = self.inventory.selected_stack().map(|s| s.id).unwrap_or(0);
-        let speed = crate::tools::tool_speed(tool, id);
-        let hardness = def.hardness.max(0.0);
-        let damage = if hardness <= 0.0 { 1.0 } else { (speed / hardness) / 30.0 };
+        let mut speed = crate::tools::tool_speed(tool, id);
+        let in_water = self.is_player_in_water();
+        if in_water { speed /= 5.0; }
+        if !self.player.on_ground { speed /= 5.0; }
+        let hardness = def.hardness;
+        let damage = if hardness < 0.0 { 0.0 }
+            else if hardness == 0.0 { 1.0 }
+            else { (speed / hardness) / if crate::tools::can_harvest(tool, id) { 30.0 } else { 100.0 } };
         self.player.break_progress += damage;
         if self.player.break_progress >= 1.0 {
             self.cancel_breaking();

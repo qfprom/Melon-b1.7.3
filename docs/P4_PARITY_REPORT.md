@@ -49,6 +49,7 @@ Date: 2026-12-16. Scope: Beta 1.7.3 target. This is not a full parity claim; it 
 - item_table: PASS (202 items) — max stack size and max damage match Beta 1.7.3 jar.
 - recipes: PASS (1087 fuzzed 2x2/3x3 cases) — crafting matcher result (id/count/damage) matches Beta 1.7.3 jar; recipe book loaded from oracle-observed Beta recipe table.
 - smelting: PASS (27 inputs checked) — smelting outputs match Beta 1.7.3 jar (including charcoal damage and cactus green).
+- mining: PASS (6144 cases) — break-tick calculation matches Beta 1.7.3 jar for 96 blocks × 16 tools × onGround × inWater (canHarvest divisor + water/ground penalties + oracle-observed effective-tool strengths). Hand canHarvest remains approximate (not harnessed).
 
 ## Gates (GOAL.md)
 - P1/P2/P3 gates: NOT PASSED (no user-play/real two-client gate evidence).

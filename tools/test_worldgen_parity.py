@@ -1,4 +1,4 @@
-"""Harness: Beta 1.7.3 worldgen vs Melon (shape+caves+surface+populate).
+"""TODO(STUCK see docs/KNOWN_DIFFERENCES.md): Harness: Beta 1.7.3 worldgen vs Melon (shape+caves+surface+populate).
 
 Compares block IDs, metadata, and heightmap per chunk for fixed seed/chunk cases.
 Exit 0 when everything matches. Usage: python tools/test_worldgen_parity.py

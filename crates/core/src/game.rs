@@ -498,7 +498,7 @@ impl Game {
             if r.out.id != out_id { continue; }
             // gather needed inputs
             let mut needed: std::collections::HashMap<u16,u8> = std::collections::HashMap::new();
-            for p in &r.pattern { if let Some(id)=p { *needed.entry(*id).or_insert(0)+=1; } }
+            for p in &r.pattern { if let Some((id,_dmg))=p { *needed.entry(*id).or_insert(0)+=1; } }
             let mut ok = true;
             for (id,n) in &needed {
                 let have = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==*id).map(|st|st.count as i32).sum::<i32>();

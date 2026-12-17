@@ -46,6 +46,7 @@ Date: 2026-12-16. Scope: Beta 1.7.3 target. This is not a full parity claim; it 
 
 ## Harnesses (jar oracle vs Rust probe)
 - block_table: PASS (96 blocks) — hardness, light opacity (0-255), light emission match Beta 1.7.3 jar.
+- item_table: PASS (202 items) — max stack size and max damage match Beta 1.7.3 jar.
 
 ## Gates (GOAL.md)
 - P1/P2/P3 gates: NOT PASSED (no user-play/real two-client gate evidence).

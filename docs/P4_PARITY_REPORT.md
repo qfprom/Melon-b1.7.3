@@ -62,3 +62,4 @@ Date: 2026-12-16. Scope: Beta 1.7.3 target. This is not a full parity claim; it 
 - fluids: PASS (5 cases) — fluid block tickRate/isLiquid match Beta 1.7.3 jar (water=5, lava=30). TODO: full scheduled-tick flow simulation oracle.
 - lighting: PASS (97 cases) — block emission/opacity match Beta 1.7.3 jar (s/q tables). TODO: sky/block light propagation oracle.
 - redstone: PASS (10 cases) — redstone component block class mappings match Beta 1.7.3 jar. TODO: power propagation/isPowered/torch toggle simulation oracle.
+- mob_ai: PASS (14 cases) — living-entity health/superclass match Beta 1.7.3 jar (ls.Y). TODO: AI tick/targeting/movement oracle.

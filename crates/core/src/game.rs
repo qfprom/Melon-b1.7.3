@@ -535,10 +535,10 @@ impl Game {
             }
         }
         if let Some(name) = msg.strip_prefix("/smelt ") {
-            let inp = match name.trim() { "cobble"=>4u16,"sand"=>12,"iron"=>15,"gold"=>14,"log"=>17,"pork"=>319,"beef"=>363, _=>0 };
+            let inp = match name.trim() { "cobble"=>4u16,"sand"=>12,"iron"=>15,"gold"=>14,"log"=>17,"pork"=>319,"fish"=>349,"cactus"=>81, _=>0 };
             if inp==0 { self.chat.push("Unknown smelt".into()); }
-            else if let Some(out) = crate::furnace::smelt_result(inp) {
-                if self.take_item(inp,1) && self.take_item(263,1) { self.inventory.add(crate::items::ItemStack::new(out,1,0)); self.chat.push("Smelted".into()); }
+            else if let Some((out,dmg)) = crate::furnace::smelt_result(inp) {
+                if self.take_item(inp,1) && self.take_item(263,1) { self.inventory.add(crate::items::ItemStack::new(out,1,dmg)); self.chat.push("Smelted".into()); }
                 else { self.chat.push("Missing input or coal".into()); }
             }
         }

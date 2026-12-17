@@ -10,19 +10,18 @@ pub struct FurnaceState {
     pub cook_time: i16,
 }
 
-pub fn smelt_result(input_id: u16) -> Option<u16> {
+pub fn smelt_result(input_id: u16) -> Option<(u16, u16)> {
     match input_id {
-        4 => Some(1),   // cobble -> stone
-        12 => Some(20), // sand -> glass
-        15 => Some(265),// iron ore -> iron ingot
-        14 => Some(266),// gold ore -> gold ingot
-        337 => Some(336),// clay ball -> brick
-        82 => Some(45), // clay block -> brick block (approx)
-        17 => Some(263),// log -> charcoal
-        319 => Some(320),// raw pork -> cooked pork
-        363 => Some(364),// raw beef -> cooked beef
-        365 => Some(366),// raw chicken -> cooked chicken
-        349 => Some(350),// raw fish -> cooked fish
+        4 => Some((1, 0)),    // cobble -> stone
+        12 => Some((20, 0)),  // sand -> glass
+        14 => Some((266, 0)), // gold ore -> gold ingot
+        15 => Some((265, 0)), // iron ore -> iron ingot
+        17 => Some((263, 1)), // log -> charcoal
+        56 => Some((264, 0)), // diamond ore -> diamond
+        81 => Some((351, 2)), // cactus -> cactus green
+        319 => Some((320, 0)),// raw pork -> cooked pork
+        337 => Some((336, 0)),// clay ball -> brick
+        349 => Some((350, 0)),// raw fish -> cooked fish
         _ => None,
     }
 }
@@ -54,14 +53,14 @@ impl FurnaceState {
         if self.burn_time > 0 { self.burn_time -= 1; }
         if self.burn_time > 0 && can_smelt {
             if let Some(inp) = &self.input {
-                if let Some(out_id) = smelt_result(inp.id) {
-                    let can_output = match &self.output { None => true, Some(o) => o.id==out_id && o.count < 64, };
+                if let Some((out_id, out_dmg)) = smelt_result(inp.id) {
+                    let can_output = match &self.output { None => true, Some(o) => o.id==out_id && o.damage==out_dmg && o.count < 64, };
                     if can_output {
                         self.cook_time += 1;
                         if self.cook_time >= 200 {
                             self.cook_time = 0;
                             if let Some(inp2) = &mut self.input { inp2.count = inp2.count.saturating_sub(1); if inp2.count==0 { self.input=None; } }
-                            match &mut self.output { Some(o)=>o.count+=1, None=>self.output=Some(ItemStack::new(out_id,1,0)) }
+                            match &mut self.output { Some(o)=>o.count+=1, None=>self.output=Some(ItemStack::new(out_id,1,out_dmg)) }
                         }
                         return;
                     }

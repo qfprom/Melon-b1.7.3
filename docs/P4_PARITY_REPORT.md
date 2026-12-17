@@ -60,3 +60,4 @@ Date: 2026-12-16. Scope: Beta 1.7.3 target. This is not a full parity claim; it 
 - nbt_save: PASS (1 case) — Beta-written NBT compound read by Rust and re-encoded stably (field-equal roundtrip).
 - physics: PASS (1468 cases) — MathHelper (sin/cos/sqrt/floor/abs) matches Beta 1.7.3 jar; full entity-step harness still TODO.
 - fluids: PASS (5 cases) — fluid block tickRate/isLiquid match Beta 1.7.3 jar (water=5, lava=30). TODO: full scheduled-tick flow simulation oracle.
+- lighting: PASS (97 cases) — block emission/opacity match Beta 1.7.3 jar (s/q tables). TODO: sky/block light propagation oracle.

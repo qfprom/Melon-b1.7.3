@@ -58,3 +58,4 @@ Date: 2026-12-16. Scope: Beta 1.7.3 target. This is not a full parity claim; it 
 ## User added notes
 - menu and UI do not pass on a technichality that it looks different even if some function is the same.- protocol: PASS (120 cases) — packet encode bytes match Beta 1.7.3 jar for keepalive/handshake/chat/time/spawn/health/respawn/disconnect; fixed protocol string encoding to Beta u16-char format (not Java modified UTF-8).
 - nbt_save: PASS (1 case) — Beta-written NBT compound read by Rust and re-encoded stably (field-equal roundtrip).
+- physics: PASS (1468 cases) — MathHelper (sin/cos/sqrt/floor/abs) matches Beta 1.7.3 jar; full entity-step harness still TODO.

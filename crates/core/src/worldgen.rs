@@ -436,7 +436,7 @@ impl BetaTerrainGenerator {
                 let mut top_b = biome_top;
                 let mut fill_b = biome_fill;
                 for y in (0..=127i32).rev() {
-                    let index = ((z*16 + x) * 128 + y) as usize; // bytecode formula
+                    let index = ((x * 16 + z) * 128 + y) as usize; // (x<<11 | z<<7 | y)
                     if y <= 0 + self.rand.next_i32_bound(5) {
                         blocks[index] = 7; // bedrock
                         continue;

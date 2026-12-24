@@ -20,7 +20,7 @@ MOVING = 36  # has no shape or look without its tile entity
 
 # Beta remembers the last box of these blocks and reuses it for metadata that never occurs in play,
 # so only metadata that sets a box can be compared.
-VALID_META = {65: range(2, 6), 68: range(2, 6), 77: [1, 2, 3, 4, 9, 10, 11, 12], 34: [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13]}
+VALID_META = {65: range(2, 6), 68: range(2, 6), 77: [1, 2, 3, 4, 9, 10, 11, 12], **{i: [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13] for i in (29, 33, 34)}}
 # Drawn whole by their own model: the game never asks which of their faces are hidden.
 NOT_FACED = {50, 65, 75, 76}
 SCENERY = [0, 0, 0, 0, 1, 2, 3, 4, 5, 12, 13, 17, 18, 20, 43, 44, 49, 53, 54, 60, 61, 78, 79, 80, 81, 82, 85, 86, 87, 88, 91]
@@ -245,8 +245,10 @@ def using(c, rnd):
         c("hold 0")
         c("broken %d %d %d" % (x, y, z))
     for _ in range(40):
-        x, y, z = c.scene(rnd, [0, 0, 0, 54, 1, 20])
+        x, y, z = c.scene(rnd, [0, 0, 0, 1, 20])
         c("raw %d %d %d 54 0" % (x, y, z))
+        dx, dz = rnd.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])  # a chest never has two partners
+        c("raw %d %d %d 54 0" % (x + dx, y, z + dz))
         c("base")
         c("use %d %d %d" % (x, y, z))
 

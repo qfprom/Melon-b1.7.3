@@ -2,6 +2,7 @@
 //! modules own. Everything a block needs from them goes through a function here.
 // SWARM-STUB: bodies marked STUB wait for agents 1, 2, 5, 7 and 9. Signatures are what the block code needs.
 use super::ids::*;
+use crate::big_tree;
 use crate::entity::{Entity, EntityKind};
 use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
@@ -179,7 +180,11 @@ pub fn grow_tree(world: &mut World, p: BlockPos, kind: u8, big: bool) -> bool {
     };
     // Setting tree blocks draws nothing, so the generator can be out of the world meanwhile.
     let mut rand = world.rand.clone();
-    let grown = tree.grow(&mut Grove(world), &mut rand, p.x, p.y, p.z);
+    let mut grove = Grove(world);
+    let grown = match tree {
+        TreeKind::BigOak => big_tree::generate_with(&mut grove, &mut rand, p.x, p.y, p.z, big_tree::SAPLING_BALL_HEIGHT),
+        _ => tree.grow(&mut grove, &mut rand, p.x, p.y, p.z),
+    };
     world.rand = rand;
     grown
 }

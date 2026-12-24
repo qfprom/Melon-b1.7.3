@@ -45,7 +45,11 @@ public class BlocksOracle {
                 if (outside == null) outside = new lm(world, new byte[32768], 1 << 20, 1 << 20);
                 return outside;
             }
-            return loaded.computeIfAbsent(key(x, z), k -> new lm(world, new byte[32768], x, z));
+            return loaded.computeIfAbsent(key(x, z), k -> {
+                lm made = new lm(world, new byte[32768], x, z);
+                made.c = true; // in play; without this it keeps tile entities of removed blocks
+                return made;
+            });
         }
         public lm c(int x, int z) { return b(x, z); }
         public void a(cl p, int x, int z) {}
@@ -365,7 +369,7 @@ public class BlocksOracle {
             case "look": {
                 StringBuilder s = new StringBuilder();
                 if (b == null) return "air";
-                b.a(world, x, y, z);
+                b.a((xp) world, x, y, z);
                 for (int f = 0; f < 6; f++) s.append(b.a((xp) world, x, y, z, f)).append(' ');
                 for (int f = 0; f < 6; f++) {
                     int nx = x + (f == 5 ? 1 : f == 4 ? -1 : 0), ny = y + (f == 1 ? 1 : f == 0 ? -1 : 0), nz = z + (f == 3 ? 1 : f == 2 ? -1 : 0);

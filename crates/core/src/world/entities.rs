@@ -3,7 +3,7 @@
 use super::{tables, World};
 use crate::entity::objects::projectile::shot_by;
 use crate::block::pistons;
-use crate::entity::Entity;
+use crate::entity::{Entity, EntityKind, PlayerData};
 use crate::events::Event;
 use crate::physics::Aabb;
 use crate::tile_entity::TileEntity;
@@ -54,19 +54,29 @@ impl World {
     /// shot something that is still around.
     pub fn entity_or_departed(&self, id: i32) -> Option<&Entity> { self.entity(id).or_else(|| self.departed.iter().find(|e| e.id == id)) }
 
-    /// Everyone who plays here. As in Beta that includes the dead until they respawn, although their bodies
-    /// have left the world: the land around them stays alive.
+    /// Everyone who plays in this world, the dead included until they respawn.
     pub fn players(&self) -> impl Iterator<Item = &Entity> {
-        self.entities.iter().chain(self.departed.iter().filter(|e| e.dead)).filter(|e| e.is_player())
+        self.entities.iter().chain(&self.departed).filter(|e| matches!(&e.kind, EntityKind::Player(p) if !p.gone))
     }
 
-    /// Mark an entity for removal. It leaves the list at its next turn, as in Beta.
+    /// A player who is in the world, or whose dead body has left it.
+    pub fn player_or_departed_mut(&mut self, id: i32) -> Option<&mut PlayerData> {
+        let e = match self.index_of(id) {
+            Some(i) => &mut self.entities[i],
+            None => self.departed.iter_mut().find(|e| e.id == id)?,
+        };
+        match &mut e.kind { EntityKind::Player(p) => Some(p), _ => None }
+    }
+
+    /// Mark an entity for removal. It leaves the list at its next turn, as in Beta. A player stops counting as
+    /// one at once.
     pub fn remove_entity(&mut self, id: i32) {
-        let Some(e) = self.entity_mut(id) else { return; };
-        e.dead = true;
-        let (rider, vehicle) = (e.rider.take(), e.vehicle.take());
-        if let Some(r) = rider.and_then(|r| self.entity_mut(r)) { r.vehicle = None; }
-        if let Some(v) = vehicle.and_then(|v| self.entity_mut(v)) { v.rider = None; }
+        if let Some(r) = self.entity(id).and_then(|e| e.rider) { self.with_entity(r, |r, world| r.mount(world, None)); }
+        self.with_entity(id, |e, world| if e.vehicle.is_some() { e.mount(world, None) });
+        if let Some(e) = self.entities.iter_mut().chain(&mut self.departed).find(|e| e.id == id) {
+            e.dead = true;
+            if e.is_player() { e.player_mut().gone = true; }
+        }
     }
 
     /// Drop every entity that is marked dead, without ticking anything (used on respawn).
@@ -123,6 +133,7 @@ impl World {
         if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
             let layer = layer.clamp(0, 7);
             c.sections[layer as usize].push(id);
+            c.had_entities = true;
             self.entity_home.insert(id, (cx, layer, cz));
         }
     }
@@ -251,11 +262,11 @@ impl World {
                 pistons::tick_moving(self, k);
             } else if let Some(mut tile) = self.tile_entities.lift(k) {
                 // Lifted out, so that swapping the block (a furnace going on or off) cannot spill what is inside.
-                let before = self.block_id(x, y, z);
-                tile.tick(self, x, y, z);
-                let after = self.block_id(x, y, z);
-                let furnace = |id| matches!(id, 61 | 62);
-                if before == after || furnace(before) && furnace(after) { self.tile_entities.put_back(k, tile); } else { self.tile_entities.finish(k); }
+                if tile.tick(self, x, y, z) {
+                    self.tile_entities.put_back_swapped(k, tile);
+                } else {
+                    self.tile_entities.put_back(k, tile);
+                }
             }
             if !self.tile_entities.end_turn(turn) { turn += 1; }
         }

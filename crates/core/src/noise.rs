@@ -136,17 +136,17 @@ impl PerlinNoise {
     }
 }
 
-/// Where to sample: first point, number of points and distance between points for x, y and z.
-pub struct Grid {
-    pub origin: [f64; 3],
-    pub size: [usize; 3],
-    pub scale: [f64; 3],
-}
-
 /// Stack of gradient octaves. Octave `i` has frequency 2^-i and amplitude 2^i.
 #[derive(Debug, Clone)]
 pub struct OctaveNoise {
     octaves: Vec<PerlinNoise>,
+}
+
+/// Where to sample: a corner, points per axis and the step between them.
+pub struct Grid {
+    pub origin: [f64; 3],
+    pub size: [usize; 3],
+    pub scale: [f64; 3],
 }
 
 impl OctaveNoise {
@@ -164,14 +164,6 @@ impl OctaveNoise {
         sum
     }
 
-    /// The values on a grid, ordered x, then z, then y. A grid of height one ignores y.
-    pub fn sample(&self, grid: &Grid) -> Vec<f64> {
-        let ([x, y, z], [xs, ys, zs], [sx, sy, sz]) = (grid.origin, grid.size, grid.scale);
-        let mut out = vec![0.0; xs * ys * zs];
-        self.fill_3d(&mut out, x, y, z, xs as i32, ys as i32, zs as i32, sx, sy, sz);
-        out
-    }
-
     /// Overwrites `out`, ordered x, then z, then y.
     #[allow(clippy::too_many_arguments)]
     pub fn fill_3d(&self, out: &mut [f64], x: f64, y: f64, z: f64, x_size: i32, y_size: i32, z_size: i32, x_scale: f64, y_scale: f64, z_scale: f64) {
@@ -181,6 +173,14 @@ impl OctaveNoise {
             o.fill_3d(out, x, y, z, x_size, y_size, z_size, x_scale * freq, y_scale * freq, z_scale * freq, freq);
             freq /= 2.0;
         }
+    }
+
+    /// The same for a [`Grid`], into a new list.
+    pub fn sample(&self, g: &Grid) -> Vec<f64> {
+        let mut out = vec![0.0; g.size.iter().product()];
+        let ([x, y, z], [sx, sy, sz], size) = (g.origin, g.scale, g.size.map(|n| n as i32));
+        self.fill_3d(&mut out, x, y, z, size[0], size[1], size[2], sx, sy, sz);
+        out
     }
 
     /// Flat fill, ordered x, then z. Beta accepts an amplitude argument here and ignores it.

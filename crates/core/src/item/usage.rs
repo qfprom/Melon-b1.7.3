@@ -151,7 +151,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
                 next
             };
             if w.can_place_at(REDSTONE_WIRE, x, y, z) {
-                stack.count -= 1;
+                stack.use_one();
                 w.set_block(x, y, z, REDSTONE_WIRE, 0);
             }
             true
@@ -159,7 +159,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
         ItemKind::Seeds { crop } => {
             if side != TOP || clicked != FARMLAND || w.block(x, y + 1, z) != 0 { return false; }
             w.set_block(x, y + 1, z, crop, 0);
-            stack.count -= 1;
+            stack.use_one();
             true
         }
         ItemKind::Hoe(_) => {
@@ -168,7 +168,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
             block_sound(w, x, y, z, FARMLAND);
             if w.remote() { return true; }
             w.set_block(x, y, z, FARMLAND, 0);
-            wear(w, stack, 1);
+            wear_in(w, stack, 1);
             true
         }
         ItemKind::FlintAndSteel => {
@@ -178,7 +178,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
                 w.sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, "fire.ignite", 1.0, pitch);
                 w.set_block(x, y, z, FIRE, 0);
             }
-            wear(w, stack, 1);
+            wear_in(w, stack, 1);
             true
         }
         ItemKind::Sign => {
@@ -191,7 +191,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
             } else {
                 w.set_block(x, y, z, WALL_SIGN, side);
             }
-            stack.count -= 1;
+            stack.use_one();
             w.edit_sign(x, y, z);
             true
         }
@@ -199,7 +199,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
         ItemKind::Bed => side == TOP && place_bed(w, user, stack, (x, y + 1, z)),
         ItemKind::Painting => {
             let direction = match side { 2 => 0, 3 => 2, 4 => 1, 5 => 3, _ => return false };
-            if w.hang_painting(x, y, z, direction) { stack.count -= 1; }
+            if w.hang_painting(x, y, z, direction) { stack.use_one(); }
             true
         }
         ItemKind::Minecart { kind } => {
@@ -208,7 +208,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
                 let middle = |v: i32| (v as f32 + 0.5) as f64;
                 w.spawn(ItemSpawn::Minecart { x: middle(x), y: middle(y), z: middle(z), kind });
             }
-            stack.count -= 1;
+            stack.use_one();
             true
         }
         ItemKind::Record(_) => {
@@ -216,13 +216,13 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
             if w.remote() { return true; }
             w.insert_record(x, y, z, stack.id);
             w.aux(RECORD_AUX, x, y, z, stack.id as i32);
-            stack.count -= 1;
+            stack.use_one();
             true
         }
         ItemKind::Dye if stack.damage == BONE_MEAL => {
             if !matches!(clicked, SAPLING | CROPS | GRASS) { return false; }
             if w.remote() { return true; }
-            stack.count -= 1;
+            stack.use_one();
             match clicked {
                 SAPLING => w.grow_sapling(x, y, z),
                 CROPS => w.ripen_crops(x, y, z),
@@ -251,7 +251,7 @@ fn place_block(w: &mut dyn ItemWorld, stack: &mut ItemStack, block: u8, at: (i32
     if w.set_block(x, y, z, block, meta as u8) {
         w.placed(x, y, z, block, side);
         block_sound(w, x, y, z, block);
-        stack.count -= 1;
+        stack.use_one();
     }
     true
 }
@@ -271,7 +271,7 @@ fn place_door(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack, blo
     w.pause_updates(false);
     w.notify_neighbors(x, y, z, block);
     w.notify_neighbors(x, y + 1, z, block);
-    stack.count -= 1;
+    stack.use_one();
     true
 }
 
@@ -282,7 +282,7 @@ fn place_bed(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack, (x, 
     if !ends.iter().all(|&(x, z)| w.block(x, y, z) == 0 && w.normal_cube(x, y - 1, z)) { return false; }
     w.set_block(x, y, z, BED, facing as u8);
     w.set_block(x + dx, y, z + dz, BED, facing as u8 + 8);
-    stack.count -= 1;
+    stack.use_one();
     true
 }
 
@@ -305,9 +305,12 @@ fn scatter_plants(w: &mut dyn ItemWorld, x: i32, y: i32, z: i32) {
     }
 }
 
-fn wear(w: &mut dyn ItemWorld, stack: &mut ItemStack, amount: i16) {
-    if stack.wear(amount) { if let Some(stat) = stats::broken(stack.id) { w.add_stat(stat, 1); } }
+/// Wear a tool. `count` hears of it when the tool breaks; the caller clears a stack of count 0.
+pub fn wear(count: &mut dyn FnMut(StatId), stack: &mut ItemStack, amount: i16) {
+    if stack.wear(amount) { if let Some(stat) = stats::broken(stack.id) { count(stat); } }
 }
+
+fn wear_in(w: &mut dyn ItemWorld, stack: &mut ItemStack, amount: i16) { wear(&mut |stat| w.add_stat(stat, 1), stack, amount); }
 
 /// Right-click without a block taking the click. Changes the selected slot and returns true when the item did
 /// something visible, which makes the hand dip.
@@ -329,7 +332,7 @@ fn apply_to_air(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack, i
     let Some(item) = def(stack.id) else { return false };
     match item.kind {
         ItemKind::Food { heal, .. } => {
-            stack.count -= 1;
+            stack.use_one();
             w.heal(heal);
         }
         ItemKind::Soup(heal) => {
@@ -342,12 +345,12 @@ fn apply_to_air(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack, i
             launch(w, user, 1.0, pitch, ItemSpawn::Arrow);
         },
         ItemKind::Snowball | ItemKind::Egg => {
-            stack.count -= 1;
+            stack.use_one();
             throw(w, user, if item.kind == ItemKind::Egg { ItemSpawn::Egg } else { ItemSpawn::Snowball });
         }
         ItemKind::FishingRod => {
             match w.reel_in() {
-                Some(amount) => wear(w, stack, amount),
+                Some(amount) => wear_in(w, stack, amount),
                 None => throw(w, user, ItemSpawn::FishHook),
             }
             w.swing();
@@ -361,7 +364,7 @@ fn apply_to_air(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack, i
                 let y = if w.block(hit.x, hit.y, hit.z) == SNOW_LAYER { hit.y - 1 } else { hit.y };
                 w.spawn(ItemSpawn::Boat { x: (hit.x as f32 + 0.5) as f64, y: (y as f32 + 1.0) as f64, z: (hit.z as f32 + 0.5) as f64 });
             }
-            stack.count -= 1;
+            stack.use_one();
         },
         _ => {}
     }
@@ -449,12 +452,12 @@ pub fn use_on_entity(stack: &mut ItemStack, target: UseTarget) -> Option<UseTarg
         }
         _ => return None,
     };
-    stack.count -= 1;
+    stack.use_one();
     Some(new)
 }
 
 /// Hit a living entity with the item in hand: wear and statistics. A saddle also saddles a pig that is hit.
-pub fn hit_entity(w: &mut dyn ItemWorld, stack: &mut ItemStack, target: UseTarget) -> Option<UseTarget> {
+pub fn hit_entity(count: &mut dyn FnMut(StatId), stack: &mut ItemStack, target: UseTarget) -> Option<UseTarget> {
     let id = stack.id;
     let amount = match def(id)?.kind {
         ItemKind::Sword(_) => 1,
@@ -463,21 +466,21 @@ pub fn hit_entity(w: &mut dyn ItemWorld, stack: &mut ItemStack, target: UseTarge
         _ => return None,
     };
     let new = if amount == 0 { use_on_entity(stack, target) } else { None };
-    wear(w, stack, amount);
-    if let Some(stat) = stats::used(id) { w.add_stat(stat, 1); }
+    wear(count, stack, amount);
+    if let Some(stat) = stats::used(id) { count(stat); }
     new
 }
 
 /// The item in hand finished digging `block`.
-pub fn hit_block(w: &mut dyn ItemWorld, stack: &mut ItemStack, block: u8) {
+pub fn hit_block(count: &mut dyn FnMut(StatId), stack: &mut ItemStack, block: u8) {
     let id = stack.id;
     let amount = match def(id).map(|d| d.kind) {
         Some(ItemKind::Sword(_)) => 2,
         Some(ItemKind::Tool(..)) => 1,
         // Shears wear on leaves and webs, but the game does not count that as a use.
-        Some(ItemKind::Shears) if matches!(block, 18 | 30) => return wear(w, stack, 1),
+        Some(ItemKind::Shears) if matches!(block, 18 | 30) => return wear(count, stack, 1),
         _ => return,
     };
-    wear(w, stack, amount);
-    if let Some(stat) = stats::used(id) { w.add_stat(stat, 1); }
+    wear(count, stack, amount);
+    if let Some(stat) = stats::used(id) { count(stat); }
 }

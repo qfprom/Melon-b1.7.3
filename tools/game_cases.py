@@ -13,7 +13,7 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     close                         close the window
     respawn                       the button of the game over screen
 
-    look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>
+    look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>, hurt <n>
     goto <x> <y> <z>              the one absolute place
     view <n>                      make all chunks up to n away, nearest first, as drawing them would
     fancy 0|1                     the graphics option, 1 at the start
@@ -58,9 +58,24 @@ def cases():
     yield lines("bed", 15, "difficulty 0", *HALL, "block 0 0 2 26 0", "block 0 0 3 26 8", "time 13500", "look 0 40", "tick 5", "press r", "tick 160",
                 "health 0", "tick 30", "respawn", "tick 40")
 
+    # Dead for every time from 0 to 40 ticks, alone in the day and at night among things that remember the dead.
+    for first, seed in enumerate((103, 105, 106, 108)):
+        script = ["difficulty 0", "tick 5"]
+        for dead in range(first, 41, 4):
+            script += ["give 0 1 5 0", "summon Pig 2 0 0", "move f 1", "tick 6", "hurt 40", f"tick {dead}", "respawn", "tick 14", "move f 0"]
+        yield lines(f"respawn-{first}", seed, *script)
+    for first, seed in enumerate((103, 110)):
+        script = ["time 14000", "difficulty 2", "tick 5"]
+        for dead in range(first, 41, 2):
+            script += ["give 0 262 9 0", "summon Zombie 3 0 0", "summon Skeleton -4 0 2", "tick 9", "hurt 40", f"tick {dead}", "respawn", "tick 9"]
+        yield lines(f"respawn-hunted-{first}", seed, *script)
+
     for mob in ("Zombie", "Skeleton", "Creeper"):
         yield lines(f"killed-by-{mob.lower()}", 20 + len(mob), "time 14000", "difficulty 2", *HALL, "give 0 4 10 0", "give 9 280 3 0", "health 4",
                     f"summon {mob} 4 0 1", f"summon {mob} -4 0 2", "tick 400", "respawn", "tick 60")
+    yield lines("posthumous", 30, "difficulty 0", *HALL, "give 0 261 1 0", "give 1 262 5 0", "summon Chicken 0 0 7", "summon Chicken 1 0 7", "summon Chicken -1 0 7",
+                "look 0 8", "tick 1", "press r",
+                "tick 1", "hurt 100", "tick 1", "respawn", "tick 40")
     yield lines("armour", 31, "time 14000", *HALL, "wear 0 301", "wear 1 300", "wear 2 299", "wear 3 298", "give 0 276 1 0",
                 "summon Zombie 3 0 0", "summon Spider -3 0 0", "look -90 10", "press l", "tick 6", "press l", "tick 6", "press l", "tick 200")
     yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")

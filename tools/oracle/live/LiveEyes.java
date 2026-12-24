@@ -71,7 +71,7 @@ public class LiveEyes implements GameOracle.Eyes {
         for (Object o : mc.f.c) if (o instanceof uk) tiles.add(o);
         GL11.reset();
         u.b();
-        mc.g.a(bt.b(who.aM, who.aN, who.aO), EVERYWHERE, partial);
+        mc.g.a(who.e(partial), EVERYWHERE, partial);
         layers("entities", 0, out);
         boolean first = !mc.z.A && !who.N();
         if (first && !mc.z.z) {

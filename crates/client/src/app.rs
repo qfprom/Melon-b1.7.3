@@ -978,6 +978,9 @@ impl App {
 
     fn tick_world(&mut self) {
         if self.paused {
+            if let Some(s) = &mut self.session {
+                melon_core::game::catch_up_light(s.world_mut());
+            }
             return self.play_events();
         }
         let mut events = Vec::new();

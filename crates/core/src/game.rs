@@ -30,6 +30,13 @@ const REQUESTS_IN_FLIGHT: usize = 32;
 /// Beta does one batch of light per drawn frame. This many per tick keeps up with chunk loading.
 const LIGHT_BATCHES_PER_TICK: usize = 20;
 
+/// The light work of one tick. Beta does it while drawing, so light goes on spreading in a paused game.
+pub fn catch_up_light(world: &mut World) {
+    for _ in 0..LIGHT_BATCHES_PER_TICK {
+        if !world.update_lighting() { break; }
+    }
+}
+
 /// Chunks loaded each way around the player before a world is shown.
 const ENTRY_RADIUS: i32 = 8;
 
@@ -208,9 +215,7 @@ impl Game {
         if let Some((x, y, z)) = world.entity_or_departed(self.player_id).map(|p| (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)) {
             world.display_ticks(x, y, z);
         }
-        for _ in 0..LIGHT_BATCHES_PER_TICK {
-            if !world.update_lighting() { break; }
-        }
+        catch_up_light(world);
         self.count_stats();
     }
 

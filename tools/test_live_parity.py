@@ -102,6 +102,9 @@ def check(script):
         wrong = []
         for tick in range(max(map(len, sides))):
             a, b = (side[tick][what] if tick < len(side) else [] for side in sides)
+            # We collect fishing lines apart from the triangles; both are solid, so the order does not show.
+            if what == "view":
+                a, b = (sorted(s, key=lambda l: (l.split()[1] != "entities", l.startswith("  view entities line"))) for s in (a, b))
             if len(a) != len(b) or not all(x == y or same(x, y) for x, y in zip(a, b)):
                 k = next((k for k in range(min(len(a), len(b))) if a[k] != b[k] and not same(a[k], b[k])), min(len(a), len(b)))
                 wrong.append((tick, *(side[k] if k < len(side) else "<none>" for side in (a, b))))

@@ -16,6 +16,8 @@ public class GameOracle {
     static Mc mc;
     static long seed, count;
     static int from, to;
+    /** Only the player and what is near him matters: see tools/hands_cases.py. */
+    static boolean hands;
 
     public static void main(String[] a) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false, "UTF-8");
@@ -44,20 +46,43 @@ public class GameOracle {
         dc me = mc == null ? null : mc.h;
         int x = me == null ? 0 : in.b(me.aM), y = me == null ? 0 : in.b(me.aW.b), z = me == null ? 0 : in.b(me.aO);
         switch (p[0]) {
-            // case <name> <seed>
+            // case <name> <seed> [hands]
             case "case" -> {
                 out.println(line);
-                seed = Long.parseLong(p[2]); count = 0;
+                seed = Long.parseLong(p[2]); count = 0; hands = p.length > 3;
                 Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
                 Det.reset(seed);
+                blockRandoms(seed);
                 fd world = new fd(new NoSave(), "w", seed, (xa) null);
                 mc.a(world, "Generating level", null);
+                mc.a((da) null); // The loading screen closes and the mouse is caught.
+                uu.L.a(true); // The renderer does this when it gets the world, after the land around the spawn is made.
                 set(sn.class, mc.h, "bs", new Random(seed + 77));
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
                 dump(true);
             }
+            // saved <name> <seed>: like case, but the world is in the folder w of the saves folder (-Dsaves).
+            case "saved" -> {
+                out.println(line);
+                seed = Long.parseLong(p[2]); count = 0; snapshots = 0;
+                Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
+                mc = new Mc();
+                set(gm.class, null, "b", new Random(seed ^ 0x17E3));
+                Det.reset(seed);
+                blockRandoms(seed);
+                enter("Generating level");
+            }
+            // Save and quit to the title, then copy the world folder to snap<n>.
+            case "quit" -> {
+                reset();
+                mc.a((fd) null);
+                rj.a();
+                copy(new File(SAVES, "w").toPath(), new File(SAVES, "snap" + snapshots++).toPath());
+                out.println("quit");
+            }
+            case "open" -> { reset(); enter("Loading level"); }
             case "tick" -> { for (int n = 0; n < i(p[1]); n++) tick(); }
             // The mouse and keyboard. They act in the next tick.
             case "press" -> { int b = "lrm".indexOf(p[1]); Mouse.events.add(new int[]{b, 1, 0}); }
@@ -83,8 +108,28 @@ public class GameOracle {
             case "rain" -> { ei g = (ei) get(fd.class, w, "x"); g.b(true); g.f(i(p[1])); g.a(p[2].equals("1")); g.e(i(p[1])); }
             case "difficulty" -> mc.z.y = i(p[1]);
             case "health" -> me.Y = i(p[1]);
+            case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             default -> throw new IllegalArgumentException(p[0]);
+        }
+    }
+
+    static final File SAVES = new File(System.getProperty("saves", "."));
+    static int snapshots;
+
+    static void enter(String title) throws Exception {
+        fd world = new fd(new hi(SAVES).a("w", false), "w", seed);
+        mc.a(world, title, null);
+        mc.a((da) null); // See "case" for these two.
+        uu.L.a(true);
+        set(sn.class, mc.h, "bs", new Random(seed + 77));
+        out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
+        dump(true);
+    }
+
+    static void copy(java.nio.file.Path from, java.nio.file.Path to) throws IOException {
+        try (var all = java.nio.file.Files.walk(from)) {
+            for (var f : (Iterable<java.nio.file.Path>) all::iterator) java.nio.file.Files.copy(f, to.resolve(from.relativize(f).toString()));
         }
     }
 
@@ -92,17 +137,24 @@ public class GameOracle {
     static void reset() throws Exception {
         long s = seed * 31 + count;
         Det.reset(s);
-        for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
+        blockRandoms(s);
+        if (hands && mc.f != null) { mc.f.r = new Random(s); set(fd.class, mc.f, "g", (int) s); }
         if (mc.f != null) for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
+    }
+
+    static void blockRandoms(long s) throws Exception {
+        for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
     }
 
     static void tick() throws Exception {
         count++;
         reset();
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
+        // Beta drops mouse events that come over 200 ms of real time after the last tick; a script has no real time.
+        set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
         mc.k();
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
-        dump(count % 20 == 0);
+        dump(count % 20 == 0 || count >= from && count <= to);
     }
 
     // --- printing ---
@@ -110,6 +162,7 @@ public class GameOracle {
     static void dump(boolean land) throws Exception {
         boolean detail = count >= from && count <= to;
         fd w = mc.f;
+        if (hands) { out.println("t " + count); player(); near(detail); return; }
         StringBuilder s = new StringBuilder("t ").append(count).append(" time ").append(w.t()).append(" rand ").append(rng(w.r));
         s.append(" cells ").append(get(fd.class, w, "g")).append(" cave ").append(get(fd.class, w, "Q")).append(" dark ").append(w.f);
         ei g = (ei) get(fd.class, w, "x");
@@ -162,6 +215,7 @@ public class GameOracle {
         s.append(" cursor ").append(stack(p.c.i()));
         s.append(" window ").append(p.e == p.d ? mc.r instanceof ue ? "own" : "-" : "open " + p.e.e.size());
         s.append(" swing ").append(p.j ? 1 : 0).append(' ').append(p.k);
+        s.append(" dips ").append(((Arm) mc.t.c).dips);
         s.append(" dig"); floats(s, (Float) get(os.class, mc.c, "f"), (Float) get(os.class, mc.c, "g"));
         s.append(" bed ").append(p.N() ? 1 : 0).append(' ').append(p.P()).append(" score ").append(p.g);
         s.append(" stats");
@@ -169,6 +223,28 @@ public class GameOracle {
         for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
         for (Map.Entry<Integer, Object> e : totals.entrySet()) if (e.getKey() < 1000 || e.getKey() > 1003) s.append(' ').append(e.getKey()).append(':').append(e.getValue());
         out.println(s);
+    }
+
+    static void near(boolean detail) throws Exception {
+        int X = in.b(mc.h.aM), Y = in.b(mc.h.aN), Z = in.b(mc.h.aO), number = 0;
+        Hash things = new Hash(), blocks = new Hash();
+        for (Object o : mc.f.b) {
+            sn e = (sn) o;
+            if (Math.abs(e.aM - X) > 8 || Math.abs(e.aN - Y) > 8 || Math.abs(e.aO - Z) > 8) continue;
+            String l = entity(e); things.text(l); number++;
+            if (detail) out.println("  " + l);
+        }
+        for (int x = X - 5; x <= X + 5; x++) for (int y = Y - 4; y <= Y + 4; y++) for (int z = Z - 5; z <= Z + 5; z++) {
+            int id = mc.f.a(x, y, z), meta = mc.f.e(x, y, z);
+            blocks.i(id * 16 + meta);
+            if (detail && id != 0) out.println("  block " + (x - X) + " " + (y - Y) + " " + (z - Z) + " " + id + " " + meta);
+        }
+        List<String> tiles = new ArrayList<>();
+        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
+        Collections.sort(tiles);
+        Hash stores = new Hash();
+        for (String l : tiles) { stores.text(l); if (detail) out.println("  tile " + l); }
+        out.println("  near " + number + " " + things + " blocks " + blocks + " tiles " + tiles.size() + " " + stores);
     }
 
     static void land(boolean detail) throws Exception {
@@ -182,6 +258,11 @@ public class GameOracle {
             StringBuilder s = new StringBuilder("  chunk ").append(c.j).append(' ').append(c.k).append(' ').append(c.n ? 1 : 0);
             for (int n = 0; n < 5; n++) { int v = Arrays.hashCode(parts[n]); h[n].i(v); s.append(' ').append(Integer.toHexString(v)); }
             if (detail) out.println(s);
+            if (detail && (c.j + "," + c.k).equals(System.getenv("MELON_CELLS"))) for (int n = 0; n < 256; n++) {
+                StringBuilder column = new StringBuilder("  cells " + n / 16 + " " + n % 16);
+                for (int y = 0; y < 128; y++) column.append(' ').append(c.b[n * 128 + y]);
+                out.println(column);
+            }
         }
         StringBuilder s = new StringBuilder("  land");
         for (Hash x : h) s.append(' ').append(x);
@@ -248,7 +329,11 @@ public class GameOracle {
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
     static class View extends px { View(Minecraft m) { super(m); } public void a() { } }
-    static class Arm extends ra { Arm() { super(null); } public void a() { } public void b() { } public void c() { } }
+    static class Arm extends ra {
+        int dips;
+        Arm() { super(null); }
+        public void a() { } public void b() { dips++; } public void c() { dips++; }
+    }
     static class Totals extends xi { Totals() { super(null, null); } public void b() { } public void c() { } public void d() { } }
     static class Control extends os {
         Control(Minecraft m) { super(m); }

@@ -55,6 +55,7 @@ public class ObjectsOracle {
         public void a(int x, int y, int z) {}
         public void b(int a, int b, int c, int d, int e, int f) {}
         public void a(String n, double x, double y, double z, float v, float p) {
+            if (n == null) return; // A squid is hurt: the sound system plays nothing.
             sounds.add("[\"" + n + "\"," + d(x) + "," + d(y) + "," + d(z) + "," + f(v) + "," + f(p) + "]");
         }
         public void a(String n, double x, double y, double z, double vx, double vy, double vz) {
@@ -65,9 +66,9 @@ public class ObjectsOracle {
         }
         void mix(long v) { hash = (hash ^ v) * 1099511628211L; hash ^= hash >>> 29; }
         public void a(sn e) {} public void b(sn e) {} public void e() {}
-        public void a(String s, int x, int y, int z) {}
+        public void a(String s, int x, int y, int z) { sounds.add("[\"record\",\"" + s + "\"," + x + "," + y + "," + z + "]"); }
         public void a(int x, int y, int z, ow t) {}
-        public void a(gs p, int a, int b, int c, int d, int e) {}
+        public void a(gs p, int a, int b, int c, int d, int e) { sounds.add("[\"aux\"," + (p != null) + "," + a + "," + b + "," + c + "," + d + "," + e + "]"); }
     }
 
     static String d(double v) { return "\"" + Long.toHexString(Double.doubleToLongBits(v)) + "\""; }
@@ -138,7 +139,7 @@ public class ObjectsOracle {
                 s.append(sep).append("[" + x + "," + (j & 127) + "," + z + "," + (now[i][j] & 255) + "," + now[i][32768 + j] + "]"); sep = ",";
             }
         before = now;
-        System.out.println(s.append("]}"));
+        System.out.println(s.append("],\"me\":").append(UsingOracle.state()).append("}"));
         log.sounds.clear(); log.particles = 0; log.hash = 0;
         if (log.text != null) log.text.setLength(0);
     }
@@ -166,6 +167,7 @@ public class ObjectsOracle {
             case "falling" -> new ju(w, x, y, z, (int) a[k]);
             case "boat" -> new fz(w, x, y, z);
             case "cart" -> { yl c = new yl(w, x, y, z, (int) a[k]); c.e = (int) a[k + 1]; c.f = a[k + 2]; c.g = a[k + 3]; yield c; }
+            case "me" -> { gs q = UsingOracle.join(w); q.e(x, y, z); yield q; }
             case "player" -> { Player q = new Player(w); q.e(x, y, z); yield q; }
             default -> { sn m = jc.a(p[1].replace("mob:", ""), w); m.e(x, y, z); yield m; }
         };
@@ -196,6 +198,7 @@ public class ObjectsOracle {
                 w.q = 2;
                 Det.reset(seed);
                 refs = new ArrayList<>();
+                UsingOracle.reset(seed);
             }
             case "fill" -> {
                 double[] a = nums(p, 1);
@@ -203,6 +206,8 @@ public class ObjectsOracle {
                     w.put(x, y, z, (int) a[6], (int) a[7]);
             }
             case "b" -> { double[] a = nums(p, 1); w.put((int) a[0], (int) a[1], (int) a[2], (int) a[3], (int) a[4]); }
+            // Set a block as the game does, with its tile entity and the neighbours told.
+            case "set" -> { UsingOracle.turn(); double[] a = nums(p, 1); w.b((int) a[0], (int) a[1], (int) a[2], (int) a[3], (int) a[4]); }
             case "ready" -> {
                 for (int i = 0; i < 16; i++) w.c(i % 4 - 2, i / 4 - 2).c();
                 before = snapshot();
@@ -230,8 +235,8 @@ public class ObjectsOracle {
             case "moveto" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).a(a[0], a[1], a[2], (float) a[3], (float) a[4], (int) a[5]); }
             case "motion" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).a(a[0], a[1], a[2]); }
             case "health" -> ((ls) refs.get(Integer.parseInt(p[1]))).Y = Integer.parseInt(p[2]);
-            case "use" -> refs.get(Integer.parseInt(p[1])).a((gs) refs.get(Integer.parseInt(p[2])));
-            case "touch" -> refs.get(Integer.parseInt(p[1])).b((gs) refs.get(Integer.parseInt(p[2])));
+            case "use" -> { sn at = refs.get(Integer.parseInt(p[1])); if (w.b.contains(at)) at.a((gs) refs.get(Integer.parseInt(p[2]))); }  // nobody can reach what has left the world
+            case "touch" -> { sn at = refs.get(Integer.parseInt(p[1])); if (w.b.contains(at)) at.b((gs) refs.get(Integer.parseInt(p[2]))); }
             case "push" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).d(a[0], a[1], a[2]); }
             case "reel" -> System.out.println("{\"case\":\"" + name + "\",\"reel\":" + ((lx) refs.get(Integer.parseInt(p[1]))).k() + "}");
             case "painting" -> {
@@ -246,14 +251,14 @@ public class ObjectsOracle {
             case "boom" -> { double[] a = nums(p, 1); w.a(null, a[0], a[1], a[2], (float) a[3], a[4] != 0); }
             case "run" -> {
                 int n = Integer.parseInt(p[1]);
-                for (int t = 0; t < n; t++) { w.g(); report(t); }
+                for (int t = 0; t < n; t++) { if (UsingOracle.me != null) UsingOracle.turn(); w.g(); report(t); }
             }
             case "report" -> report(-1);
             // The next unseeded seed: equal on both sides only if equally many were drawn so far.
             case "peek" -> System.out.println("{\"case\":\"" + name + "\",\"seed\":\"" + Det.seed() + "\"}");
             // List every particle instead of hashing them (for debugging).
             case "particles" -> log.text = new StringBuilder();
-            default -> throw new IllegalArgumentException(p[0]);
+            default -> UsingOracle.run(p);
         }
     }
 
@@ -275,7 +280,26 @@ public class ObjectsOracle {
         painting 2 65 0 1
         bolt 0 64 0
         boom 0 65 0 4 1
-        run 30""";
+        run 30
+        case warmup 1
+        fill -5 60 -5 5 63 5 1 0
+        b 0 64 2 54 0
+        ready
+        e me 0.5 65.62 0.5 0 0 0 0 40 1
+        run 2
+        give 0 323 9 0
+        click r
+        run 1
+        close
+        look 0 -80
+        click l
+        click r
+        look 0 30
+        click r
+        slot 1 0 0
+        close
+        drop
+        run 3""";
 
     public static void main(String[] args) throws Exception {
         PrintStream out = new PrintStream(new FileOutputStream(FileDescriptor.out), false, "UTF-8");
@@ -291,6 +315,8 @@ public class ObjectsOracle {
             System.out.flush();
             return;
         }
+        // The game's own order: blocks, items, achievements.
+        Object warm = uu.m; warm = gm.c; warm = ep.f;
         // Some classes draw a random number the first time they are used. Get that over with.
         PrintStream real = System.out;
         System.setOut(new PrintStream(OutputStream.nullOutputStream()));

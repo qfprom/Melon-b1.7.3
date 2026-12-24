@@ -6,7 +6,7 @@ block ticks, tile entities. Scenes lie across chunk borders at negative and posi
 and the top of the world as well as in the middle, in the Overworld, in storms and in the Nether, and chunks are
 saved, taken out and brought back while things are going on.
 
-Usage: python tools/test_mixed_parity.py [--cases N] [--seed N] [--only NAME] [--shrink]
+Usage: python tools/test_anything_parity.py [--cases N] [--seed N] [--only NAME] [--shrink]
 Exits 1 on any difference.
 """
 from circuit_harness import Case, main
@@ -63,7 +63,8 @@ def fuzz(rng, name):
     size = rng.choice((3, 5, 8))
     c = Case(name, (x0, y0, z0, x0 + 2 * WIDE, y0 + 17, z0 + 2 * WIDE))
     c.add("seed", rng.randrange(1 << 40))
-    if rng.random() < 0.2:
+    nether = rng.random() < 0.2
+    if nether:
         c.add("nether")
     mx, mz = x0 + WIDE, z0 + WIDE
     floor = rng.choice((1, 1, 1, 3, 2, 87, 12, 20))
@@ -79,9 +80,8 @@ def fuzz(rng, name):
         b = rng.choice(quiet)
         c.add("init", *here(), b, meta(rng, b))
     people = rng.random() < 0.4
-    # The game ticks chunks up to 9 away from a player. That many are slow to light, so other worlds end sooner.
-    c.add("full", 12 if people else 4)
-    if rng.random() < 0.3:
+    c.add("full")
+    if not nether and rng.random() < 0.3:
         c.add("storm")
     if people:
         c.add("ent", 0, "player", mx + 0.5, low + rng.choice((1, 5, 9)), mz + 0.5)
@@ -128,4 +128,4 @@ def fuzz(rng, name):
 
 
 if __name__ == "__main__":
-    main("mixed", fixed, fuzz, 200)
+    main("anything", fixed, fuzz, 200, batch=20)

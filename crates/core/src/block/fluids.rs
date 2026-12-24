@@ -127,7 +127,7 @@ fn settle(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 fn harden(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     if world.block_id(x, y, z) != id || Fluid::of(id) != Some(Fluid::Lava) { return; }
     let wet = [(0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0), (0, 1, 0)]
-        .iter().any(|d| fluid_at(world, x + d.0, y + d.1, z + d.2) == Some(Fluid::Water));
+        .iter().any(|d| world.look(|w| fluid_at(w, x + d.0, y + d.1, z + d.2)) == Some(Fluid::Water));
     if !wet { return; }
     match world.block_meta(x, y, z) {
         0 => { world.set_block_notify(x, y, z, OBSIDIAN, 0); }
@@ -154,7 +154,7 @@ fn flow(world: &mut World, x: i32, y: i32, z: i32, id: u8, fluid: Fluid) {
     let mut level = level_at(world, x, y, z, fluid).unwrap_or(-1);
 
     if level > 0 {
-        let mut next = fed_level(world, x, y, z, fluid, step);
+        let mut next = world.look(|w| fed_level(w, x, y, z, fluid, step));
         let mut may_settle = true;
         if fluid == Fluid::Lava && level < 8 && next < 8 && next > level && world.rand.next_i32_bound(4) != 0 {
             // Thinning lava usually waits for another tick.
@@ -184,7 +184,7 @@ fn flow(world: &mut World, x: i32, y: i32, z: i32, id: u8, fluid: Fluid) {
     }
     if level < 0 || !(level == 0 || blocks_flow(world.block_id(x, y - 1, z))) { return; }
 
-    pick_directions(world, x, y, z, fluid);
+    world.look(|w| pick_directions(w, x, y, z, fluid));
     let next = if level >= 8 { 1 } else { level + step };
     if next >= 8 { return; }
     for (i, (dx, dz)) in SPREAD.into_iter().enumerate() {
@@ -216,7 +216,7 @@ fn fed_level(world: &World, x: i32, y: i32, z: i32, fluid: Fluid, step: i32) -> 
 
 /// Flow into a neighbour, washing away what stands there.
 fn enter(world: &mut World, x: i32, y: i32, z: i32, id: u8, fluid: Fluid, level: u8) {
-    if !can_enter(world, x, y, z, fluid) { return; }
+    if !world.look(|w| can_enter(w, x, y, z, fluid)) { return; }
     let there = world.block_id(x, y, z);
     if there != 0 {
         if fluid == Fluid::Lava {
@@ -264,10 +264,11 @@ fn ignite(world: &mut World, mut x: i32, mut y: i32, mut z: i32) {
         x += world.rand.next_i32_bound(3) - 1;
         y += 1;
         z += world.rand.next_i32_bound(3) - 1;
+        world.reach(x, z);
         let id = world.block_id(x, y, z);
         if id == 0 {
             let near = [(-1, 0, 0), (1, 0, 0), (0, 0, -1), (0, 0, 1), (0, -1, 0), (0, 1, 0)];
-            if near.iter().any(|d| is_flammable(world.block_id(x + d.0, y + d.1, z + d.2))) {
+            if near.iter().any(|d| is_flammable(world.look(|w| w.block_id(x + d.0, y + d.1, z + d.2)))) {
                 world.set_block_notify(x, y, z, FIRE, 0);
                 return;
             }

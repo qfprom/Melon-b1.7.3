@@ -76,7 +76,7 @@ impl NaturalSpawner {
     pub fn run(&mut self, world: &mut World, hostile: bool, peaceful: bool, habitat: &dyn Fn(i32, i32) -> Habitat) -> i32 {
         if !hostile && !peaceful { return 0; }
         self.chunks.clear();
-        for p in world.entities.iter().filter(|e| e.is_player()) {
+        for p in world.players() {
             let (px, pz) = (floor(p.x / 16.0), floor(p.z / 16.0));
             for x in -REACH..=REACH { for z in -REACH..=REACH { self.chunks.insert(px + x, pz + z); } }
         }
@@ -182,7 +182,7 @@ fn settle(world: &mut World, mut mob: Entity, x: f32, y: f32, z: f32) -> i32 {
 /// Try to wake each sleeping player with a monster at the bedside. True if anyone was woken.
 /// The caller gets the woken players and must take them out of bed.
 pub fn ambush_sleepers(world: &mut World) -> Vec<i32> {
-    let players: Vec<i32> = world.entities.iter().filter(|e| e.is_player()).map(|e| e.id).collect();
+    let players: Vec<i32> = world.players().map(|e| e.id).collect();
     players.into_iter().filter(|p| ambush(world, *p)).collect()
 }
 
@@ -266,12 +266,17 @@ impl MobSpawner {
             let mz = corner.2 + (r.next_f64() - r.next_f64()) * 4.0;
             mob.place(mx, my, mz, r.next_f32() * 360.0, 0.0);
             if !mob.behavior().can_spawn(&mut mob, world) { continue; }
+            // Refused where no chunk is loaded, but it still shows its cloud.
+            let mut refused = (!world.has_chunk((mx / 16.0).floor() as i32, (mz / 16.0).floor() as i32)).then(|| mob.clone());
             let id = world.spawn_entity(mob);
             for _ in 0..20 {
                 let mut spot = |c: f64| c + 0.5 + (world.rand.next_f32() - 0.5) as f64 * 2.0;
                 flames(&mut (spot(corner.0), spot(corner.1), spot(corner.2)), world);
             }
-            super::with_entity(world, id, |m, w| living::puff(m, w, 10.0));
+            match &mut refused {
+                Some(mob) => living::puff(mob, world, 10.0),
+                None => { super::with_entity(world, id, |m, w| living::puff(m, w, 10.0)); }
+            }
             self.rest(world);
         }
     }

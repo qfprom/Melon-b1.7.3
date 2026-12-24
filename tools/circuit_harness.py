@@ -45,8 +45,8 @@ def run_oracle(text):
     cached = os.path.join(lib.CACHE, f"circuits-{digest.hexdigest()[:20]}.txt")
     if not os.path.exists(cached):
         lib.compile_oracles()
-        r = subprocess.run(["java", "-Xmx1g", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
-                           input=text, capture_output=True, text=True, timeout=300, check=True)
+        r = subprocess.run(["java", "-Xmx1g", "-Xss16m", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
+                           input=text, capture_output=True, text=True, timeout=900, check=True)
         os.makedirs(lib.CACHE, exist_ok=True)
         lib._write_atomic(cached, r.stdout)
     with open(cached) as f:
@@ -146,12 +146,12 @@ def shrink(case, batch):
     print("  -> " + failures([lines])[0][1])
 
 
-def main(title, fixed, fuzz, count):
-    """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case."""
+def main(title, fixed, fuzz, count, batch=100):
+    """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case. `batch` cases share one run."""
     p = argparse.ArgumentParser()
     p.add_argument("--cases", type=int, default=count)
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--batch", type=int, default=100, help="cases per process; the smaller, the less memory")
+    p.add_argument("--batch", type=int, default=batch, help="cases per process; the smaller, the less memory")
     p.add_argument("--only", action="append", help="case name; may be repeated")
     p.add_argument("--shrink", type=int, nargs="?", const=1, default=0, metavar="N", help="cut the N shortest failing cases down")
     a = p.parse_args()

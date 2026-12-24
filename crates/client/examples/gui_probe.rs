@@ -360,7 +360,9 @@ fn difference(ours: &Item, beta: &Item) -> Option<String> {
         (Item::Mark { v: a }, Item::Mark { v: b }) => (!near(a, b, &|_| 2e-3)).then(|| "entity".into()),
         (Item::Quad { texture: ta, blend: ba, flags: fa, v: a }, Item::Quad { texture: tb, blend: bb, flags: fb, v: b }) => {
             let limit = |i: usize| match i % 9 {
-                0..=2 => 2e-3,
+                // Beta moves the matrix once per letter, so a long line far from the left gathers half a float step
+                // each time. This allows about 25 whole steps, or 0.004 pixels at x = 1300.
+                0..=2 => (b[i].abs() * 3e-6).max(2e-3),
                 3 | 4 => 1e-5,
                 _ => 1.02 / 255.0,
             };
@@ -470,7 +472,7 @@ struct Join {
 const SETTLE: Duration = Duration::from_millis(200);
 
 impl Join {
-    fn dial(&mut self, p: &Params) {
+    fn dial(&mut self, p: &Params, g: &mut Gui) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let records = Rc::new(RefCell::new(Records::in_memory()));
@@ -485,6 +487,8 @@ impl Join {
                 self.loader = Some(RemoteLoader::start("127.0.0.1", port, "Player", records));
             }
             "unknown" => self.loader = Some(RemoteLoader::start(&host, port, "Player", records)),
+            // No local address fails this way, so only the screen is under test, with the text the loader would give.
+            "timeout" => g.open(Disconnected::because("connect.failed", "Connection timed out: connect")),
             other => panic!("cannot arrange {other}"),
         }
     }
@@ -591,7 +595,7 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
             "V" => g.mouse_up(n(1), n(2), n(3)),
             "W" => {
                 if g.screen().is_some_and(|s| s.name() == "connecting") {
-                    join.dial(&p);
+                    join.dial(&p, &mut g);
                     join.follow(&mut g, 0);
                 }
             }
@@ -630,6 +634,8 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
             for act in actions {
                 match act {
                     Action::Opened(_) => grabbed = false,
+                    // The death screen is open again already.
+                    Action::Closed if g.view.in_world && g.view.player.health <= 0 => continue,
                     // Taking the mouse closes whatever is open, as `App::capture_mouse` does.
                     Action::Closed if g.screen().is_some() => {
                         if !std::mem::replace(&mut grabbed, true) {

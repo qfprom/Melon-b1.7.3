@@ -270,7 +270,7 @@ class Gen:
         """Joining a server: every state and every message, sent by a scripted server."""
         r = self.r
         w, h = self.size(p)
-        p.update(world=0, nosession=0, net=r.choice(["ok"] * 6 + ["refused", "unknown"]), host=esc(r.choice(["no such host", "bad host name", "a b"])))
+        p.update(world=0, nosession=0, net=r.choice(["ok"] * 6 + ["refused", "unknown", "timeout"]), host=esc(r.choice(["no such host", "bad host name", "a b"])))
         draw = lambda: self.draw("join", w, h)
         cancel = ["M:%d:%d:0" % (w // 2, h // 4 + 140), draw()]
         ev = [draw(), "T:%d" % r.randint(1, 5), draw()]

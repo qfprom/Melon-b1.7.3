@@ -62,7 +62,11 @@ public class GuiOracle {
     static float flt(String k, float d) { return p.containsKey(k) ? Float.parseFloat(p.get(k)) : d; }
 
     static void log(String s) { GL11.log.add(s); }
-    static String enc(String s) { return java.net.URLEncoder.encode(s, StandardCharsets.UTF_8); }
+    static String enc(String s) {
+        // URLEncoder sometimes loses half a surrogate pair at the end, so those become question marks first.
+        int[] points = s.codePoints().map(c -> c >= 0xD800 && c <= 0xDFFF ? '?' : c).toArray();
+        return java.net.URLEncoder.encode(new String(points, 0, points.length), StandardCharsets.UTF_8);
+    }
 
     static final String[][] SCREENS = { { "fu", "title" }, { "rq", "worlds" }, { "fj", "create" }, { "jk", "rename" }, { "qt", "confirm" }, { "lq", "multiplayer" },
         { "vx", "connecting" }, { "gg", "downloading" }, { "ex", "disconnected" }, { "co", "options" }, { "nj", "video" }, { "up", "controls" }, { "ft", "packs" },

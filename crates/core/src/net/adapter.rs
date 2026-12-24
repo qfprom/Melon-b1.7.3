@@ -984,23 +984,14 @@ impl ServerWorld {
     }
 
     fn tick_weather(&mut self) {
-        let was_raining = self.level.raining;
-        let mut state = crate::weather::WeatherState {
-            raining: self.level.raining,
-            rain_time: self.level.rain_time,
-            thundering: self.level.thundering,
-            thunder_time: self.level.thunder_time,
-        };
-        state.tick(&mut self.random);
-        self.level.raining = state.raining;
-        self.level.rain_time = state.rain_time;
-        self.level.thundering = state.thundering;
-        self.level.thunder_time = state.thunder_time;
-        if was_raining != self.level.raining {
+        let level = &mut self.level;
+        weather_timer(&mut self.random, &mut level.thunder_time, &mut level.thundering, 3600);
+        if weather_timer(&mut self.random, &mut level.rain_time, &mut level.raining, 12000) {
             self.signals.push(Signal::Rain(self.level.raining));
         }
     }
 
+    /// Clear the sky. The next tick draws the length of the dry spell.
     pub fn stop_weather(&mut self) {
         if self.level.raining {
             self.signals.push(Signal::Rain(false));
@@ -1108,6 +1099,19 @@ impl ServerWorld {
     pub fn is_day(&self) -> bool {
         self.sky_darkness() < 4
     }
+}
+
+/// One tick of rain or thunder. An empty timer gets a new length, a running one flips the state at its end.
+fn weather_timer(random: &mut JavaRandom, timer: &mut i32, active: &mut bool, shortest: i32) -> bool {
+    if *timer <= 0 {
+        *timer = if *active { random.next_i32_bound(12000) + shortest } else { random.next_i32_bound(168000) + 12000 };
+        return false;
+    }
+    *timer -= 1;
+    if *timer == 0 {
+        *active = !*active;
+    }
+    *timer == 0
 }
 
 fn can_harvest(tool: u16, block: u8) -> bool {

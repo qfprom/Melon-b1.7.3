@@ -127,6 +127,8 @@ public class GameOracle {
             case "stock" -> ((lw) w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]))).a(i(p[4]), new iz(i(p[5]), i(p[6]), i(p[7])));
             case "dog" -> { reset(); gi e = new gi(w); e.d(true); e.a(p[4]); e.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, 0f, 0f); w.b(e); }
             case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
+            case "try-click" -> { if (mc.r instanceof id) { p[0] = "click"; run(p, line); } }
+            case "try-respawn" -> { if (me.Y <= 0) { p[0] = "respawn"; run(p, line); } }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             case "revive" -> { if (me.Y <= 0) run(new String[]{"respawn"}, "respawn"); }
             default -> throw new IllegalArgumentException(p[0]);

@@ -10,6 +10,7 @@ A script starts with `case <name> <seed> [name=<player>]`, which makes a new wor
     turn <dx> <dy>                move the mouse
     drop, inventory               the Q and E keys
     click <slot> <button> <shift> click in the open window
+    try-click <slot> <button> <shift>, try-respawn    the same, but only with a window open or when dead
     close                         close the window
     write <line> <text>           type into the sign that is being edited
     respawn                       the button of the game over screen
@@ -30,6 +31,7 @@ A script starts with `case <name> <seed> [name=<player>]`, which makes a new wor
 Places are relative to the block the player's feet are in.
 """
 
+from game_cases_random import random_games
 from game_cases_things import things
 
 
@@ -140,3 +142,5 @@ def cases():
                 "select 1", "look -80 10", "press r", "tick 5", "look -20 10", "press r", "tick 5", "select 2", "look -5 10", "press r", "tick 8",
                 "look -90 30", "press r", "tick 8", "select 0", "look 25 30", "press r", "tick 5", "look 40 10", "press r", "tick 5",
                 "look -90 20", "move f 1", "tick 40", "move f 0", "move b 1", "tick 40")
+
+    yield from random_games(lines, HALL)

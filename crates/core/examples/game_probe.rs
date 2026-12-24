@@ -47,6 +47,12 @@ fn item(p: &[&str]) -> Option<ItemStack> { Some(ItemStack::new(i(p[0]) as i16, i
 /// The client makes other unseeded things before the player, so his generator is set by hand on both sides.
 fn seed_of_player(seed: i64) -> i64 { seed + 77 }
 
+/// The player, also when he is dead and gone.
+fn me(game: &mut Game) -> Option<&mut Entity> {
+    let id = game.player_id;
+    game.world.entities.iter_mut().chain(&mut game.world.departed).find(|e| e.id == id)
+}
+
 struct Hash(u64);
 impl Hash {
     fn new() -> Self { Self(0xcbf29ce484222325) }
@@ -102,6 +108,12 @@ impl Probe {
         }
         let (seed, count, hands) = (self.seed, self.count, self.hands);
         let game = self.game.as_mut().expect("case comes first");
+        // Things a random script tries: they happen only when they can.
+        if let Some(what) = p[0].strip_prefix("try-") {
+            let can = game.world.entity_or_departed(game.player_id).is_some_and(|e| if what == "click" { e.player().window.is_some() } else { e.living.health <= 0 });
+            if can { self.run(&[&[what], &p[1..]].concat(), line); }
+            return;
+        }
         // All unseeded randomness starts anew before each change, as before each tick.
         if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "nether" | "bolt" | "dog" | "hurt" | "respawn") { reset(&mut game.world, seed, count, hands); }
         let (x, y, z) = game.world.entity_or_departed(game.player_id).map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
@@ -137,13 +149,15 @@ impl Probe {
                 if let Some(TileEntity::Sign(t)) = game.world.tile_entities.get_mut(&at) { t.lines[i(p[1]) as usize] = p[2].into(); }
             }
             "close" => {
-                if let Some(e) = game.player_mut() { e.player_mut().editing_sign = None; } with_entity(&mut game.world, id, |e, w| using::close_window(w, e)); }
-            "look" => if let Some(e) = game.player_mut() { (e.yaw, e.pitch) = (d(p[1]) as f32, d(p[2]) as f32); },
-            "tp" => if let Some(e) = game.player_mut() {
+                if let Some(e) = game.player_mut() { e.player_mut().editing_sign = None; }
+                with_entity(&mut game.world, id, |e, w| using::close_window(w, e));
+            }
+            "look" => if let Some(e) = me(game) { (e.yaw, e.pitch) = (d(p[1]) as f32, d(p[2]) as f32); },
+            "tp" => if let Some(e) = me(game) {
                 let (yaw, pitch) = (e.yaw, e.pitch);
                 e.place(x as f64 + d(p[1]) + 0.5, y as f64 + d(p[2]), z as f64 + d(p[3]) + 0.5, yaw, pitch);
             },
-            "goto" => if let Some(e) = game.player_mut() {
+            "goto" => if let Some(e) = me(game) {
                 let (yaw, pitch) = (e.yaw, e.pitch);
                 e.place(d(p[1]) + 0.5, d(p[2]), d(p[3]) + 0.5, yaw, pitch);
             },
@@ -155,12 +169,12 @@ impl Probe {
                 for (_, cx, cz) in all { game.world.load_chunk(cx, cz); }
             }
             "fancy" => set_fancy_leaves(p[1] == "1"),
-            "to" => if let Some(e) = game.player_mut() {
+            "to" => if let Some(e) = me(game) {
                 let (yaw, pitch) = (e.yaw, e.pitch);
                 e.place(d(p[1]) + 0.5, y as f64, d(p[2]) + 0.5, yaw, pitch);
             },
-            "give" => if let Some(e) = game.player_mut() { e.player_mut().inventory.slots[i(p[1]) as usize] = item(&p[2..]); },
-            "wear" => if let Some(e) = game.player_mut() { e.player_mut().inventory.armor[i(p[1]) as usize] = item(&[p[2], "1", "0"]); },
+            "give" => if let Some(e) = me(game) { e.player_mut().inventory.slots[i(p[1]) as usize] = item(&p[2..]); },
+            "wear" => if let Some(e) = me(game) { e.player_mut().inventory.armor[i(p[1]) as usize] = item(&[p[2], "1", "0"]); },
             "block" => { game.world.set_block_notify(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]) as u8, i(p[5]) as u8); }
             "fill" => {
                 for bx in i(p[1])..=i(p[4]) { for by in i(p[2])..=i(p[5]) { for bz in i(p[3])..=i(p[6]) {
@@ -178,7 +192,7 @@ impl Probe {
                 (w.raining, w.rain_time, w.thundering, w.thunder_time) = (true, i(p[1]), p[2] == "1", i(p[1]));
             }
             "difficulty" => game.world.difficulty = i(p[1]) as u8,
-            "health" => if let Some(e) = game.player_mut() { e.living.health = i(p[1]); },
+            "health" => if let Some(e) = me(game) { e.living.health = i(p[1]); },
             "nether" => {
                 for (before, health) in [(true, 0), (false, 20)] {
                     if let Some(e) = game.player_mut() { e.living.health = health; }

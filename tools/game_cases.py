@@ -26,8 +26,8 @@ def lines(name, seed, *script):
     return "\n".join([f"case {name} {seed}", *script]) + "\n"
 
 
-# A lit stone hall high above the ground: nothing of the landscape matters in it.
-HALL = ("fill -9 39 -9 9 39 9 1", "tp 0 40 0", "tick 5")
+# A cleared stone floor above the ground: little of the landscape matters on it.
+HALL = ("fill -9 20 -9 9 26 9 0", "fill -9 19 -9 9 19 9 1", "tp 0 20 0", "tick 5")
 
 
 def cases():

@@ -4,4 +4,4 @@ pub mod batch;
 pub mod jar;
 pub mod mat;
 
-pub use batch::{Batch, Blend, Fog, Mesh, PackedVertex, Renderer, State, Vertex};
+pub use batch::{Batch, Blend, Fog, Mesh, PackedVertex, Renderer, SceneCamera, SceneFrame, SceneResolve, State, Vertex};

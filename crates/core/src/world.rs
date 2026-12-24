@@ -16,6 +16,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, LazyLock};
 
 mod chunk;
+mod chunk_map;
 mod coord_set;
 mod entities;
 mod provider;
@@ -28,13 +29,14 @@ mod trace;
 pub use tiles::TileEntities;
 
 pub use chunk::*;
+pub use chunk_map::ChunkMap;
 pub use coord_set::{chunk_key, ChunkCoordSet};
 use entities::distance_sq;
 pub use provider::*;
 pub use ticks::{ScheduledTick, TickQueue};
 pub use trace::{clip_box, RayHit};
 
-/// Multiply-mix hasher for chunk coordinates. Block access goes through this map all the time.
+/// Multiply-mix hasher for chunk coordinates. Ticks waiting for a cell use it too.
 #[derive(Default, Clone, Copy)]
 pub struct CoordHasher(u64);
 
@@ -48,7 +50,6 @@ impl Hasher for CoordHasher {
 }
 
 pub type CoordBuild = BuildHasherDefault<CoordHasher>;
-pub type ChunkMap = HashMap<(i32, i32), Chunk, CoordBuild>;
 
 /// A callback the world makes to the block in a cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -473,7 +474,8 @@ impl World {
     // --- names used by older code; new code uses the methods above ---
 
     pub fn get_or_create_chunk(&mut self, cx: i32, cz: i32) -> &mut Chunk {
-        self.chunks.entry((cx, cz)).or_insert_with(|| Chunk::new(cx, cz))
+        if !self.has_chunk(cx, cz) { self.chunks.insert((cx, cz), Chunk::new(cx, cz)); }
+        self.chunks.get_mut(&(cx, cz)).expect("just made")
     }
     pub fn get_light(&self, x: i32, y: i32, z: i32) -> u8 { self.sky_light(x, y, z).max(self.block_light(x, y, z)) }
     pub fn get_block(&self, x: i32, y: i32, z: i32) -> Option<u8> { self.is_loaded(x, y, z).then(|| self.block_id(x, y, z)) }

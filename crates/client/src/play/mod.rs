@@ -47,4 +47,8 @@ impl SessionFactory for Worlds {
             StartRequest::Remote { host, port } => Box::new(remote::RemoteLoader::start(host, *port, username, self.records.clone())),
         }
     }
+
+    fn save_stats(&mut self) {
+        self.records.borrow_mut().save();
+    }
 }

@@ -713,18 +713,18 @@ impl Particles {
         self.push_special(Special::Pickup(Pickup { item, collector, from, lift, age: 0 }));
     }
 
-    fn crumb(&mut self, w: &dyn WorldSource, tint: Tint, at: [i32; 3], pos: [f64; 3], speed: [f64; 3], id: u8, meta: u8) -> Particle {
+    fn crumb(&mut self, w: &dyn WorldSource, tint: Tint, at: [i32; 3], pos: [f64; 3], speed: [f64; 3], (id, meta, found): (u8, u8, u8)) -> Particle {
         let mut p = self.start(Kind::BlockCrumb, pos, speed);
         p.tile = info::tile(id, 0, meta, tint.fancy).index.into();
         // grass crumbs are plain dirt
-        let color = if id == 2 { [255; 3] } else { tint.maps.block(w, id, at) };
+        let color = if id == 2 { [255; 3] } else { tint.maps.block(w, id, found, at) };
         p.color = color.map(|c| 0.6 * (f32::from(c) / 255.0));
         p.size /= 2.0;
         p
     }
 
-    /// A block falls to pieces.
-    pub fn block_broken(&mut self, w: &dyn WorldSource, tint: Tint, at: [i32; 3], id: u8, meta: u8) {
+    /// A block falls to pieces. `found` is the metadata that the world had there at that moment. It gives the colour.
+    pub fn block_broken(&mut self, w: &dyn WorldSource, tint: Tint, at: [i32; 3], (id, meta, found): (u8, u8, u8)) {
         if id == 0 {
             return;
         }
@@ -735,7 +735,7 @@ impl Particles {
             let pos: [f64; 3] = std::array::from_fn(|k| corner[k] + (f64::from(step[k]) + 0.5) / f64::from(PIECES));
             let speed = std::array::from_fn(|k| pos[k] - corner[k] - 0.5);
             self.crumbs.next_i32_bound(6);
-            let p = self.crumb(w, tint, at, pos, speed, id, meta);
+            let p = self.crumb(w, tint, at, pos, speed, (id, meta, found));
             self.push(p);
         }
     }
@@ -759,7 +759,7 @@ impl Particles {
         } else {
             f64::from(at[axis]) + f64::from(edge(axis + 3)) + f64::from(GAP)
         };
-        let mut p = self.crumb(w, tint, at, pos, [0.0; 3], c.id, c.meta);
+        let mut p = self.crumb(w, tint, at, pos, [0.0; 3], (c.id, c.meta, c.meta));
         let slow = f64::from(0.2f32);
         let rise = f64::from(0.1f32);
         p.speed = [p.speed[0] * slow, (p.speed[1] - rise) * slow + rise, p.speed[2] * slow];

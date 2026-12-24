@@ -14,6 +14,7 @@ use crate::options::{Bind, Effect, Options, OptionsFile, Setting};
 use crate::plug::*;
 use crate::screenshot;
 use crate::timer::{Now, Timer};
+use melon_core::block;
 use melon_core::java_random::JavaRandom;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -26,6 +27,8 @@ const TICKS_PER_SECOND: f32 = 20.0;
 const STALE_MOUSE_MS: i64 = 200;
 const PAUSE_WITHOUT_FOCUS_MS: i64 = 500;
 const GRAPH_LENGTH: usize = 512;
+/// Beta also writes changed statistics during play, this often.
+const STATS_PERIOD: i32 = 100;
 
 /// The replaceable parts of the client.
 pub struct Parts {
@@ -97,6 +100,7 @@ pub struct App {
     last_click_tick: i32,
     last_tick_ms: i64,
     last_frame_ns: i64,
+    last_progress_ms: i64,
     screenshot_key_held: bool,
     screenshots: Vec<PathBuf>,
     fps_text: String,
@@ -120,6 +124,7 @@ impl App {
         config: Config, parts: Parts, mut clock: Box<dyn FnMut() -> Now>, options_file: OptionsFile, options: Options,
     ) -> Self {
         let now = clock();
+        block::set_fancy_leaves(false);
         let mut app = App {
             options,
             options_file,
@@ -147,6 +152,7 @@ impl App {
             last_click_tick: 0,
             last_tick_ms: now.wall_ms,
             last_frame_ns: now.mono_ns,
+            last_progress_ms: 0,
             screenshot_key_held: false,
             screenshots: Vec::new(),
             fps_text: String::new(),
@@ -391,16 +397,49 @@ impl App {
         let debug = self.show_debug.then_some(DebugInfo { lines: &lines, fps: &fps, frame_times: &frames, tick_times: &ticks, next });
         let loading = self.loader.as_ref().map(|(_, p)| p.clone());
         let frame = GuiFrame {
-            partial, mouse: size.to_gui(pointer.0, pointer.1), hide_hud, in_world: self.session.is_some(),
+            partial, mouse: size.to_gui(pointer.0, pointer.1), pressed: self.input.is_button_down(0), hide_hud, in_world: self.session.is_some(),
             debug, dig_progress, loading: loading.as_ref(),
         };
         self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));
 
+        if !self.camera.third_person && !hide_hud {
+            if let Some(s) = self.session.as_deref_mut().filter(|s| !s.player().sleeping) {
+                self.parts.models.before_hand(s);
+            }
+        }
         let world = self.session.as_deref().filter(|_| self.loader.is_none()).map(|s| WorldFrame {
             session: s, player: s.player(), camera: self.camera, partial, paused: self.paused,
-            pick: self.pick, dig_progress, hide_hud,
+            pick: self.pick, dig_progress, hide_hud, show_debug: self.show_debug,
         });
         self.parts.renderer.draw(&Frame { size, options: &self.options, world, gui: &layers }, self.parts.models.as_mut());
+    }
+
+    /// Work that may keep the game waiting. What it reports goes on a loading screen at once.
+    fn with_waiting<R>(&mut self, call: impl FnOnce(&mut dyn Session, &Options, Show) -> R) -> Option<R> {
+        let mut session = self.session.take()?;
+        let options = self.options.clone();
+        let result = call(session.as_mut(), &options, &mut |p| self.show_progress(p));
+        self.session = Some(session);
+        Some(result)
+    }
+
+    /// A new stage shows at once, its progress only so often.
+    fn show_progress(&mut self, progress: &Progress) {
+        const PERIOD_MS: i64 = 20;
+        let now = (self.clock)().wall_ms;
+        let is_new = progress.percent < 0;
+        if !is_new && now - self.last_progress_ms < PERIOD_MS {
+            return;
+        }
+        self.last_progress_ms = if is_new { 0 } else { now };
+        let mut layers = Vec::new();
+        let frame = GuiFrame {
+            partial: 1.0, mouse: (0, 0), pressed: false, hide_hud: false, in_world: false, debug: None, dig_progress: 0.0,
+            loading: Some(progress),
+        };
+        self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));
+        let size = self.size();
+        self.parts.renderer.draw(&Frame { size, options: &self.options, world: None, gui: &layers }, self.parts.models.as_mut());
     }
 
     /// The four lines about the world on the debug screen.
@@ -468,10 +507,18 @@ impl App {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.session = Some(session);
         self.new_player();
-        self.parts.renderer.world_changed();
+        self.show_world();
         self.open_screen(None);
         // Clicks made while loading are stale.
         self.last_tick_ms = 0;
+    }
+
+    /// Hand a world to the renderer. Leaves follow the graphics option only from here on, so what was generated
+    /// before treats them as the previous world did.
+    fn show_world(&mut self) {
+        self.parts.sessions.save_stats();
+        block::set_fancy_leaves(self.options.fancy_graphics);
+        self.parts.renderer.world_changed();
     }
 
     /// State that belongs to the player entity and starts over with a new one.
@@ -483,8 +530,8 @@ impl App {
 
     fn leave_world(&mut self) {
         self.loader = None;
-        if let Some(mut s) = self.session.take() {
-            s.close();
+        if self.with_waiting(|s, _, show| s.close(show)).is_some() {
+            self.session = None;
             self.parts.audio.play_record(None, [0.0; 3], 0.0);
             self.parts.renderer.world_changed();
             self.new_player();
@@ -580,15 +627,21 @@ impl App {
             GuiAction::Start(request) => self.start(request),
             GuiAction::LeaveWorld | GuiAction::CancelLoading => self.leave_world(),
             GuiAction::Respawn => {
-                if let Some(s) = &mut self.session {
-                    s.respawn();
+                if self.with_waiting(|s, _, show| s.respawn(show)).is_some() {
                     self.new_player();
                 }
             }
-            GuiAction::Opened => self.release_mouse(),
+            GuiAction::Opened => {
+                self.parts.sessions.save_stats();
+                self.release_mouse();
+            }
             // While a world loads there is no game to go back to yet.
-            GuiAction::Closed if self.loader.is_none() => self.capture_mouse(),
-            GuiAction::Closed => {}
+            GuiAction::Closed => {
+                self.parts.sessions.save_stats();
+                if self.loader.is_none() {
+                    self.capture_mouse();
+                }
+            }
             GuiAction::Click => self.parts.audio.play_interface("random.click", 1.0, 1.0),
             GuiAction::SetOptions(options) => self.options = *options,
             GuiAction::Apply(effect) => self.apply_effect(effect),
@@ -628,7 +681,10 @@ impl App {
         match effect {
             Effect::None => {}
             Effect::Sound => self.parts.audio.options_changed(&self.options),
-            Effect::ReloadChunks => self.parts.renderer.reload_chunks(),
+            Effect::ReloadChunks => {
+                block::set_fancy_leaves(self.options.fancy_graphics);
+                self.parts.renderer.reload_chunks();
+            }
             Effect::ReloadTextures => self.parts.renderer.reload_textures(),
         }
     }
@@ -639,6 +695,9 @@ impl App {
     pub fn tick(&mut self) {
         self.ticks += 1;
         self.run_driver();
+        if self.ticks % STATS_PERIOD == 0 {
+            self.parts.sessions.save_stats();
+        }
         self.with_gui(|gui, ctx| gui.tick_hud(ctx));
         if let Some(s) = &self.session {
             self.pick = s.pick(1.0);
@@ -831,8 +890,12 @@ impl App {
     }
 
     fn pick_block(&mut self) {
-        if let (Some(Pick::Block { x, y, z, .. }), Some(s)) = (self.pick, &mut self.session) {
-            s.pick_block(x, y, z);
+        let Some(s) = &mut self.session else { return };
+        match self.pick {
+            Some(Pick::Block { x, y, z, .. }) => s.pick_block(x, y, z),
+            // Beta looks at the block of the hit without asking what was hit, and for an entity that is this one.
+            Some(Pick::Entity(_)) => s.pick_block(0, 0, 0),
+            None => {}
         }
     }
 
@@ -865,9 +928,12 @@ impl App {
         let mut events = Vec::new();
         self.parts.renderer.tick(self.session.as_deref(), &self.options, &mut events);
         self.handle_events(events);
-        if let Some(s) = &mut self.session {
+        if let Some(s) = &self.session {
             self.parts.models.tick(s.as_ref());
-            s.tick(self.move_keys.sample(), &self.options);
+        }
+        let input = self.move_keys.sample();
+        self.with_waiting(|s, options, show| s.tick(input, options, show));
+        if let Some(s) = &self.session {
             if s.player_entity().is_some() && !s.stats().contains_key(&ACHIEVEMENT_BASE) {
                 let now = (self.clock)().wall_ms;
                 self.parts.gui.inventory_hint(now);
@@ -915,7 +981,8 @@ impl App {
                 WorldEvent::AreaChanged { min, max } => self.parts.renderer.area_changed(min, max),
                 WorldEvent::Interface { name, pitch } => self.parts.audio.play_interface(&name, 1.0, pitch),
                 WorldEvent::WorldChanged => {
-                    self.parts.renderer.world_changed();
+                    self.parts.audio.play_record(None, [0.0; 3], 0.0);
+                    self.show_world();
                     self.new_player();
                 }
                 WorldEvent::NewPlayer => self.new_player(),

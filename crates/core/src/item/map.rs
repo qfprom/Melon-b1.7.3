@@ -276,6 +276,13 @@ impl MapStore {
         self.maps.entry(stack.damage).or_default()
     }
 
+    /// Client: the map that a packet for map `id` goes to. Beta's client does not know the number, so it makes a map
+    /// with its own next one, and does so again with every packet until its count reaches `id`.
+    pub fn received(&mut self, id: i16) -> &mut MapData {
+        let id = if self.maps.contains_key(&id) { id } else { self.insert(MapData::default()) };
+        self.maps.entry(id).or_default()
+    }
+
     /// Inventory tick of a map, on the server or in single player. `in_hand` is the selected slot.
     pub fn tick(
         &mut self, stack: &mut ItemStack, holder: &MapHolder, in_hand: bool, spawn: (i32, i32), land: &dyn MapTerrain,

@@ -29,7 +29,7 @@ pub enum TileEntity {
     Jukebox { record: i32 },
     /// `note` 0..=24; `powered` is not saved.
     Note { note: u8, powered: bool },
-    /// Only in saves and unloaded chunks: `World::moving_blocks` has those that move.
+    /// A block on its way. The piston module ticks it.
     Piston(Piston),
 }
 
@@ -42,8 +42,17 @@ impl Storage for Chest {
     fn set(&mut self, slot: usize, stack: Option<ItemStack>) { self.slots[slot] = capped(stack); }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Dispenser { pub slots: [Option<ItemStack>; DISPENSER_SLOTS] }
+#[derive(Debug, Clone)]
+pub struct Dispenser {
+    pub slots: [Option<ItemStack>; DISPENSER_SLOTS],
+    /// Picks the slot to fire from. Beta makes one per dispenser and does not save it.
+    pub rand: JavaRandom,
+}
+
+impl Default for Dispenser {
+    fn default() -> Self { Self { slots: Default::default(), rand: crate::entity::unseeded::new_random() } }
+}
+impl PartialEq for Dispenser { fn eq(&self, other: &Self) -> bool { self.slots == other.slots } }
 
 impl Storage for Dispenser {
     fn len(&self) -> usize { DISPENSER_SLOTS }

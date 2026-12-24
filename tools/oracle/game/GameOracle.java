@@ -52,8 +52,12 @@ public class GameOracle {
                 mc = new Mc();
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
                 Det.reset(seed);
+                blockRandoms(seed);
                 fd world = new fd(new NoSave(), "w", seed, (xa) null);
                 mc.a(world, "Generating level", null);
+                mc.a((da) null); // The loading screen closes and the mouse is caught.
+                uu.L.a(true); // The renderer does this when it gets the world, after the land around the spawn is made.
+                set(sn.class, mc.h, "bs", new Random(seed + 77));
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
                 dump(true);
             }
@@ -82,7 +86,7 @@ public class GameOracle {
             case "rain" -> { ei g = (ei) get(fd.class, w, "x"); g.b(true); g.f(i(p[1])); g.a(p[2].equals("1")); g.e(i(p[1])); }
             case "difficulty" -> mc.z.y = i(p[1]);
             case "health" -> me.Y = i(p[1]);
-            case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); dump(true); }
+            case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             default -> throw new IllegalArgumentException(p[0]);
         }
     }
@@ -91,8 +95,12 @@ public class GameOracle {
     static void reset() throws Exception {
         long s = seed * 31 + count;
         Det.reset(s);
-        for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
+        blockRandoms(s);
         if (mc.f != null) for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
+    }
+
+    static void blockRandoms(long s) throws Exception {
+        for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
     }
 
     static void tick() throws Exception {
@@ -101,7 +109,7 @@ public class GameOracle {
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
         mc.k();
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
-        dump(count % 20 == 0);
+        dump(count % 20 == 0 || count >= from && count <= to);
     }
 
     // --- printing ---
@@ -162,7 +170,7 @@ public class GameOracle {
         s.append(" window ").append(p.e == p.d ? mc.r instanceof ue ? "own" : "-" : "open " + p.e.e.size());
         s.append(" swing ").append(p.j ? 1 : 0).append(' ').append(p.k);
         s.append(" dig"); floats(s, (Float) get(os.class, mc.c, "f"), (Float) get(os.class, mc.c, "g"));
-        s.append(" bed ").append(p.N() ? 1 : 0).append(' ').append(p.P()).append(" score ").append(p.l);
+        s.append(" bed ").append(p.N() ? 1 : 0).append(' ').append(p.P()).append(" score ").append(p.g);
         s.append(" stats");
         TreeMap<Integer, Object> totals = new TreeMap<>();
         for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
@@ -181,6 +189,11 @@ public class GameOracle {
             StringBuilder s = new StringBuilder("  chunk ").append(c.j).append(' ').append(c.k).append(' ').append(c.n ? 1 : 0);
             for (int n = 0; n < 5; n++) { int v = Arrays.hashCode(parts[n]); h[n].i(v); s.append(' ').append(Integer.toHexString(v)); }
             if (detail) out.println(s);
+            if (detail && (c.j + "," + c.k).equals(System.getenv("MELON_CELLS"))) for (int n = 0; n < 256; n++) {
+                StringBuilder column = new StringBuilder("  cells " + n / 16 + " " + n % 16);
+                for (int y = 0; y < 128; y++) column.append(' ').append(c.b[n * 128 + y]);
+                out.println(column);
+            }
         }
         StringBuilder s = new StringBuilder("  land");
         for (Hash x : h) s.append(' ').append(x);
@@ -222,7 +235,9 @@ public class GameOracle {
             j = (Effects) blank(Effects.class);
             u = (Toast) blank(Toast.class);
             s = new Loading(this);
-            t = new View(this);
+            t = (View) blank(View.class);
+            set(px.class, t, "j", this);
+            t.c = (Arm) blank(Arm.class);
             v = new uq(this);
             I = (Totals) blank(Totals.class);
             set(xi.class, I, "a", new HashMap<>()); set(xi.class, I, "b", new HashMap<>());
@@ -245,6 +260,7 @@ public class GameOracle {
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
     static class View extends px { View(Minecraft m) { super(m); } public void a() { } }
+    static class Arm extends ra { Arm() { super(null); } public void a() { } public void b() { } public void c() { } }
     static class Totals extends xi { Totals() { super(null, null); } public void b() { } public void c() { } public void d() { } }
     static class Control extends os {
         Control(Minecraft m) { super(m); }

@@ -168,6 +168,10 @@ pub enum ClientEvent {
     BedMissing,
     Rain(bool),
     Sign { at: (i32, i32, i32), lines: [String; 4] },
+    /// Watched values of the player himself, such as whether he burns.
+    Learned(Metadata),
+    /// The server moves the player like any other entity, step by step. Without a look he keeps his own.
+    Pulled { to: [f64; 3], look: Option<(f32, f32)> },
     /// Something that is only seen or heard: animations, status, sounds, block actions, explosions, lightning, pick-ups,
     /// map data and statistics. The state here is already up to date.
     Effect(Packet),
@@ -235,6 +239,8 @@ pub struct NetClient {
     pub health: Option<i32>,
     /// Entity that the player rides.
     pub vehicle: Option<i32>,
+    /// Where the server has the player, for moves that count from there. In 1/32 blocks.
+    reported: [i32; 3],
     entities: HashMap<i32, RemoteEntity>,
     spawned: u32,
     /// Hotbar slots whose stack the server made larger.
@@ -281,6 +287,7 @@ impl NetClient {
             raining: false,
             health: None,
             vehicle: None,
+            reported: [0; 3],
             entities: HashMap::new(),
             spawned: 0,
             grown: Vec::new(),
@@ -458,6 +465,12 @@ impl NetClient {
         if before != (block, meta) {
             world.set_block(at.0, at.1, at.2, block, meta);
             self.predictions.push(Prediction { at, ticks_left: PREDICTION_TICKS, before });
+        }
+    }
+
+    fn await_guesses(&mut self, world: &mut impl ClientWorld) {
+        for (at, before) in world.take_guesses() {
+            self.await_block(at, before);
         }
     }
 
@@ -656,9 +669,10 @@ impl NetClient {
     }
 
     /// Click into the window in front. The result shows at once, and the server checks it.
-    pub fn click(&mut self, slot: i16, button: i8, shift: bool) {
+    /// Returns how many stacks this threw out of the window.
+    pub fn click(&mut self, slot: i16, button: i8, shift: bool) -> usize {
         if self.stage != Stage::Playing {
-            return;
+            return 0;
         }
         let mut window = self.window();
         let front = self.front();
@@ -667,6 +681,7 @@ impl NetClient {
         let item = window.click(slot, button, shift);
         self.store(&window);
         self.conn.send(Packet::WindowClick { window_id, slot, button, action, shift, item });
+        window.dropped.len()
     }
 
     /// Close the window in front. The cursor and the crafting grid fall out on the server, which then reports the
@@ -740,10 +755,16 @@ impl NetClient {
             | Packet::BlockChange { .. } | Packet::Explosion { .. } => self.receive_blocks(packet, world),
             Packet::OpenWindow { .. } | Packet::CloseWindow { .. } | Packet::SetSlot { .. } | Packet::WindowItems { .. }
             | Packet::WindowProgress { .. } | Packet::Transaction { .. } => self.receive_window(packet),
+            Packet::BlockAction { x, y, z, a, b } => {
+                // Blocks that come later in the same tick must find the piston at work.
+                world.act_on_block((x, y as i32, z), a, b);
+                self.await_guesses(world);
+                self.events.push(ClientEvent::Effect(packet));
+            }
             Packet::UpdateSign { x, y, z, lines } => {
                 self.events.push(ClientEvent::Sign { at: (x, y as i32, z), lines });
             }
-            Packet::Animation { .. } | Packet::SoundEffect { .. } | Packet::BlockAction { .. } | Packet::Lightning { .. }
+            Packet::Animation { .. } | Packet::SoundEffect { .. } | Packet::Lightning { .. }
             | Packet::MapData { .. } | Packet::Statistic { .. } => self.events.push(ClientEvent::Effect(packet)),
             _ => self.receive_entity(packet, body),
         }
@@ -792,6 +813,7 @@ impl NetClient {
         self.open = None;
         self.health = None;
         self.vehicle = None;
+        self.reported = [0; 3];
         self.digging = None;
         self.sent.pos = [0.0; 4];
         self.sent.look = [0.0; 2];
@@ -852,10 +874,14 @@ impl NetClient {
             }
             Packet::Explosion { x, y, z, ref destroyed, .. } => {
                 // The blocks count as predicted: the server confirms them one by one.
-                let center = [x, y, z].map(|v| v as i32);
-                for &(dx, dy, dz) in destroyed {
-                    let at = (center[0] + dx as i32, center[1] + dy as i32, center[2] + dz as i32);
-                    self.predict(world, at, 0, 0);
+                if world.explode(&packet) {
+                    self.await_guesses(world);
+                } else {
+                    let center = [x, y, z].map(|v| v as i32);
+                    for &(dx, dy, dz) in destroyed {
+                        let at = (center[0].wrapping_add(dx as i32), center[1].wrapping_add(dy as i32), center[2].wrapping_add(dz as i32));
+                        self.predict(world, at, 0, 0);
+                    }
                 }
                 self.events.push(ClientEvent::Effect(packet));
             }
@@ -965,6 +991,11 @@ impl NetClient {
                     Packet::EntityLook { yaw, pitch, .. } => ([0; 3], Some((yaw, pitch))),
                     _ => return,
                 };
+                if entity_id == own {
+                    (0..3).for_each(|i| self.reported[i] = self.reported[i].wrapping_add(step[i] as i32));
+                    let to = self.reported.map(|v| v as f64 * UNIT);
+                    return self.events.push(ClientEvent::Pulled { to, look: look.map(|(y, p)| (degrees(y), degrees(p))) });
+                }
                 let Some(e) = self.entities.get_mut(&entity_id) else { return };
                 (0..3).for_each(|i| e.reported[i] = e.reported[i].wrapping_add(step[i] as i32));
                 // Without a look, a turn that is under way stops where it is.
@@ -973,6 +1004,11 @@ impl NetClient {
                 let place = e.reported.map(|v| v as f64 * UNIT);
                 e.news.place = Some((place, look));
                 e.glide(place, yaw, pitch);
+            }
+            Packet::EntityTeleport { entity_id, x, y, z, yaw, pitch } if entity_id == own => {
+                self.reported = [x, y, z];
+                let [x, y, z] = self.reported.map(|v| v as f64 * UNIT);
+                self.events.push(ClientEvent::Pulled { to: [x, y + 1.0 / 64.0, z], look: Some((degrees(yaw), degrees(pitch))) });
             }
             Packet::EntityTeleport { entity_id, x, y, z, yaw, pitch } => {
                 let Some(e) = self.entities.get_mut(&entity_id) else { return };
@@ -983,7 +1019,9 @@ impl NetClient {
                 e.glide(place, yaw, pitch);
             }
             Packet::EntityMetadata { entity_id, metadata } => {
-                if let Some(e) = self.entities.get_mut(&entity_id) {
+                if entity_id == own {
+                    self.events.push(ClientEvent::Learned(metadata));
+                } else if let Some(e) = self.entities.get_mut(&entity_id) {
                     e.learn(metadata);
                 }
             }

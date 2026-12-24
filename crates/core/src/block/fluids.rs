@@ -5,7 +5,7 @@
 
 use crate::block::redstone::{clear, drop_block};
 use crate::block::Behavior;
-use crate::java_random::JavaRandom;
+use crate::entity::unseeded;
 use crate::world::World;
 use crate::{BlockPos, Vec3d};
 use std::cell::RefCell;
@@ -30,7 +30,6 @@ thread_local! {
     /// The spread directions last picked by water and lava. Beta keeps one list per block type, so a
     /// tick that runs inside another (instant ticks while a chunk is populated) replaces the outer one.
     static DIRECTIONS: RefCell<[[bool; 4]; 2]> = const { RefCell::new([[false; 4]; 2]) };
-    static DISPLAY_RAND: RefCell<JavaRandom> = RefCell::new(JavaRandom::new(0x57A7E));
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,7 +127,7 @@ fn settle(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 fn harden(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     if world.block_id(x, y, z) != id || Fluid::of(id) != Some(Fluid::Lava) { return; }
     let wet = [(0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0), (0, 1, 0)]
-        .iter().any(|d| fluid_at(world, x + d.0, y + d.1, z + d.2) == Some(Fluid::Water));
+        .iter().any(|d| world.look(|w| fluid_at(w, x + d.0, y + d.1, z + d.2)) == Some(Fluid::Water));
     if !wet { return; }
     match world.block_meta(x, y, z) {
         0 => { world.set_block_notify(x, y, z, OBSIDIAN, 0); }
@@ -142,12 +141,10 @@ fn fizz(world: &mut World, x: i32, y: i32, z: i32) {
     let pitch = 2.6 + (world.rand.next_f32() - world.rand.next_f32()) * 0.8;
     world.play_sound((x as f32 + 0.5) as f64, (y as f32 + 0.5) as f64, (z as f32 + 0.5) as f64, "random.fizz", 0.5, pitch);
     for _ in 0..8 {
-        let (dx, dz) = display(|r| (r.next_f64(), r.next_f64()));
+        let (dx, dz) = (unseeded::math_random(), unseeded::math_random());
         world.spawn_particle("largesmoke", x as f64 + dx, y as f64 + 1.2, z as f64 + dz, 0.0, 0.0, 0.0);
     }
 }
-
-fn display<T>(f: impl FnOnce(&mut JavaRandom) -> T) -> T { DISPLAY_RAND.with(|r| f(&mut r.borrow_mut())) }
 
 // --- flowing ---
 
@@ -157,7 +154,7 @@ fn flow(world: &mut World, x: i32, y: i32, z: i32, id: u8, fluid: Fluid) {
     let mut level = level_at(world, x, y, z, fluid).unwrap_or(-1);
 
     if level > 0 {
-        let mut next = fed_level(world, x, y, z, fluid, step);
+        let mut next = world.look(|w| fed_level(w, x, y, z, fluid, step));
         let mut may_settle = true;
         if fluid == Fluid::Lava && level < 8 && next < 8 && next > level && world.rand.next_i32_bound(4) != 0 {
             // Thinning lava usually waits for another tick.
@@ -187,7 +184,7 @@ fn flow(world: &mut World, x: i32, y: i32, z: i32, id: u8, fluid: Fluid) {
     }
     if level < 0 || !(level == 0 || blocks_flow(world.block_id(x, y - 1, z))) { return; }
 
-    pick_directions(world, x, y, z, fluid);
+    world.look(|w| pick_directions(w, x, y, z, fluid));
     let next = if level >= 8 { 1 } else { level + step };
     if next >= 8 { return; }
     for (i, (dx, dz)) in SPREAD.into_iter().enumerate() {
@@ -219,7 +216,7 @@ fn fed_level(world: &World, x: i32, y: i32, z: i32, fluid: Fluid, step: i32) -> 
 
 /// Flow into a neighbour, washing away what stands there.
 fn enter(world: &mut World, x: i32, y: i32, z: i32, id: u8, fluid: Fluid, level: u8) {
-    if !can_enter(world, x, y, z, fluid) { return; }
+    if !world.look(|w| can_enter(w, x, y, z, fluid)) { return; }
     let there = world.block_id(x, y, z);
     if there != 0 {
         if fluid == Fluid::Lava {
@@ -267,10 +264,11 @@ fn ignite(world: &mut World, mut x: i32, mut y: i32, mut z: i32) {
         x += world.rand.next_i32_bound(3) - 1;
         y += 1;
         z += world.rand.next_i32_bound(3) - 1;
+        world.reach(x, z);
         let id = world.block_id(x, y, z);
         if id == 0 {
             let near = [(-1, 0, 0), (1, 0, 0), (0, 0, -1), (0, 0, 1), (0, -1, 0), (0, 1, 0)];
-            if near.iter().any(|d| is_flammable(world.block_id(x + d.0, y + d.1, z + d.2))) {
+            if near.iter().any(|d| is_flammable(world.look(|w| w.block_id(x + d.0, y + d.1, z + d.2)))) {
                 world.set_block_notify(x, y, z, FIRE, 0);
                 return;
             }

@@ -30,8 +30,17 @@ enum Command {
 /// Handle used by the game thread. Dropping it stops the worker.
 pub struct Engine {
     mixer: Arc<Mutex<Mixer>>,
-    commands: Option<Sender<Command>>,
+    commands: Route,
     silent: bool,
+}
+
+/// Where commands go.
+enum Route {
+    /// Not started yet: dropped.
+    Nowhere,
+    Worker(Sender<Command>),
+    /// Carried out at once, for tests that mix with [`Engine::render`].
+    Here(Box<Worker>),
 }
 
 fn lock(mixer: &Mutex<Mixer>) -> MutexGuard<'_, Mixer> {
@@ -41,24 +50,52 @@ fn lock(mixer: &Mutex<Mixer>) -> MutexGuard<'_, Mixer> {
 impl Engine {
     /// `silent` never opens a sound card.
     pub fn new(silent: bool) -> Self {
-        Engine { mixer: Arc::default(), commands: None, silent }
+        Engine { mixer: Arc::default(), commands: Route::Nowhere, silent }
     }
 
-    fn send(&self, command: Command) {
-        if let Some(tx) = &self.commands {
-            let _ = tx.send(command);
+    /// An engine without a thread or a sound card. Nothing plays except through [`Engine::render`].
+    pub fn offline() -> Self {
+        let mixer = Arc::<Mutex<Mixer>>::default();
+        let worker = Worker::new(mixer.clone(), true);
+        Engine { mixer, commands: Route::Here(Box::new(worker)), silent: true }
+    }
+
+    /// Mix the next frames of an offline engine into `out` (interleaved stereo).
+    pub fn render(&mut self, out: &mut [f32], rate: u32) {
+        // OpenAL mixes at most this many frames at a time.
+        for part in out.chunks_mut(2 * 2048) {
+            if let Route::Here(worker) = &mut self.commands {
+                worker.feed_streams();
+            }
+            lock(&self.mixer).render(part, rate);
+        }
+    }
+
+    /// Names of everything that plays now, sorted.
+    pub fn playing(&self) -> Vec<String> {
+        lock(&self.mixer).playing()
+    }
+
+    fn send(&mut self, command: Command) {
+        match &mut self.commands {
+            Route::Nowhere => {}
+            Route::Worker(tx) => drop(tx.send(command)),
+            Route::Here(worker) => worker.apply(command),
         }
     }
 }
 
 impl AudioBackend for Engine {
     fn start(&mut self) {
+        if matches!(self.commands, Route::Here(_)) {
+            return;
+        }
         let (tx, rx) = mpsc::channel();
         let mixer = self.mixer.clone();
         let silent = self.silent;
         let spawned = thread::Builder::new().name("audio".into()).spawn(move || Worker::new(mixer, silent).run(rx));
         match spawned {
-            Ok(_) => self.commands = Some(tx),
+            Ok(_) => self.commands = Route::Worker(tx),
             Err(e) => eprintln!("audio: {e}"),
         }
     }

@@ -36,10 +36,11 @@ pub struct Figures {
     slot: usize,
     raised: Span<f32>,
     /// Colours of the map picture that is loaded.
-    map: Vec<u8>,
+    /// Pixels of the map in hand, and whether its picture is mixed for 3D glasses.
+    map: (Vec<u8>, bool),
     textures: Vec<(String, Image)>,
     /// The mobs that turn inside spawners, by name.
-    caged: HashMap<String, Option<Living>>,
+    caged: HashMap<String, Option<(Entity, Living)>>,
     /// Entities drawn in the last frame.
     drawn: usize,
 }
@@ -166,7 +167,7 @@ fn in_range(e: &Entity, eye: [f64; 3]) -> bool {
     let size = ((b.max_x - b.min_x) + (b.max_y - b.min_y) + (b.max_z - b.min_z)) / 3.0;
     let weight = match &e.kind {
         EntityKind::Player(p) if !p.local => 10.0,
-        EntityKind::Snowball(_) | EntityKind::Fireball(_) | EntityKind::FishingHook(_) => 4.0,
+        EntityKind::Snowball(_) | EntityKind::Egg(_) | EntityKind::Fireball(_) | EntityKind::FishingHook(_) => 4.0,
         _ => 1.0,
     };
     let reach = size * 64.0 * weight;
@@ -192,7 +193,7 @@ impl Figures {
             held: None,
             slot: 0,
             raised: Span::default(),
-            map: Vec::new(),
+            map: (Vec::new(), false),
             textures: Vec::new(),
             caged: HashMap::new(),
             drawn: 0,
@@ -204,6 +205,8 @@ impl Figures {
         if let Some(mut living) = creature(e, world) {
             if let EntityKind::Player(p) = &e.kind {
                 living.label = (!p.local && !frame.hide_hud).then(|| p.name.clone());
+            } else if frame.show_debug {
+                living.label = Some(e.id.to_string());
             }
             living::draw(c, view, sight.world, &self.font, &living);
             return;
@@ -254,7 +257,7 @@ impl Figures {
             let middle = [x, y, z].map(|v| f64::from(v) + 0.5);
             (0..3).map(|i| (middle[i] - sight.camera[i]).powi(2)).sum::<f64>() < DRAW_DISTANCE * DRAW_DISTANCE
         };
-        for (&at, tile) in &world.tile_entities {
+        for (at, tile) in world.tile_entities.iter() {
             let ((x, y, z), pos) = (at, [at.0, at.1, at.2]);
             if !near(at) {
                 continue;
@@ -274,17 +277,22 @@ impl Figures {
                 }
                 TileEntity::MobSpawner(s) => {
                     let figure = self.caged.entry(s.mob.clone()).or_insert_with(|| caged(&s.mob, world));
-                    if let Some(figure) = figure {
+                    if let Some((e, figure)) = figure {
+                        // Beta puts the mob where the block is seen from the eye, which is somewhere near the middle
+                        // of the world, and only the eyes of a spider take their light from there.
+                        let [x, y, z]: [f64; 3] = std::array::from_fn(|i| f64::from(pos[i]) - view.camera[i]);
+                        e.place(x, y, z, 0.0, 0.0);
+                        figure.light = e.brightness(world);
                         tiles::spawner(c, view, pos, Span(s.prev_yaw, s.yaw), light, figure);
                     }
                 }
                 _ => {}
             }
         }
-        for m in world.moving_blocks.iter().filter(|m| near(m.pos)) {
+        for (at, m) in world.tile_entities.all_moving().filter(|(at, _)| near(*at)) {
             let piston = MovingPiston {
-                pos: [m.pos.0, m.pos.1, m.pos.2],
-                id: m.id.into(),
+                pos: [at.0, at.1, at.2],
+                id: m.block.into(),
                 meta: m.meta.into(),
                 facing: m.facing.into(),
                 extending: m.extending,
@@ -299,8 +307,8 @@ impl Figures {
         let Some(e) = frame.session.player_entity() else { return };
         let block = |v: f64| v.floor() as i32;
         let map = self.held.as_ref().and_then(|s| frame.session.map(s)).map(|(view, colors)| {
-            if self.map != colors {
-                self.map = colors.to_vec();
+            if self.map.0 != colors || self.map.1 != anaglyph {
+                self.map = (colors.to_vec(), anaglyph);
                 let rgba = hand::map_pixels(colors, anaglyph);
                 self.textures.push((MAP_TEXTURE.into(), Image { width: MAP_SIDE, height: MAP_SIDE, rgba }));
             }
@@ -367,12 +375,12 @@ fn block_at_head(e: &Entity, world: &World) -> Option<i32> {
 }
 
 /// A fresh mob of this name, standing still.
-fn caged(name: &str, world: &World) -> Option<Living> {
+fn caged(name: &str, world: &World) -> Option<(Entity, Living)> {
     let mut e = mobs::new_by_name(name)?;
     (e.yaw, e.prev_yaw) = (0.0, 0.0);
     let mut living = creature(&e, world)?;
-    (living.body_yaw, living.light) = (Span::default(), 1.0);
-    Some(living)
+    living.body_yaw = Span::default();
+    Some((e, living))
 }
 
 impl EntityModels for Figures {
@@ -453,6 +461,13 @@ impl EntityModels for Figures {
 
     fn hand(&mut self, _: HandAction) {
         self.raised.1 = 0.0;
+    }
+
+    fn before_hand(&mut self, session: &mut dyn Session) {
+        const MAP: i16 = 358;
+        if let Some(stack) = self.held.as_mut().filter(|s| s.id == MAP) {
+            session.number_map(stack, self.slot);
+        }
     }
 
     fn tick(&mut self, session: &dyn Session) {

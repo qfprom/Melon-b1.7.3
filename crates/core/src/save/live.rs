@@ -48,7 +48,7 @@ fn tile_from_record(record: &TileEntityRecord) -> TileEntity {
             TileEntity::Furnace(Furnace { slots, burn: *burn_time as i32, cook: *cook_time as i32, burn_total })
         }
         TileEntityData::Chest { items } => TileEntity::Chest(Chest { slots: fill(items) }),
-        TileEntityData::Dispenser { items } => TileEntity::Dispenser(Dispenser { slots: fill(items) }),
+        TileEntityData::Dispenser { items } => TileEntity::Dispenser(Dispenser { slots: fill(items), ..Default::default() }),
         TileEntityData::Jukebox { record } => TileEntity::Jukebox { record: *record },
         TileEntityData::Sign { lines } => TileEntity::Sign(Sign { lines: lines.clone(), editing: None, editable: false }),
         TileEntityData::MobSpawner { entity_id, delay } =>
@@ -410,6 +410,9 @@ mod tests {
         game.world.finish_lighting();
         let near = game.player_chunk();
         let chunk = game.world.chunks[&near].clone();
+        assert!(!game.save_step(true));
+        while !game.save_step(false) {}
+        assert!(game.save_step(false), "nothing is left");
         assert!(game.save());
         drop(game);
         assert!(saves.join("w/DIM-1/region").is_dir());

@@ -1,5 +1,6 @@
 //! Connects the interface to the shell: keeps its view of the game current and carries out its actions.
 
+use crate::memory;
 use crate::gui::screens::*;
 use crate::gui::{self, graph, Resources, View};
 use crate::options::{Effect, Options};
@@ -21,6 +22,8 @@ pub struct Menus {
     saves: PathBuf,
     /// The interface was made without the final size and options.
     is_ready: bool,
+    /// The next frame is the first of the pause menu.
+    new_pause: bool,
 }
 
 fn to_gui(o: &Options) -> gui::Options {
@@ -92,7 +95,7 @@ fn player(session: &dyn Session) -> gui::Player {
 impl Menus {
     pub fn new(res: Resources, saves: PathBuf) -> Self {
         let view = View { logged_in: true, utc_offset: crate::screenshot::utc_offset(), ..View::default() };
-        Self { gui: gui::Gui::new(res, view, 854, 480, 0), saves, is_ready: false }
+        Self { gui: gui::Gui::new(res, view, 854, 480, 0), saves, is_ready: false, new_pause: true }
     }
 
     fn name(&self) -> &'static str {
@@ -210,6 +213,9 @@ impl Menus {
             A::Chat(text) => out(GuiAction::Chat(text)),
             A::Quit => out(GuiAction::Quit),
             A::LeaveContainer => {
+                if let Some(s) = ctx.session.as_deref_mut() {
+                    s.leave_window();
+                }
                 self.gui.close();
                 for action in self.gui.take_actions() {
                     self.carry_out(action, from, ctx);
@@ -283,6 +289,7 @@ impl plug::Gui for Menus {
 
     fn resize(&mut self, ctx: &mut GuiContext) {
         let (w, h) = ctx.size.window;
+        self.new_pause = true;
         self.run(ctx, |gui| gui.resize(w, h));
     }
 
@@ -342,12 +349,21 @@ impl plug::Gui for Menus {
             out.push(GuiLayer { layer: self.gui.loading_layer(&p.title, &p.stage, p.percent), span: Span::Visible });
             return;
         }
+        let is_paused = self.name() == "pause";
+        if is_paused {
+            self.gui.view.saving = ctx.session.as_deref_mut().is_some_and(|s| !s.save_step(self.new_pause));
+        }
+        self.new_pause = !is_paused;
         let ((mx, my), height) = (frame.mouse, ctx.size.window.1);
         let layers = self.run(ctx, |gui| {
+            gui.set_mouse_down(0, frame.pressed);
             gui.view.hide_gui = frame.hide_hud;
             gui.view.show_debug = frame.debug.is_some();
             if let Some(d) = &frame.debug {
-                (gui.view.debug.fps, gui.view.debug.lines) = (d.fps.into(), d.lines.clone());
+                let debug = &mut gui.view.debug;
+                (debug.fps, debug.lines) = (d.fps.into(), d.lines.clone());
+                let memory = memory::read();
+                (debug.max_memory, debug.total_memory, debug.free_memory) = (memory.max, memory.total, memory.free);
             }
             let has_hud = frame.in_world && (!frame.hide_hud || gui.screen().is_some());
             let hud = has_hud.then(|| gui.hud_layer(frame.partial));

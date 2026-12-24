@@ -109,7 +109,7 @@ fn window_event(app: &mut App, event: WindowEvent, target: &EventLoopWindowTarge
                 Key::Character(text) => text.chars().next(),
                 _ => None,
             };
-            // SWARM-STUB: with Ctrl held this gives the control character, as LWJGL does; text fields paste on Ctrl+V.
+            // With Ctrl held this is the control character, as in LWJGL. Text fields paste on Ctrl+V.
             let ch = event.text_with_all_modifiers().and_then(|t| t.chars().next()).unwrap_or('\0');
             let down = event.state == ElementState::Pressed;
             let repeat = app.allows_key_repeat();

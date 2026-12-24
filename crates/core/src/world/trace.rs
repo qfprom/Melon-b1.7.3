@@ -79,6 +79,7 @@ impl World {
         if id == 0 || id == FIRE { return None; }
         if tables::is_liquid(id) && !(liquids && self.block_meta(x, y, z) == 0) { return None; }
         if solid_only && self.block_boxes(x, y, z).is_empty() { return None; }
+        block::pistons::aimed_at(self, crate::BlockPos::new(x, y, z), id);
         // Work relative to the block, as Beta does, so rounding comes out the same.
         let (dx, dy, dz) = (x as f64, y as f64, z as f64);
         // The cactus outline is a pixel narrower than what rays hit.

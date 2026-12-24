@@ -1,7 +1,6 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
-use crate::block::pistons::{start_moving, MovingBlock};
-use super::{tables, Chunk, World};
+use super::{tables, tiles::java_map_order, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
 use crate::events::Event;
 use crate::item::MapData;
@@ -116,18 +115,16 @@ impl World {
 
     /// Add a chunk from a save. Its light and heights are taken as they are.
     pub fn insert_loaded(&mut self, bundle: ChunkBundle) {
-        let ChunkBundle { mut chunk, entities, tile_entities, needs_sky_light } = bundle;
+        let ChunkBundle { mut chunk, entities, mut tile_entities, needs_sky_light } = bundle;
         let at = (chunk.x, chunk.z);
         if needs_sky_light { self.light_new_chunk(&mut chunk); }
         chunk.last_save = self.time;
         chunk.sections = Default::default();
         self.chunks.insert(at, chunk);
-        for (at, tile) in tile_entities {
-            match tile {
-                TileEntity::Piston(p) => start_moving(self, MovingBlock::from_tile(at, &p)), // SWARM-STUB (agent 2): keep
-                tile => self.set_tile_entity(at.0, at.1, at.2, tile),
-            }
-        }
+        // Like Beta, drop what has lost its block.
+        tile_entities.retain(|((x, y, z), _)| tables::has_tile_entity(self.block_id(*x, *y, *z)));
+        java_map_order(&mut tile_entities);
+        for (at, tile) in tile_entities { self.tile_entities.add(at, tile, true); }
         for e in entities { self.spawn_entity(e); }
         self.events.push(Event::ChunkLoaded { cx: at.0, cz: at.1 });
         self.populate_around(at.0, at.1);
@@ -165,11 +162,7 @@ impl World {
         for id in ids {
             if self.entity(id).is_some_and(|e| !e.is_player()) { entities.extend(self.forget_entity(id)); }
         }
-        let tiles = self.tiles_in(cx, cz);
-        let mut tile_entities: Vec<_> = tiles.into_iter()
-            .filter_map(|at| self.remove_tile_entity(at.0, at.1, at.2).map(|t| (at, t))).collect();
-        // SWARM-STUB (agent 2): keep. Blocks pistons move are tile entities in a save.
-        tile_entities.extend(self.moving_blocks.take_chunk(cx, cz).iter().map(|m| (m.pos, TileEntity::Piston(m.to_tile()))));
+        let tile_entities = self.tile_entities.take_chunk(cx, cz);
         let chunk = self.chunks.remove(&(cx, cz))?;
         self.events.push(Event::ChunkUnloaded { cx, cz });
         Some(ChunkBundle { chunk, entities, tile_entities, needs_sky_light: false })
@@ -186,12 +179,6 @@ impl World {
         }
     }
 
-    fn tiles_in(&self, cx: i32, cz: i32) -> Vec<(i32, i32, i32)> {
-        let mut at: Vec<_> = self.tile_entities.keys().copied().filter(|t| t.0 >> 4 == cx && t.2 >> 4 == cz).collect();
-        at.sort_unstable();
-        at
-    }
-
     /// Living, saveable entities of a chunk, from its lowest section to its highest. Players are
     /// saved apart from chunks.
     pub fn chunk_entities(&self, cx: i32, cz: i32) -> impl Iterator<Item = &Entity> {
@@ -202,19 +189,7 @@ impl World {
     /// Tile entities of a chunk, blocks on the move included. In the order of Beta's hash map, because that is
     /// the order they are saved in, and so the order they tick in after loading.
     pub fn chunk_tile_entities(&self, cx: i32, cz: i32) -> Vec<((i32, i32, i32), TileEntity)> {
-        let here = |at: &(i32, i32, i32)| (at.0 >> 4, at.2 >> 4) == (cx, cz);
-        let mut unlisted: Vec<_> = self.tiles_in(cx, cz);
-        unlisted.retain(|at| !self.tile_order.contains(at));
-        let resting = self.tile_order.iter().copied().filter(here).chain(unlisted)
-            .filter_map(|at| Some((at, self.tile_entities.get(&at)?.clone())));
-        let moving = self.moving_blocks.iter().filter(|m| here(&m.pos)).map(|m| (m.pos, TileEntity::Piston(m.to_tile())));
-        let mut all: Vec<_> = resting.chain(moving).collect();
-        let buckets = (all.len() * 4).div_ceil(3).next_power_of_two().max(16) as u32;
-        all.sort_by_key(|&((x, y, z), _)| {
-            let hash = ((x & 15) * 8_976_890).wrapping_add(y.wrapping_mul(981_131)).wrapping_add(z & 15) as u32;
-            (hash ^ hash >> 16) & (buckets - 1)
-        });
-        all
+        self.tile_entities.in_chunk(cx, cz).into_iter().map(|(p, t)| (p, t.clone())).collect()
     }
 
     /// Write one chunk. Returns false if that failed; the chunk then still counts as changed.
@@ -234,6 +209,23 @@ impl World {
     /// Save the level, then the chunks that need it: a few of them during play, or all when leaving.
     /// Returns false if something could not be written.
     pub fn save_chunks(&mut self, all: bool) -> bool {
+        if self.store.is_none() { return true; }
+        if !self.save_level() { return false; }
+        self.chunks_to_save(all).into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+    }
+
+    /// Save a little, for a menu that calls this in every frame: the level and the maps if this is the `first`
+    /// call, then the next chunks a routine autosave would write. True once it had fewer than its share to do.
+    pub fn save_step(&mut self, first: bool) -> bool {
+        if self.store.is_none() { return true; }
+        if first { self.save_level(); }
+        let chunks = self.chunks_to_save(false);
+        for &(cx, cz) in &chunks { self.save_chunk(cx, cz); }
+        chunks.len() < CHUNKS_PER_AUTOSAVE
+    }
+
+    /// Write what belongs to the whole world: the level with the player, and the maps.
+    fn save_level(&mut self) -> bool {
         let Some(mut store) = self.store.take() else { return true; };
         let level = store.save_level(self);
         self.store = Some(store);
@@ -242,6 +234,11 @@ impl World {
             return false;
         }
         self.save_maps();
+        true
+    }
+
+    /// Chunks that need saving: all of them, or as many as a routine autosave writes.
+    fn chunks_to_save(&self, all: bool) -> Vec<(i32, i32)> {
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
             let alive = c.sections.iter().any(|s| !s.is_empty());
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
@@ -249,7 +246,7 @@ impl World {
         }).map(|(&at, _)| at).collect();
         wanted.sort_unstable();
         if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }
-        wanted.into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+        wanted
     }
 
     // --- maps ---

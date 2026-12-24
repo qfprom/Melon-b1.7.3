@@ -461,6 +461,12 @@ impl NetClient {
         }
     }
 
+    fn await_guesses(&mut self, world: &mut impl ClientWorld) {
+        for (at, before) in world.take_guesses() {
+            self.await_block(at, before);
+        }
+    }
+
     /// The server's word on a box of blocks ends the predictions in it. Both corners belong to the box.
     fn confirm(&mut self, low: (i32, i32, i32), high: (i32, i32, i32)) {
         let within = |v: i32, a: i32, b: i32| (a..=b).contains(&v);
@@ -742,10 +748,16 @@ impl NetClient {
             | Packet::BlockChange { .. } | Packet::Explosion { .. } => self.receive_blocks(packet, world),
             Packet::OpenWindow { .. } | Packet::CloseWindow { .. } | Packet::SetSlot { .. } | Packet::WindowItems { .. }
             | Packet::WindowProgress { .. } | Packet::Transaction { .. } => self.receive_window(packet),
+            Packet::BlockAction { x, y, z, a, b } => {
+                // Blocks that come later in the same tick must find the piston at work.
+                world.act_on_block((x, y as i32, z), a, b);
+                self.await_guesses(world);
+                self.events.push(ClientEvent::Effect(packet));
+            }
             Packet::UpdateSign { x, y, z, lines } => {
                 self.events.push(ClientEvent::Sign { at: (x, y as i32, z), lines });
             }
-            Packet::Animation { .. } | Packet::SoundEffect { .. } | Packet::BlockAction { .. } | Packet::Lightning { .. }
+            Packet::Animation { .. } | Packet::SoundEffect { .. } | Packet::Lightning { .. }
             | Packet::MapData { .. } | Packet::Statistic { .. } => self.events.push(ClientEvent::Effect(packet)),
             _ => self.receive_entity(packet, body),
         }
@@ -854,10 +866,14 @@ impl NetClient {
             }
             Packet::Explosion { x, y, z, ref destroyed, .. } => {
                 // The blocks count as predicted: the server confirms them one by one.
-                let center = [x, y, z].map(|v| v as i32);
-                for &(dx, dy, dz) in destroyed {
-                    let at = (center[0] + dx as i32, center[1] + dy as i32, center[2] + dz as i32);
-                    self.predict(world, at, 0, 0);
+                if world.explode(&packet) {
+                    self.await_guesses(world);
+                } else {
+                    let center = [x, y, z].map(|v| v as i32);
+                    for &(dx, dy, dz) in destroyed {
+                        let at = (center[0].wrapping_add(dx as i32), center[1].wrapping_add(dy as i32), center[2].wrapping_add(dz as i32));
+                        self.predict(world, at, 0, 0);
+                    }
                 }
                 self.events.push(ClientEvent::Effect(packet));
             }

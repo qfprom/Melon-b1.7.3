@@ -140,6 +140,30 @@ impl ClientWorld for Land<'_> {
         ClientWorld::block(self.world, x, y, z)
     }
 
+    fn act_on_block(&mut self, (x, y, z): At, a: u8, b: u8) {
+        self.world.block_action(x, y, z, a.into(), b.into());
+    }
+
+    fn explode(&mut self, packet: &Packet) -> bool {
+        let Packet::Explosion { x, y, z, radius, destroyed } = packet else { return false };
+        let center = [x, y, z].map(|v| *v as i32);
+        let cell = |&(dx, dy, dz): &(i8, i8, i8)| {
+            let [x, y, z] = [(0, dx), (1, dy), (2, dz)].map(|(i, d)| center[i].wrapping_add(d.into()));
+            BlockPos::new(x, y, z)
+        };
+        let cells = destroyed.iter().map(cell).collect();
+        break_blocks(self.world, &Explosion { x: *x, y: *y, z: *z, size: *radius, cells }, true);
+        true
+    }
+
+    fn take_guesses(&mut self) -> Vec<(At, (u8, u8))> {
+        let guesses = std::mem::take(&mut self.world.guesses);
+        for (at, _) in &guesses {
+            fix_tile(self.world, *at);
+        }
+        guesses
+    }
+
     fn reset(&mut self, dimension: i8) {
         // Maps belong to the connection.
         let maps = std::mem::take(&mut self.world.maps);
@@ -365,15 +389,8 @@ impl Remote {
                     id: e.id, by, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch], kind: e.kind,
                 });
             }
-            Packet::Explosion { x, y, z, radius, destroyed } => {
-                let center = [x, y, z].map(|v| v as i32);
-                let cell = |&(dx, dy, dz): &(i8, i8, i8)| {
-                    BlockPos::new(center[0] + i32::from(dx), center[1] + i32::from(dy), center[2] + i32::from(dz))
-                };
-                break_blocks(world, &Explosion { x, y, z, size: radius, cells: destroyed.iter().map(cell).collect() }, true);
-            }
             Packet::SoundEffect { effect, x, y, z, data } => world.play_aux(effect, x, y.into(), z, data),
-            Packet::BlockAction { x, y, z, a, b } => world.block_action(x, y.into(), z, a.into(), b.into()),
+            // `Land` did block actions and explosions as they came.
             Packet::Lightning { kind: 1, x, y, z, .. } => {
                 let [x, y, z] = [x, y, z].map(|v| f64::from(v) / 32.0);
                 world.strike_lightning(x, y, z);

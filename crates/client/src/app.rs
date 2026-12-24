@@ -449,9 +449,9 @@ impl App {
         self.driver = driver;
     }
 
-    /// Single player stops while a screen that pauses the game is open.
+    /// Single player stops while a screen that pauses the game is open. So do water, lava and fire behind the title.
     pub fn update_paused(&mut self) {
-        self.paused = self.session.as_ref().is_some_and(|s| !s.is_remote())
+        self.paused = self.session.as_ref().is_none_or(|s| !s.is_remote())
             && self.parts.gui.screen().is_some_and(|s| s.pauses_game);
     }
 
@@ -591,7 +591,6 @@ impl App {
             self.parts.audio.play_record(None, [0.0; 3], 0.0);
             self.parts.renderer.world_changed();
             self.new_player();
-            self.paused = false;
         }
     }
 

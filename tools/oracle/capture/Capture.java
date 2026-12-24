@@ -84,7 +84,7 @@ public class Capture {
             case "type" -> { for (char c : rest.toCharArray()) { HiddenKeyboard.press(0, c); HiddenKeyboard.release(0); } }
             // --- the game ---
             case "start" -> { reseed(); enter(p[1], p[1], 0); }
-            case "leave" -> { mc.a((fd) null); mc.a(new fu()); }
+            case "leave" -> { mc.a((da) null); mc.a((fd) null); mc.a(new fu()); }
             case "chat" -> mc.v.a(rest);
             case "record" -> mc.v.b(rest);
             case "award" -> { for (int n = 1; n < p.length; n++) mc.I.a((ny) ep.e.get(i(p[n])), 1); }
@@ -131,6 +131,8 @@ public class Capture {
         mc.c = new os(mc);
         mc.a(folder, name, worldSeed);
         mc.a((da) null);
+        // The frame after loading would notice that the title no longer pauses the game.
+        mc.o = false;
         // The world's own randomness starts from the clock. Ours starts like this.
         mc.f.r = new Random(42);
     }

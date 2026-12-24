@@ -320,6 +320,8 @@ def play(kind, group, wanted):
                 game.run(f"start {scene.name}")
                 if scene.goals:
                     game.run("award " + " ".join(map(str, scene.goals)))
+                for command in scene.first:
+                    game.run(command)
                 game.run(f"settle {scene.settle}")
             for command in scene.commands:
                 game.run(command)

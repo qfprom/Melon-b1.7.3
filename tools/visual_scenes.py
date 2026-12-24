@@ -14,8 +14,10 @@ def key(name):
     return [f"keydown {name}", "step 1 1", f"keyup {name}", "step 1 1"]
 
 
-USE = ["down 1", "step 1 1", "up 1", "step 1 1"]
-AWAY = ["pointer 4 4", "frames 1 1"]
+# The game drops clicks in the first tick of a world.
+USE = ["step 1 1", "down 1", "step 1 1", "up 1", "step 1 1"]
+# The figure in the inventory follows the pointer one frame late.
+AWAY = ["pointer 4 4", "frames 2 1"]
 
 # ---------------------------------------------------------------------------------------------- worlds
 
@@ -130,7 +132,7 @@ WORLDS = {
     "workshop": workshop(),
     "land": ["create land 404", "=cave cave 0 0 40", "=sea sea 0 0 150", "load 0 0 10", "load $cave0 $cave2 10", "load $sea0 $sea2 10", "clear", "=top top 0 0", "leave"],
     "winter": ["create winter 7", "=snow snow 40", "load $snow0 $snow1 10", "clear", "=top top $snow0 $snow1", "leave"],
-    "nether": ["create nether 404", "nether", "=arrival where", "load $arrival0 $arrival2 10", "clear", "leave"],
+    "nether": ["create nether 404", "nether", "=arrival where", "load $arrival0 $arrival2 10", "=cave cave $arrival0 $arrival2 60", "clear", "leave"],
 }
 
 # ---------------------------------------------------------------------------------------------- scenes
@@ -138,12 +140,12 @@ WORLDS = {
 
 class Scene:
     """`at` is feet, yaw, pitch; or a kept place of the world, how far above it, yaw, pitch.
-    `after` undoes what outlives the world, so that every scene can also be played alone.
+    `first` runs before the view settles. `after` undoes what outlives the world, so that every scene can also be played alone.
     Everything else in `level` goes to level.dat (see `patch_level` in visual_parity.py)."""
 
-    def __init__(self, name, commands=(), world=None, at=None, settle=60, goals=(0,), after=(), **level):
+    def __init__(self, name, commands=(), world=None, at=None, settle=60, goals=(0,), first=(), after=(), **level):
         self.name, self.commands, self.world, self.at = name, list(commands), world, at
-        self.settle, self.goals, self.after, self.level = settle, goals, list(after), level
+        self.settle, self.goals, self.first, self.after, self.level = settle, goals, list(first), list(after), level
 
 
 class Group:
@@ -188,8 +190,9 @@ def hud():
     x, z = corner(n)
     base = dict(world="workshop", at=in_room(n, pitch=20), time=NOON)
     return [
+        # First, because goals are kept for all worlds, and the hint is for players without any.
+        Scene("hud_hint", ["step 6 1"], goals=(), **base),
         Scene("hud_plain", **base),
-        Scene("hud_hint", ["step 2 1"], goals=(), **base),
         Scene("hud_items", items=BAG, **base),
         Scene("hud_armour", items=IRON, health=13, **base),
         Scene("hud_leather", items=[(100, 301, 1, 20), (103, 298, 1, 5)], health=7, **base),
@@ -284,9 +287,13 @@ def particles():
     return out
 
 
+# Rain darkens the land in the first tick of a world.
+DARKEN = {"first": ["step 1 0.5"]}
+
+
 def terrain():
     def land(place="top", up=0.0, yaw=0.0, pitch=5.0, **level):
-        return dict(world="land", at=(place, up, yaw, pitch), time=NOON) | level
+        return dict(world="land", at=(place, up, yaw, pitch), time=NOON) | (DARKEN if "rain" in level else {}) | level
     day = [("sunrise", 0, 270.0), ("morning", 1500, 150.0), ("noon", NOON, 0.0), ("sunset", 12800, 90.0), ("dusk", 13400, 90.0), ("night", 18000, 0.0), ("dawn", 22800, 270.0)]
     return [Scene(f"land_{name}", **land(up=12, yaw=yaw, time=time)) for name, time, yaw in day] + [
         Scene("land_ground", **land(yaw=200, pitch=10, time=2000)),
@@ -300,15 +307,15 @@ def terrain():
         Scene("water_surface", **land("sea", 3, pitch=25)),
         Scene("cave", **land("cave", yaw=180)),
         Scene("snow", world="winter", at=("top", 6, 30, 10), time=NOON),
-        Scene("snowfall", ["step 4 0.5"], world="winter", at=("top", 0, 30, 5), time=NOON, rain=True),
-        Scene("nether", world="nether", at=("arrival", 0, 60, 5)),
-        Scene("nether_other_way", world="nether", at=("arrival", 0, 240, -5)),
+        Scene("snowfall", ["step 4 0.5"], world="winter", at=("top", 0, 30, 5), time=NOON, rain=True, **DARKEN),
+        Scene("nether", world="nether", at=("cave", 0, 180, 5)),
+        Scene("nether_other_way", world="nether", at=("cave", 0, 60, -5)),
     ]
 
 
 def again(prefix, *names):
     """Terrain scenes for a group with other options."""
-    return [Scene(f"{prefix}_{s.name}", s.commands, s.world, s.at, s.settle, s.goals, s.after, **s.level) for s in terrain() if s.name in names]
+    return [Scene(f"{prefix}_{s.name}", s.commands, s.world, s.at, s.settle, s.goals, s.first, s.after, **s.level) for s in terrain() if s.name in names]
 
 
 NORMAL, SHORT = {"viewDistance": 1}, {"viewDistance": 2}

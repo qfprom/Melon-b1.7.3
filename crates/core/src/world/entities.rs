@@ -169,6 +169,7 @@ impl World {
             }
         }
         self.tick_tile_entities();
+        crate::block::pistons::tick_moving_blocks(self); // SWARM-STUB (agent 2): keep this call.
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.

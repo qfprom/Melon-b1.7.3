@@ -336,7 +336,7 @@ fn normalize(x: f64, y: f64, z: f64) -> (f64, f64, f64) {
 /// Angle of the surface texture, or -1000 when there is no horizontal current.
 pub fn flow_angle(world: &World, x: i32, y: i32, z: i32, fluid: Fluid) -> f64 {
     let v = flow_vector(world, x, y, z, fluid);
-    if v.x == 0.0 && v.z == 0.0 { -1000.0 } else { v.z.atan2(v.x) - std::f64::consts::FRAC_PI_2 }
+    if v.x == 0.0 && v.z == 0.0 { -1000.0 } else { crate::math_helper::atan2(v.z, v.x) - std::f64::consts::FRAC_PI_2 }
 }
 
 /// Is the face towards the neighbour at (x,y,z) visible? `face` is the side of the fluid block.

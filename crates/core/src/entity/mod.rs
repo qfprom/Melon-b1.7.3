@@ -145,15 +145,6 @@ impl Entity {
 
     /// One game tick.
     pub fn tick(&mut self, world: &mut World) { self.behavior().tick(self, world) }
-    /// In a bed.
-    pub fn is_sleeping(&self) -> bool { matches!(&self.kind, EntityKind::Player(p) if p.sleeping) }
-    /// In a bed for long enough to skip the night.
-    pub fn is_fully_asleep(&self) -> bool { matches!(&self.kind, EntityKind::Player(p) if p.sleeping && p.sleep_timer >= 100) }
-    /// Blocks may not be placed inside this entity.
-    pub fn blocks_building(&self) -> bool { self.prevents_spawning }
-    /// Get out of bed because morning came.
-    pub fn wake_up(&mut self, world: &mut World) { player::wake_up(self, world, false, true) }
-
     /// One game tick while riding `self.vehicle`.
     pub fn tick_ridden(&mut self, world: &mut World) { self.behavior().tick_ridden(self, world) }
     pub fn move_entity(&mut self, world: &mut World, dx: f64, dy: f64, dz: f64) { self.behavior().move_entity(self, world, dx, dy, dz) }
@@ -646,9 +637,4 @@ pub fn floor(v: f64) -> i32 { crate::math_helper::floor_d(v) }
 /// Take 0.05 off a sneaking step, or end it.
 fn shorten(d: f64) -> f64 {
     if (-0.05..0.05).contains(&d) { 0.0 } else if d > 0.0 { d - 0.05 } else { d + 0.05 }
-}
-
-/// A lightning bolt hit entity `id`: fire, damage, pigs and creepers change.
-pub fn struck_by_lightning(world: &mut World, id: i32) {
-    world.with_entity(id, |e, world| e.behavior().struck_by_lightning(e, world));
 }

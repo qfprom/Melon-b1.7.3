@@ -44,7 +44,7 @@ impl Bench {
         format!(
             "[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]",
             self.kind(e), self.index(Some(e.id)), e.dead, d(e.x), d(e.y), d(e.z), d(e.motion_x), d(e.motion_y), d(e.motion_z),
-            f(e.yaw), f(e.pitch), e.on_ground, e.collided_h, e.fire, f(e.fall_distance), self.index(e.vehicle), self.index(e.rider)
+            f(e.yaw), f(e.pitch), e.on_ground, e.collided_horizontally, e.fire, f(e.fall_distance), self.index(e.vehicle), self.index(e.rider)
         )
     }
 
@@ -197,7 +197,7 @@ impl Bench {
                 self.world.entity_mut(v).unwrap().rider = Some(r);
             }
             "hit" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.attack(w, None, int(2))); }
-            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.add_velocity(w, num(2), num(3), num(4))); }
+            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, _| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
             "touch" => {
                 let player = self.refs[int(2) as usize];
                 self.world.with_entity(self.refs[int(1) as usize], |e, w| {

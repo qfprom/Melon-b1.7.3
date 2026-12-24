@@ -138,8 +138,8 @@ pub struct View {
     /// Server's login message; `None` until the connection is open.
     pub connection: Option<String>,
     pub debug: Debug,
-    /// Local time minus UTC, in milliseconds.
-    pub utc_offset: i64,
+    /// Local time minus UTC at a moment, both in milliseconds. `None` shows UTC.
+    pub utc_offset: Option<fn(i64) -> i64>,
     pub clipboard: String,
 }
 
@@ -147,6 +147,10 @@ pub struct View {
 pub const ACHIEVEMENT_BASE: i32 = 5_242_880;
 
 impl View {
+    pub fn local(&self, utc: i64) -> i64 {
+        utc + self.utc_offset.map_or(0, |offset| offset(utc))
+    }
+
     pub fn stat(&self, id: Option<i32>) -> i32 {
         id.and_then(|i| self.stats.get(&i)).copied().unwrap_or(0)
     }

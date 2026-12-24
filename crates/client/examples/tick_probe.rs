@@ -225,7 +225,7 @@ fn start(remote: bool, dir: &std::path::Path) -> Game {
     }
     let parts = Parts {
         renderer: Box::new(Watcher(log.clone())),
-        gui: Box::new(Menus::new(resources(), dir.join("saves"))),
+        gui: Box::new(Menus::new(resources(), dir.join("saves"), 0)),
         models: Box::new(Watcher(log.clone())),
         sessions: Box::new(Factory(stage.clone(), log.clone())),
         audio,

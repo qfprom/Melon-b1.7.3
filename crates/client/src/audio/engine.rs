@@ -76,6 +76,13 @@ impl Engine {
         lock(&self.mixer).playing()
     }
 
+    /// The channels for effects, as JSON, for comparing with the jar.
+    pub fn channels(&self) -> String {
+        let mixer = lock(&self.mixer);
+        let (owners, next) = mixer.channels();
+        format!("\"next\":{next},\"channels\":{owners:?}")
+    }
+
     fn send(&mut self, command: Command) {
         match &mut self.commands {
             Route::Nowhere => {}

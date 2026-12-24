@@ -316,7 +316,19 @@ impl World {
     // --- climate and spawn ---
 
     pub fn climate(&self, x: i32, z: i32) -> Climate {
-        self.generator.as_ref().map_or(Climate { snows: false, rains: true }, |g| g.climate(x, z))
+        match (&self.generator, &self.distant_land) {
+            (Some(land), _) => land.climate(x, z),
+            (None, Some(land)) if self.dimension == 0 => land.climate(x, z),
+            // Other dimensions are dry everywhere.
+            (None, Some(_)) => Climate::default(),
+            (None, None) => Climate { snows: false, rains: true },
+        }
+    }
+
+    /// The seed a server gave. It says where rain falls, but makes no land: that comes from the server.
+    pub fn learn_seed(&mut self, seed: i64) {
+        self.seed = seed;
+        self.distant_land = Some(Arc::new(crate::game::Overworld::new(seed)));
     }
 
     /// The first block from y 63 upwards with air on top, loading the chunk if need be.

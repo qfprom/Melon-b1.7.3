@@ -8,6 +8,7 @@ use crate::block::redstone::{block_action, clear, drop_block, is_replaceable, po
 use crate::block::{info, Behavior, Push};
 use crate::entity::Entity;
 use crate::physics::Aabb;
+use crate::tile_entity::Piston;
 use crate::world::World;
 use crate::BlockPos;
 use std::cell::Cell;
@@ -83,6 +84,19 @@ impl MovingBlock {
 
     /// Continue from a save, which holds one progress value (0, 0.5 or 1).
     pub fn at_progress(self, progress: f32) -> Self { Self { progress, last_progress: progress, ..self } }
+
+    /// The record of a saved tile entity.
+    pub fn from_tile(pos: Pos, t: &Piston) -> Self {
+        Self::new(pos, t.block, t.meta, t.facing, t.extending, t.is_base).at_progress(t.last_progress)
+    }
+
+    /// The tile entity to save for this record.
+    pub fn to_tile(&self) -> Piston {
+        Piston {
+            block: self.id, meta: self.meta, facing: self.facing, extending: self.extending, is_base: self.is_base,
+            progress: self.progress, last_progress: self.last_progress,
+        }
+    }
 
     pub fn progress_at(&self, partial: f32) -> f32 {
         self.last_progress + (self.progress - self.last_progress) * partial.min(1.0)
@@ -247,6 +261,12 @@ fn push_entities(world: &mut World, m: &MovingBlock, progress: f32, distance: f3
     }
 }
 
+/// How far behind its cell the block was a tick ago, in blocks along the piston's direction.
+fn lag(m: &MovingBlock) -> f32 {
+    let p = m.progress_at(0.0);
+    if m.extending { 1.0 - p } else { p }
+}
+
 /// Collision box of the moving block, `back` blocks behind its cell.
 fn swept_box(world: &World, m: &MovingBlock, back: f32) -> Option<Aabb> {
     if m.id == 0 || m.id == MOVING_BLOCK { return None; }
@@ -259,8 +279,16 @@ fn swept_box(world: &World, m: &MovingBlock, back: f32) -> Option<Aabb> {
 /// Collision box of a cell something is moving through.
 pub fn moving_collision_box(world: &World, x: i32, y: i32, z: i32) -> Option<Aabb> {
     let m = world.moving_blocks.get(x, y, z)?;
-    let p = m.progress_at(0.0);
-    swept_box(world, m, if m.extending { 1.0 - p } else { p })
+    swept_box(world, m, lag(m))
+}
+
+/// Bounds of a cell something is moving through, relative to the cell: those of the block inside, shifted.
+fn moving_bounds(world: &World, p: BlockPos) -> Option<Aabb> {
+    let m = world.moving_blocks.get(p.x, p.y, p.z)?;
+    if m.id == 0 || m.id == MOVING_BLOCK { return None; }
+    let (dx, dy, dz) = SIDES[m.facing as usize];
+    let by = |d: i32| -((d as f32 * lag(m)) as f64);
+    Some(crate::block::shape::bounds(world, p, m.id).offset(by(dx), by(dy), by(dz)))
 }
 
 // --- what can move ---
@@ -511,6 +539,9 @@ impl Behavior for Pistons {
     fn collision_override(&self, w: &World, p: BlockPos, id: u8) -> Option<Vec<Aabb>> {
         (id == MOVING_BLOCK).then(|| moving_collision_box(w, p.x, p.y, p.z).into_iter().collect())
     }
+    fn bounds_override(&self, w: &World, p: BlockPos, id: u8) -> Option<Aabb> {
+        if id == MOVING_BLOCK { moving_bounds(w, p) } else { None }
+    }
 }
 
 #[cfg(test)]
@@ -538,12 +569,25 @@ mod tests {
         assert!(w.moving_blocks.take_chunk(1, 0).is_empty());
         let saved = w.moving_blocks.take_chunk(0, 0);
         assert_eq!((saved.len(), w.moving_blocks.iter().count()), (2, 0));
-        for m in saved {
-            let at = m.last_progress;
-            start_moving(&mut w, m.at_progress(at));
-        }
+        for m in saved { start_moving(&mut w, MovingBlock::from_tile(m.pos, &m.to_tile())); }
         for _ in 0..3 { tick_moving_blocks(&mut w); }
         assert_eq!((w.block_id(5, 64, 5), w.block_id(6, 64, 5)), (PISTON_HEAD, 5));
         assert_eq!(w.moving_blocks.iter().count(), 0);
+    }
+
+    /// Unloading and saving go through the chunk bundle, where moving blocks are tile entities.
+    #[test]
+    fn moving_blocks_travel_in_the_chunk_bundle() {
+        let mut w = world();
+        w.set_block_raw(6, 64, 5, MOVING_BLOCK, 0);
+        start_moving(&mut w, MovingBlock::new((6, 64, 5), 5, 0, 5, true, false));
+        tick_moving_blocks(&mut w);
+        let bundle = w.unload_chunk(0, 0).unwrap();
+        assert_eq!((bundle.tile_entities.len(), w.moving_blocks.iter().count()), (1, 0));
+        w.insert_loaded(bundle);
+        let m = w.moving_blocks.get(6, 64, 5).expect("the record is back");
+        assert_eq!((m.id, m.facing, m.progress), (5, 5, 0.0));
+        for _ in 0..3 { tick_moving_blocks(&mut w); }
+        assert_eq!(w.block_id(6, 64, 5), 5);
     }
 }

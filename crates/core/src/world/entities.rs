@@ -182,6 +182,7 @@ impl World {
             }
         }
         self.tick_tile_entities();
+        crate::block::pistons::tick_moving_blocks(self);
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.
@@ -237,7 +238,6 @@ impl World {
 
     /// Tick tile entities in the order they were added. Each is lifted out of the map for its turn.
     fn tick_tile_entities(&mut self) {
-        crate::block::pistons::tick_moving_blocks(self); // SWARM-STUB (agent 2): blocks pistons move
         // Code may use the public map directly, so catch up with it first.
         if self.tile_order.len() != self.tile_entities.len() || self.tile_order.iter().any(|at| !self.tile_entities.contains_key(at)) {
             self.tile_order.retain(|at| self.tile_entities.contains_key(at));

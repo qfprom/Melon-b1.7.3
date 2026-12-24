@@ -3,7 +3,7 @@
 //! Every rule that changes a block goes through [`World::set_block_raw`] or one of the `notify`
 //! variants, so heights, light, block callbacks and redraw events cannot get out of step.
 
-use crate::dimension::{evaporate_pitch, Dimension, EVAPORATE_VOLUME};
+use crate::dimension::Dimension;
 use crate::entity::{unseeded, Entity};
 use crate::item::MapStore;
 use crate::events::Event;
@@ -446,13 +446,6 @@ impl World {
     pub fn spawn_particle(&mut self, name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64) {
         self.events.push(Event::Particle { name, x, y, z, vx, vy, vz });
     }
-    /// Water poured out at a cell where it cannot stay (`rules().evaporates_water()`) boils away.
-    pub fn evaporate(&mut self, x: i32, y: i32, z: i32) {
-        let pitch = evaporate_pitch(&mut self.rand);
-        self.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, "random.fizz", EVAPORATE_VOLUME, pitch);
-        self.smoke(x, y, z, None);
-    }
-
     /// Eight puffs of steam spread over a cell, at a fixed height above its floor or any height.
     /// Beta places them with a random of their own, so the shared one must not be touched.
     pub(crate) fn smoke(&mut self, x: i32, y: i32, z: i32, height: Option<f64>) {

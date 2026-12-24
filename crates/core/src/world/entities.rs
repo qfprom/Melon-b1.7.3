@@ -267,6 +267,11 @@ impl World {
     pub fn set_tile_entity(&mut self, x: i32, y: i32, z: i32, tile: TileEntity) { self.tile_entities.insert((x, y, z), tile); }
     pub fn remove_tile_entity(&mut self, x: i32, y: i32, z: i32) -> Option<TileEntity> { self.tile_entities.remove(&(x, y, z)) }
 
+    /// What a tile entity holds has changed, so its chunk must be saved. Its block may be the same as before.
+    pub fn touch_tile_entity(&mut self, x: i32, y: i32, z: i32) {
+        if let Some(c) = self.chunks.get_mut(&(x >> 4, z >> 4)).filter(|_| (0..128).contains(&y)) { c.modified = true; }
+    }
+
     /// Tick all tile entities, moving blocks included, in the order they were added.
     pub fn tick_tile_entities(&mut self) {
         if !self.tile_entities.start_pass() { return; }

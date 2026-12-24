@@ -24,9 +24,21 @@ def cases():
     yield lines("new-world", 1, "quit", "open", "tick 50", "quit", "open", "tick 100", "quit")
     yield lines("things-gone", 2, "difficulty 0", *HALL, "give 0 4 10 0", "look 0 40", "tick 40", "drop", "tick 60", "summon Pig 6 0 6", "tick 45",
                 "move f 1", "tick 40", "move f 0", "tick 45", *QUIT, "tick 60", *QUIT, "tick 20", "quit")
+    # The clock goes back between two saves.
+    yield lines("clock-back", 2, "difficulty 0", "time 5000", "tick 45", *QUIT, "time 3000", "tick 10", *QUIT, "tick 5", "quit")
     yield lines("smelt", 3, "difficulty 0", *HALL, "block 0 0 2 61 0", "look 0 30", "give 0 15 3 0", "give 1 263 2 0", "tick 5",
-                "press r", "tick 3", "click 30 0 1", "click 30 0 0", "click 0 0 0", "click 31 0 0", "click 1 0 0", "tick 3", "close", "tick 90",
+                "press r", "tick 3", "click 30 0 0", "click 0 0 0", "click 31 0 0", "click 1 0 0", "tick 3", "close", "tick 90",
                 *QUIT, "tick 70", *QUIT, "tick 130", *QUIT, "tick 41", "quit")
+    # The furnace stands in the next chunk, where nothing lives and nothing else changes, and burns on through
+    # the saves. Only its own changes can make the game write that chunk.
+    yield lines("smelt-far", 3, "difficulty 0", *HALL, "tp 0 0 4", "tick 2", "block 0 0 2 61 0", "look 0 30", "give 0 15 5 0", "give 1 263 2 0",
+                "tick 5", "press r", "tick 3", "click 30 0 0", "click 0 0 0", "click 31 0 0", "click 1 0 0", "tick 3", "close",
+                "tick 45", *QUIT, "tick 43", *QUIT, "tick 250", *QUIT, "tick 90", *QUIT, "tick 5", "quit")
+    yield lines("containers-far", 3, "difficulty 0", *HALL, "tp 0 0 4", "tick 2", "block 0 0 2 25 0", "block 2 0 2 23 5", "block -2 0 2 54 0",
+                "tick 45", *QUIT, "look 0 30", "give 0 4 20 0", "tick 5", "press r", "tick 45", *QUIT,
+                "look 38 30", "tick 3", "press r", "tick 3", "click 54 0 0", "click 3 0 0", "tick 2", "close", "tick 45", *QUIT,
+                "look -38 30", "give 0 4 5 0", "tick 3", "press r", "tick 3", "click 36 0 0", "click 4 0 0", "tick 2", "close", "tick 45", *QUIT,
+                "block 2 0 1 76 5", "tick 10", "block 2 0 1 0 0", "tick 45", *QUIT, "tick 5", "quit")
     yield lines("dead", 4, "difficulty 0", *HALL, "give 0 4 10 0", "give 3 264 2 0", "tick 41", "health 0", "tick 5", *QUIT, "tick 4", *QUIT,
                 "tick 40", *QUIT, "tick 30", "respawn", "tick 30", *QUIT, "tick 10", "quit")
     # The body is gone after a second, but its place still counts for mobs, random ticks and chunks.
@@ -47,3 +59,6 @@ def cases():
                 "tick 5", "block -1 0 2 76 5", "tick 10", "block -1 0 2 0 0", "tick 45", *QUIT, "tick 5", "quit")
     yield lines("crossing", 10, "difficulty 2", "time 14000", *HALL, "summon Zombie 6 0 6", "summon Spider -7 0 3", "summon Pig 5 0 -6", "tick 30",
                 *QUIT, "tick 37", *QUIT, "tick 90", *QUIT, "tick 200", "quit")
+    # A new world has a backlog of block ticks at first, so the sand has to wait. Quit while it is in the air, once from a block that fell and once from what the save made of it.
+    yield lines("falling-sand", 11, "difficulty 0", *HALL, "tick 130", "block 0 20 2 12 0", "block 1 19 2 13 0", "block -1 12 2 12 0", "tick 12", *QUIT, "tick 3",
+                *QUIT, "tick 60", "quit")

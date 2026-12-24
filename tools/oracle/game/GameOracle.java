@@ -188,7 +188,8 @@ public class GameOracle {
         for (Object o : w.b) { String l = entity((sn) o); h.text(l); if (detail) out.println("  " + l); }
         s.append(" entities ").append(w.b.size()).append(' ').append(h);
         List<String> tiles = new ArrayList<>();
-        for (Object o : w.c) { ow t = (ow) o; if (t instanceof uk) continue; tiles.add(tile(t)); }
+        // A furnace that goes on or off leaves an empty one behind in the list, which does nothing and is never saved.
+        for (Object o : w.c) { ow t = (ow) o; if (t instanceof uk || t instanceof sk && w.b(t.e, t.f, t.g) != t) continue; tiles.add(tile(t)); }
         Collections.sort(tiles);
         h = new Hash();
         for (String l : tiles) { h.text(l); if (detail) out.println("  tile " + l); }
@@ -316,6 +317,9 @@ public class GameOracle {
             j = (Effects) blank(Effects.class);
             u = (Toast) blank(Toast.class);
             s = new Loading(this);
+            // Chat lines are measured before they are shown.
+            q = (sj) blank(sj.class);
+            set(sj.class, q, "b", new int[256]);
             t = (View) blank(View.class);
             set(px.class, t, "j", this);
             t.c = (Arm) blank(Arm.class);

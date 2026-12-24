@@ -86,13 +86,20 @@ public class TickOracle {
     static class Camera extends px {
         Camera() { super(null); }
         @Override public void a(float partial) {}
-        @Override public void a() { log.add("renderer"); }
+        @Override public void a() { log.add("renderer"); c.a(); }
     }
 
     static class Hand extends ra {
         Hand() { super(null); }
-        @Override public void b() { log.add("placed"); }
-        @Override public void c() { log.add("used"); }
+        @Override public void b() { log.add("placed"); super.b(); }
+        @Override public void c() { log.add("used"); super.c(); }
+
+        /** The item on screen, and its height at the last tick and now. */
+        String state() throws Exception {
+            iz item = (iz) ShellOracle.get(ra.class, "b", this);
+            return (item == null ? "-" : item.c + ":" + item.i()) + " " + ShellOracle.bits((float) ShellOracle.get(ra.class, "d", this))
+                + " " + ShellOracle.bits((float) ShellOracle.get(ra.class, "c", this));
+        }
     }
 
     static class Textures extends ji {
@@ -203,6 +210,7 @@ public class TickOracle {
         client.i = player;
         client.t = ShellOracle.blank(Camera.class);
         client.t.c = ShellOracle.blank(Hand.class);
+        ShellOracle.set(ra.class, "a", client.t.c, client);
         client.j = ShellOracle.blank(Particles.class);
         client.g = ShellOracle.blank(Clouds.class);
         client.p = ShellOracle.blank(Textures.class);
@@ -258,7 +266,12 @@ public class TickOracle {
                     }
                     break;
                 case "block": blocks.put(v[1] + " " + v[2] + " " + v[3], v[4]); break;
-                case "item": player.c.a[v[1]] = v[2] > 0 ? new iz(3, v[2], 0) : null; break;
+                case "item":
+                    // An equal stack in the same slot stays the same object. Melon has no other notion of a stack.
+                    iz old = player.c.a[v[1]];
+                    if (old != null && v[2] > 0 && old.c == v[3] && old.i() == v[4]) { old.a = v[2]; break; }
+                    player.c.a[v[1]] = v[2] > 0 ? new iz(v[3], v[2], v[4]) : null; break;
+                case "wear": if ((client.l() || client.r == null || !client.r.c()) && player.c.b() != null) player.c.b().b(player.c.b().i() + v[1]); break;
                 case "result": useResult = v[1] == 1; airResult = v[2] == 1; consumed = v[3]; break;
                 case "player": player.Y = v[1]; player.asleep = v[2] == 1; break;
                 case "active": Display.active = v[1] == 1; break;
@@ -282,6 +295,7 @@ public class TickOracle {
                     ShellOracle.set(Minecraft.class, "V", client, (int) ShellOracle.get(Minecraft.class, "V", client) + 1);
                     client.k();
                     String screen = client.r == null ? "none" : SCREENS.getOrDefault(client.r.getClass(), client.r.getClass().getName());
+                    log.add("hand " + ((Hand) client.t.c).state());
                     log.addAll(requests);
                     requests.clear();
                     log.add("state " + screen + " " + client.N + " " + client.z.z + " " + client.z.B + " " + client.z.A + " " + client.z.E

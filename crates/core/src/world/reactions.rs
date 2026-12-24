@@ -13,7 +13,7 @@ impl World {
 }
 
 impl BlockStorage for World {
-    fn chunk_loaded(&self, cx: i32, cz: i32) -> bool { self.has_chunk(cx, cz) }
+    fn chunk_loaded(&self, cx: i32, cz: i32) -> bool { self.counts_as_loaded(cx, cz) }
     fn id(&self, x: i32, y: i32, z: i32) -> u8 { self.block_id(x, y, z) }
     fn meta(&self, x: i32, y: i32, z: i32) -> u8 { self.block_meta(x, y, z) }
 

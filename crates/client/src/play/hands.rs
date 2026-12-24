@@ -10,11 +10,10 @@ use crate::plug::{ContainerKind, Pick, PlayerView, Screen, WorldEvent};
 use melon_core::block::{self, Screen as Place};
 use melon_core::container::{Container, DoubleChest, NoStorage, Storage};
 use melon_core::entity::player::{self, Controls, Target};
-use melon_core::entity::{using, Entity, EntityKind};
+use melon_core::entity::{using, Entity};
 use melon_core::item::ItemStack;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
-use melon_core::BlockPos;
 
 pub type At = (i32, i32, i32);
 
@@ -110,43 +109,22 @@ fn window_screen(at: Place) -> Screen {
     Screen::Container { kind, title: title.into() }
 }
 
-/// The slots of a storage cart, for looking only.
-struct Cargo<'a>(&'a [Option<ItemStack>]);
-
-impl Storage for Cargo<'_> {
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-    fn get(&self, slot: usize) -> Option<ItemStack> {
-        self.0.get(slot).copied().flatten()
-    }
-    fn set(&mut self, _: usize, _: Option<ItemStack>) {}
-}
-
 /// The open window's contents for drawing.
 pub fn show_window(world: &World, id: i32) -> Window {
     let Some(p) = world.entity(id).map(Entity::player) else { return Window::default() };
     let mut out = Window { cursor: shown(p.inventory.held), ..Window::default() };
     let Some(window) = &p.window else { return out };
-    let slots = |storage: &dyn Storage| show_slots(&window.slots, p, storage);
-    let tile = |at: BlockPos| world.tile_entities.get(&(at.x, at.y, at.z));
-    out.slots = match window.at {
-        Place::Inventory | Place::Workbench(_) => slots(&NoStorage),
-        Place::Furnace(at) | Place::Dispenser(at) | Place::Chest(at) => slots(tile(at).and_then(TileEntity::storage).unwrap_or(&NoStorage)),
-        Place::LargeChest(a, b) => match (tile(a), tile(b)) {
-            (Some(TileEntity::Chest(a)), Some(TileEntity::Chest(b))) => slots(&DoubleChest(&mut a.clone(), &mut b.clone())),
-            _ => slots(&NoStorage),
-        },
-        Place::Cart(cart) => match world.entity(cart).map(|e| &e.kind) {
-            Some(EntityKind::Minecart(c)) => slots(&Cargo(&c.cargo)),
-            _ => slots(&NoStorage),
-        },
-    };
-    if let Place::Furnace(at) = window.at {
-        if let Some(TileEntity::Furnace(f)) = tile(at) {
-            (out.burn, out.burn_max, out.cook) = (f.burn, f.burn_total, f.cook);
-        }
+    // What has left the world while the window is open still shows.
+    let mut stores = using::window_stores(world, window);
+    if let [TileEntity::Furnace(f)] = &stores[..] {
+        (out.burn, out.burn_max, out.cook) = (f.burn, f.burn_total, f.cook);
     }
+    let slots = |storage: &dyn Storage| show_slots(&window.slots, p, storage);
+    out.slots = match &mut stores[..] {
+        [TileEntity::Chest(a), TileEntity::Chest(b)] => slots(&DoubleChest(a, b)),
+        [only] if !matches!(window.at, Place::LargeChest(..)) => slots(only.storage().unwrap_or(&NoStorage)),
+        _ => slots(&NoStorage),
+    };
     out
 }
 
@@ -199,6 +177,12 @@ pub fn swing(world: &mut World, id: i32) {
 
 pub fn dig_speed(world: &World, id: i32, block: u8) -> f32 {
     world.entity(id).map_or(0.0, |e| player::dig_strength(e, world, block))
+}
+
+/// Beta closes every screen in each tick that the player stands in a portal.
+pub fn in_portal(world: &World, id: i32) -> bool {
+    let timer = world.entity(id).filter(|e| !e.dead).map(|e| e.player().portal);
+    timer.is_some_and(|t| t.charge > 0.0 && t.charge >= t.prev_charge)
 }
 
 pub fn click_block(world: &mut World, id: i32, (x, y, z): At) {

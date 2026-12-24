@@ -8,6 +8,11 @@
 - The inventory figure is compared up to its matrix, angles, lights and GL state. The model itself belongs to the entity harness.
 - `du` and `kw`, the GUI particles, are dead code in 1.7.3: nothing creates one, so there is nothing to draw.
 
+## Multiplayer client (`cargo test -p melon-client play::remote`)
+- Beta reports the player's movement from the login on, also while he still falls through the world without terrain. This client keeps the connection alive until the server first says where he is, and reports from then on.
+- Particles over a chunk that the server has not sent are dark and do not burn. In Beta every chunk of a server counts as loaded for them.
+- More than 256 values in one entity metadata list end the connection. There are only 32 indexes, and Beta reads until its memory is full.
+
 ## worldgen (generation matches, integration has gaps)
 - Harness: `python tools/test_worldgen_parity.py`. It compares climate, shape, surface and caves stage by stage, then whole loaded areas (block IDs, metadata, height map, sky light, block light, chests, spawners) with the jar's own chunk cache. Zero mismatches as of 2026-12-24.
 - What was wrong before: caves were carved before the surface pass, each chunk was populated alone in an empty world, and population did not run Beta's light, falling sand or fluid ticks, which later features depend on.
@@ -27,3 +32,6 @@ Harnesses: `tools/test_{fluids,redstone,pistons,rails,tile_order,circuit_effects
 ## sound and options (`python tools/test_client_mix_parity.py`, `test_client_options_parity.py`)
 - Depends on real time: which playing sound gives up its channel when many sounds start in one burst. Paul's sound library queues commands for its own thread. That thread first runs all waiting commands and then starts the sounds, so the answer depends on when it wakes up. With both sides settled after each sound, 250 of 250 crowds choose the same channels; without that, 243 of 250 answers differed.
 - `options.txt` with a slider value above 33 million, which only a hand edit can put there: Java 8 may print one digit more than needed (`3.3773528E7`), Java 19 and later and ours print the shortest (`3.377353E7`). For 224,911 values from -1 to 1, and all slider positions, Java 8 and Java 25 print the same, and the harness compares ours with Java 25.
+
+## Pictures (`python tools/visual_parity.py`)
+- Fog on large surfaces: Beta asks for fog by distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the card this was measured on (NVIDIA GeForce RTX 5060 Laptop GPU, driver 621.14) the distance is taken at the corners of a polygon and interpolated in between, which shows on the sky and on clouds. `render/draw.wgsl` does the same on every card. What other cards and drivers do with Beta has not been measured.

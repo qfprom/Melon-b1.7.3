@@ -254,7 +254,7 @@ impl Entity {
         let eye = self.y + self.eye_height() as f64;
         let (x, y, z) = (floor(self.x), floor(eye), floor(self.z));
         test(world.block_id(x, y, z)) && {
-            let gap = liquid_gap(world.block_meta(x, y, z)) - 0.11111111;
+            let gap = crate::block::fluids::empty_part(world.block_meta(x, y, z)) - 0.11111111;
             eye < ((y + 1) as f32 - gap) as f64
         }
     }

@@ -148,7 +148,6 @@ impl Session for Local {
         if let Some(e) = self.game.player_mut() {
             e.player_mut().controls = hands::controls(input);
         }
-        let charge = self.e().map_or(0.0, |e| e.player().portal.charge);
         let swap = |local: &mut Self| local.hands.records.borrow_mut().swap(&mut local.game.stats);
         swap(self);
         let title = if self.dimension == NETHER { LEAVING } else { "Entering the Nether" };
@@ -156,7 +155,7 @@ impl Session for Local {
         finally(self, |local| local.game.tick_watched(&mut on_screen([title; 2], &last, ears, show)), swap);
         let unlocked = std::mem::take(&mut self.game.unlocked);
         self.hands.out.extend(unlocked.iter().map(|a| WorldEvent::Achievement(records::number(a))));
-        if self.e().is_some_and(|e| e.player().portal.charge > charge) {
+        if hands::in_portal(&self.game.world, self.id()) {
             self.hands.out.push(WorldEvent::CloseScreen);
         }
         self.check_dimension();

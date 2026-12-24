@@ -67,7 +67,7 @@ pub struct News {
 }
 
 /// An entity that the server told us about.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RemoteEntity {
     pub id: i32,
     /// Counts the spawns. The server may use an ID again.
@@ -172,8 +172,10 @@ pub enum ClientEvent {
     Learned(Metadata),
     /// The server moves the player like any other entity, step by step. Without a look he keeps his own.
     Pulled { to: [f64; 3], look: Option<(f32, f32)> },
-    /// Something that is only seen or heard: animations, status, sounds, block actions, explosions, lightning, pick-ups,
-    /// map data and statistics. The state here is already up to date.
+    /// Someone picked up an entity, which is gone now. It may have come in the same tick.
+    Collected { item: Box<RemoteEntity>, by: i32 },
+    /// Something that is only seen or heard: animations, status, sounds, block actions, explosions, lightning, map
+    /// data and statistics. The state here is already up to date.
     Effect(Packet),
     /// The end. `reason` is the server's text or a language key of the game.
     Disconnected { reason: String, kicked: bool },
@@ -382,7 +384,7 @@ impl NetClient {
         }
         if matches!(self.stage, Stage::Loading | Stage::Playing) {
             self.entities.values_mut().for_each(RemoteEntity::tick);
-            self.time += 1;
+            self.time = self.time.wrapping_add(1);
         }
         self.conn.pump();
         for packet in self.conn.tick() {
@@ -736,6 +738,8 @@ impl NetClient {
             Packet::Respawn { dimension } => self.reborn(dimension, world),
             Packet::PlayerOnGround { .. } | Packet::PlayerPosition { .. } | Packet::PlayerLook { .. }
             | Packet::PlayerPositionLook { .. } => self.receive_place(packet, body),
+            // The game knows no other kind than 0.
+            Packet::UseBed { in_bed: 1.. | ..=-1, .. } => {}
             Packet::UseBed { entity_id, x, y, z, .. } => {
                 if entity_id == self.entity_id {
                     self.events.push(ClientEvent::Sleeping { bed: (x, y as i32, z) });
@@ -853,7 +857,7 @@ impl NetClient {
             Packet::MapChunk { x, y, z, x_size_minus1, y_size_minus1, z_size_minus1, compressed_data } => {
                 let [sx, sy, sz] = [x_size_minus1, y_size_minus1, z_size_minus1].map(|v| v as i32 + 1);
                 let region = Region { x, y: y as i32, z, size_x: sx, size_y: sy, size_z: sz };
-                self.confirm((x, y as i32, z), (x + sx - 1, y as i32 + sy - 1, z + sz - 1));
+                self.confirm((x, y as i32, z), (x.wrapping_add(sx - 1), y as i32 + sy - 1, z.wrapping_add(sz - 1)));
                 match region::decompress(&compressed_data, region.raw_len()) {
                     Ok(raw) => world.apply_region(&region, &raw),
                     Err(e) => self.end(format!("disconnect.genericReason: {e}"), false),
@@ -862,7 +866,7 @@ impl NetClient {
             Packet::MultiBlockChange { chunk_x, chunk_z, records } => {
                 for r in records {
                     let (x, y, z) = r.position();
-                    let at = (chunk_x * 16 + x, y, chunk_z * 16 + z);
+                    let at = (chunk_x.wrapping_mul(16).wrapping_add(x), y, chunk_z.wrapping_mul(16).wrapping_add(z));
                     self.confirm(at, at);
                     world.set_block(at.0, at.1, at.2, r.block, r.meta);
                 }
@@ -948,6 +952,9 @@ impl NetClient {
 
     /// A vehicle carries one rider. To attach a rider to its own vehicle again means to get off.
     fn attach(&mut self, rider: i32, vehicle: Option<i32>) {
+        if rider != self.entity_id && !self.entities.contains_key(&rider) {
+            return;
+        }
         let riders = vehicle.map_or(Vec::new(), |v| self.riders(v));
         let again = riders.contains(&rider);
         riders.into_iter().for_each(|r| self.set_vehicle(r, None));
@@ -1035,9 +1042,9 @@ impl NetClient {
                 let known = vehicle_id == own || self.entities.contains_key(&vehicle_id);
                 self.attach(entity_id, known.then_some(vehicle_id));
             }
-            Packet::CollectItem { item_entity_id, .. } => {
-                if self.entities.contains_key(&item_entity_id) {
-                    self.events.push(ClientEvent::Effect(packet));
+            Packet::CollectItem { item_entity_id, collector_id } => {
+                if let Some(item) = self.entities.get(&item_entity_id) {
+                    self.events.push(ClientEvent::Collected { item: Box::new(item.clone()), by: collector_id });
                     self.forget(item_entity_id);
                 }
             }

@@ -347,6 +347,7 @@ impl App {
         self.check_focus();
         self.apply_mouse_look();
         self.draw(partial);
+        self.driver.frame_done();
 
         if !self.active && self.fullscreen {
             self.toggle_fullscreen();

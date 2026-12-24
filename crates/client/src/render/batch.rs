@@ -151,6 +151,8 @@ pub struct State {
     pub depth_test: bool,
     /// Draw only where the depth buffer already holds this exact surface.
     pub depth_equal: bool,
+    /// Draw over everything, but still write depth. Without `depth_test` nothing is written.
+    pub depth_always: bool,
     pub depth_write: bool,
     pub color_write: bool,
     /// Cull clockwise faces.
@@ -170,6 +172,7 @@ impl Default for State {
             blend: Blend::None,
             depth_test: true,
             depth_equal: false,
+            depth_always: false,
             depth_write: true,
             color_write: true,
             cull: false,
@@ -814,7 +817,7 @@ impl Renderer {
         let key = PipelineKey {
             layout,
             blend: state.blend,
-            depth_test: state.depth_test,
+            depth_test: state.depth_test && !state.depth_always,
             depth_equal: state.depth_equal,
             // GL never writes depth while the depth test is disabled
             depth_write: state.depth_write && state.depth_test,

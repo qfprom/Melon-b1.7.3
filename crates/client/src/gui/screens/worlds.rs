@@ -34,7 +34,7 @@ impl Rows for WorldRows {
     fn row(&mut self, cx: &mut Cx, c: &mut Canvas, index: i32, x: i32, y: i32) {
         let w = &cx.view.worlds[index as usize];
         let size = float_text((w.size / 1024 * 100 / 1024) as f32 / 100.0);
-        let detail = format!("{} ({}, {size} MB)", w.folder, short_date(w.last_played + cx.view.utc_offset));
+        let detail = format!("{} ({}, {size} MB)", w.folder, short_date(cx.view.local(w.last_played)));
         let note = if w.convert { cx.text("selectWorld.conversion") + " " } else { String::new() };
         let font = &cx.res.font;
         font.draw_shadow(c, &title_of(cx, index), x + 2, y + 1, 0xffffff);

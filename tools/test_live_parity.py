@@ -15,6 +15,7 @@ import glob, os, re, sys
 import test_game_parity as game
 from game_cases import cases, live_cases
 from oracle_lib import ROOT
+import hands_cases
 
 KEYS = {**dict(zip("fblrjs", (17, 31, 30, 32, 57, 42))), "drop": 16, "inventory": 18, "escape": 1}
 
@@ -50,7 +51,7 @@ def as_events(script):
             click = [f"point slot {w[1]}", f"mouse {w[2]} 1", f"mouse {w[2]} 0", "tick 1"]
             out += ["key 42 1", *click, "key 42 0"] if w[3] == "1" else click
         elif w[0] == "close":
-            out += tap(KEYS["escape"]) + ["tick 1"]
+            out += ["escape", "tick 1"]
         elif w[0] == "button":
             out += [f"point {line}", "mouse 0 1", "mouse 0 0", "tick 1"]
         elif line == "tick 0":
@@ -59,6 +60,8 @@ def as_events(script):
             out += ["point button 1", "mouse 0 1", "mouse 0 0", "tick 1"]
         elif w[0] == "tap":
             out += tap(w[1])
+        elif w[0] == "type":
+            out += [e for c in w[1] for e in (f"key 30 1 {c}", f"key 30 0")]  # Only the character counts.
         else:
             out.append(line)
     return "\n".join(out) + "\n"
@@ -100,6 +103,9 @@ def check(script):
         wrong = []
         for tick in range(max(map(len, sides))):
             a, b = (side[tick][what] if tick < len(side) else [] for side in sides)
+            # We collect fishing lines apart from the triangles; both are solid, so the order does not show.
+            if what == "view":
+                a, b = (sorted(s, key=lambda l: (l.split()[1] != "entities", l.startswith("  view entities line"))) for s in (a, b))
             if len(a) != len(b) or not all(x == y or same(x, y) for x, y in zip(a, b)):
                 k = next((k for k in range(min(len(a), len(b))) if a[k] != b[k] and not same(a[k], b[k])), min(len(a), len(b)))
                 wrong.append((tick, *(side[k] if k < len(side) else "<none>" for side in (a, b))))
@@ -129,5 +135,5 @@ if __name__ == "__main__":
     game.JAVA_FLAGS = ["-Dlive=true"]
     game.CLASSES = os.path.join(ROOT, ".local", "oracle-live")
     game.java_sources, game.check = java_sources, check
-    game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases()]]
+    game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases(), *hands_cases.cases()]]
     game.main("live")

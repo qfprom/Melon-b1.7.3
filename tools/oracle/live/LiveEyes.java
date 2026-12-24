@@ -21,6 +21,8 @@ public class LiveEyes implements GameOracle.Eyes {
 
     public void enter(Minecraft mc) throws Exception {
         this.mc = mc;
+        GL11.normalize = false;
+        GL11.reset();
         Textures t = (Textures) GameOracle.blank(Textures.class);
         GameOracle.set(EntityModelOracle.FakeTextures.class, t, "ids", new HashMap<String, Integer>());
         GL11.textureNames.clear();
@@ -28,7 +30,7 @@ public class LiveEyes implements GameOracle.Eyes {
         name(t, "font/default.png");
         mc.q = new sj(mc.z, "/font/default.png", t);
         name(t, "dynamic/map");
-        mc.t.c = new GameOracle.Arm(mc);
+        mc.t.c = th.a.f = new GameOracle.Arm(mc);
         GameOracle.set(px.class, mc.t, "t", 4f);
         GameOracle.set(px.class, mc.t, "u", 4f);
         GameOracle.set(px.class, mc.t, "E", 1.0);
@@ -54,13 +56,13 @@ public class LiveEyes implements GameOracle.Eyes {
         StringBuilder s = new StringBuilder("  view eye");
         for (double v : new double[]{who.aJ + (who.aM - who.aJ) * partial, who.aK + (who.aN - who.aK) * partial, who.aL + (who.aO - who.aL) * partial}) number(s, v);
         out.add(s.toString());
-        GL11.reset();
+        fresh();
         call(px.class, mc.t, "a", partial, 0);
         matrix("camera", out);
         s = new StringBuilder("  view fov");
         number(s, org.lwjgl.util.glu.GLU.fov);
         out.add(s.toString());
-        GL11.reset();
+        fresh();
         call(px.class, mc.t, "e", partial);
         if (mc.z.f) call(px.class, mc.t, "f", partial);
         matrix("hand", out);
@@ -69,29 +71,35 @@ public class LiveEyes implements GameOracle.Eyes {
         tiles.clear();
         for (Object o : mc.f.c) if (!(o instanceof uk) && ll.a.a((ow) o)) tiles.add(o);
         for (Object o : mc.f.c) if (o instanceof uk) tiles.add(o);
-        GL11.reset();
+        fresh();
         u.b();
-        mc.g.a(bt.b(who.aM, who.aN, who.aO), EVERYWHERE, partial);
+        mc.g.a(who.e(partial), EVERYWHERE, partial);
         layers("entities", 0, out);
         boolean first = !mc.z.A && !who.N();
         if (first && !mc.z.z) {
-            GL11.reset();
+            fresh();
             GL11.glBlendFunc(770, 771); // Drawing the world leaves this set.
             mc.t.c.a(partial);
             layers("hand", 0, out);
         }
         if (first) {
-            GL11.reset();
+            fresh();
             mc.t.c.b(partial);
             layers("overlays", 0, out);
         }
         if (mc.r instanceof ue) {
             GameOracle.set(ue.class, mc.r, "l", (float) (pointerX * mc.r.c / mc.d));
             GameOracle.set(ue.class, mc.r, "m", (float) (mc.r.d - pointerY * mc.r.d / mc.e - 1));
-            GL11.reset();
+            fresh();
             call(ue.class, mc.r, "a", partial);
             layers("figure", 1, out); // The first is the window behind him.
         }
+    }
+
+    /** A new recording. What the first slime switches on stays on. */
+    static void fresh() {
+        GL11.normalize |= GL11.enabled.contains(2977);
+        GL11.reset();
     }
 
     static void number(StringBuilder s, double v) { s.append(' ').append(Math.round(v * 1e5)); }
@@ -104,9 +112,13 @@ public class LiveEyes implements GameOracle.Eyes {
 
     static void layers(String stage, int skip, List<String> out) {
         String state = null;
+        GL11.Draw last = null;
         List<double[]> vertices = new ArrayList<>();
         for (GL11.Draw d : GL11.draws) {
             if (d.vert.length == 0 || skip-- > 0) continue;
+            // Beta draws the block around the head twice in a row, which leaves the same picture as once.
+            if (stage.equals("overlays") && last != null && last.state.equals(d.state) && d.state.contains("|off|") && Arrays.equals(last.vert, d.vert)) continue;
+            last = d;
             String next = d.mode == 4 || d.mode == 5 ? d.state.replace("|770,772|", "|770,1|") : "line";
             if (!next.equals(state) || state.equals("line")) { layer(stage, state, vertices, out); vertices.clear(); state = next; }
             List<double[]> all = new ArrayList<>();

@@ -3,10 +3,11 @@
 use super::super::canvas::{Canvas, WHITE};
 use super::super::data::{self, item_stat};
 use super::super::icon::draw_icon;
-use super::super::lang::{double_text, grouped, java_trim};
+use super::super::lang::{grouped, java_trim};
 use super::super::tables::{BLOCK_STATS, BROKEN, CRAFTED, GENERAL_STATS, ITEM_STATS, MINED, USED};
 use super::super::widgets::{tooltip, Button, Rows, ScrollList};
 use super::super::{Buttons, Cx, Nav, Screen};
+use melon_core::stats::Format;
 use std::cmp::Ordering;
 
 const MINED_BASE: i32 = 0x100_0000;
@@ -42,24 +43,6 @@ fn general_key(id: i32) -> &'static str {
     }
 }
 
-/// The largest unit of which there is more than half, with two decimals.
-fn in_units(value: f64, units: &[(f64, &str)]) -> Option<String> {
-    let (size, unit) = units.iter().find(|(size, _)| value / size > 0.5)?;
-    Some(format!("{:.2} {unit}", value / size))
-}
-
-fn general_value(id: i32, n: i32) -> String {
-    match id {
-        1100 => {
-            let units = [(31_536_000.0, "y"), (86_400.0, "d"), (3600.0, "h"), (60.0, "m")];
-            let seconds = n as f64 / 20.0;
-            in_units(seconds, &units).unwrap_or_else(|| format!("{} s", double_text(seconds)))
-        }
-        2000..=2008 => in_units(n as f64, &[(100_000.0, "km"), (100.0, "m")]).unwrap_or_else(|| format!("{n} cm")),
-        _ => grouped(n),
-    }
-}
-
 /// Alternating row colours.
 fn row_color(index: i32) -> u32 {
     if index % 2 == 0 {
@@ -77,7 +60,7 @@ impl Rows for GeneralRows {
     }
     fn row(&mut self, cx: &mut Cx, c: &mut Canvas, index: i32, x: i32, y: i32) {
         let id = GENERAL_STATS[index as usize];
-        let value = general_value(id, cx.view.stat(Some(id)));
+        let value = Format::of(id).show(cx.view.stat(Some(id)));
         let font = &cx.res.font;
         font.draw_shadow(c, &cx.text(general_key(id)), x + 2, y + 1, row_color(index));
         font.draw_shadow(c, &value, x + 215 - font.width(&value), y + 1, row_color(index));

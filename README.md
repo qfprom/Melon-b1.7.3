@@ -1,10 +1,10 @@
-# Melon b1.7.3
+# Claude's plan
 
 <p align="center">
-  <img src="assets/branding/melon.webp" alt="Melon logo" width="268" height="268" />
+  <img src="assets/branding/melon.webp" alt="Claude's plan logo" width="268" height="268" />
 </p>
 
-An in-progress, independently written Rust reimplementation of **Minecraft Java Edition Beta 1.7.3**.
+Claude's plan is an in-progress, independently written Rust reimplementation of **Minecraft Java Edition Beta 1.7.3**.
 
 **Goal:** a playable game soon, mostly faithful to Beta, with closer parity afterwards.
 

@@ -119,12 +119,6 @@ pub fn can_be_hit(e: &Entity) -> bool {
 /// Boats and carts are shoved by whoever walks into them.
 pub fn is_vehicle(e: &Entity) -> bool { matches!(e.kind, EntityKind::Boat(_) | EntityKind::Minecart(_)) }
 
-/// Does moving count as walking (step sounds, trampling)? Beta switched it off for these only.
-pub fn makes_steps(e: &Entity) -> bool {
-    use EntityKind::*;
-    !matches!(e.kind, Item(_) | PrimedTnt(_) | FallingSand(_) | Boat(_) | Minecart(_))
-}
-
 /// How far around its box an object can still be targeted by the crosshair.
 pub fn target_margin(e: &Entity) -> f32 { if matches!(e.kind, EntityKind::Fireball(_)) { 1.0 } else { 0.1 } }
 

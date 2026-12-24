@@ -5,7 +5,7 @@
 
 use crate::block::redstone::{can_provide_power, is_powered, is_providing_strong_power, is_providing_weak_power, normal_at, plate_area, pop_off};
 use crate::block::Behavior;
-use crate::entity::Entity;
+use crate::entity::{Entity, EntityKind};
 use crate::world::World;
 use crate::BlockPos;
 
@@ -240,18 +240,21 @@ fn piece_powered(world: &World, (x, y, z): Pos, forward: bool, steps: i32, along
 }
 
 pub fn update_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if id == DETECTOR_RAIL && world.block_meta(x, y, z) & 8 != 0 { detect(world, x, y, z); }
+    if id == DETECTOR_RAIL && world.block_meta(x, y, z) & 8 != 0 { detect(world, x, y, z, None); }
 }
 
-pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if id == DETECTOR_RAIL && world.block_meta(x, y, z) & 8 == 0 { detect(world, x, y, z); }
+pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8, entity: &Entity) {
+    if id == DETECTOR_RAIL && world.block_meta(x, y, z) & 8 == 0 { detect(world, x, y, z, Some(entity)); }
 }
 
-/// Switch a detector rail by whether a minecart stands on it.
-fn detect(world: &mut World, x: i32, y: i32, z: i32) {
+/// Switch a detector rail by whether a minecart stands on it. `moving` is the entity that touches it while
+/// it moves: that one is lifted out of the world, so the search does not see it.
+fn detect(world: &mut World, x: i32, y: i32, z: i32, moving: Option<&Entity>) {
     let meta = world.block_meta(x, y, z);
     let area = plate_area(x, y, z);
-    let now = world.entities.iter().any(|e: &Entity| matches!(e.kind, crate::entity::EntityKind::Minecart(_)) && e.bounding_box().intersects(&area));
+    let now = world.entities_in_aabb(&area).into_iter().filter_map(|e| world.entity(e))
+        .chain(moving.filter(|e| e.bounding_box().intersects(&area)))
+        .any(|e| matches!(e.kind, EntityKind::Minecart(_)));
     if now != (meta & 8 != 0) {
         world.set_meta_notify(x, y, z, if now { meta | 8 } else { meta & 7 });
         world.notify_neighbors(x, y, z, DETECTOR_RAIL);
@@ -270,7 +273,7 @@ impl Behavior for Rails {
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, from: u8) { on_neighbor_change(w, p.x, p.y, p.z, id, from) }
     fn update_tick(&self, w: &mut World, p: BlockPos, id: u8) { update_tick(w, p.x, p.y, p.z, id) }
     fn on_placed(&self, w: &mut World, p: BlockPos, _: u8) { settle(w, p.x, p.y, p.z, true) }
-    fn on_entity_collide(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) { on_entity_collide(w, p.x, p.y, p.z, id) }
+    fn on_entity_collide(&self, w: &mut World, p: BlockPos, id: u8, e: &mut Entity) { on_entity_collide(w, p.x, p.y, p.z, id, e) }
     fn can_place_at(&self, w: &World, p: BlockPos, _: u8) -> bool { normal_at(w, p.x, p.y - 1, p.z) }
     fn weak_power(&self, w: &World, p: BlockPos, id: u8, side: u8) -> bool { is_providing_weak_power(w, p.x, p.y, p.z, id, side) }
     fn strong_power(&self, w: &World, p: BlockPos, id: u8, side: u8) -> bool { is_providing_strong_power(w, p.x, p.y, p.z, id, side) }

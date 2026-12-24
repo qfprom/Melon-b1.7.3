@@ -5,7 +5,7 @@
 //! and "sticky" on the head.
 
 use crate::block::redstone::{block_action, clear, drop_block, is_replaceable, power_from, SIDES};
-use crate::block::Behavior;
+use crate::block::{info, Behavior, Push};
 use crate::entity::Entity;
 use crate::physics::Aabb;
 use crate::world::World;
@@ -243,12 +243,7 @@ fn push_entities(world: &mut World, m: &MovingBlock, progress: f32, distance: f3
     let (dx, dy, dz) = SIDES[m.facing as usize];
     let (dx, dy, dz) = ((distance * dx as f32) as f64, (distance * dy as f32) as f64, (distance * dz as f32) as f64);
     for id in world.entities_in_aabb(&area) {
-        let Some(i) = world.entities.iter().position(|e| e.id == id) else { continue };
-        // The entity needs the world while it moves, so take it out and leave a stand-in.
-        let mut e = std::mem::take(&mut world.entities[i]);
-        world.entities[i].id = id;
-        e.move_entity(world, dx, dy, dz);
-        if let Some(slot) = world.entity_mut(id) { *slot = e; }
+        world.with_entity(id, |e, world| e.move_entity(world, dx, dy, dz));
     }
 }
 
@@ -274,18 +269,17 @@ pub fn moving_collision_box(world: &World, x: i32, y: i32, z: i32) -> Option<Aab
 enum Mobility { Moves, Breaks, Fixed }
 
 fn mobility(id: u8) -> Mobility {
-    match id {
-        6 | 8..=11 | 18 | 26 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 64 | 65 | 69..=72 | 75..=78 | 81 | 83 | 86 | 91..=94 => Mobility::Breaks,
-        7 | STICKY_PISTON | PISTON | PISTON_HEAD | MOVING_BLOCK | 90 => Mobility::Fixed,
-        _ => Mobility::Moves,
+    let b = info(id);
+    match b.push {
+        _ if b.hardness < 0.0 => Mobility::Fixed,
+        Push::Moves => Mobility::Moves,
+        Push::Breaks => Mobility::Breaks,
+        Push::Blocks => Mobility::Fixed,
     }
 }
 
-/// Blocks with a tile entity never move.
-fn has_tile_entity(id: u8) -> bool { matches!(id, 23 | 25 | 52 | 54 | 61 | 62 | 63 | 68 | 84) }
-
 fn can_push(world: &World, p: Pos, id: u8, may_break: bool) -> bool {
-    if id == OBSIDIAN || has_tile_entity(id) { return false; }
+    if id == OBSIDIAN || info(id).has_tile_entity { return false; }
     if is_piston(id) { return !is_extended(meta_at(world, p)); }
     match mobility(id) { Mobility::Moves => true, Mobility::Breaks => may_break, Mobility::Fixed => false }
 }

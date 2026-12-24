@@ -200,6 +200,7 @@ impl Bench {
                 let by = self.world.entity(self.refs[int(3) as usize]).map(Attacker::of);
                 self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, by.as_ref(), int(2)));
             }
+            "health" => self.world.entity_mut(self.refs[int(1) as usize]).unwrap().living.health = int(2),
             "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
             "touch" | "use" => {
                 let (id, player) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);

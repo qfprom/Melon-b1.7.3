@@ -3,9 +3,12 @@ use super::*;
 use crate::entity::{pass_fall, wade, Attacker, Behavior};
 use crate::physics::Aabb;
 
-struct Object;
+struct Object { steps: bool }
 
-pub fn behavior(_: &EntityKind) -> &'static dyn Behavior { &Object }
+pub fn behavior(kind: &EntityKind) -> &'static dyn Behavior {
+    // Beta switched step sounds off for everything that rolls, floats or falls, but forgot the fishing hook.
+    if matches!(kind, EntityKind::FishingHook(_)) { &Object { steps: true } } else { &Object { steps: false } }
+}
 
 impl Behavior for Object {
     fn tick(&self, e: &mut Entity, world: &mut World) { super::tick(e, world) }
@@ -15,7 +18,7 @@ impl Behavior for Object {
         let area = e.aabb;
         wade(world, &area, e)
     }
-    fn makes_steps(&self) -> bool { false }
+    fn makes_steps(&self) -> bool { self.steps }
     fn land(&self, e: &mut Entity, world: &mut World, distance: f32) { pass_fall(e, world, distance) }
 
     fn seat_height(&self, e: &Entity) -> f64 { if is_vehicle(e) { -0.3f32 as f64 } else { e.height as f64 * 0.75 } }

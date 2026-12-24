@@ -108,6 +108,7 @@ public class GameOracle {
             case "goto" -> me.c(d(p[1]) + 0.5, d(p[2]), d(p[3]) + 0.5, me.aS, me.aT);
             case "view" -> view(w, x >> 4, z >> 4, i(p[1]));
             case "fancy" -> uu.L.a(p[1].equals("1"));
+            case "to" -> me.c(d(p[1]) + 0.5, y, d(p[2]) + 0.5, me.aS, me.aT);
             case "give" -> me.c.a[i(p[1])] = new iz(i(p[2]), i(p[3]), i(p[4]));
             case "wear" -> me.c.b[i(p[1])] = new iz(i(p[2]), 1, 0);
             case "block" -> { reset(); w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]), i(p[5])); }

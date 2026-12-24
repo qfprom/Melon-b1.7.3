@@ -155,6 +155,10 @@ impl Probe {
                 for (_, cx, cz) in all { game.world.load_chunk(cx, cz); }
             }
             "fancy" => set_fancy_leaves(p[1] == "1"),
+            "to" => if let Some(e) = game.player_mut() {
+                let (yaw, pitch) = (e.yaw, e.pitch);
+                e.place(d(p[1]) + 0.5, y as f64, d(p[2]) + 0.5, yaw, pitch);
+            },
             "give" => if let Some(e) = game.player_mut() { e.player_mut().inventory.slots[i(p[1]) as usize] = item(&p[2..]); },
             "wear" => if let Some(e) = game.player_mut() { e.player_mut().inventory.armor[i(p[1]) as usize] = item(&[p[2], "1", "0"]); },
             "block" => { game.world.set_block_notify(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]) as u8, i(p[5]) as u8); }

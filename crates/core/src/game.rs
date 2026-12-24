@@ -143,6 +143,10 @@ impl Game {
         }
     }
 
+    /// Give the player the name he plays under, before the first tick. It is not in the save: tamed wolves know
+    /// their owner by it.
+    pub fn name_player(&mut self, name: &str) { if let Some(p) = self.player_mut() { p.player_mut().name = name.into(); } }
+
     pub fn player(&self) -> Option<&Entity> { self.world.entity(self.player_id) }
     pub fn player_mut(&mut self) -> Option<&mut Entity> { self.world.entity_mut(self.player_id) }
 

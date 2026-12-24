@@ -66,6 +66,7 @@ impl Probe {
             let mut game = Game::start(world, source);
             set_fancy_leaves(true);
             game.load_radius = 0;
+            if let Some(name) = p.get(3) { game.name_player(name); }
             if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
             println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
             self.game = Some(game);

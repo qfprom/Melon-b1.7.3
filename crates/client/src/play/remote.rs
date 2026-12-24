@@ -648,6 +648,19 @@ fn learn(e: &mut Entity, index: u8, value: &MetaValue) {
     }
 }
 
+impl Remote {
+    /// Eating heals only when the server says so. Everything else about it happens at once.
+    fn without_healing<R>(&mut self, act: impl FnOnce(&mut World, i32) -> R) -> R {
+        let id = self.id();
+        let before = self.world.entity(id).map(|e| (e.living.health, e.hurt_resist));
+        let result = act(&mut self.world, id);
+        if let (Some(before), Some(e)) = (before, self.world.entity_mut(id)) {
+            (e.living.health, e.hurt_resist) = before;
+        }
+        result
+    }
+}
+
 impl Session for Remote {
     fn is_remote(&self) -> bool {
         true
@@ -712,21 +725,14 @@ impl Session for Remote {
     fn use_on_block(&mut self, x: i32, y: i32, z: i32, face: i32) -> bool {
         self.ready();
         self.net.use_on_block((x, y, z), face as u8);
-        let used = using::use_block(&mut self.world, self.net.entity_id, (x, y, z), face as u8);
+        let used = self.without_healing(|w, id| using::use_block(w, id, (x, y, z), face as u8));
         self.follow();
         used
     }
     fn use_item(&mut self) -> bool {
         self.ready();
         self.net.use_item();
-        let id = self.id();
-        // Eating heals only when the server says so.
-        let health = |w: &World| w.entity(id).map(|e| (e.living.health, e.hurt_resist));
-        let before = health(&self.world);
-        let used = using::use_item(&mut self.world, id);
-        if let (Some(before), Some(e)) = (before, self.world.entity_mut(id)) {
-            (e.living.health, e.hurt_resist) = before;
-        }
+        let used = self.without_healing(using::use_item);
         self.follow();
         used
     }
@@ -745,7 +751,7 @@ impl Session for Remote {
         self.net.dig_packet(0, (x, y, z), face as u8);
     }
     fn click_block(&mut self, x: i32, y: i32, z: i32) {
-        hands::click_block(&mut self.world, self.net.entity_id, (x, y, z));
+        self.without_healing(|w, id| hands::click_block(w, id, (x, y, z)));
         self.follow();
     }
     fn break_block(&mut self, x: i32, y: i32, z: i32, face: i32, dug: bool) {

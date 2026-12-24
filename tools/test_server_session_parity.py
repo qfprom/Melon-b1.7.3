@@ -22,21 +22,24 @@ def world_tool(command, folder):
 
 
 def compare_entities(seen, saved):
-    """Every entity that the client sees must lie in the save close to that place, one for one."""
-    left = [(n, [float(v) for v in p]) for n, *p in (line.split() for line in saved.splitlines())]
-    lost = []
-    for name, *place in seen:
-        # Clients put some entities at their middle and the save lists the bottom. They also show where an entity was up to
-        # six ticks ago, in which it can walk more than a block and fall further.
-        # The game's client rolls the size of a slime anew and lifts the big ones out of walls that they do not touch on the
-        # server. It also lets squids drift on by themselves. So the height of these two says nothing.
-        near = [e for e in left if e[0] == name and abs(e[1][0] - place[0]) + abs(e[1][2] - place[2]) < 1.5
-                and (name in ("Slime", "Squid") or abs(e[1][1] - place[1]) < 2.5)]
-        if near:
-            left.remove(near[0])
-        else:
-            lost.append([name, *place, "left in the save:", *(e[1] for e in left if e[0] == name)])
-    return lost
+    """Every entity that the client sees must lie in the save close to that place, one for one, the closest pairs first."""
+    saved = [(n, [float(v) for v in p]) for n, *p in (line.split() for line in saved.splitlines())]
+    pairs = []
+    for a, (name, x, y, z) in enumerate(seen):
+        for b, (other, at) in enumerate(saved):
+            # Clients put some entities at their middle and the save lists the bottom. They also show where an entity was
+            # up to six ticks ago, in which it can walk more than a block and fall further.
+            # The game's client rolls the size of a slime anew and lifts the big ones out of walls that they do not touch
+            # on the server. It also lets squids drift on by themselves. So the height of these two says nothing.
+            flat, high = abs(at[0] - x) + abs(at[2] - z), abs(at[1] - y)
+            if other == name and flat < 1.5 and (name in ("Slime", "Squid") or high < 2.5):
+                pairs.append((flat + high, a, b))
+    left, right = set(range(len(seen))), set(range(len(saved)))
+    for _, a, b in sorted(pairs):
+        if a in left and b in right:
+            left.remove(a)
+            right.remove(b)
+    return [[*seen[a], "left in the save:", *(saved[b][1] for b in right if saved[b][0] == seen[a][0])] for a in left]
 
 
 def light_differences(chunk, client, save):

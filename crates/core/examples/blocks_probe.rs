@@ -1,7 +1,7 @@
 //! Our side of tools/test_blocks_parity.py. Speaks the same commands and prints the same lines as
 //! tools/oracle/src/BlocksOracle.java, which documents them.
 use melon_core::block::{self, glue, material::Material, Tint};
-use melon_core::entity::using::use_held_on;
+use melon_core::entity::using::use_stack_on;
 use melon_core::entity::{new_player, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::java_random::JavaRandom;
@@ -222,7 +222,7 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             b.w.item_rand = JavaRandom::new(a(4) * 31 + x as i64);
             let id = b.w.spawn_entity(who);
             b.w.events.clear();
-            let used = use_held_on(&mut b.w, id, (x, y, z), a(6) as u8);
+            let used = use_stack_on(&mut b.w, id, ItemStack::new(a(4) as i16, 5, a(5) as i16), (x, y, z), a(6) as u8);
             let left = b.w.entity(id).unwrap().player().inventory.slots[0].map_or("0:0".into(), |s| format!("{}:{}", s.count, s.damage));
             b.w.entities.retain(|e| e.id != id);
             return Some(format!("{used} {left}{}", b.delta()));

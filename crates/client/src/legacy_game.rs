@@ -2,9 +2,8 @@
 #![allow(dead_code)]
 
 use melon_core::game as core_game;
-use melon_core::nbt::{self, NamedTag, NbtTag};
-use std::collections::BTreeMap;
-use std::fs;
+use melon_core::items::{Inventory, ItemStack};
+use melon_core::save::{is_known_item, ItemRecord, LevelRecord, PlayerRecord, WorldStorage};
 use melon_core::caves::MapGenCaves;
 use melon_core::java_random::JavaRandom;
 use melon_core::world::{Chunk, World};
@@ -656,61 +655,53 @@ impl Game {
 
 
 
-pub fn save_player(dir:&std::path::Path, player:&Player, inv:&melon_core::items::Inventory) -> melon_core::Result<()> {
-    fs::create_dir_all(dir)?;
-    let mut data = BTreeMap::new();
-    data.insert("X".into(), NbtTag::Double(player.x));
-    data.insert("Y".into(), NbtTag::Double(player.y));
-    data.insert("Z".into(), NbtTag::Double(player.z));
-    data.insert("Yaw".into(), NbtTag::Float(player.yaw));
-    data.insert("Pitch".into(), NbtTag::Float(player.pitch));
-    data.insert("Health".into(), NbtTag::Short(player.health as i16));
-    data.insert("Air".into(), NbtTag::Short(player.air as i16));
-    data.insert("SelectedSlot".into(), NbtTag::Int(inv.selected as i32));
-    // inventory
-    let mut items = Vec::new();
-    for (i, slot) in inv.slots.iter().enumerate() {
-        if let Some(s) = slot {
-            let mut m = BTreeMap::new();
-            m.insert("Slot".into(), NbtTag::Byte(i as i8));
-            m.insert("id".into(), NbtTag::Short(s.id as i16));
-            m.insert("Count".into(), NbtTag::Byte(s.count as i8));
-            m.insert("Damage".into(), NbtTag::Short(s.damage as i16));
-            items.push(NbtTag::Compound(m));
-        }
+/// Puts the player in level.dat. The live player lacks some saved fields: those keep their old values.
+pub fn save_player(dir: &std::path::Path, player: &Player, inventory: &Inventory) -> melon_core::Result<()> {
+    let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or("World");
+    let storage = WorldStorage::open(dir.parent().unwrap_or(std::path::Path::new("")), folder, false)?;
+    let mut level = storage.load_level().unwrap_or_default();
+    let mut record = match &level.player {
+        Some(tag) => PlayerRecord::from_nbt(tag, is_known_item)?,
+        None => PlayerRecord::default(),
+    };
+    record.base.pos = [player.x, player.y, player.z];
+    record.base.motion = [player.vx, player.vy, player.vz];
+    record.base.yaw = player.yaw;
+    record.base.pitch = player.pitch;
+    record.base.fall_distance = player.fall_distance as f32;
+    record.base.air = player.air as i16;
+    record.base.on_ground = player.on_ground;
+    record.living.health = player.health as i16;
+    for (slot, stack) in record.main.iter_mut().zip(&inventory.slots) {
+        *slot = stack.map(|s| ItemRecord::new(s.id as i16, s.count as i8, s.damage as i16));
     }
-    data.insert("Inventory".into(), NbtTag::List { element_type: 10, items });
-    let named = NamedTag::new("", NbtTag::Compound(data));
-    fs::write(dir.join("player.dat"), nbt::write_gzip(&named)?)?;
-    Ok(())
+    storage.save_level(&mut level, Some(&record))
 }
 
-pub fn load_player(dir:&std::path::Path) -> melon_core::Result<Option<(Player, melon_core::items::Inventory)>> {
-    let path = dir.join("player.dat");
-    if !path.exists() { return Ok(None); }
-    let named = nbt::read_gzip(&fs::read(path)?)?;
-    let NbtTag::Compound(data) = &named.tag else { return Ok(None); };
-    let mut p = Player::default();
-    if let Some(NbtTag::Double(v)) = data.get("X") { p.x=*v; }
-    if let Some(NbtTag::Double(v)) = data.get("Y") { p.y=*v; }
-    if let Some(NbtTag::Double(v)) = data.get("Z") { p.z=*v; }
-    if let Some(NbtTag::Float(v)) = data.get("Yaw") { p.yaw=*v; }
-    if let Some(NbtTag::Float(v)) = data.get("Pitch") { p.pitch=*v; }
-    if let Some(NbtTag::Short(v)) = data.get("Health") { p.health=*v as i32; }
-    if let Some(NbtTag::Short(v)) = data.get("Air") { p.air=*v as i32; }
-    let mut inv = melon_core::items::Inventory::new();
-    if let Some(NbtTag::Int(v)) = data.get("SelectedSlot") { let s = *v as usize; if s < inv.slots.len() { inv.selected = s; } }
-    if let Some(NbtTag::List{items,..}) = data.get("Inventory") {
-        for it in items {
-            if let NbtTag::Compound(m) = it {
-                let slot = match m.get("Slot") { Some(NbtTag::Byte(v)) => *v as usize, _ => continue };
-                let id = match m.get("id") { Some(NbtTag::Short(v)) => *v as u16, _ => continue };
-                let count = match m.get("Count") { Some(NbtTag::Byte(v)) => *v as u8, _ => continue };
-                let damage = match m.get("Damage") { Some(NbtTag::Short(v)) => *v as u16, _ => 0 };
-                if slot < inv.slots.len() { inv.slots[slot] = Some(melon_core::items::ItemStack::new(id,count,damage)); }
-            }
-        }
+/// The selected hotbar slot is not part of the save format, so slot 0 is selected after loading.
+pub fn load_player(dir: &std::path::Path) -> melon_core::Result<Option<(Player, Inventory)>> {
+    let Some(tag) = LevelRecord::read(dir).and_then(|level| level.player) else { return Ok(None) };
+    let record = PlayerRecord::from_nbt(&tag, is_known_item)?;
+    let [x, y, z] = record.base.pos;
+    let [vx, vy, vz] = record.base.motion;
+    let player = Player {
+        x,
+        y,
+        z,
+        vx,
+        vy,
+        vz,
+        yaw: record.base.yaw,
+        pitch: record.base.pitch,
+        on_ground: record.base.on_ground,
+        health: record.living.health as i32,
+        fall_distance: record.base.fall_distance as f64,
+        air: record.base.air as i32,
+        ..Player::default()
+    };
+    let mut inventory = Inventory::new();
+    for (slot, item) in inventory.slots.iter_mut().zip(record.main) {
+        *slot = item.map(|i| ItemStack::new(i.id as _, i.count as _, i.damage as _));
     }
-    Ok(Some((p, inv)))
+    Ok(Some((player, inventory)))
 }
-

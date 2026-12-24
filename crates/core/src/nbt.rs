@@ -85,6 +85,20 @@ impl From<Vec<NbtTag>> for NbtTag {
     fn from(v: Vec<NbtTag>) -> Self { NbtTag::list(v) }
 }
 
+impl<const N: usize> From<[(String, NbtTag); N]> for Compound {
+    fn from(entries: [(String, NbtTag); N]) -> Self {
+        let mut out = Self::new();
+        out.extend(entries);
+        out
+    }
+}
+
+impl Extend<(String, NbtTag)> for Compound {
+    fn extend<I: IntoIterator<Item = (String, NbtTag)>>(&mut self, entries: I) {
+        for (name, tag) in entries { self.insert(name, tag); }
+    }
+}
+
 /// String-keyed tag map. Small, so lookups scan.
 #[derive(Debug, Clone, Default)]
 pub struct Compound {

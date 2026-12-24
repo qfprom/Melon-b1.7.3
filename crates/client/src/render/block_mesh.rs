@@ -3,6 +3,7 @@
 //! Positions are relative to an origin the caller picks (a section corner). `tools/test_block_render_parity.py`
 //! compares the result with the tessellator output of the real block renderer.
 
+use super::anaglyph;
 use super::batch::PackedVertex;
 use super::block_info::{self as info, Fluid, Neighbours, Shape, Tile};
 use super::tint::{BIRCH, SPRUCE};
@@ -26,6 +27,8 @@ pub struct Options {
     pub fancy: bool,
     /// Smooth lighting.
     pub smooth: bool,
+    /// Mix biome tints for 3D glasses.
+    pub anaglyph: bool,
 }
 
 const FULL: [f32; 6] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
@@ -275,7 +278,8 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             }
             _ => [255; 3],
         };
-        c.map(|v| f32::from(v) / 255.0)
+        let c = c.map(|v| f32::from(v) / 255.0);
+        if self.options.anaglyph { anaglyph::mix(c) } else { c }
     }
 
     fn tile(&self, at: At, face: usize) -> Tile {

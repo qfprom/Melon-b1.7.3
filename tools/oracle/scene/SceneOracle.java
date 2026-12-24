@@ -140,14 +140,14 @@ public class SceneOracle {
         public void b(int id) { GL11.glBindTexture(3553, id); }
     }
 
-    static double[] handView;
+    static final List<double[]> hands = new ArrayList<>();
 
-    /** Notes where the hand would be drawn. Hands and screen overlays have a harness of their own. */
+    /** Notes where the hand and the overlays would be drawn. Hands and screen overlays have a harness of their own. */
     static class Hand extends ra {
         Hand() { super(null); }
         public void a() { }
-        public void a(float partial) { handView = GL11.viewMatrix(); }
-        public void b(float partial) { }
+        public void a(float partial) { hands.add(GL11.viewMatrix()); }
+        public void b(float partial) { hands.add(GL11.viewMatrix()); }
     }
 
     /** The renderer with the crosshair target given instead of looked up. */
@@ -210,6 +210,7 @@ public class SceneOracle {
         options.k = flag("smooth");
         options.f = flag("bob");
         options.A = flag("third");
+        options.g = flag("ana");
         game.d = (int) nums("size")[0];
         game.e = (int) nums("size")[1];
         game.f = world;
@@ -271,6 +272,8 @@ public class SceneOracle {
         }
     }
 
+    static String numbers(List<double[]> v) { return numbers(v.stream().flatMapToDouble(Arrays::stream).toArray()); }
+
     static String numbers(double[] v) {
         StringBuilder s = new StringBuilder("[");
         for (int i = 0; i < v.length; i++) s.append(i > 0 ? "," : "").append((float) v[i]);
@@ -279,16 +282,16 @@ public class SceneOracle {
 
     static String frame(float partial, DataOutputStream out) throws Exception {
         GL11.reset();
+        px.a = options.g; // the game sets it at the start of a frame, before terrain is built
         // entities are left out for as long as this counts down
         field(n.class, "I", int.class).setInt(terrain, 1 << 30);
         for (int tries = 0; tries < 5000 && !terrain.a((ls) player, false); tries++) { }
-        handView = null;
-        // everything after the depth clear before the hand is not world
+        hands.clear();
         camera.a(partial, 0L);
         StringBuilder s = new StringBuilder("{\"clear\":[");
         for (int i = 0; i < 3; i++) s.append(i > 0 ? "," : "").append(GL11.clearColor[i]);
-        s.append("],\"projection\":").append(numbers(GL11.projectionMatrix()));
-        s.append(",\"hand\":").append(handView == null ? "null" : numbers(handView));
+        s.append("],\"projection\":").append(numbers(GL11.projections));
+        s.append(",\"hand\":").append(numbers(hands));
         s.append(",\"particles\":\"").append(game.j.b()).append("\",\"draws\":[");
         boolean first = true;
         for (GL11.Draw d : GL11.draws) {
@@ -321,6 +324,7 @@ public class SceneOracle {
                 terrain.a(x, y, z);
                 break;
             }
+            case "anaglyph": options.g = v[1] == 1; break;
             case "target": {
                 if (w.length == 1) { camera.target = null; break; }
                 camera.target = new vf((int) v[1], (int) v[2], (int) v[3], 1, bt.b(v[1], v[2], v[3]));
@@ -329,6 +333,17 @@ public class SceneOracle {
             }
             default: throw new IllegalArgumentException(w[0]);
         }
+    }
+
+    /** What reaches the GPU of a picture file, and of the same pixels sent the way maps are. */
+    static String upload(String name) throws Exception {
+        java.awt.image.BufferedImage img = ImageIO.read(Minecraft.class.getResource("/" + name));
+        ji real = new ji(null, options);
+        real.a(img, 1);
+        long file = Arrays.hashCode(GL11.sent);
+        int w = img.getWidth(), h = img.getHeight();
+        real.a(img.getRGB(0, 0, w, h, null, 0, w), w, h, 1);
+        return "{\"upload\":[" + GL11.sent.length + "," + file + "," + Arrays.hashCode(GL11.sent) + "]}";
     }
 
     static void startTextures() throws Exception {
@@ -340,6 +355,7 @@ public class SceneOracle {
     static String tickTextures() {
         StringBuilder s = new StringBuilder("{\"textures\":[");
         for (aw a : animated) {
+            a.c = options.g;
             a.a();
             StringBuilder hex = new StringBuilder();
             for (byte b : a.a) hex.append(String.format("%02x", b & 255));
@@ -384,6 +400,7 @@ public class SceneOracle {
                         break;
                     case "frame": out.println(frame(num("partial", 1), draws)); break;
                     case "textures": startTextures(); break;
+                    case "upload": out.println(upload(w[1])); break;
                     case "texture": out.println(tickTextures()); break;
                     default: act(w);
                 }

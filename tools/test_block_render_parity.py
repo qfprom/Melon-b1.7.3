@@ -69,7 +69,8 @@ def case(rng, block, meta, mode=0, arg=0):
         cells[171 + rng.choice([-1, 1, -7, 7])] = "360f0"
     x, z = rng.choice([(rng.randrange(-300, 300), rng.randrange(-300, 300)), (rng.randrange(-90000, 90000), rng.randrange(90000))])
     y = rng.choice([0, 127, rng.randrange(1, 127), rng.randrange(1, 127), rng.randrange(1, 127)])
-    fixed = (rng.randrange(2), rng.randrange(2), rng.randrange(2), rng.choice([0, 0, 4, 11]), mode, arg, x, y, z)
+    # fancy, smooth lighting + 2 for tints mixed for 3D glasses, Nether
+    fixed = (rng.randrange(2), rng.randrange(2) + 2 * (rng.random() < .25), rng.randrange(2), rng.choice([0, 0, 4, 11]), mode, arg, x, y, z)
     return " ".join(map(str, fixed)) + " " + "".join(cells)
 
 

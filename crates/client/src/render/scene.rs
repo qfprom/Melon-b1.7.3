@@ -1,15 +1,16 @@
 //! Draws the world in Beta's order and runs the effects that tick with it.
 
+use super::anaglyph::{self, Eye};
 use super::animated::{Animated, Bearings};
 use super::batch::{Blend, Fog, Renderer, State};
 use super::block_info::Fluid;
 use super::block_mesh::{self, Mesher};
 use super::camera::{projection, view_distance, Frustum, Viewer};
-use super::canvas::{blended, world_state, Canvas, NO_ALPHA_TEST};
+use super::canvas::{blended, world_state, Canvas, Channels, NO_ALPHA_TEST};
 use super::chunks::Chunks;
 use super::environment::{Dimension, Environment};
 use super::jar::Image;
-use super::mat::{Mat, Mat4, IDENTITY};
+use super::mat::{mul, Mat, Mat4, IDENTITY};
 use super::particles::{Facing, Particles, Tint};
 use super::sky::{draw_clouds, Sky};
 use super::snapshot::{ColumnColor, Snapshot};
@@ -27,11 +28,20 @@ pub struct SceneOptions {
     pub smooth: bool,
     pub bobbing: bool,
     pub third_person: bool,
+    /// Draw one picture per eye for red-cyan glasses. Goes together with `Renderer::set_anaglyph`.
+    pub anaglyph: bool,
 }
 
 impl Default for SceneOptions {
     fn default() -> Self {
-        Self { render_distance: 0, fancy: true, smooth: true, bobbing: true, third_person: false }
+        Self { render_distance: 0, fancy: true, smooth: true, bobbing: true, third_person: false, anaglyph: false }
+    }
+}
+
+impl SceneOptions {
+    /// What blocks drawn outside the terrain need to look the same as in it.
+    pub fn mesh(&self) -> block_mesh::Options {
+        block_mesh::Options { fancy: self.fancy, smooth: self.smooth, anaglyph: self.anaglyph }
     }
 }
 
@@ -101,7 +111,8 @@ impl Air {
             Some(Fluid::Lava) => [0.6, 0.1, 0.0],
             None => env.fog_color(climate.sky, view.options.render_distance),
         };
-        Self { fog_color: color.map(|c| c * glow), sky_color, fluid }
+        let mix = |c| if view.options.anaglyph { anaglyph::mix(c) } else { c };
+        Self { fog_color: mix(color.map(|c| c * glow)), sky_color: mix(sky_color), fluid }
     }
 
     /// Fog for the world, or the thicker one the sky fades into.
@@ -244,26 +255,46 @@ impl<C: Canvas> Scene<C> {
         Air::new(&environment(view.world, view.partial), view, glow)
     }
 
-    /// Draws the world. Call between `begin_frame` and `end_frame`; the depth buffer is left cleared for the hand.
+    /// Draws the world. Call between `begin_frame` and `end_frame`; the depth buffer is left as the hand needs it.
+    /// With the anaglyph option everything is drawn once per eye, so `extra` runs twice for each stage.
     pub fn draw(&mut self, r: &mut C, view: &View, extra: &mut dyn FnMut(Stage, &mut C)) {
+        if !view.options.anaglyph {
+            return self.draw_eye(r, view, None, extra);
+        }
+        for eye in Eye::BOTH {
+            if eye == Eye::Red {
+                // the first eye never touched red, so the clear colour is still there
+                r.clear_depth();
+            }
+            r.set_channels(eye.channels());
+            self.draw_eye(r, view, Some(eye), extra);
+        }
+        r.set_channels(Channels::All);
+    }
+
+    fn draw_eye(&mut self, r: &mut C, view: &View, side: Option<Eye>, extra: &mut dyn FnMut(Stage, &mut C)) {
         let View { world: w, viewer, partial, options, target } = *view;
+        let picture = Mat::identity().translate(side.map_or(0.0, Eye::picture_shift), 0.0, 0.0).0;
+        let head = Mat::identity().translate(side.map_or(0.0, Eye::view_shift), 0.0, 0.0).0;
         let env = environment(w, partial);
         let air = self.air(view);
         let eye = viewer.eye(partial);
         let far = options.render_distance;
-        let proj = projection(viewer.fov(partial, air.fluid), r.size(), far);
-        let look = viewer.view(w, partial, self.ticks, options.bobbing, options.third_person);
+        let proj = mul(&picture, &projection(viewer.fov(partial, air.fluid), r.size(), far));
+        let look = mul(&head, &viewer.view(w, partial, self.ticks, options.bobbing, options.third_person));
         let frustum = Frustum::new(&proj, &look);
         r.set_camera(&proj, &look);
 
         if far < 2 {
             r.set_fog( air.fog(env.dimension, far, true));
-            self.sky.draw(r, &env, air.sky_color);
+            self.sky.draw(r, &env, air.sky_color, options.anaglyph);
         }
         r.set_fog( air.fog(env.dimension, far, false));
 
-        let mesh = block_mesh::Options { fancy: options.fancy, smooth: options.smooth };
-        self.chunks.update(r, w, &self.maps, viewer.pos, far, mesh, self.wait_for_chunks);
+        let mesh = options.mesh();
+        if side != Some(Eye::Red) {
+            self.chunks.update(r, w, &self.maps, viewer.pos, far, mesh, self.wait_for_chunks);
+        }
         self.chunks.draw(r, 0, eye, &frustum, &world_state());
 
         extra(Stage::Entities, r);
@@ -291,14 +322,14 @@ impl<C: Canvas> Scene<C> {
             draw_marks(r);
         }
         weather::draw(r, w, viewer.pos, eye, self.ticks, partial, options.fancy);
-        draw_clouds(r, &env, eye, self.ticks, options.fancy);
+        draw_clouds(r, &env, eye, self.ticks, options.fancy, options.anaglyph);
 
         r.set_fog( Fog::Off);
         r.clear_depth();
         if !options.third_person && !viewer.sleeping {
-            r.set_camera(&proj, &viewer.hand_view(partial, options.bobbing));
+            r.set_camera(&proj, &mul(&head, &viewer.hand_view(partial, options.bobbing)));
             extra(Stage::Hand, r);
-            r.set_camera(&proj, &IDENTITY);
+            r.set_camera(&proj, &head);
             extra(Stage::Overlays, r);
         }
     }

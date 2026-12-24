@@ -292,13 +292,13 @@ impl Figures {
         }
     }
 
-    fn held_item(&mut self, c: &mut Canvas, frame: &WorldFrame, view: &View, sight: &Sight) {
+    fn held_item(&mut self, c: &mut Canvas, frame: &WorldFrame, view: &View, sight: &Sight, anaglyph: bool) {
         let Some(e) = frame.session.player_entity() else { return };
         let block = |v: f64| v.floor() as i32;
         let map = self.held.as_ref().and_then(|s| frame.session.map(s)).map(|(view, colors)| {
             if self.map != colors {
                 self.map = colors.to_vec();
-                let rgba = hand::map_pixels(colors);
+                let rgba = hand::map_pixels(colors, anaglyph);
                 self.textures.push((MAP_TEXTURE.into(), Image { width: MAP_SIDE, height: MAP_SIDE, rgba }));
             }
             view
@@ -394,7 +394,7 @@ impl EntityModels for Figures {
                 }
                 self.tile_entities(c, frame, &view, sight);
             }
-            Stage::Hand if !frame.hide_hud => self.held_item(c, frame, &view, sight),
+            Stage::Hand if !frame.hide_hud => self.held_item(c, frame, &view, sight, options.anaglyph),
             Stage::Hand => {}
             Stage::Overlays => self.overlays(c, frame),
         }

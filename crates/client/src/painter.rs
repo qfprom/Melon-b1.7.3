@@ -7,7 +7,6 @@ use crate::gui::{gui_camera, Pack};
 use crate::options::Options;
 use crate::play::source::{Climates, Source};
 use crate::plug::{self, EntityModels, Frame, GuiLayer, Image, PickedUp, Pick, Session, Sight, Span, WorldEvent, WorldFrame};
-use crate::render::block_mesh;
 use crate::render::camera::{Frustum, Viewer};
 use crate::render::scene::{Scene, SceneOptions, Stage, Target, View};
 use crate::render::source::Sound;
@@ -40,6 +39,7 @@ fn scene_options(o: &Options, third_person: bool) -> SceneOptions {
         smooth: o.ambient_occlusion,
         bobbing: o.view_bobbing,
         third_person,
+        anaglyph: o.anaglyph,
     }
 }
 
@@ -125,8 +125,7 @@ impl Painter {
         let eye = viewer.eye(w.partial);
 
         let maps = scene.color_maps();
-        let mesh = block_mesh::Options { fancy: scene_options.fancy, smooth: scene_options.smooth };
-        let blocks = WorldBlocks { world: &source, maps: &maps, options: mesh };
+        let blocks = WorldBlocks { world: &source, maps: &maps, options: scene_options.mesh() };
         let trailing = scene.particles.trailing_eye();
         let pickups: Vec<_> = scene.particles.pickups().cloned().collect();
         taken.retain(|id, _| pickups.iter().any(|p| p.item == *id));
@@ -248,6 +247,7 @@ impl plug::Renderer for Painter {
             }
             None => BLACK,
         };
+        self.surface.set_anaglyph(frame.options.anaglyph);
         self.surface.begin_frame(clear);
         if let Some(w) = &frame.world {
             self.draw_world(w, frame.options, models);

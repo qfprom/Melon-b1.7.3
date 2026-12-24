@@ -1,5 +1,6 @@
 //! World and frame rendering. [`batch::Renderer`] draws triangles; [`scene::Scene`] draws the world with it.
 
+pub mod anaglyph;
 pub mod animated;
 pub mod batch;
 pub mod block_info;

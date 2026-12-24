@@ -1,5 +1,6 @@
 //! Sky dome, sunrise glow, sun, moon, stars, the dark plane below, and clouds.
 
+use super::anaglyph::mix;
 use super::batch::{Blend, State, Vertex};
 use super::canvas::{blended, push_quad, world_state, Canvas, NO_ALPHA_TEST};
 use super::environment::{Dimension, Environment};
@@ -81,7 +82,8 @@ fn stars() -> Vec<Vertex> {
 
 impl Sky {
     /// Draws the sky behind everything. The fog must already be the sky's own (see `frame`).
-    pub fn draw(&self, c: &mut impl Canvas, env: &Environment, sky: [f32; 3]) {
+    /// `sky` comes mixed already when `anaglyph` is on.
+    pub fn draw(&self, c: &mut impl Canvas, env: &Environment, sky: [f32; 3], anaglyph: bool) {
         if env.dimension == Dimension::Nether {
             return;
         }
@@ -93,7 +95,7 @@ impl Sky {
         if let Some(color) = env.sunrise() {
             let flip = if env.sun_angle() > 0.5 { 180.0 } else { 0.0 };
             let turn = Mat::identity().rotate(90.0, 1.0, 0.0, 0.0).rotate(flip, 0.0, 0.0, 1.0);
-            c.triangles("", &sunrise_fan(color), &turn.0, &State { blend: Blend::Alpha, ..glow });
+            c.triangles("", &sunrise_fan(color, anaglyph), &turn.0, &State { blend: Blend::Alpha, ..glow });
         }
 
         let clear = 1.0 - env.rain;
@@ -124,25 +126,26 @@ impl Sky {
     }
 }
 
-/// A cone opening towards the sun, fading out at its rim.
-fn sunrise_fan(color: [f32; 4]) -> Vec<Vertex> {
+/// A cone opening towards the sun, fading out at its rim. Only the tip is mixed for 3D glasses.
+fn sunrise_fan(color: [f32; 4], anaglyph: bool) -> Vec<Vertex> {
     const STEPS: i32 = 16;
-    let vertex = |pos: [f32; 3], alpha: f32| Vertex {
+    let edge = [color[0], color[1], color[2]];
+    let vertex = |pos: [f32; 3], [r, g, b]: [f32; 3], alpha: f32| Vertex {
         pos,
         uv: [0.0; 2],
-        color: quantize([color[0], color[1], color[2], alpha]),
+        color: quantize([r, g, b, alpha]),
     };
     let rim = |i: i32| {
         let angle = i as f32 * PI * 2.0 / STEPS as f32;
         let (s, c) = (sin(angle), cos(angle));
-        vertex([s * 120.0, c * 120.0, -c * 40.0 * color[3]], 0.0)
+        vertex([s * 120.0, c * 120.0, -c * 40.0 * color[3]], edge, 0.0)
     };
-    let tip = vertex([0.0, 100.0, 0.0], color[3]);
+    let tip = vertex([0.0, 100.0, 0.0], if anaglyph { mix(edge) } else { edge }, color[3]);
     (0..STEPS).flat_map(|i| [tip, rim(i), rim(i + 1)]).collect()
 }
 
 /// Clouds, drifting west one block every 33 ticks. `ticks` counts since the client started.
-pub fn draw_clouds(c: &mut impl Canvas, env: &Environment, eye: [f64; 3], ticks: i32, fancy: bool) {
+pub fn draw_clouds(c: &mut impl Canvas, env: &Environment, eye: [f64; 3], ticks: i32, fancy: bool, anaglyph: bool) {
     if env.dimension == Dimension::Nether {
         return;
     }
@@ -150,13 +153,15 @@ pub fn draw_clouds(c: &mut impl Canvas, env: &Environment, eye: [f64; 3], ticks:
     let above = env.dimension.cloud_height() - eye[1] as f32 + 0.33;
     let state = State { cull: false, ..blended(Blend::Alpha) };
     const TEXTURE: &str = "environment/clouds.png";
+    let color = env.cloud_color();
+    let color = if anaglyph { mix(color) } else { color };
     if !fancy {
-        let verts = flat_clouds(env.cloud_color(), eye[0] + drift, eye[2], above);
+        let verts = flat_clouds(color, eye[0] + drift, eye[2], above);
         c.triangles(TEXTURE, &verts, &IDENTITY, &state);
         return;
     }
     let verts = solid_clouds(
-        env.cloud_color(),
+        color,
         (eye[0] + drift) / f64::from(CLOUD_SCALE),
         eye[2] / f64::from(CLOUD_SCALE) + f64::from(0.33f32),
         above,

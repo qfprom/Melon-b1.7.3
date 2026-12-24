@@ -383,6 +383,12 @@ public class EntityModelOracle {
         mc.f = world;
         textures.nextUpload = "font/default.png";
         mc.q = font = new sj(mc.z, "/font/default.png", textures);
+        // a second font made with the anaglyph option on; cases that want it borrow its colour lists
+        mc.z.g = true;
+        textures.nextUpload = "font/default.png";
+        Field colors = sj.class.getDeclaredField("c");
+        colors.setAccessible(true);
+        int plain = colors.getInt(font), mixed = colors.getInt(new sj(mc.z, "/font/default.png", textures));
         textures.nextUpload = "dynamic/map";
         hand = new ra(mc);
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
@@ -392,6 +398,8 @@ public class EntityModelOracle {
             String[] p = line.split(" ");
             args = new LinkedHashMap<>();
             for (int i = 1; i < p.length; i++) { int q = p[i].indexOf('='); args.put(p[i].substring(0, q), p[i].substring(q + 1)); }
+            mc.z.g = args.containsKey("ana");
+            colors.setInt(font, mc.z.g ? mixed : plain);
             String extra;
             try {
                 extra = run(p[0]);

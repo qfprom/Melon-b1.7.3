@@ -17,13 +17,17 @@ fn main() -> std::io::Result<()> {
     println!("{} {}", server.address()?.port(), listener.local_addr()?.port());
     let (mut control, _) = listener.accept()?;
     control.set_nodelay(true)?;
-    control.set_read_timeout(Some(Duration::from_millis(1)))?;
+    // Not a read with a time limit: on Windows such a socket is of no use after the limit has passed once.
+    control.set_nonblocking(true)?;
     let mut left: u32 = ticks.parse().expect("a number of ticks");
     let mut byte = [0];
     while left > 0 && !server.is_stopping() {
         server.pump();
         match control.read(&mut byte) {
-            Ok(0) => break,
+            Ok(0) => {
+                eprintln!("the client has closed the control connection");
+                break;
+            }
             Ok(_) => {
                 left -= 1;
                 server.pump();
@@ -33,10 +37,14 @@ fn main() -> std::io::Result<()> {
                 }
                 control.write_all(&byte)?;
             }
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
-            Err(_) => break,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_micros(200)),
+            Err(e) => {
+                eprintln!("control connection: {e}");
+                break;
+            }
         }
     }
+    eprintln!("{left} ticks were left");
     let stopped = server.is_stopping();
     server.shut_down();
     std::process::exit(if stopped { 0 } else { 3 });

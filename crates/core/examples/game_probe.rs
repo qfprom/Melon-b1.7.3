@@ -6,17 +6,31 @@ use melon_core::game::{unsaved_terrain, Game};
 use melon_core::input::{Action, Button, MoveKey};
 use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
+use melon_core::stats::Stats;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
+use std::path::{Path, PathBuf};
 
-struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64 }
+struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom, difficulty: Option<u8> }
+
+/// Where `saved` worlds go.
+fn saves() -> PathBuf { std::env::var_os("MELON_SAVES").expect("MELON_SAVES").into() }
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let goal = to.join(path.file_name().unwrap());
+        if path.is_dir() { copy(&path, &goal) } else { std::fs::copy(&path, goal).unwrap(); }
+    }
+}
 
 fn main() {
     let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
     let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
-    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap() };
+    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(), item_rand: JavaRandom::new(0), difficulty: None };
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -71,6 +85,19 @@ impl Probe {
             self.game = Some(game);
             return self.dump(true);
         }
+        if p[0] == "saved" {
+            println!("{line}");
+            (self.seed, self.count, self.snapshots, self.stats) = (p[2].parse().unwrap(), 0, 0, Stats::new());
+            (self.item_rand, self.difficulty) = (JavaRandom::new(self.seed ^ 0x17E3), None);
+            unseeded::reset(self.seed);
+            seed_block_rand(self.seed);
+            set_fancy_leaves(false);
+            return self.enter();
+        }
+        if p[0] == "open" {
+            unseeded::reset(self.seed.wrapping_mul(31).wrapping_add(self.count));
+            return self.enter();
+        }
         let (seed, count) = (self.seed, self.count);
         let game = self.game.as_mut().expect("case comes first");
         // All unseeded randomness starts anew before each change, as before each tick.
@@ -78,6 +105,17 @@ impl Probe {
         let (x, y, z) = game.player().map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
         let id = game.player_id;
         match p[0] {
+            "quit" => {
+                reset(&mut game.world, seed, count);
+                assert!(game.save(), "not saved");
+                // Beta has one of each for as long as the program runs.
+                (self.stats, self.item_rand) = (std::mem::take(&mut game.stats), game.world.item_rand.clone());
+                self.difficulty = Some(game.world.difficulty);
+                self.game = None;
+                copy(&saves().join("w"), &saves().join(format!("snap{}", self.snapshots)));
+                self.snapshots += 1;
+                println!("quit");
+            }
             "tick" => for _ in 0..i(p[1]) { self.tick(); },
             "press" => game.act(match p[1] { "l" => Action::Press(Button::Left), "r" => Action::Press(Button::Right), _ => Action::PickBlock }),
             "hold" => *(if p[1] == "l" { &mut game.input.left_held } else { &mut game.input.right_held }) = p[2] == "1",
@@ -125,6 +163,20 @@ impl Probe {
             }
             other => panic!("unknown command {other}"),
         }
+    }
+
+    /// Open the saved world as the title screen does, or make it.
+    fn enter(&mut self) {
+        let mut game = Game::open(&saves(), "w", "w", self.seed).expect("the world opens");
+        game.load_radius = 0;
+        (game.stats, game.world.item_rand) = (std::mem::take(&mut self.stats), self.item_rand.clone());
+        set_fancy_leaves(true);
+        // An option of the player, not of the world.
+        if let Some(d) = self.difficulty { game.world.difficulty = d; }
+        if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
+        println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
+        self.game = Some(game);
+        self.dump(true);
     }
 
     fn tick(&mut self) {

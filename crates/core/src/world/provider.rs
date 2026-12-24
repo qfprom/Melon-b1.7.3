@@ -120,7 +120,7 @@ impl World {
         if needs_sky_light { self.light_new_chunk(&mut chunk); }
         chunk.last_save = self.time;
         chunk.sections = Default::default();
-        self.chunks.insert(at, chunk);
+        self.put_chunk(chunk);
         // Like Beta, drop what has lost its block.
         tile_entities.retain(|((x, y, z), _)| tables::has_tile_entity(self.block_id(*x, *y, *z)));
         self.tile_entities.put_chunk(at.0, at.1, tile_entities);
@@ -131,7 +131,7 @@ impl World {
 
     fn insert_chunk(&mut self, chunk: Chunk) {
         let (cx, cz) = (chunk.x, chunk.z);
-        self.chunks.insert((cx, cz), chunk);
+        self.put_chunk(chunk);
         self.events.push(Event::ChunkLoaded { cx, cz });
         self.populate_around(cx, cz);
     }
@@ -198,7 +198,10 @@ impl World {
         self.store = Some(store);
         match done {
             Ok(()) => {
-                if let Some(c) = self.chunks.get_mut(&(cx, cz)) { (c.modified, c.last_save) = (false, self.time); }
+                if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+                    (c.modified, c.last_save) = (false, self.time);
+                    c.had_entities = c.sections.iter().any(|s| !s.is_empty());
+                }
                 true
             }
             Err(e) => { crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"); false }
@@ -239,13 +242,12 @@ impl World {
     /// Chunks that need saving: all of them, or as many as a routine autosave writes.
     fn chunks_to_save(&self, all: bool) -> Vec<(i32, i32)> {
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
-            let alive = c.sections.iter().any(|s| !s.is_empty());
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
-            c.modified || alive && self.time >= c.last_save + wait
-        }).map(|(&at, _)| at).collect();
+            c.modified || c.had_entities && self.time >= c.last_save + wait
+        }).map(|(&at, c)| (c.order, at)).collect();
         wanted.sort_unstable();
         if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }
-        wanted
+        wanted.into_iter().map(|(_, at)| at).collect()
     }
 
     // --- maps ---

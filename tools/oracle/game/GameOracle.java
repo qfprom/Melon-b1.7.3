@@ -61,6 +61,26 @@ public class GameOracle {
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
                 dump(true);
             }
+            // saved <name> <seed>: like case, but the world is in the folder w of the saves folder (-Dsaves).
+            case "saved" -> {
+                out.println(line);
+                seed = Long.parseLong(p[2]); count = 0; snapshots = 0;
+                Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
+                mc = new Mc();
+                set(gm.class, null, "b", new Random(seed ^ 0x17E3));
+                Det.reset(seed);
+                blockRandoms(seed);
+                enter("Generating level");
+            }
+            // Save and quit to the title, then copy the world folder to snap<n>.
+            case "quit" -> {
+                reset();
+                mc.a((fd) null);
+                rj.a();
+                copy(new File(SAVES, "w").toPath(), new File(SAVES, "snap" + snapshots++).toPath());
+                out.println("quit");
+            }
+            case "open" -> { reset(); enter("Loading level"); }
             case "tick" -> { for (int n = 0; n < i(p[1]); n++) tick(); }
             // The mouse and keyboard. They act in the next tick.
             case "press" -> { int b = "lrm".indexOf(p[1]); Mouse.events.add(new int[]{b, 1, 0}); }
@@ -91,6 +111,25 @@ public class GameOracle {
         }
     }
 
+    static final File SAVES = new File(System.getProperty("saves", "."));
+    static int snapshots;
+
+    static void enter(String title) throws Exception {
+        fd world = new fd(new hi(SAVES).a("w", false), "w", seed);
+        mc.a(world, title, null);
+        mc.a((da) null); // See "case" for these two.
+        uu.L.a(true);
+        set(sn.class, mc.h, "bs", new Random(seed + 77));
+        out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
+        dump(true);
+    }
+
+    static void copy(java.nio.file.Path from, java.nio.file.Path to) throws IOException {
+        try (var all = java.nio.file.Files.walk(from)) {
+            for (var f : (Iterable<java.nio.file.Path>) all::iterator) java.nio.file.Files.copy(f, to.resolve(from.relativize(f).toString()));
+        }
+    }
+
     /** All unseeded randomness starts anew before each tick and each change, so that one surplus draw cannot shift the rest. */
     static void reset() throws Exception {
         long s = seed * 31 + count;
@@ -107,6 +146,8 @@ public class GameOracle {
         count++;
         reset();
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
+        // Beta ignores the mouse when the last tick was more than 200 ms ago, and this program is not that quick.
+        set(Minecraft.class, mc, "P", System.currentTimeMillis());
         mc.k();
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
         dump(count % 20 == 0 || count >= from && count <= to);

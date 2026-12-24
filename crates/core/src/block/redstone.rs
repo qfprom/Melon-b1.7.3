@@ -50,12 +50,12 @@ pub(crate) fn is_replaceable(id: u8) -> bool { info(id).material.is_replaceable(
 
 /// Set to air and tell the neighbours. Air stays untouched whatever its metadata says.
 pub(crate) fn clear(world: &mut World, x: i32, y: i32, z: i32) -> bool {
-    world.block_id(x, y, z) != 0 && world.set_block_notify(x, y, z, 0, 0)
+    world.set_block_id_notify(x, y, z, 0)
 }
 
 /// Swap the block ID, with metadata 0.
 fn set_id(world: &mut World, x: i32, y: i32, z: i32, id: u8) -> bool {
-    world.block_id(x, y, z) != id && world.set_block_notify(x, y, z, id, 0)
+    world.set_block_id_notify(x, y, z, id)
 }
 
 /// Drop what breaking the block gives. Does not remove it.

@@ -160,6 +160,8 @@ impl GenWorld for LiveWorld<'_> {
     }
     fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.0.set_block_raw(x, y, z, id, meta) }
     fn set_block_notify(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.0.set_block_notify(x, y, z, id, meta) }
+    fn place(&mut self, x: i32, y: i32, z: i32, id: u8) { self.0.set_block_id(x, y, z, id); }
+    fn place_notify(&mut self, x: i32, y: i32, z: i32, id: u8) { self.0.set_block_id_notify(x, y, z, id); }
     fn sky_light(&self, x: i32, y: i32, z: i32) -> u8 { self.0.sky_light(x, y, z) }
     fn full_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
         if y >= 0 { self.0.reach(x, z); }

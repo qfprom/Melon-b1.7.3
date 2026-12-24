@@ -46,7 +46,8 @@ jobs:
             suffix: .exe
             # The programs then start on a PC without the Visual C++ runtime.
             rustflags: -C target-feature=+crt-static
-          - os: ubuntu-latest
+          # Not the latest one: a program built there does not start on an older Linux.
+          - os: ubuntu-24.04
             name: linux-x64
             suffix: ""
             rustflags: ""

@@ -1,7 +1,7 @@
 //! Matrix stack, draw state and vertex lighting for entity drawing.
 
-use crate::render::batch::{Batch, Blend, Vertex};
-use crate::render::mat::{apply, Mat};
+use crate::render::batch::{Batch, Blend, Renderer, State, Vertex};
+use crate::render::mat::{apply, Mat, IDENTITY};
 
 /// Fixed directions of Beta's two entity lights, before normalising.
 const LIGHTS: [[f32; 3]; 2] = [[0.2, 1.0, -0.7], [-0.2, 1.0, 0.7]];
@@ -17,6 +17,22 @@ pub struct Layer {
     pub alpha_test: bool,
     /// Draw only where the depth buffer already holds this exact surface: tints over a model just drawn.
     pub depth_equal: bool,
+}
+
+impl Layer {
+    /// Draw state for [`Renderer::draw_vertices`]. The renderer has no depth-equal test yet, so tints over a model use
+    /// the normal test and also cover the holes that alpha testing left in hats and armour.
+    pub fn state(&self, fog: bool) -> State {
+        State {
+            blend: self.batch.blend,
+            depth_test: self.batch.depth_test,
+            depth_write: self.batch.depth_write,
+            cull: self.cull,
+            alpha_ref: if self.alpha_test { 0.1 } else { -1.0 },
+            fog,
+            ..State::default()
+        }
+    }
 }
 
 /// Connected line segments.
@@ -225,6 +241,18 @@ impl Canvas {
     /// Everything drawn so far, with full state.
     pub fn take_layers(&mut self) -> (Vec<Layer>, Vec<LineStrip>) {
         (std::mem::take(&mut self.layers), std::mem::take(&mut self.lines))
+    }
+
+    /// Sends everything drawn so far to the renderer, whose camera must hold only the view rotation.
+    pub fn present(&mut self, r: &mut Renderer, fog: bool) {
+        let (layers, lines) = self.take_layers();
+        for l in &layers {
+            r.draw_vertices(&l.batch.texture, &l.batch.verts, &l.batch.transform, &l.state(fog));
+        }
+        for l in &lines {
+            let segments: Vec<_> = l.points.windows(2).flat_map(|p| [(p[0], l.color), (p[1], l.color)]).collect();
+            r.draw_lines(&segments, 1.0, &IDENTITY, &State { fog, ..State::default() });
+        }
     }
 
     /// Everything drawn, as plain batches in order.

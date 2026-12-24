@@ -1,10 +1,13 @@
 """Harness: overworld generation, Melon against the real Beta 1.7.3 jar.
 
-Two kinds of cases run on both sides:
+Cases:
+  random  java.util.Random, including sums that overflow.
+  noise   one gradient octave, including y steps that skip whole lattice periods.
   stages  one unpopulated chunk: climate, shape, surface and caves compared one after another.
   world   a set of chunks loaded in a given order through the real chunk cache, populated when Beta
           would populate them. Block IDs, metadata, height map, sky light, block light, chests and
           spawners of every loaded chunk are compared, including chunks still waiting for neighbours.
+  game    the chunk that Melon's client and server receive, against the centre of a 3x3 jar world.
 
 The first differing stage is reported first. Exit code 0 only when every byte matches.
 Usage: python tools/test_worldgen_parity.py [--quick] [--world-size N] [--seed EXTRA_FUZZ_SEED]
@@ -14,6 +17,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from oracle_lib import run_oracle, run_probe
 
 STAGES = ["temps", "hums", "biomes", "snow_temps", "shape", "surface", "caves"]
+CHUNK = ["blocks", "meta", "heightmap", "sky", "light"]
 WORLD = ["loaded", "populated", "blocks", "meta", "heightmap", "sky", "light", "tiles"]
 FIXED_SEEDS = [404, 1337, 0, -1, 3365863294776449022, -4172144997902289642]
 
@@ -36,6 +40,26 @@ REQUIRED_BLOCKS = [2, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 24, 31, 3
 
 def square(cx, cz, size):
     return [(cx + x, cz + z) for x in range(size) for z in range(size)]
+
+
+def overflow_seed():
+    """Seed whose first nextLong adds a negative low half to the smallest high half."""
+    a, mask = 0x5DEECE66D, 2**48 - 1
+    for low in range(65536):
+        state = 0x80000000 << 16 | low
+        if (state * a + 11 & mask) >> 47:
+            return ((state - 11) * pow(a, -1, 2**48) & mask) ^ a
+
+
+def base_cases(rng):
+    """(name, input line, output fields) of the random and noise cases."""
+    seeds = [overflow_seed(), 0, -1] + [rng.randrange(-2**63, 2**63) for _ in range(5)]
+    cases = [f"random {s} {bound} 200" for s in seeds for bound in (1, 3, 128, 1000, 2**30 + 1, 2**31 - 1)]
+    noises = ["5 0 0 0 1 4 1 1 256.25 1 1", "5 0 0 0 2 5 2 1 -256.25 1 1", "7 3 0 -9 5 17 5 684.412 684.412 684.412 1",
+              "7 -40 10 77 5 1 5 200 1 200 0.5", "9 12550800 0 -12550824 3 17 3 684.412 2053.236 684.412 0.25"]
+    noises += [f"{rng.randrange(2**40)} {rng.randint(-9999, 9999)} 0 {rng.randint(-9999, 9999)} 3 9 3 "
+               f"{rng.uniform(.01, 900)} {rng.uniform(.01, 3000)} {rng.uniform(.01, 900)} 0.125" for _ in range(20)]
+    return [(c, c, ["longs", "ints"]) for c in cases] + [(f"noise {n}", f"noise {n}", ["values"]) for n in noises]
 
 
 def make_cases(args):
@@ -68,6 +92,13 @@ def make_cases(args):
 
 def describe(field, beta, melon):
     """Human-readable summary of how one field differs."""
+    if field in ("longs", "ints", "values"):
+        if field == "values":
+            beta, melon = (struct.unpack(f"<{len(base64.b64decode(v)) // 8}d", base64.b64decode(v)) for v in (beta, melon))
+        else:
+            beta, melon = beta.split(), melon.split()
+        i = next(i for i in range(len(beta)) if beta[i] != melon[i])
+        return f"{sum(x != y for x, y in zip(beta, melon))}/{len(beta)} differ, first at {i}: beta={beta[i]} melon={melon[i]}"
     if field in ("temps", "hums", "snow_temps"):
         a, b = (struct.unpack("<256d", base64.b64decode(v)) for v in (beta, melon))
         i = next(i for i in range(256) if a[i] != b[i])
@@ -105,10 +136,23 @@ def main():
     lines += [f"world {s} {d} " + " ".join(f"{x},{z}" for x, z in order) for s, d, order in worlds]
     labels = [("stage", STAGES, f"seed={s} chunk={cx},{cz}") for s, cx, cz in stages]
     labels += [("world", WORLD, f"seed={s} drain={d} chunk={x},{z}") for s, d, order in worlds for x, z in order]
-    text = "\n".join(lines) + "\n"
+    base = base_cases(random.Random(1))
+    lines += [line for _, line, _ in base]
+    labels += [("base", fields, name) for name, _, fields in base]
+    # The shipped entry point loads each 3x3 in this order. It keeps chunks between requests, so areas
+    # that share chunks would legitimately depend on earlier requests: keep only separate ones.
+    game = []
+    for s, cx, cz in stages:
+        if all(s != t or max(abs(cx - x), abs(cz - z)) > 3 for t, x, z in game):
+            game.append((s, cx, cz))
+    labels += [("game", CHUNK, f"seed={s} chunk={x},{z}") for s, x, z in game]
+    oracle_text = "\n".join(lines + [f"world {s} 1 " + " ".join(f"{a},{b}" for a, b in square(x - 1, z - 1, 3)) for s, x, z in game]) + "\n"
+    probe_text = "\n".join(lines + [f"game {s} {x} {z}" for s, x, z in game]) + "\n"
     try:
-        beta = [json.loads(l) for l in run_oracle("WorldgenOracle", text)]
-        melon = [json.loads(l) for l in run_probe("worldgen_probe", [], text)]
+        beta = [json.loads(l) for l in run_oracle("WorldgenOracle", oracle_text)]
+        first = len(labels) - len(game)
+        beta = beta[:first] + beta[first + 4::9]  # centre of each 3x3
+        melon = [json.loads(l) for l in run_probe("worldgen_probe", [], probe_text)]
     except subprocess.CalledProcessError as e:
         print(f"worldgen: FAIL, {e.cmd[0]} exited with {e.returncode}\n{(e.stderr or '')[-3000:]}")
         return 1
@@ -122,10 +166,10 @@ def main():
         wrong = [f for f in fields if (sorted(b[f]) != sorted(m[f]) if f == "tiles" else b[f] != m[f])]
         per_field.update(f"{kind}:{f}" for f in wrong)
         if wrong:
-            failures.append((fields.index(wrong[0]) if kind == "stage" else 100, f"{label} {wrong[0]}: {describe(wrong[0], b[wrong[0]], m[wrong[0]])}"
+            failures.append(({"base": 0, "stage": 1 + fields.index(wrong[0])}.get(kind, 100), f"{label} {wrong[0]}: {describe(wrong[0], b[wrong[0]], m[wrong[0]])}"
                              + (f" (also {', '.join(wrong[1:])})" if wrong[1:] else "")))
 
-    chunks = beta[len(stages):]
+    chunks = beta[len(stages):len(stages) + sum(len(order) for _, _, order in worlds)]
     populated = sum(c["populated"] for c in chunks)
     tiles = [t for c in chunks for t in c["tiles"]]
     seen = set()
@@ -135,8 +179,8 @@ def main():
         seen.update(blocks)
         woods.update(meta[i >> 1] >> (i & 1) * 4 & 3 for i, b in enumerate(blocks) if b == 17)
     uncovered = [] if args.quick else [b for b in REQUIRED_BLOCKS if b not in seen]
-    print(f"worldgen: {'FAIL' if failures or uncovered else 'PASS'}, {len(failures)} of {len(labels)} chunks differ "
-          f"({len(stages)} staged, {len(chunks)} in {len(worlds)} worlds, {populated} populated)")
+    print(f"worldgen: {'FAIL' if failures or uncovered else 'PASS'}, {len(failures)} of {len(labels)} cases differ "
+          f"({len(base)} random and noise, {len(stages)} staged, {len(game)} shipped, {len(chunks)} in {len(worlds)} worlds, {populated} populated)")
     print(f"  coverage: {len(set(s for s, _, _ in worlds))} seeds, {sum(' spawner' in t for t in tiles)} spawners, "
           f"{sum(' chest' in t for t in tiles)} chests, "
           f"wood types {sorted(woods)}, block IDs {sorted(seen)}")

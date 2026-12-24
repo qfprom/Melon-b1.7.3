@@ -118,6 +118,9 @@ pub struct PendingTick {
     pub delay: i32,
 }
 
+/// Beta seeds the world random from the clock. A fixed seed makes our output repeatable.
+pub const WORLD_RAND_SEED: i64 = 42;
+
 pub struct GenLevel {
     pub generator: Arc<OverworldGenerator>,
     pub chunks: HashMap<(i32, i32), GenChunk>,
@@ -149,7 +152,7 @@ impl GenLevel {
             tiles: HashMap::new(),
             pending_ticks: Vec::new(),
             known_ticks: HashSet::new(),
-            world_rand: JavaRandom::new(seed),
+            world_rand: JavaRandom::new(WORLD_RAND_SEED),
             missing_accesses: Cell::new(0),
             light_queue: Vec::new(),
             instant_fall: false,
@@ -843,6 +846,7 @@ pub fn finished_chunk(seed: i64, cx: i32, cz: i32) -> GenChunk {
             *slot = Some(GenLevel::new(seed));
         }
         let level = slot.as_mut().unwrap();
+        level.world_rand = JavaRandom::new(WORLD_RAND_SEED);
         for x in cx - 1..=cx + 1 {
             for z in cz - 1..=cz + 1 {
                 level.load_chunk(x, z);

@@ -170,17 +170,43 @@ const VEINS: [(u8, i32, i32, i32); 7] =
     [(3, 32, 20, 128), (13, 32, 10, 128), (16, 16, 20, 128), (15, 8, 20, 64), (14, 8, 2, 32), (73, 7, 8, 16), (56, 7, 1, 16)];
 const LAPIS_ORE: u8 = 21;
 
-/// Populates chunk (cx, cz). The order of every random draw matches Beta.
+/// What a dimension's generator supplies for populating one chunk.
+pub struct Site {
+    pub seed: i64,
+    pub cx: i32,
+    pub cz: i32,
+    /// Biome at block (cx * 16 + 16, cz * 16 + 16).
+    pub biome: BetaBiome,
+    pub tree_noise: f64,
+    /// 16x16 temperatures from block (cx * 16 + 8, cz * 16 + 8), index `x * 16 + z`.
+    pub snow_temps: Vec<f64>,
+}
+
+/// Populates overworld chunk (cx, cz).
 pub fn populate<W: GenWorld + ?Sized>(gen: &OverworldGenerator, w: &mut W, cx: i32, cz: i32) {
+    let site = Site {
+        seed: gen.seed,
+        cx,
+        cz,
+        biome: gen.biomes.biome_at(cx * 16 + 16, cz * 16 + 16),
+        tree_noise: gen.tree_noise(cx, cz),
+        snow_temps: gen.biomes.get_temperatures(cx * 16 + 8, cz * 16 + 8, 16, 16),
+    };
+    populate_site(w, &site);
+}
+
+/// Runs all features for one chunk. The order of every random draw matches Beta.
+/// The Sky dimension uses the same sequence, with [`BetaBiome::Sky`] and its own noise.
+pub fn populate_site<W: GenWorld + ?Sized>(w: &mut W, site: &Site) {
     use BetaBiome::*;
     w.set_instant_fall(true);
+    let &Site { seed, cx, cz, biome, tree_noise, .. } = site;
     let at = Spot { x: cx * 16, z: cz * 16 };
-    let biome = gen.biomes.biome_at(at.x + 16, at.z + 16);
-    let mut rand = JavaRandom::new(gen.seed);
+    let mut rand = JavaRandom::new(seed);
     let r = &mut rand;
     let xm = (r.next_long() / 2).wrapping_mul(2).wrapping_add(1);
     let zm = (r.next_long() / 2).wrapping_mul(2).wrapping_add(1);
-    r.set_seed((cx as i64).wrapping_mul(xm).wrapping_add((cz as i64).wrapping_mul(zm)) ^ gen.seed);
+    r.set_seed((cx as i64).wrapping_mul(xm).wrapping_add((cz as i64).wrapping_mul(zm)) ^ seed);
 
     if r.next_i32_bound(4) == 0 {
         let (x, y, z) = at.centred(r, any_height);
@@ -210,7 +236,7 @@ pub fn populate<W: GenWorld + ?Sized>(gen: &OverworldGenerator, w: &mut W, cx: i
     let (x, y, z) = at.vein(r, |r| r.next_i32_bound(16) + r.next_i32_bound(16));
     vein(w, r, LAPIS_ORE, 6, x, y, z);
 
-    let density = ((gen.tree_noise(cx, cz) / 8.0 + r.next_f64() * 4.0 + 4.0) / 3.0) as i32;
+    let density = ((tree_noise / 8.0 + r.next_f64() * 4.0 + 4.0) / 3.0) as i32;
     let extra = (r.next_i32_bound(10) == 0) as i32;
     let trees = extra
         + match biome {
@@ -228,7 +254,7 @@ pub fn populate<W: GenWorld + ?Sized>(gen: &OverworldGenerator, w: &mut W, cx: i
     }
 
     let dandelions = match biome {
-        Forest | Taiga => 2,
+        Forest | Taiga | Sky => 2,
         SeasonalForest => 4,
         Plains => 3,
         _ => 0,
@@ -285,13 +311,13 @@ pub fn populate<W: GenWorld + ?Sized>(gen: &OverworldGenerator, w: &mut W, cx: i
         spring(w, r, LAVA_FLOWING, x, y, z);
     }
 
-    snow(gen, w, at.x + 8, at.z + 8);
+    snow(w, &site.snow_temps, at.x + 8, at.z + 8);
     w.set_instant_fall(false);
 }
 
-fn snow<W: GenWorld + ?Sized>(gen: &OverworldGenerator, w: &mut W, x0: i32, z0: i32) {
-    let temps = gen.biomes.get_temperatures(x0, z0, 16, 16);
-    for (i, temp) in temps.into_iter().enumerate() {
+/// Snow layers on a 16x16 area. `temps` has index `x * 16 + z`.
+pub fn snow<W: GenWorld + ?Sized>(w: &mut W, temps: &[f64], x0: i32, z0: i32) {
+    for (i, &temp) in temps.iter().enumerate() {
         let (x, z) = (x0 + i as i32 / 16, z0 + i as i32 % 16);
         let y = w.surface_height(x, z);
         let cold = temp - (y - 64) as f64 / 64.0 * 0.3 < 0.5;
@@ -305,7 +331,7 @@ fn snow<W: GenWorld + ?Sized>(gen: &OverworldGenerator, w: &mut W, x0: i32, z0: 
     }
 }
 
-fn lake<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, liquid: u8, x: i32, mut y: i32, z: i32) -> bool {
+pub fn lake<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, liquid: u8, x: i32, mut y: i32, z: i32) -> bool {
     const SIZE: i32 = 16;
     const HEIGHT: i32 = 8;
     let (x, z) = (x - 8, z - 8);
@@ -376,7 +402,7 @@ fn lake<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, liquid: u8, x: i32,
     true
 }
 
-fn dungeon<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+pub fn dungeon<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
     const HEIGHT: i32 = 3;
     let rx = r.next_i32_bound(2) + 2;
     let rz = r.next_i32_bound(2) + 2;
@@ -498,7 +524,7 @@ fn for_vein_cells(r: &mut JavaRandom, size: i32, x: i32, y: i32, z: i32, mut vis
 }
 
 #[allow(clippy::too_many_arguments)]
-fn vein<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, size: i32, x: i32, y: i32, z: i32) {
+pub fn vein<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, size: i32, x: i32, y: i32, z: i32) {
     for_vein_cells(r, size, x, y, z, |x, y, z| {
         if w.block_id(x, y, z) == STONE {
             w.place(x, y, z, id);
@@ -506,7 +532,7 @@ fn vein<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, size: i32, 
     });
 }
 
-fn clay<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) {
+pub fn clay<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) {
     if !props::is_water(w.block_id(x, y, z)) {
         return;
     }
@@ -676,7 +702,7 @@ fn scatter(r: &mut JavaRandom, x: i32, y: i32, z: i32) -> (i32, i32, i32) {
 }
 
 /// Dandelions, roses and mushrooms.
-fn flowers<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, x: i32, y: i32, z: i32) {
+pub fn flowers<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, x: i32, y: i32, z: i32) {
     for _ in 0..64 {
         let (x, y, z) = scatter(r, x, y, z);
         if w.is_air(x, y, z) && plant_can_stay(w, id, x, y, z) {
@@ -687,7 +713,7 @@ fn flowers<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, x: i32, 
 
 /// Tall grass, ferns and dead bushes: drop to the ground first, then scatter.
 #[allow(clippy::too_many_arguments)]
-fn ground_cover<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, meta: u8, tries: i32, x: i32, mut y: i32, z: i32) {
+pub fn ground_cover<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, meta: u8, tries: i32, x: i32, mut y: i32, z: i32) {
     while y > 0 && matches!(w.block_id(x, y, z), 0 | LEAVES) {
         y -= 1;
     }
@@ -699,7 +725,7 @@ fn ground_cover<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, met
     }
 }
 
-fn reeds<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) {
+pub fn reeds<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) {
     for _ in 0..20 {
         let bx = x + r.next_i32_bound(4) - r.next_i32_bound(4);
         let bz = z + r.next_i32_bound(4) - r.next_i32_bound(4);
@@ -709,7 +735,7 @@ fn reeds<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z:
     }
 }
 
-fn cacti<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) {
+pub fn cacti<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) {
     for _ in 0..10 {
         let (x, y, z) = scatter(r, x, y, z);
         if w.is_air(x, y, z) {
@@ -728,7 +754,7 @@ fn stack<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, id: u8, min: i32, 
     }
 }
 
-fn pumpkins<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) {
+pub fn pumpkins<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) {
     for _ in 0..64 {
         let (x, y, z) = scatter(r, x, y, z);
         if w.is_air(x, y, z) && w.block_id(x, y - 1, z) == GRASS {
@@ -738,7 +764,7 @@ fn pumpkins<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32,
 }
 
 /// Single liquid source in a stone wall with exactly one open side.
-fn spring<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, liquid: u8, x: i32, y: i32, z: i32) {
+pub fn spring<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, liquid: u8, x: i32, y: i32, z: i32) {
     if w.block_id(x, y + 1, z) != STONE || w.block_id(x, y - 1, z) != STONE || !matches!(w.block_id(x, y, z), 0 | STONE) {
         return;
     }

@@ -117,6 +117,7 @@ impl World {
         if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
             let layer = layer.clamp(0, 7);
             c.sections[layer as usize].push(id);
+            c.had_entities = true;
             self.entity_home.insert(id, (cx, layer, cz));
         }
     }

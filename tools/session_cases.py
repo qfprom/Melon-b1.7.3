@@ -1,0 +1,49 @@
+"""Scripts for tools/test_session_parity.py: play, quit and reopen a saved world at awkward moments.
+
+The commands are those of tools/game_cases.py, and:
+
+    saved <name> <seed>   instead of case: makes the world in a real saves folder
+    quit                  save and quit to the title; both world folders are then compared
+    open                  open the world again from the title
+"""
+from game_cases import HALL
+
+
+def lines(name, seed, *script):
+    return "\n".join([f"saved {name} {seed}", *script]) + "\n"
+
+
+QUIT = ("quit", "open")
+# A portal in the hall, some blocks in front of the player, and the way through it.
+PORTAL = ("fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0")
+STEP = ("fill -1 0 2 2 0 2 1", "look 0 0")
+THROUGH = ("move f 1", "move j 1", "tick 12", "move j 0", "tick 100", "move f 0")
+
+
+def cases():
+    yield lines("new-world", 1, "quit", "open", "tick 50", "quit", "open", "tick 100", "quit")
+    yield lines("things-gone", 2, "difficulty 0", *HALL, "give 0 4 10 0", "look 0 40", "tick 40", "drop", "tick 60", "summon Pig 6 0 6", "tick 45",
+                "move f 1", "tick 40", "move f 0", "tick 45", *QUIT, "tick 60", *QUIT, "tick 20", "quit")
+    yield lines("smelt", 3, "difficulty 0", *HALL, "block 0 0 2 61 0", "look 0 30", "give 0 15 3 0", "give 1 263 2 0", "tick 5",
+                "press r", "tick 3", "click 30 0 1", "click 30 0 0", "click 0 0 0", "click 31 0 0", "click 1 0 0", "tick 3", "close", "tick 90",
+                *QUIT, "tick 70", *QUIT, "tick 130", *QUIT, "tick 41", "quit")
+    yield lines("dead", 4, "difficulty 0", *HALL, "give 0 4 10 0", "give 3 264 2 0", "tick 41", "health 0", "tick 5", *QUIT, "tick 4", *QUIT,
+                "tick 40", *QUIT, "tick 30", "respawn", "tick 30", *QUIT, "tick 10", "quit")
+    # The body is gone after a second, but its place still counts for mobs, random ticks and chunks.
+    yield lines("dead-at-night", 5, "time 14000", "difficulty 2", *HALL, "give 0 4 10 0", "tick 20", "health 0", "tick 300", *QUIT, "tick 60",
+                "respawn", "tick 60", "quit")
+    yield lines("nether", 6, "difficulty 0", *HALL, "give 0 4 10 0", *PORTAL, *STEP, *THROUGH, "tick 60", *QUIT, "tick 50",
+                "move b 1", "tick 40", "move b 0", "move f 1", "tick 130", "move f 0", "tick 60", *QUIT, "tick 20", "quit")
+    yield lines("dead-in-nether", 7, "difficulty 0", *HALL, *PORTAL, *STEP, *THROUGH, "tick 10", "health 0", "tick 40", *QUIT, "tick 10",
+                "respawn", "tick 60", "quit")
+    # Between -8 and 0 the position is rounded one way for loading chunks and another for finding the portal.
+    yield lines("nether-edge", 4, "difficulty 0", "tp -267 40 12", *HALL, *PORTAL, *STEP, *THROUGH, "tick 45", "quit")
+    yield lines("riding", 8, "difficulty 0", *HALL, "fill -6 0 2 6 0 2 66", "give 0 328 1 0", "look 0 50", "tick 3", "press r", "tick 5",
+                "select 1", "press r", "tick 20", *QUIT, "tick 30", "move f 1", "look 90 0", "tick 60", *QUIT, "tick 30", "quit")
+    yield lines("containers", 9, "difficulty 0", *HALL, "block 0 0 2 54 0", "look 0 30", "give 0 4 20 0", "tick 45", *QUIT, "tick 5",
+                "press r", "tick 3", "click 54 0 0", "click 3 0 0", "tick 2", "close", "tick 45", *QUIT, "tick 5",
+                "block 0 0 2 25 0", "tick 45", *QUIT, "tick 5", "press r", "tick 5", "press r", "tick 45", *QUIT, "tick 5",
+                "block 0 0 2 23 2", "tick 45", *QUIT, "tick 5", "press r", "tick 3", "click 36 0 0", "click 4 0 0", "close", "tick 45", *QUIT,
+                "tick 5", "block -1 0 2 76 5", "tick 10", "block -1 0 2 0 0", "tick 45", *QUIT, "tick 5", "quit")
+    yield lines("crossing", 10, "difficulty 2", "time 14000", *HALL, "summon Zombie 6 0 6", "summon Spider -7 0 3", "summon Pig 5 0 -6", "tick 30",
+                *QUIT, "tick 37", *QUIT, "tick 90", *QUIT, "tick 200", "quit")

@@ -151,6 +151,7 @@ pub fn chunk_from_record(loaded: LoadedChunk) -> ChunkBundle {
     chunk.height_map.copy_from_slice(&record.height_map);
     chunk.populated = record.terrain_populated;
     chunk.last_save = record.last_update;
+    chunk.had_entities = !(record.entities.is_empty() && record.other_entities.is_empty());
     (chunk.kept.other_entities, chunk.kept.other_tile_entities) = (record.other_entities, record.other_tile_entities);
     let (mut entities, mut tile_entities) = (Vec::new(), Vec::new());
     for (place, e) in record.entities.into_iter().enumerate() {

@@ -78,6 +78,7 @@ impl Game {
     pub fn with_source(seed: i64, source: Source) -> Self {
         let (generator, store) = source(seed, Dimension::Overworld);
         let mut world = World::with_generator(seed, generator);
+        world.seed_from_clock();
         world.store = store;
         Self::start(world, source)
     }
@@ -104,6 +105,7 @@ impl Game {
         }
         let (generator, store) = source(level.seed, dimension);
         let mut world = World::with_generator(level.seed, generator);
+        world.seed_from_clock();
         (world.store, world.dimension) = (store, dimension.id());
         world.read_level(&level);
         Ok(Self::enter_new(world, source, |world| {
@@ -589,6 +591,18 @@ mod tests {
         assert_eq!(game.world.rules(), Dimension::Overworld);
         assert_eq!(game.world.block_id(3, 70, 3), 4);
         assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+    }
+
+    #[test]
+    fn every_load_and_every_dimension_gets_new_randoms() {
+        let randoms = |g: &Game| (g.world.rand.seed_state(), g.world.tick_seed, g.world.item_rand.seed_state());
+        let (mut a, b) = (Game::with_source(5, flat()), Game::with_source(5, flat()));
+        let (first, second) = (randoms(&a), randoms(&b));
+        assert!(first.0 != second.0 && first.1 != second.1 && first.2 != second.2);
+        a.travel();
+        let nether = World::with_seed(5);
+        assert_ne!(a.world.tick_seed, nether.tick_seed);
+        assert_eq!(a.world.item_rand.seed_state(), first.2, "items share one random in all dimensions");
     }
 
     #[test]

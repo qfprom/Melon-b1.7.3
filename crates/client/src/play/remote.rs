@@ -39,7 +39,7 @@ const TICK: Duration = Duration::from_millis(50);
 const STEPS_PER_FRAME: u32 = 10;
 /// A server never says how hard it is. Beta assumes the worst.
 const DIFFICULTY: u8 = 3;
-/// Entities that wait for their chunk, tried per tick.
+/// Entities that come back per tick.
 const RETURNS_PER_TICK: usize = 10;
 const LIGHT_BATCHES_PER_TICK: usize = 20;
 const MAP: i16 = 358;
@@ -73,8 +73,8 @@ fn blank_world(seed: i64, dimension: i32) -> World {
 /// The world as packets change it.
 struct Land<'a> {
     world: &'a mut World,
-    /// Entities whose chunk is not there.
-    waiting: &'a mut Vec<Entity>,
+    /// Entities whose chunk went away. They leave the world for a moment.
+    unloaded: &'a mut Vec<i32>,
 }
 
 impl Land<'_> {
@@ -106,10 +106,7 @@ impl ClientWorld for Land<'_> {
             return self.world.prepare_chunk(cx, cz, true);
         }
         let there = |e: &Entity| (e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) == (cx, cz);
-        let inside: Vec<_> = self.world.entities.iter().filter(|e| there(e) && !is_local(e)).map(|e| e.id).collect();
-        for id in inside {
-            self.waiting.extend(self.world.forget_entity(id));
-        }
+        self.unloaded.extend(self.world.entities.iter().filter(|e| there(e) && !is_local(e)).map(|e| e.id));
         self.world.tile_entities.take_chunk(cx, cz);
         self.world.prepare_chunk(cx, cz, false);
         self.chunk_changed(cx, cz);
@@ -170,7 +167,7 @@ impl ClientWorld for Land<'_> {
         let maps = std::mem::take(&mut self.world.maps);
         *self.world = blank_world(self.world.seed, dimension.into());
         self.world.maps = maps;
-        self.waiting.clear();
+        self.unloaded.clear();
     }
 }
 
@@ -185,7 +182,9 @@ pub struct Remote {
     username: String,
     /// Spawn number of every entity that the world got from the server.
     known: HashMap<i32, u32>,
+    /// Entities that left the world while the server still has them.
     waiting: Vec<Entity>,
+    unloaded: Vec<i32>,
     /// The player has a place in the world.
     placed: bool,
 }
@@ -194,7 +193,7 @@ impl Remote {
     fn new(net: NetClient, username: &str, records: SharedRecords) -> Self {
         Self {
             net, world: blank_world(0, 0), hands: Hands::new(records), username: username.into(), known: HashMap::new(),
-            waiting: Vec::new(), placed: false,
+            waiting: Vec::new(), unloaded: Vec::new(), placed: false,
         }
     }
 
@@ -238,6 +237,9 @@ impl Remote {
         if self.world.weather.flash > 0 {
             self.world.weather.flash -= 1;
         }
+        for id in std::mem::take(&mut self.unloaded) {
+            self.waiting.extend(self.world.forget_entity(id));
+        }
         self.world.update_entities();
         self.await_guesses();
         self.recall();
@@ -260,21 +262,15 @@ impl Remote {
         self.follow();
     }
 
-    /// Entities that left the world by themselves, or whose chunk was not there, come back for as long as the
-    /// server has them.
+    /// Entities that left the world by themselves or with their chunk come back for as long as the server has them.
     fn recall(&mut self) {
         let (net, known) = (&self.net, &self.known);
         let left = std::mem::take(&mut self.world.left);
         self.waiting.extend(left.into_iter().filter(|e| !is_local(e)));
         self.waiting.retain(|e| net.entity(e.id).is_some_and(|r| known.get(&e.id) == Some(&r.serial)));
-        for e in std::mem::take(&mut self.waiting).into_iter().enumerate() {
-            let (i, e) = e;
-            let there = self.world.has_chunk(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) || e.is_player();
-            if i < RETURNS_PER_TICK && there {
-                self.world.spawn_entity(e);
-            } else {
-                self.waiting.push(e);
-            }
+        let now = self.waiting.len().min(RETURNS_PER_TICK);
+        for e in self.waiting.drain(..now) {
+            self.world.bring_back(e);
         }
     }
 
@@ -285,7 +281,7 @@ impl Remote {
         if let Some(e) = self.world.entity(self.id()) {
             self.net.select_slot(e.player().inventory.selected);
         }
-        let events = self.net.tick(&mut Land { world: &mut self.world, waiting: &mut self.waiting }, &mut body);
+        let events = self.net.tick(&mut Land { world: &mut self.world, unloaded: &mut self.unloaded }, &mut body);
         self.meet();
         for event in events {
             self.hear(event, &body);
@@ -322,6 +318,7 @@ impl Remote {
             ClientEvent::Respawned { world_changed, .. } => {
                 if world_changed {
                     self.known.clear();
+                    self.waiting.clear();
                     out.extend([WorldEvent::WorldChanged, WorldEvent::Open(Screen::Downloading)]);
                 } else {
                     out.extend([WorldEvent::NewPlayer, WorldEvent::CloseScreen]);
@@ -439,12 +436,7 @@ impl Remote {
                 if let (EntityKind::Arrow(a), Report::Arrow { owner }) = (&mut e.kind, &r.kind) {
                     a.shooter = Some(*owner).filter(|&o| o == self.net.entity_id || self.net.entity(o).is_some());
                 }
-                let chunk = (e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4);
-                if e.is_player() || self.world.has_chunk(chunk.0, chunk.1) {
-                    self.world.spawn_entity(e);
-                } else {
-                    self.waiting.push(e);
-                }
+                self.world.spawn_entity(e);
             }
             if let Some(e) = self.waiting.iter_mut().find(|e| e.id == id) {
                 inform(e, &self.world, r, news);

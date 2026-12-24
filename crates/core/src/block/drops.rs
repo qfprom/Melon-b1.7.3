@@ -1,5 +1,4 @@
 //! What a block leaves behind when it breaks. Every function draws random numbers in Beta's order.
-use crate::entity::Entity;
 use super::glue::{self, items, ItemDrop, Spawn};
 use super::ids::*;
 use crate::java_random::JavaRandom;
@@ -129,11 +128,11 @@ fn spawn_seed(world: &mut World, p: BlockPos) {
 }
 
 /// Drops for a block a player mined with the right tool. The block is already gone.
-/// Statistics and tool wear are the caller's.
-pub fn harvest(world: &mut World, x: i32, y: i32, z: i32, id: u8, meta: u8, player: &mut Entity) {
+/// `held` is the item in hand, 0 for none. Statistics and tool wear are the caller's.
+pub fn harvest(world: &mut World, x: i32, y: i32, z: i32, id: u8, meta: u8, held: i16) {
     let p = BlockPos::new(x, y, z);
     match id {
-        LEAVES if glue::held_item(player) == items::SHEARS && !world.remote => {
+        LEAVES if held == items::SHEARS && !world.remote => {
             spawn_drop(world, p, ItemDrop { id: LEAVES as i16, count: 1, damage: (meta & 3) as i16 });
         }
         SNOW_LAYER => {

@@ -1,0 +1,123 @@
+//! The fishing hook.
+
+use super::geom::sqrt_f;
+use super::projectile::{launch, lodged, scan, turn_to_motion, Hit};
+use super::{dropped_item, follow_server, new_entity, submerged};
+use crate::entity::{floor, Entity, EntityKind, FishingHookData, ProjectileData};
+use crate::item::ItemStack;
+use crate::world::World;
+
+const RAW_FISH: i16 = 349;
+
+/// A hook thrown by `angler`. The caller remembers its ID as the player's hook once it is spawned.
+pub fn cast_hook(angler: &Entity) -> Entity {
+    let mut e = new_entity(EntityKind::FishingHook(FishingHookData {
+        projectile: ProjectileData { shooter: Some(angler.id), ..Default::default() }, ..Default::default()
+    }), 0.25, 0.25);
+    launch(&mut e, angler, angler.y + 1.62 - angler.y_offset as f64, 0.4);
+    e
+}
+
+fn hook_mut(e: &mut Entity) -> &mut FishingHookData {
+    match &mut e.kind { EntityKind::FishingHook(h) => h, _ => unreachable!("hook tick on another kind") }
+}
+
+pub(super) fn tick(e: &mut Entity, world: &mut World) {
+    e.base_tick(world);
+    let mut lerp = std::mem::take(&mut hook_mut(e).lerp);
+    let moved = follow_server(e, &mut lerp);
+    hook_mut(e).lerp = lerp;
+    if moved { return; }
+    let angler_id = hook_mut(e).projectile.shooter;
+    if !world.remote {
+        let angler = angler_id.and_then(|id| world.entity(id));
+        let near = |p: &Entity| {
+            let (dx, dy, dz) = (e.x - p.x, e.y - p.y, e.z - p.z);
+            dx * dx + dy * dy + dz * dz <= 1024.0
+        };
+        if !angler.is_some_and(|p| !p.dead && p.holds_fishing_rod() && near(p)) { e.set_dead(world); return; }
+        if let Some(id) = hook_mut(e).hooked {
+            match world.entity(id).filter(|c| !c.dead) {
+                Some(c) => {
+                    (e.x, e.y, e.z) = (c.x, c.aabb.min_y + c.height as f64 * 0.8, c.z);
+                    return;
+                }
+                None => hook_mut(e).hooked = None,
+            }
+        }
+    }
+    if lodged(e, world) { return; }
+    let grace = hook_mut(e).projectile.ticks_in_air < 5;
+    match scan(e, world, angler_id, grace, false) {
+        Some(Hit::Entity(id)) => {
+            if world.with_entity(id, |other, world| other.attack(world, angler_id, 0)) == Some(true) { hook_mut(e).hooked = Some(id); }
+        }
+        // Which block it was is not remembered, so the hook stays put even if that block goes away.
+        Some(Hit::Block(_)) => hook_mut(e).projectile.in_ground = true,
+        None => {}
+    }
+    if hook_mut(e).projectile.in_ground { return; }
+    e.move_entity(world, e.motion_x, e.motion_y, e.motion_z);
+    turn_to_motion(e);
+    let mut drag = if e.on_ground || e.collided_horizontally { 0.5 } else { 0.92f32 };
+    let depth = submerged(e, world, |y| y + 0.125);
+    if depth > 0.0 { wait_for_bite(e, world); }
+    if hook_mut(e).ticks_catchable > 0 {
+        let tug = e.rand.next_f32() * e.rand.next_f32() * e.rand.next_f32();
+        e.motion_y -= tug as f64 * 0.2;
+    }
+    e.motion_y += 0.04f32 as f64 * (depth * 2.0 - 1.0);
+    if depth > 0.0 {
+        drag = (drag as f64 * 0.9) as f32;
+        e.motion_y *= 0.8;
+    }
+    e.motion_x *= drag as f64;
+    e.motion_y *= drag as f64;
+    e.motion_z *= drag as f64;
+    e.set_position(e.x, e.y, e.z);
+}
+
+/// One tick in the water: 1 chance in 500 for a bite, 1 in 300 when rain falls on the spot.
+fn wait_for_bite(e: &mut Entity, world: &mut World) {
+    if hook_mut(e).ticks_catchable > 0 { hook_mut(e).ticks_catchable -= 1; return; }
+    let odds = if world.is_rained_on(floor(e.x), floor(e.y) + 1, floor(e.z)) { 300 } else { 500 };
+    if e.rand.next_i32_bound(odds) != 0 { return; }
+    hook_mut(e).ticks_catchable = e.rand.next_i32_bound(30) + 10;
+    e.motion_y -= 0.2f32 as f64;
+    let pitch = 1.0 + (e.rand.next_f32() - e.rand.next_f32()) * 0.4;
+    world.play_sound(e.x, e.y - e.y_offset as f64, e.z, "random.splash", 0.25, pitch);
+    e.splash_particles(world);
+}
+
+/// What came out of reeling in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reeled {
+    /// Wear on the rod.
+    pub wear: i32,
+    /// A fish was caught (for the statistics page).
+    pub fish: bool,
+}
+
+/// Pull the hook back in: drags a hooked entity along, or throws the biting fish to the player.
+/// The caller forgets the player's hook.
+pub fn reel_in(e: &mut Entity, world: &mut World) -> Reeled {
+    let mut out = Reeled { wear: 0, fish: false };
+    let h = hook_mut(e);
+    let (hooked, bite, grounded) = (h.hooked, h.ticks_catchable > 0, h.projectile.in_ground);
+    let Some(angler) = h.projectile.shooter.and_then(|id| world.entity(id)) else { e.set_dead(world); return out };
+    let (dx, dy, dz) = (angler.x - e.x, angler.y - e.y, angler.z - e.z);
+    let far = sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
+    let pull = (dx * 0.1, dy * 0.1 + sqrt_f(far) as f64 * 0.08, dz * 0.1);
+    if let Some(id) = hooked {
+        if let Some(c) = world.entity_mut(id) { c.push(pull.0, pull.1, pull.2); }
+        out.wear = 3;
+    } else if bite {
+        let mut fish = dropped_item(e.x, e.y, e.z, ItemStack::new(RAW_FISH, 1, 0));
+        (fish.motion_x, fish.motion_y, fish.motion_z) = pull;
+        world.spawn_entity(fish);
+        out = Reeled { wear: 1, fish: true };
+    }
+    if grounded { out.wear = 2; }
+    e.set_dead(world);
+    out
+}

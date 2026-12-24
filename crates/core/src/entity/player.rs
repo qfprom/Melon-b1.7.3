@@ -616,7 +616,7 @@ pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> boo
     }
     if broken && harvests {
         e.player_mut().stats.blocks_mined.push((id, 1));
-        block::harvest(world, x, y, z, id, meta, e);
+        block::harvest(world, x, y, z, id, meta, e.player().held().map_or(0, |s| s.id));
     }
     broken
 }

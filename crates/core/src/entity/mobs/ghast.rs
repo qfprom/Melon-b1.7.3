@@ -1,10 +1,12 @@
 //! Ghasts drift between random points and spit fireballs.
 
-use super::super::{closest_player, obstacles, living, Behavior, Entity, EntityKind, FireballData, ProjectileData};
+use super::super::{closest_player, obstacles, living, Behavior, Entity};
 use super::hostile::voice;
 use super::{data, peek};
 use crate::math_helper::{atan2, sqrt_d as sqrt};
+use crate::entity::objects::shoot_fireball;
 use crate::world::World;
+use crate::Vec3d;
 
 const GUNPOWDER: i32 = 289;
 const PI: f32 = std::f32::consts::PI;
@@ -24,16 +26,9 @@ fn course_is_clear(e: &Entity, world: &World, to: (f64, f64, f64), distance: f64
     true
 }
 
-/// SWARM-STUB: agent 7 owns fireballs.
-fn fireball(e: &Entity, dx: f64, dy: f64, dz: f64) -> Entity {
-    let mut f = Entity::new(EntityKind::None);
-    f.set_size(1.0, 1.0);
-    f.place(e.x, e.y, e.z, e.yaw, e.pitch);
-    let mut off = |d: f64| d + f.rand.next_gaussian() * 0.4;
-    let (dx, dy, dz) = (off(dx), off(dy), off(dz));
-    let len = sqrt(dx * dx + dy * dy + dz * dz) as f64;
-    let projectile = ProjectileData { shooter: Some(e.id), ..Default::default() };
-    f.kind = EntityKind::Fireball(FireballData { projectile, accel_x: dx / len * 0.1, accel_y: dy / len * 0.1, accel_z: dz / len * 0.1 });
+/// A fireball in front of the mouth.
+fn fireball(e: &Entity, aim: Vec3d) -> Entity {
+    let mut f = shoot_fireball(e, aim);
     let look = living::look(e.yaw, e.pitch);
     f.x = e.x + look.x * 4.0;
     f.y = e.y + (e.height / 2.0) as f64 + 0.5;
@@ -135,7 +130,7 @@ impl Ghast {
                 data!(e, Ghast).attack_counter += 1;
                 if peek!(e, Ghast).attack_counter == 20 {
                     living::say(e, world, "mob.ghast.fireball", 10.0, 1.0);
-                    world.spawn_entity(fireball(e, dx, dy, dz));
+                    world.spawn_entity(fireball(e, Vec3d::new(dx, dy, dz)));
                     data!(e, Ghast).attack_counter = -40;
                 }
             }

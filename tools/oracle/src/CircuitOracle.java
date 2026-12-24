@@ -401,6 +401,7 @@ public class CircuitOracle {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false);
         // Some classes draw a random number the first time they are used. Get that over with.
         uu.m[1].getClass();
+        uu.L.a(true); // see-through leaves, which the client turns on with fancy graphics, its default
         fresh();
         for (String k : new String[] {"item", "mob", "cart", "player"}) spawnTest(k, 0, 64, 0);
         for (String k : new String[] {"Pig", "Zombie", "Skeleton", "Creeper", "Spider"}) jc.a(k, w);

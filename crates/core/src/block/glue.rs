@@ -2,13 +2,17 @@
 //! modules own. Everything a block needs from them goes through a function here.
 // SWARM-STUB: bodies marked STUB wait for agents 1, 2, 5, 7 and 9. Signatures are what the block code needs.
 use super::ids::*;
-use crate::entity::Entity;
+use crate::big_tree;
+use crate::entity::{env, living, objects, player, Entity, EntityKind};
+use crate::item::ItemStack;
 use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
-use crate::world::World;
+use crate::populate::{GenWorld, TreeKind};
+use crate::tile_entity::TileEntity;
+use crate::world::{BlockCall, BlockHook, World};
 use crate::BlockPos;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 /// Items leaving a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,27 +40,19 @@ pub enum Spawn {
 }
 
 thread_local! {
-    static SPAWNED: RefCell<Vec<Spawn>> = const { RefCell::new(Vec::new()) };
     static SCREENS: RefCell<Vec<Screen>> = const { RefCell::new(Vec::new()) };
-    static MESSAGES: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
-    static HEALTH: RefCell<i32> = const { RefCell::new(20) };
-    static IN_WEB: RefCell<bool> = const { RefCell::new(false) };
-    static NOTES: RefCell<HashMap<BlockPos, (u8, bool)>> = RefCell::new(HashMap::new());
-    static RECORDS: RefCell<HashMap<BlockPos, i32>> = RefCell::new(HashMap::new());
 }
 
-/// STUB: replaced by reading `world.entities` once the entity modules exist.
-pub fn take_spawned() -> Vec<Spawn> { SPAWNED.take() }
+/// Screens that right clicks opened since the last call. Whoever drives the player shows them.
 pub fn take_screens() -> Vec<Screen> { SCREENS.take() }
-pub fn take_messages() -> Vec<&'static str> { MESSAGES.take() }
 
-// --- entities (agents 5 and 7) ---
+// --- entities ---
 
+/// Turn `what` into an entity and add it to the world.
 pub fn spawn(world: &mut World, what: Spawn) {
-    use crate::entity::{objects, EntityKind};
     let e = match what {
         Spawn::Item { item, x, y, z, pickup_delay, motion } => {
-            let mut e = objects::dropped_item(x, y, z, crate::item::ItemStack::new(item.id, item.count, item.damage));
+            let mut e = Entity::new_item(x, y, z, ItemStack::new(item.id, item.count, item.damage));
             if let EntityKind::Item(i) = &mut e.kind { i.pickup_delay = pickup_delay; }
             if let Some(m) = motion { (e.motion_x, e.motion_y, e.motion_z) = m; }
             e
@@ -72,28 +68,27 @@ pub fn spawn(world: &mut World, what: Spawn) {
     world.spawn_entity(e);
 }
 /// Is an entity that blocks building inside `area`?
-pub fn entity_blocks(world: &World, area: &Aabb) -> bool { !world.entities_in_aabb(area).is_empty() } // STUB
-pub fn hurt(world: &mut World, entity: &mut Entity, amount: i32) { entity.attack(world, None, amount); }
-pub fn health(_entity: &Entity) -> i32 { HEALTH.with_borrow(|h| *h) } // STUB
-pub fn set_health(_entity: &mut Entity, value: i32) { HEALTH.set(value); } // STUB
-pub fn heal(entity: &mut Entity, amount: i32) { let h = health(entity); set_health(entity, (h + amount).min(20)); } // STUB
+pub fn entity_blocks(world: &World, area: &Aabb) -> bool { env::is_occupied(world, area) }
+/// Hurt an entity that touches a block; nobody is to blame.
+pub fn hurt(world: &mut World, entity: &mut Entity, amount: i32) { entity.hurt(world, None, amount); }
+pub fn health(entity: &Entity) -> i32 { entity.living.health }
+pub fn heal(entity: &mut Entity, amount: i32) { living::heal(entity, amount); }
 /// Slow the entity down in a cobweb for this tick.
 pub fn catch_in_web(entity: &mut Entity) { entity.in_web = true; }
-pub fn take_in_web() -> bool { IN_WEB.replace(false) }
-/// The entity stands in a portal. Beta ignores entities that ride or carry another.
-pub fn enter_portal(_entity: &mut Entity) {} // STUB
+/// The entity stands in a portal.
+pub fn enter_portal(entity: &mut Entity) { entity.behavior().in_portal(entity); }
 /// Item ID in the entity's hand, 0 for none.
-pub fn held_item(_entity: &Entity) -> i16 { 0 } // STUB
-pub fn say(_player: &mut Entity, key: &'static str) { MESSAGES.with_borrow_mut(|m| m.push(key)); } // STUB
-pub fn open_screen(_world: &mut World, _player: &mut Entity, screen: Screen) { SCREENS.with_borrow_mut(|s| s.push(screen)); } // STUB
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SleepResult { Ok, NotNight, Other }
-pub fn try_sleep(_world: &mut World, _player: &mut Entity, _bed: BlockPos) -> SleepResult { SleepResult::Other } // STUB
-/// Is some player asleep in the bed whose head is at `bed`?
-pub fn someone_sleeps_in(_world: &World, _bed: BlockPos) -> bool { false } // STUB
-pub fn beds_work_here(_world: &World) -> bool { true } // STUB
-pub fn explode(world: &mut World, x: f64, y: f64, z: f64, power: f32, fire: bool) { crate::explosion::explode(world, None, x, y, z, power, fire); }
+pub fn held_item(entity: &Entity) -> i16 { entity.behavior().held_item(entity).map_or(0, |s| s.id) }
+pub fn open_screen(_world: &mut World, _player: &mut Entity, screen: Screen) { SCREENS.with_borrow_mut(|s| s.push(screen)); }
+/// Right click on a bed. The player module owns sleeping.
+pub fn use_bed(world: &mut World, user: &mut Entity, bed: BlockPos) {
+    if let player::BedUse::Explodes(at) = player::use_bed(user, world, (bed.x, bed.y, bed.z)) {
+        explode(world, at.x, at.y, at.z, 5.0, true);
+    }
+}
+pub fn explode(world: &mut World, x: f64, y: f64, z: f64, power: f32, fire: bool) {
+    crate::explosion::explode(world, None, x, y, z, power, fire);
+}
 
 // --- weather (agent 2) ---
 
@@ -101,39 +96,121 @@ pub fn is_raining(world: &World) -> bool { world.weather.is_raining() }
 /// Does rain fall on this very block?
 pub fn rains_at(world: &World, p: BlockPos) -> bool { world.is_rained_on(p.x, p.y, p.z) }
 
-// --- tile entities (agent 9) ---
+// --- tile entities ---
+
+const fn key(p: BlockPos) -> (i32, i32, i32) { (p.x, p.y, p.z) }
 
 /// Create the tile entity that belongs to block `id`.
-pub fn add_tile_entity(_world: &mut World, _p: BlockPos, _id: u8) {} // STUB
-pub fn remove_tile_entity(world: &mut World, p: BlockPos) { // STUB
-    world.tile_entities.remove(&(p.x, p.y, p.z));
-    NOTES.with_borrow_mut(|n| n.remove(&p));
-    RECORDS.with_borrow_mut(|r| r.remove(&p));
+pub fn add_tile_entity(world: &mut World, p: BlockPos, id: u8) {
+    if let Some(t) = TileEntity::for_block(id) { world.tile_entities.insert(key(p), t); }
 }
-/// Take every stack out of the container at `p`.
-pub fn take_contents(_world: &mut World, _p: BlockPos) -> Vec<ItemDrop> { Vec::new() } // STUB
-/// Take one item from a random used slot of the dispenser, with the dispenser's own random numbers.
-pub fn take_random_item(_world: &mut World, _p: BlockPos) -> Option<ItemDrop> { None } // STUB
+pub fn remove_tile_entity(world: &mut World, p: BlockPos) { world.tile_entities.remove(&key(p)); }
+
+/// Take every stack out of the container at `p`, in slot order.
+pub fn take_contents(world: &mut World, p: BlockPos) -> Vec<ItemDrop> {
+    let Some(store) = world.tile_entities.get_mut(&key(p)).and_then(|t| t.storage_mut()) else { return Vec::new() };
+    (0..store.len()).filter_map(|slot| {
+        let stack = store.get(slot)?;
+        store.set(slot, None);
+        Some(ItemDrop { id: stack.id, count: stack.count, damage: stack.damage })
+    }).collect()
+}
+/// Take one item from a random used slot of the dispenser. Beta gives each dispenser its own unseeded generator.
+pub fn take_random_item(world: &mut World, p: BlockPos) -> Option<ItemDrop> {
+    let Some(TileEntity::Dispenser(d)) = world.tile_entities.get_mut(&key(p)) else { return None };
+    let stack = with_block_rand(|rand| d.take_random(rand))?;
+    Some(ItemDrop { id: stack.id, count: stack.count, damage: stack.damage })
+}
 /// Pitch of a note block, 0..=24, and whether it was powered when last checked.
-pub fn note(_world: &World, p: BlockPos) -> (u8, bool) { NOTES.with_borrow(|n| n.get(&p).copied().unwrap_or((0, false))) } // STUB
-pub fn set_note(_world: &mut World, p: BlockPos, pitch: u8, powered: bool) { NOTES.with_borrow_mut(|n| n.insert(p, (pitch, powered))); } // STUB
+pub fn note(world: &World, p: BlockPos) -> (u8, bool) {
+    match world.tile_entities.get(&key(p)) { Some(&TileEntity::Note { note, powered }) => (note, powered), _ => (0, false) }
+}
+pub fn set_note(world: &mut World, p: BlockPos, note: u8, powered: bool) {
+    world.tile_entities.insert(key(p), TileEntity::Note { note, powered });
+}
 /// Record in the jukebox, 0 for none.
-pub fn record(_world: &World, p: BlockPos) -> i32 { RECORDS.with_borrow(|n| n.get(&p).copied().unwrap_or(0)) } // STUB
-pub fn set_record(_world: &mut World, p: BlockPos, item: i32) { RECORDS.with_borrow_mut(|n| n.insert(p, item)); } // STUB
+pub fn record(world: &World, p: BlockPos) -> i32 {
+    match world.tile_entities.get(&key(p)) { Some(&TileEntity::Jukebox { record }) => record, _ => 0 }
+}
+pub fn set_record(world: &mut World, p: BlockPos, record: i32) { world.tile_entities.insert(key(p), TileEntity::Jukebox { record }); }
+
 /// Run `swap` while holding the tile entity at `p`, so it survives a block change (furnace lighting up).
 pub fn keep_tile_entity<R>(world: &mut World, p: BlockPos, swap: impl FnOnce(&mut World) -> R) -> R {
-    let kept = world.tile_entities.remove(&(p.x, p.y, p.z));
+    let kept = world.tile_entities.remove(&key(p));
     let r = swap(world);
-    if let Some(t) = kept { world.tile_entities.insert((p.x, p.y, p.z), t); }
+    if let Some(t) = kept { world.tile_entities.insert(key(p), t); }
     r
 }
 
 // --- trees (agent 1) ---
 
+/// The live world as the feature generators see it: trees grown from saplings and chunk population.
+pub struct LiveWorld<'a>(pub &'a mut World);
+
+impl GenWorld for LiveWorld<'_> {
+    fn block_id(&self, x: i32, y: i32, z: i32) -> u8 { self.0.block_id(x, y, z) }
+    fn block_meta(&self, x: i32, y: i32, z: i32) -> u8 { self.0.block_meta(x, y, z) }
+    fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.0.set_block_raw(x, y, z, id, meta) }
+    fn set_block_notify(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.0.set_block_notify(x, y, z, id, meta) }
+    fn sky_light(&self, x: i32, y: i32, z: i32) -> u8 { self.0.sky_light(x, y, z) }
+    fn full_light(&self, x: i32, y: i32, z: i32) -> u8 { self.0.get_light(x, y.clamp(0, 127), z) }
+    fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool { self.0.can_see_sky(x, y, z) }
+    fn height(&self, x: i32, z: i32) -> i32 { self.0.height(x, z) }
+    // Beta's flag only matters while springs run their ticks at once, and `immediate_ticks` covers that.
+    fn set_instant_fall(&mut self, _: bool) {}
+    fn tick_immediately(&mut self, id: u8, x: i32, y: i32, z: i32, rand: &mut JavaRandom) {
+        let w = &mut *self.0;
+        // The first tick draws from `rand`, the ticks it sets off draw from the world. A hook sees them start.
+        let own = Arc::new(Mutex::new(std::mem::replace(&mut w.rand, rand.clone())));
+        let shared = own.clone();
+        let nested: BlockHook = Arc::new(move |w, call, x, y, z, id| match call {
+            BlockCall::Placed => super::on_placed(w, x, y, z, id),
+            BlockCall::Removed => super::on_removed(w, x, y, z, id),
+            BlockCall::Neighbor(from) => super::on_neighbor_change(w, x, y, z, id, from),
+            BlockCall::Tick => {
+                let hook = w.block_hook.take();
+                std::mem::swap(&mut w.rand, &mut shared.lock().unwrap());
+                super::update_tick(w, x, y, z, id);
+                std::mem::swap(&mut w.rand, &mut shared.lock().unwrap());
+                w.block_hook = hook;
+            }
+        });
+        let outer = w.block_hook.replace(nested);
+        w.immediate_ticks = true;
+        super::update_tick(w, x, y, z, id);
+        w.immediate_ticks = false;
+        w.block_hook = outer;
+        std::mem::swap(&mut w.rand, &mut own.lock().unwrap());
+        *rand = own.lock().unwrap().clone();
+    }
+    fn set_chest_slot(&mut self, x: i32, y: i32, z: i32, slot: i32, item: i16, count: i8, damage: i16) {
+        if let Some(store) = self.0.tile_entities.get_mut(&(x, y, z)).and_then(|t| t.storage_mut()) {
+            store.set(slot as usize, Some(ItemStack::new(item, count, damage)));
+        }
+    }
+    fn set_spawner_mob(&mut self, x: i32, y: i32, z: i32, mob: &'static str) {
+        if let Some(TileEntity::MobSpawner(s)) = self.0.tile_entities.get_mut(&(x, y, z)) { s.mob = mob.into(); }
+    }
+}
+
 /// Grow a tree for a sapling of `kind` (1 spruce, 2 birch, else oak; `big` for the large oak).
-pub fn grow_tree(world: &mut World, rand: &mut JavaRandom, p: BlockPos, kind: u8, big: bool) -> bool { // STUB
-    let _ = (world, rand, p, kind, big);
-    false
+/// Draws come from the world's own generator.
+pub fn grow_tree(world: &mut World, p: BlockPos, kind: u8, big: bool) -> bool {
+    let tree = match (kind, big) {
+        (1, _) => TreeKind::Spruce,
+        (2, _) => TreeKind::Birch,
+        (_, true) => TreeKind::BigOak,
+        _ => TreeKind::Oak,
+    };
+    // Setting tree blocks draws nothing, so the generator can be out of the world meanwhile.
+    let mut rand = world.rand.clone();
+    let mut grove = LiveWorld(world);
+    let grown = match tree {
+        TreeKind::BigOak => big_tree::generate_with(&mut grove, &mut rand, p.x, p.y, p.z, big_tree::SAPLING_BALL_HEIGHT),
+        _ => tree.grow(&mut grove, &mut rand, p.x, p.y, p.z),
+    };
+    world.rand = rand;
+    grown
 }
 
 /// Random numbers Beta takes from a block's own unseeded generator (chest and furnace spills).

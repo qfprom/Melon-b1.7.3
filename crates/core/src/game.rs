@@ -154,7 +154,6 @@ pub fn spawn_player(world: &mut World) -> Entity {
 }
 
 /// Overworld terrain.
-// SWARM-STUB: no trees or ores until agents 1 and 2 join `populate::populate` to the live world.
 pub struct Overworld(crate::worldgen::OverworldGenerator);
 
 impl Overworld {
@@ -163,10 +162,20 @@ impl Overworld {
 
 impl Generator for Overworld {
     fn generate(&self, cx: i32, cz: i32) -> Chunk { Chunk::from_blocks(cx, cz, self.0.generate_chunk(cx, cz)) }
-    fn populate(&self, _: &mut World, _: i32, _: i32) {}
+    // SWARM-STUB (agents 1 and 2): the adapter lives with the blocks because saplings use it too.
+    fn populate(&self, world: &mut World, cx: i32, cz: i32) {
+        crate::populate::populate(&self.0, &mut crate::block::glue::LiveWorld(world), cx, cz);
+    }
     fn climate(&self, x: i32, z: i32) -> Climate {
         let biome = self.0.biomes.biome_at(x, z);
         Climate { snows: biome.has_snow(), rains: biome.has_rain() }
+    }
+    fn habitat(&self, cx: i32, cz: i32) -> crate::entity::spawner::Habitat {
+        use crate::{entity::spawner::Habitat, worldgen::BetaBiome};
+        match self.0.biomes.biome_at(cx * 16, cz * 16) {
+            BetaBiome::Forest | BetaBiome::Taiga => Habitat::Woods,
+            _ => Habitat::Common,
+        }
     }
 }
 

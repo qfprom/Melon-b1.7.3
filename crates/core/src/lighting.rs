@@ -242,7 +242,7 @@ impl World {
     }
 
     /// Same for a column whose chunk is not in the world yet. A missing neighbour has height 0.
-    pub(crate) fn queue_steps_around(&mut self, x: i32, z: i32, h: i32) {
+    pub fn queue_steps_around(&mut self, x: i32, z: i32, h: i32) {
         for (nx, nz) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
             let other = self.height(nx, nz);
             if other != h { self.queue_light(LightKind::Sky, [nx, other.min(h), nz], [nx, other.max(h), nz]); }

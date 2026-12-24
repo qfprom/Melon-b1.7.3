@@ -45,7 +45,6 @@ public class ObjectsOracle {
 
     static class Player extends gs {
         Player(fd w) { super(w); l = "p"; }
-        public void w_() {}
         public void v() {}
     }
 

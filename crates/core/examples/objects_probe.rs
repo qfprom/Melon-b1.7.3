@@ -1,7 +1,6 @@
 //! Our side of tools/test_objects_parity.py. Same commands and output as tools/oracle/src/ObjectsOracle.java.
 use melon_core::entity::objects::{self, geom, trig};
-use melon_core::entity::player::PlayerData;
-use melon_core::entity::{unseeded, Entity, EntityKind};
+use melon_core::entity::{new_player, unseeded, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
@@ -44,7 +43,7 @@ impl Bench {
         format!(
             "[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]",
             self.kind(e), self.index(Some(e.id)), e.dead, d(e.x), d(e.y), d(e.z), d(e.motion_x), d(e.motion_y), d(e.motion_z),
-            f(e.yaw), f(e.pitch), e.on_ground, e.collided_h, e.fire, f(e.fall_distance), self.index(e.vehicle), self.index(e.rider)
+            f(e.yaw), f(e.pitch), e.on_ground, e.collided_horizontally, e.fire, f(e.fall_distance), self.index(e.vehicle), self.index(e.rider)
         )
     }
 
@@ -124,12 +123,7 @@ impl Bench {
                 e
             }
             "player" => {
-                // The constructor of anything alive draws four numbers.
-                for _ in 0..4 { unseeded::math_random(); }
-                let mut e = Entity {
-                    kind: EntityKind::Player(Box::<PlayerData>::default()), y_offset: 1.62, step_height: 0.5,
-                    rand: unseeded::new_random(), ..Entity::default()
-                };
+                let mut e = new_player("p");
                 e.set_position(x, y, z);
                 (e.prev_x, e.prev_y, e.prev_z) = (x, y, z);
                 e
@@ -153,6 +147,7 @@ impl Bench {
     fn run(&mut self, p: &[&str]) {
         let int = |i: usize| p[i].parse::<f64>().unwrap() as i32;
         let num = |i: usize| p[i].parse::<f64>().unwrap();
+        let touching = p[0] == "touch";
         match p[0] {
             "case" => {
                 let seed: i64 = p[2].parse().unwrap();
@@ -192,27 +187,17 @@ impl Bench {
                 });
             }
             "ride" => {
-                let (r, v) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);
-                self.world.entity_mut(r).unwrap().vehicle = Some(v);
-                self.world.entity_mut(v).unwrap().rider = Some(r);
+                let vehicle = self.refs[int(2) as usize];
+                self.world.with_entity(self.refs[int(1) as usize], |r, w| r.mount(w, Some(vehicle)));
             }
-            "hit" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.attack(w, None, int(2))); }
-            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.add_velocity(w, num(2), num(3), num(4))); }
-            "touch" => {
-                let player = self.refs[int(2) as usize];
-                self.world.with_entity(self.refs[int(1) as usize], |e, w| {
-                    let Some(mut data) = w.entity(player).and_then(|q| if let EntityKind::Player(d) = &q.kind { Some(d.clone()) } else { None }) else { return };
-                    objects::touched_by_player(e, w, player, &mut |s| data.inventory.add_stack(s));
-                    if let Some(EntityKind::Player(d)) = w.entity_mut(player).map(|q| &mut q.kind) { *d = data; }
-                });
-            }
-            "use" => {
+            "hit" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, None, int(2))); }
+            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
+            "touch" | "use" => {
                 let (id, player) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);
-                let q = self.world.entity(player).unwrap();
-                let from = Vec3d::new(q.x, q.y, q.z);
-                let held = if let EntityKind::Player(d) = &q.kind { d.inventory.selected_stack().map(|s| s.id) } else { None };
-                let what = self.world.with_entity(id, |e, w| objects::interact(e, w, player, from, held));
-                if what == Some(objects::Interaction::Ride) { objects::ride(&mut self.world, player, id); }
+                self.world.with_entity(id, |e, w| w.with_entity(player, |p, w| {
+                    if e.kind == EntityKind::None || p.kind == EntityKind::None { return; }
+                    if touching { e.behavior().touched_by_player(e, w, p); } else { e.behavior().interact(e, w, p); }
+                }));
             }
             "reel" => {
                 let id = self.refs[int(1) as usize];

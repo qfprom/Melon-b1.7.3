@@ -156,7 +156,7 @@ pub fn single_collision_box(w: &World, p: BlockPos, id: u8) -> Option<Aabb> {
             b.max_y = (p.y as f32 + 0.5) as f64;
             b
         }
-        // These two set their real boxes only in the full list below.
+        // Pistons stop entities with the full block even when the base is drawn shortened.
         PISTON | STICKY_PISTON | PISTON_HEAD => at(p, local(FULL)),
         _ => at(p, bounds(w, p, id)),
     })
@@ -208,7 +208,8 @@ pub fn item_box(id: u8) -> Aabb {
         WOOD_PLATE | STONE_PLATE => [0.0, 0.375, 0.0, 1.0, 0.625, 1.0],
         BUTTON => [0.5 - 0.1875, 0.375, 0.375, 0.5 + 0.1875, 0.625, 0.625],
         TRAPDOOR => [0.0, 0.5 - 0.1875 / 2.0, 0.0, 1.0, 0.5 + 0.1875 / 2.0, 1.0],
-        PISTON_HEAD | TORCH | REDSTONE_TORCH | REDSTONE_TORCH_OFF | LEVER => FULL,
+        WALL_SIGN => bounds_by_meta(SIGN_POST, 0),
+        WOOD_DOOR | IRON_DOOR | PISTON_HEAD | TORCH | REDSTONE_TORCH | REDSTONE_TORCH_OFF | LEVER => FULL,
         _ => bounds_by_meta(id, 0),
     })
 }

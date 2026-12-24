@@ -1,6 +1,6 @@
 //! Explosions: which blocks give way, who gets hurt and thrown, fire and drops.
 
-use crate::entity::objects::geom::sqrt_f;
+use crate::entity::objects::{geom::sqrt_f, strike};
 use crate::entity::{floor, unseeded};
 use crate::physics::Aabb;
 use crate::world::World;
@@ -106,7 +106,7 @@ fn push_entities(world: &mut World, exploder: Option<i32>, center: Vec3d, radius
             let far = sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
             if far / r > 1.0 { return; }
             let hit = (1.0 - far / r) * world.exposure(center, &e.aabb) as f64;
-            e.attack(world, exploder, ((hit * hit + hit) / 2.0 * 8.0 * r + 1.0) as i32);
+            strike(e, world, exploder, ((hit * hit + hit) / 2.0 * 8.0 * r + 1.0) as i32);
             e.motion_x += dx / far * hit;
             e.motion_y += dy / far * hit;
             e.motion_z += dz / far * hit;

@@ -57,7 +57,12 @@ pub fn use_block(world: &mut World, player: i32, (x, y, z): (i32, i32, i32), fac
     let id = world.block_id(x, y, z);
     let stack = held(world, player);
     if id > 0 && world.with_entity(player, |e, w| block::on_activated(w, x, y, z, id, e)) == Some(true) { return true; }
-    let (Some(mut stack), Some(user)) = (stack, world.entity(player).map(user_of)) else { return false };
+    stack.is_some() && use_held_on(world, player, (x, y, z), face)
+}
+
+/// Use the item in hand on a block that has already refused the click.
+pub fn use_held_on(world: &mut World, player: i32, (x, y, z): (i32, i32, i32), face: u8) -> bool {
+    let (Some(mut stack), Some(user)) = (held(world, player), world.entity(player).map(user_of)) else { return false };
     let used = use_on_block(&mut WorldHands { world, player }, &user, &mut stack, x, y, z, face);
     if let Some(e) = world.entity_mut(player) { e.player_mut().inventory.set_selected(Some(stack)); }
     used

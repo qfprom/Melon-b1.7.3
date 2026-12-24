@@ -1,10 +1,9 @@
 # Harness method (adopted from Horizon)
 
-Horizon (the 26.3 Rust port, `..\horizons`) reached parity mainly through **harnesses**, not screenshots.
+Horizon (a Rust port of 26.3 by the same owner) reached parity mainly through **harnesses**, not screenshots.
 A harness gives the same inputs to the real game and to our code, then compares the outputs exactly.
-Horizon has about 690 of them. Melon has none that run the real jar live; its reference numbers are pasted
-into tests by hand. Building this pipeline is the top priority. Screenshots (`PARITY_LOOP.md`) are for what a
-harness cannot see.
+Horizon has about 690 of them. Melon's are `tools/test_*_parity.py`; `python tools/parity.py --list` names them.
+Screenshots (`PARITY_LOOP.md`) are for what a harness cannot see.
 
 ## The three parts of a harness
 
@@ -42,7 +41,7 @@ harness cannot see.
 | gui (`tools/test_gui_parity.py`) | every Gui screen class, HUD and toast at fuzzed window sizes, options, contents and input, with a recording GL | every quad: texture, position, UV, colour, blend state; resulting actions and options |
 
 Fix order inside a harness: the first mismatching case, smallest input first. Reruns until zero mismatches,
-then commit, push, and add the harness to `docs/P4_PARITY_REPORT.md` as "harness: pass (N cases)".
+then commit. What cannot be fixed goes to `docs/KNOWN_DIFFERENCES.md`.
 
 ## Port ledger (lighter version of Horizon's)
 
@@ -52,7 +51,7 @@ Pick work from `missing` and `partial` rows that a player notices. This replaces
 
 ## Driving our client (control mode)
 
-Add `melon-client --control <port>`: a localhost line protocol (`state`, `keys W 20`, `turn yaw pitch`,
+`melon-client --control <port>` opens a localhost line protocol (`state`, `keys W 20`, `turn yaw pitch`,
 `click x y`, `screenshot path`, `command /...`, `quit`) plus `--offscreen` rendering to a texture for
 screenshots without a visible window. Scripts then play gates without SendKeys and without taking the user's
 screen. For the real Beta client, drive it with SendKeys and mouse events (`PARITY_LOOP.md`).

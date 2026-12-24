@@ -13,6 +13,7 @@ use crate::gui::Pack;
 use crate::options::{Bind, Effect, Options, OptionsFile, Setting};
 use crate::plug::*;
 use crate::screenshot;
+use crate::stepped::{Stepped, Turn};
 use crate::timer::{Now, Timer};
 use melon_core::block;
 use melon_core::java_random::JavaRandom;
@@ -28,6 +29,8 @@ const TICKS_PER_SECOND: f32 = 20.0;
 const STALE_MOUSE_MS: i64 = 200;
 const PAUSE_WITHOUT_FOCUS_MS: i64 = 500;
 const GRAPH_LENGTH: usize = 512;
+/// The real client looks at a sixteenth of the chunk sections per frame to see which are in view.
+const SETTLING_FRAMES: usize = 18;
 /// Beta also writes changed statistics during play, this often.
 const STATS_PERIOD: i32 = 100;
 
@@ -50,6 +53,17 @@ pub struct Config {
     pub fullscreen: bool,
     /// Keep playing without window focus (control mode).
     pub ignore_focus: bool,
+}
+
+/// See [`App::show`].
+pub enum Scripted {
+    Chat(String),
+    Record(String),
+    Toast(usize),
+    Screen(Option<Screen>),
+    /// Leave the world for the title screen.
+    Title,
+    Event(WorldEvent),
 }
 
 /// What the window has to do after a frame.
@@ -115,6 +129,8 @@ pub struct App {
     /// Stands in for `Math.random`, which decides between the two door sounds.
     dice: JavaRandom,
     pub driver: Driver,
+    /// Set when a script moves the time.
+    pub stepped: Option<Stepped>,
     /// The game stopped at an error. Nothing is drawn any more.
     crashed: bool,
 }
@@ -168,6 +184,7 @@ impl App {
             packs: (Vec::new(), 0),
             dice: JavaRandom::new(now.mono_ns),
             driver: Driver::default(),
+            stepped: None,
             crashed: false,
             config,
         };
@@ -317,6 +334,9 @@ impl App {
 
     /// Advance time, run the ticks that are due, and draw.
     pub fn frame(&mut self) {
+        if self.stepped.is_some() {
+            return self.stepped_frame();
+        }
         let now = (self.clock)();
         self.run_driver();
         self.poll_loader();
@@ -329,14 +349,23 @@ impl App {
             self.timer.advance(now);
         }
 
+        self.tick_and_draw(self.timer.ticks, self.timer.partial);
+        self.check_screenshot_key();
+        self.take_screenshots();
+
+        self.update_paused();
+        self.count_frame();
+        self.pace();
+    }
+
+    fn tick_and_draw(&mut self, ticks: i32, partial: f32) {
         let tick_start = (self.clock)().mono_ns;
         if self.loader.is_none() || self.is_joining() {
-            for _ in 0..self.timer.ticks {
+            for _ in 0..ticks {
                 self.tick();
             }
         }
         let tick_time = (self.clock)().mono_ns - tick_start;
-        let partial = self.timer.partial;
 
         let player = self.session.as_ref().map(|s| s.player());
         self.parts.audio.update_listener(player.as_ref(), partial);
@@ -357,12 +386,86 @@ impl App {
         } else {
             self.graph.last_ns = Some((self.clock)().mono_ns);
         }
-        self.check_screenshot_key();
-        self.take_screenshots();
+    }
 
+    // ------------------------------------------------------------------ stepped time
+
+    /// Carry out commands, then the next frame that one of them asked for.
+    fn stepped_frame(&mut self) {
+        self.run_driver();
+        self.poll_loader();
+        let Some(turn) = self.stepped.as_mut().and_then(|s| s.turns.pop_front()) else { return };
+        for _ in 0..turn.ticks {
+            if let Some(s) = &mut self.stepped {
+                s.advance();
+            }
+        }
+        self.still_frame(turn.ticks, turn.partial);
+    }
+
+    /// The real client draws an unknown number of frames while chunks load. A script counts them.
+    fn still_frame(&mut self, ticks: i32, partial: f32) {
+        self.fps_text = "60 fps, 0 chunk updates".into();
+        self.parts.renderer.finish_chunks();
+        self.tick_and_draw(ticks, partial);
         self.update_paused();
-        self.count_frame();
-        self.pace();
+    }
+
+    /// Queue `frames` frames with `ticks` ticks before each.
+    pub fn step(&mut self, frames: i32, ticks: i32, partial: Option<f32>) {
+        if let Some(s) = &mut self.stepped {
+            s.partial = partial.unwrap_or(s.partial);
+            s.turns.extend((0..frames).map(|_| Turn { ticks, partial: s.partial }));
+        }
+    }
+
+    pub fn has_turns(&self) -> bool {
+        self.stepped.as_ref().is_some_and(|s| !s.turns.is_empty())
+    }
+
+    /// Bring the picture to rest without moving the world: load all land in sight, let the view adapt
+    /// to the light for `ticks` ticks, and draw some frames.
+    pub fn settle(&mut self, ticks: i32) {
+        if let Some(s) = &mut self.session {
+            s.load_all(&self.options);
+        }
+        for _ in 0..ticks {
+            let mut events = Vec::new();
+            self.parts.renderer.tick(self.session.as_deref(), &self.options, &mut events);
+            if let Some(s) = &self.session {
+                self.parts.models.tick(s.as_ref());
+            }
+        }
+        let partial = self.stepped.as_ref().map_or(1.0, |s| s.partial);
+        for _ in 0..SETTLING_FRAMES {
+            self.still_frame(0, partial);
+        }
+    }
+
+    /// The last frame, without drawing another.
+    pub fn save_picture(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let image = self.parts.renderer.read_pixels().ok_or("no picture")?;
+        screenshot::write_png(path, &image).map_err(|e| e.to_string())
+    }
+
+    /// Script a thing that a game would rarely show by itself.
+    pub fn show(&mut self, event: Scripted) {
+        let now = (self.clock)().wall_ms;
+        match event {
+            Scripted::Chat(text) => self.parts.gui.chat_line(&text),
+            Scripted::Record(title) => self.parts.gui.record_title(&title),
+            Scripted::Toast(index) => self.parts.gui.achievement(index, now),
+            Scripted::Screen(screen) => self.open_screen(screen),
+            Scripted::Title => {
+                self.leave_world();
+                self.open_screen(Some(Screen::MainMenu));
+            }
+            Scripted::Event(event) => {
+                if let Some(s) = self.session.as_deref() {
+                    self.parts.renderer.world_event(&event, s);
+                }
+            }
+        }
     }
 
     /// Carry out commands from the control port.
@@ -372,9 +475,9 @@ impl App {
         self.driver = driver;
     }
 
-    /// Single player stops while a screen that pauses the game is open.
+    /// Single player stops while a screen that pauses the game is open. So do water, lava and fire behind the title.
     pub fn update_paused(&mut self) {
-        self.paused = self.session.as_ref().is_some_and(|s| !s.is_remote())
+        self.paused = self.session.as_ref().is_none_or(|s| !s.is_remote())
             && self.parts.gui.screen().is_some_and(|s| s.pauses_game);
     }
 
@@ -552,6 +655,8 @@ impl App {
         self.new_player();
         self.show_world();
         self.open_screen(None);
+        // The title paused the game.
+        self.update_paused();
         // Clicks made while loading are stale.
         self.last_tick_ms = 0;
     }
@@ -578,7 +683,6 @@ impl App {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.parts.renderer.world_changed();
         self.new_player();
-        self.paused = false;
         result
     }
 
@@ -750,7 +854,9 @@ impl App {
     /// One client tick. `frame` calls this as often as the timer asks for.
     pub fn tick(&mut self) {
         self.ticks += 1;
-        self.run_driver();
+        if self.stepped.is_none() {
+            self.run_driver();
+        }
         if self.ticks % STATS_PERIOD == 0 {
             self.parts.sessions.save_stats();
         }

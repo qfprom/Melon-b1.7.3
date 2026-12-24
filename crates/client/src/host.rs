@@ -15,6 +15,8 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowBuilder};
 
 const TITLE: &str = "Minecraft Minecraft Beta 1.7.3";
 const OFFSCREEN_FRAME: Duration = Duration::from_millis(16);
+/// How often a stepped client looks for the next command.
+const STEPPED_FRAME: Duration = Duration::from_millis(1);
 /// Time a stuck frame gets after the deadline before the process is ended.
 const GRACE: Duration = Duration::from_secs(10);
 pub const DEADLINE_EXIT_CODE: i32 = 124;
@@ -77,7 +79,8 @@ pub fn run_offscreen(app: &mut App, deadline: Deadline) -> End {
         if deadline.passed() {
             return finish(app, End::Deadline);
         }
-        std::thread::sleep(OFFSCREEN_FRAME.saturating_sub(started.elapsed()));
+        let pause = if app.stepped.is_some() { STEPPED_FRAME } else { OFFSCREEN_FRAME };
+        std::thread::sleep(pause.saturating_sub(started.elapsed()));
     }
 }
 

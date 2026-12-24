@@ -95,9 +95,10 @@ fn player(session: &dyn Session) -> gui::Player {
 }
 
 impl Menus {
-    pub fn new(res: Resources, saves: PathBuf) -> Self {
+    /// `now` starts the randomness of the title screen.
+    pub fn new(res: Resources, saves: PathBuf, now: i64) -> Self {
         let view = View { logged_in: true, utc_offset: crate::screenshot::utc_offset(), ..View::default() };
-        Self { gui: gui::Gui::new(res, view, 854, 480, 0), saves, is_ready: false, new_pause: true }
+        Self { gui: gui::Gui::new(res, view, 854, 480, now), saves, is_ready: false, new_pause: true }
     }
 
     fn name(&self) -> &'static str {

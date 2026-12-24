@@ -278,6 +278,14 @@ impl Session for Local {
         self.game.save_step(first)
     }
 
+    fn load_all(&mut self, options: &Options) {
+        self.game.load_around_player(super::load_radius(options).max(START_RADIUS), |_| {});
+    }
+    fn count(&mut self, stat: i32, amount: i32) {
+        // Without the announcement that comes with a real one.
+        self.hands.records.borrow_mut().add(stat, amount);
+    }
+
     fn player_entity(&self) -> Option<&Entity> {
         self.e()
     }

@@ -436,7 +436,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             let (a, b) = (toward(first, front), toward(second, front));
             let (la, lb) = (light(a), light(b));
             let corner = if through(a) || through(b) { light(toward(second, a)) } else { la };
-            out[i] = sum_in_order(face, i, center, la, lb, corner) / 4.0;
+            out[i] = sum_in_order(normal, (ends[first], ends[second]), [center, la, lb, corner]) / 4.0;
         }
         out
     }
@@ -586,7 +586,8 @@ impl<'a, V: BlockView> Mesher<'a, V> {
     fn fire(&mut self, at: At) {
         let color = gray(self.own_light(at));
         let first = self.sheet_tile(at, 0);
-        let rows = [sheet_uv(first), sheet_uv(first.wrapping_add(16))];
+        let upper = sheet_uv(first);
+        let rows = [upper, [upper[0], upper[1], upper[2] + 0.0625, upper[3] + 0.0625]];
         let flip = |[a, b, c, d]: [f32; 4]| [b, a, c, d];
         let height = f64::from(1.4f32);
         let burns = |dx: i32, dy: i32, dz: i32| info::flammable(self.view.id(at.x + dx, at.y + dy, at.z + dz));
@@ -717,7 +718,8 @@ impl<'a, V: BlockView> Mesher<'a, V> {
         for along in [slide, 0.3125] {
             self.torch(at, [sx * along, -0.1875, sz * along], (0.0, 0.0), color);
         }
-        let [u0, u1, v0, v1] = sheet_uv(self.sheet_tile(at, 1));
+        // the breaking overlay leaves this face alone
+        let [u0, u1, v0, v1] = sheet_uv(self.world_tile(at, 1).index);
         let ring = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
         let p = [0, 1, 2, 3].map(|i| {
             let [x, z] = ring[(i + 4 - dir) % 4];
@@ -862,7 +864,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
 
         if visible[1] {
             let angle = flow_angle(self.view, kind, at.x, at.y, at.z);
-            let (still, flowing) = (self.sheet_tile(at, 1), self.sheet_tile(at, 2));
+            let (still, flowing) = (self.world_tile(at, 1).index, self.world_tile(at, 2).index);
             // the flowing texture spans two tiles, so it turns around the shared corner
             let (tile, middle) = if angle.is_some() { (flowing, 16.0) } else { (still, 8.0) };
             let (tu, tv) = tile_origin(tile);
@@ -903,7 +905,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             if !visible[face] {
                 continue;
             }
-            let (tu, tv) = tile_origin(self.sheet_tile(at, face as u8));
+            let (tu, tv) = tile_origin(self.world_tile(at, face).index);
             let (u0, u1) = ((tu / 256.0) as f32, ((tu + 16.0 - EDGE) / 256.0) as f32);
             let top = |h: f32| (tv as f32 + (1.0 - h) * 16.0) / 256.0;
             let bottom = ((tv + 16.0 - EDGE) / 256.0) as f32;
@@ -929,10 +931,10 @@ impl<'a, V: BlockView> Mesher<'a, V> {
         // underside, raised to the bottom of the mattress
         let mut raised = bounds;
         raised[1] = 0.1875;
-        self.face(at, 0, &raised, self.tile(at, 0), Turn::None, 0.0, [gray(SHADE[0] * own); 4]);
+        self.face(at, 0, &raised, self.world_tile(at, 0), Turn::None, 0.0, [gray(SHADE[0] * own); 4]);
 
         // top, turned so the pillow is at the head
-        let (tu, tv) = tile_origin(self.tile(at, 1).index);
+        let (tu, tv) = tile_origin(self.world_tile(at, 1).index);
         let (u0, u1) = ((tu / 256.0) as f32, ((tu + 16.0 - EDGE) / 256.0) as f32);
         let (v0, v1) = ((tv / 256.0) as f32, ((tv + 16.0 - EDGE) / 256.0) as f32);
         let ring = [[u0, v1], [u0, v0], [u1, v0], [u1, v1]];
@@ -1094,9 +1096,20 @@ fn face_axis(face: usize) -> usize {
     [1, 1, 2, 2, 0, 0][face]
 }
 
-/// Rounding depends on the order of a sum, and colours are cut to bytes afterwards.
-fn sum_in_order(_face: usize, _corner: usize, center: f32, a: f32, b: f32, corner: f32) -> f32 {
-    corner + a + b + center
+/// Adds up the light around a corner. The result is cut to a byte later, so even the last bit of rounding shows,
+/// and that depends on the order. `far` tells on which side of the two edge axes the corner lies.
+fn sum_in_order(normal: usize, far: (bool, bool), [center, a, b, corner]: [f32; 4]) -> f32 {
+    let far = if normal == 2 { (far.0, !far.1) } else { far };
+    match (normal, far) {
+        (0, (true, true)) => center + a + b + corner,
+        (0, (false, true)) => a + center + corner + b,
+        (0, (false, false)) => corner + b + a + center,
+        (0, (true, false)) => b + corner + center + a,
+        (_, (false, true)) => corner + a + b + center,
+        (_, (false, false)) => a + corner + center + b,
+        (_, (true, false)) => center + b + a + corner,
+        (_, (true, true)) => b + center + corner + a,
+    }
 }
 
 fn turn_x([x, y, z]: [f64; 3], angle: f32) -> [f64; 3] {

@@ -98,7 +98,7 @@ pub fn emission(id: u8) -> u8 {
 
 /// Lets corner light past it in smooth lighting.
 pub fn lets_corner_light_through(id: u8) -> bool {
-    matches!(id, 6 | 27 | 28 | 31 | 32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 66 | 69 | 75..=78 | 83 | 90 | 93 | 94)
+    matches!(id, 0 | 6 | 27 | 28 | 31 | 32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 66 | 69 | 75..=78 | 83 | 90 | 93 | 94)
 }
 
 /// Uses the brightest neighbour as its own light: slabs, stairs, farmland.

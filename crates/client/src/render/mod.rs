@@ -5,6 +5,7 @@ pub mod block_info;
 pub mod block_mesh;
 pub mod jar;
 pub mod mat;
+pub mod snapshot;
 pub mod texture_pack;
 pub mod util;
 

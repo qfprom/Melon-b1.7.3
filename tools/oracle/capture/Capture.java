@@ -164,7 +164,12 @@ public class Capture {
         reseedWorld(seed * 31 + CaptureRt.ticks);
         set(fd.class, mc.f, "Q", 6000);
         // Entities got theirs in the order the chunks were loaded, so each starts from its place instead.
-        for (sn e : new ArrayList<sn>(mc.f.b)) if (e != mc.h) set(sn.class, e, "bs", new Random(seed + (long) Math.floor(e.aM * 32) * 341873 + (long) Math.floor(e.aO * 32) * 132897));
+        for (sn e : new ArrayList<sn>(mc.f.b)) {
+            if (e != mc.h) set(sn.class, e, "bs", new Random(seed + (long) Math.floor(e.aM * 32) * 341873 + (long) Math.floor(e.aO * 32) * 132897));
+            // These two have drawn a pace from it already.
+            if (e instanceof uw) set(uw.class, e, "c", 10);
+            if (e instanceof xt) set(xt.class, e, "l", 0.15F);
+        }
         set(sn.class, mc.h, "bs", new Random(seed + 77));
     }
 

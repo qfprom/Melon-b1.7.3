@@ -5,7 +5,7 @@
 
 use crate::timer::Now;
 use melon_core::block::glue::seed_block_rand;
-use melon_core::entity::unseeded;
+use melon_core::entity::{unseeded, EntityKind};
 use melon_core::java_random::JavaRandom;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
@@ -90,6 +90,12 @@ impl Stepped {
             let place = |c: f64| (c * 32.0).floor() as i64;
             let own = if e.is_player() { 77 } else { place(e.x) * 341_873 + place(e.z) * 132_897 };
             e.rand = JavaRandom::new(self.seed.wrapping_add(own));
+            // These two have drawn a pace from it already.
+            match &mut e.kind {
+                EntityKind::Slime(s) => s.jump_delay = 10,
+                EntityKind::Squid(s) => s.phase_speed = 0.15,
+                _ => {}
+            }
         }
     }
 }

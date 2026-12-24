@@ -327,6 +327,7 @@ def play(kind, group, wanted):
                 shutil.copytree(source, save)
                 patch_level(save, at=scene.at and standing(scene.at, places), **scene.level)
                 game.run(f"start {scene.name}")
+                game.run("land 12")
                 if scene.goals:
                     game.run("award " + " ".join(map(str, scene.goals)))
                 for command in scene.first:

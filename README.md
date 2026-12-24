@@ -235,7 +235,8 @@ names, so it only accepts players from the same PC. Join with Multiplayer and th
 
 Independent and unofficial. Not affiliated with, or approved by, Mojang or Microsoft. Minecraft is their trademark.
 
-The files here contain no Mojang code or assets. Textures, font, texts and sounds come from your own copy of the game while it runs.
+This repository ships no game files from Mojang: no jar, textures, sounds or fonts. They come from your own copy of the game while
+ours runs. The Rust is our own, written by agents that studied how the original behaves.
 The textures in the screenshots belong to Mojang.
 
 No licence has been chosen for this project yet.

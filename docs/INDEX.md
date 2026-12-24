@@ -35,6 +35,6 @@ Start at [`CLAUDE.md`](../CLAUDE.md). It gives the reading order and the rules.
 | [Parity report](P4_PARITY_REPORT.md) | Where the parity evidence is until gate P4 |
 | [Reference build](REFERENCE_BUILD.md) | The exact jar we compare with |
 | [Assets](ASSET_INVENTORY.md), [systems](SYSTEMS.md) | Short notes |
-| [`reference/`](reference/) | Class names and signatures of the jar. No decompiled code. |
+| [`reference/`](reference/) | Class names and signatures of the jar |
 
 [`history/`](history/README.md) holds notes about the deleted prototype. Nothing there is current.

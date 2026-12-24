@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/hero.jpg" alt="A Beta 1.7.3 landscape, drawn by our client" width="100%" />
+  <img src="assets/screenshots/hero.jpg" alt="A valley between steep cliffs, one of them overhanging, with a lake, trees and two cows" width="100%" />
 </p>
 
 <p align="center">
@@ -33,41 +33,20 @@ format.
   fluids, no redstone. The version that runs the full game is being merged.
 - **Exact parity.** Most of what we compare is equal, not all of it. The list is in
   [known differences](docs/KNOWN_DIFFERENCES.md).
-- **Anything but Windows.** Nobody has played it elsewhere.
+- **Anything but Windows.** It is also meant to build on Linux, but nobody has played it there.
 
-You need your own copy of Beta 1.7.3. There are no textures or sounds in this repository.
+You need your own copy of Beta 1.7.3.
 
 ## Pictures
 
-All from our client, with the textures of the original game.
+All drawn by our game, nothing retouched ([where and how](assets/screenshots/README.md)). The textures belong to Mojang: the game reads
+them from the player's own copy of Beta, and they are not in this repository as files.
 
-<!-- One <tr> is one row. To drop a missing picture, delete its row or move its neighbour. -->
-<table>
-  <tr>
-    <td width="50%"><img src="assets/screenshots/sunset.jpg" alt="Sunset over the land" /></td>
-    <td width="50%"><img src="assets/screenshots/forest.jpg" alt="In a forest" /></td>
-  </tr>
-  <tr>
-    <td><img src="assets/screenshots/beach.jpg" alt="A beach with water and sand" /></td>
-    <td><img src="assets/screenshots/snow.jpg" alt="Snow-covered land" /></td>
-  </tr>
-  <tr>
-    <td><img src="assets/screenshots/cave.jpg" alt="Inside a cave" /></td>
-    <td><img src="assets/screenshots/nether.jpg" alt="The Nether" /></td>
-  </tr>
-  <tr>
-    <td><img src="assets/screenshots/night.jpg" alt="Night with moon and stars" /></td>
-    <td><img src="assets/screenshots/mob.jpg" alt="A mob close up" /></td>
-  </tr>
-  <tr>
-    <td><img src="assets/screenshots/title.jpg" alt="The title screen" /></td>
-    <td><img src="assets/screenshots/inventory.jpg" alt="The inventory screen" /></td>
-  </tr>
-</table>
-
-<!-- Optional: delete this block if there is no walk.gif. -->
+<!-- Two pictures fit in a row. To add one, add a line. -->
 <p align="center">
-  <img src="assets/screenshots/walk.gif" alt="Walking through the land" width="100%" />
+  <img src="assets/screenshots/waterfall.jpg" width="49%" alt="Two waterfalls run down a cliff into a bay with a cave" />
+  <img src="assets/screenshots/cave.jpg" width="49%" alt="Lava pools light up a dark cave with redstone ore in its walls" />
+  <img src="assets/screenshots/nether.jpg" width="49%" alt="The Nether: a sea of lava with lava falls, fires and glowstone" />
 </p>
 
 ## Same as Beta?
@@ -76,7 +55,7 @@ That is the goal: the same seed gives the same land, the same clicks give the sa
 picture.
 
 <p align="center">
-  <img src="assets/screenshots/side-by-side.jpg" alt="The same scene in the real Beta 1.7.3 and in our client, next to each other" width="100%" />
+  <img src="assets/screenshots/side-by-side.jpg" alt="Left the real Beta 1.7.3, right our game: a desert coast, a snowy lake shore and an inventory. No difference to be seen." width="100%" />
 </p>
 
 So we do not ask the agents whether it is right. We feed the same inputs to the real Beta 1.7.3 jar and to our Rust, and
@@ -114,11 +93,11 @@ Beta has 583 classes that matter here. The last audit found 551 of them ported, 
 refresh: when the ledger is next updated. -->
 
 These checks need the original jar, so they run on our PC and not on GitHub. The badge above only says that the code builds and
-passes its own tests. More: [harness method](docs/HARNESS_METHOD.md), [audit](docs/SWARM_AUDIT.md).
+passes its own tests, on Windows and Linux. More: [harness method](docs/HARNESS_METHOD.md), [audit](docs/SWARM_AUDIT.md).
 
 ## Play it
 
-There is no download yet. You build it yourself, on Windows.
+There is no download yet. You build it yourself. These steps are for Windows; for Linux see [Contributing](CONTRIBUTING.md#build).
 
 **1. Get Beta 1.7.3 ready.** The client reads textures, font and texts from your own jar, and sounds from an installed game.
 The easy way is [Prism Launcher](https://prismlauncher.org) with your Minecraft account: add an instance with version `b1.7.3`
@@ -135,7 +114,7 @@ For a jar somewhere else:
 $env:MELON_BETA_JAR = "C:\path\to\b1.7.3.jar"
 ```
 
-**2. Build and start.** You need [Rust](https://rustup.rs) and Git.
+**2. Build and start.** You need stable [Rust](https://rustup.rs) and Git.
 
 ```powershell
 git clone https://github.com/qfprom/Melon-b1.7.3.git
@@ -237,6 +216,5 @@ Independent and unofficial. Not affiliated with, or approved by, Mojang or Micro
 
 This repository ships no game files from Mojang: no jar, textures, sounds or fonts. They come from your own copy of the game while
 ours runs. The Rust is our own, written by agents that studied how the original behaves, including its decompiled code.
-The textures in the screenshots belong to Mojang.
 
 No licence has been chosen for this project yet.

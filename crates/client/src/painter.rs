@@ -236,7 +236,9 @@ impl plug::Renderer for Painter {
             WorldEvent::Particle { name, pos, motion } => self.scene.particles.spawn(name, *pos, *motion, s.player().pos),
             WorldEvent::BlockHit { x, y, z, face } => self.scene.block_hit(&source, [*x, *y, *z], *face as u8, fancy),
             WorldEvent::Effect { id: 2001, x, y, z, data } => {
-                self.scene.block_broken(&source, [*x, *y, *z], *data as u8, (*data >> 8) as u8, fancy);
+                // The effect came before the block went, so the world had this metadata.
+                let meta = (*data >> 8) as u8;
+                self.scene.block_broken(&source, [*x, *y, *z], (*data as u8, meta, meta), fancy);
             }
             WorldEvent::PickedUp(p) => {
                 self.next_taken = self.next_taken.wrapping_add(1);

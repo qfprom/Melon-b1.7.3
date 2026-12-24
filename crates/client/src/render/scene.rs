@@ -234,9 +234,9 @@ impl<C: Canvas> Scene<C> {
         self.particles.take_sounds()
     }
 
-    /// Crumbs of a block that was just removed.
-    pub fn block_broken(&mut self, w: &dyn WorldSource, at: [i32; 3], id: u8, meta: u8, fancy: bool) {
-        self.particles.block_broken(w, Tint { maps: &self.maps, fancy }, at, id, meta);
+    /// Crumbs of a broken block: its id, its metadata, and the metadata that the world had there as it broke.
+    pub fn block_broken(&mut self, w: &dyn WorldSource, at: [i32; 3], block: (u8, u8, u8), fancy: bool) {
+        self.particles.block_broken(w, Tint { maps: &self.maps, fancy }, at, block);
     }
 
     /// Crumbs of the block being dug. `face` is 0 bottom, 1 top, 2 north, 3 south, 4 west, 5 east.

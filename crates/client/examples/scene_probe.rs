@@ -614,7 +614,8 @@ impl<C: Canvas> Act for Scene<C> {
         self.particles.spawn(name, pos, speed, viewer);
     }
     fn broken(&mut self, w: &TestWorld, at: [i32; 3], id: u8, meta: u8, fancy: bool) {
-        self.block_broken(w, at, id, meta, fancy);
+        let found = w.cell(at[0], at[1], at[2]).meta;
+        self.block_broken(w, at, (id, meta, found), fancy);
     }
     fn hit(&mut self, w: &TestWorld, at: [i32; 3], face: u8, fancy: bool) {
         self.block_hit(w, at, face, fancy);

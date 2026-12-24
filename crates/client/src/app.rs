@@ -215,6 +215,16 @@ impl App {
         self.ticks
     }
 
+    /// Damage to the block being dug, after the last tick and after the one before.
+    pub fn dig_progress(&self) -> (f32, f32) {
+        self.digging.progress()
+    }
+
+    /// Name of the open screen, or nothing in the game.
+    pub fn screen_name(&self) -> String {
+        self.parts.gui.screen().map_or(String::new(), |s| s.name)
+    }
+
     /// A world is loaded and shown.
     pub fn in_world(&self) -> bool {
         self.session.is_some() && self.loader.is_none()

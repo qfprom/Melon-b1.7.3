@@ -12,6 +12,10 @@ import java.util.*;
  *       Loads the chunks in that order through a fresh real chunk cache, so population happens
  *       exactly when the game would do it. DRAIN=1 runs the light queue dry after each load,
  *       like the "Building terrain" screen. Prints every loaded chunk in its final state.
+ *   noise SEED X Y Z XSIZE YSIZE ZSIZE XSCALE YSCALE ZSCALE AMPLITUDE
+ *       One octave of gradient noise.
+ *   random SEED BOUND COUNT
+ *       COUNT nextLong values, then COUNT nextInt(BOUND) values.
  * Any exception aborts the run with a nonzero exit code.
  */
 public class WorldgenOracle {
@@ -139,6 +143,28 @@ public class WorldgenOracle {
         }
     }
 
+    static void noise(String[] p) throws Exception {
+        Class<?> am = Class.forName("am");
+        Object n = am.getConstructor(Random.class).newInstance(new Random(Long.parseLong(p[1])));
+        double[] d = new double[10];
+        for (int i = 0; i < 10; i++) d[i] = Double.parseDouble(p[i + 2]);
+        int xs = (int) d[3], ys = (int) d[4], zs = (int) d[5];
+        double[] out = new double[xs * ys * zs];
+        Class<?> f = double.class, i = int.class;
+        method(am, "a", double[].class, f, f, f, i, i, i, f, f, f, f)
+            .invoke(n, out, d[0], d[1], d[2], xs, ys, zs, d[6], d[7], d[8], d[9]);
+        System.out.println("{\"values\":\"" + doubles(out) + "\"}");
+    }
+
+    static void random(String[] p) {
+        Random r = new Random(Long.parseLong(p[1]));
+        int bound = Integer.parseInt(p[2]), count = Integer.parseInt(p[3]);
+        StringBuilder longs = new StringBuilder(), ints = new StringBuilder();
+        for (int i = 0; i < count; i++) longs.append(i == 0 ? "" : " ").append(r.nextLong());
+        for (int i = 0; i < count; i++) ints.append(i == 0 ? "" : " ").append(r.nextInt(bound));
+        System.out.println("{\"longs\":\"" + longs + "\",\"ints\":\"" + ints + "\"}");
+    }
+
     public static void main(String[] args) throws Exception {
         PrintStream out = System.out;
         // Fancy graphics is the client default. It makes leaves non-opaque for snow support checks.
@@ -152,6 +178,8 @@ public class WorldgenOracle {
             String[] p = line.split("\\s+");
             if (p[0].equals("stages")) stages(p, worlds);
             else if (p[0].equals("world")) world(p);
+            else if (p[0].equals("noise")) noise(p);
+            else if (p[0].equals("random")) random(p);
             else throw new IllegalArgumentException("unknown case: " + line);
             out.flush();
         }

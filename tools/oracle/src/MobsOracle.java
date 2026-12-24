@@ -74,7 +74,7 @@ public class MobsOracle {
             case "quiet" -> quiet = p[1].equals("1");
             case "state" -> dump(false);
             // hit <mob> <damage> <attacker index or -1>
-            case "hit" -> { boolean r = ent(p[1]).a(p[3].equals("-1") ? null : ent(p[3]), i(p[2])); out.println("hit " + r); flush(); }
+            case "hit" -> { String r = !world.b.contains(ent(p[1])) ? "gone" : "" + ent(p[1]).a(p[3].equals("-1") ? null : ent(p[3]), i(p[2])); out.println("hit " + r); flush(); }
             case "use" -> { // use <mob> <item> <count> <damage>
                 player.c.a[0] = p[2].equals("0") ? null : new iz(i(p[2]), i(p[3]), i(p[4])); player.c.c = 0;
                 boolean r = ent(p[1]).a((gs) player);

@@ -1,6 +1,6 @@
 ﻿use melon_core::nbt;
 use melon_core::region::RegionFile;
-use melon_core::world::Chunk;
+use melon_core::save::LoadedChunk;
 use std::path::PathBuf;
 
 fn real_save() -> PathBuf {
@@ -41,7 +41,7 @@ fn load_real_beta_world_save() {
         for z in 0..32 {
             for x in 0..32 {
                 if let Some(tag) = region.read_chunk_nbt(x, z).expect("read chunk") {
-                    let chunk = Chunk::from_nbt(&tag).expect("parse chunk");
+                    let chunk = LoadedChunk::from_nbt(tag.tag.as_compound().expect("root"), x as i32, z as i32).expect("parse chunk").expect("has a level").record;
                     assert_eq!((chunk.x & 31) as i32, x as i32);
                     assert_eq!((chunk.z & 31) as i32, z as i32);
                     found += 1;

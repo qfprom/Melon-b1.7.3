@@ -5,12 +5,11 @@
 mod nbt;
 mod piston;
 mod sign;
-mod spawner;
 
 pub use nbt::{items_from_nbt, items_to_nbt};
 pub use piston::Piston;
 pub use sign::{Sign, LINE_CHARS};
-pub use spawner::MobSpawner;
+pub use crate::entity::spawner::MobSpawner;
 
 use crate::container::{capped, Storage};
 use crate::furnace::Furnace;

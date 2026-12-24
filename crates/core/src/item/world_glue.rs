@@ -4,6 +4,7 @@
 use super::map::{MapStore, MapTerrain};
 use super::usage::{ItemSpawn, ItemWorld, RayTarget};
 use super::ItemStack;
+use crate::block::info;
 use crate::container::ContainerHost;
 use crate::java_random::JavaRandom;
 use crate::Vec3d;
@@ -51,15 +52,13 @@ impl ItemWorld for WorldHands<'_> {
     fn normal_cube(&self, x: i32, y: i32, z: i32) -> bool { normal_cube(self.world.block_id(x, y, z)) }
     fn can_place_at(&self, id: u8, x: i32, y: i32, z: i32) -> bool { crate::block::can_place_at(self.world, x, y, z, id) }
     fn can_build(&self, id: u8, x: i32, y: i32, z: i32, side: u8) -> bool {
-        // SWARM-STUB: agent 3 owns the side rule; until then torches, levers and buttons check the cell only.
-        let _ = side;
-        let replaceable = matches!(self.world.block_id(x, y, z), 0 | 8..=11 | 51 | 78);
-        let cell = crate::physics::Aabb::new(x as f64, y as f64, z as f64, x as f64 + 1.0, y as f64 + 1.0, z as f64 + 1.0);
-        let free = !solid_material(id) || self.world.entities_in_aabb(&cell).is_empty();
-        replaceable && free && self.can_place_at(id, x, y, z)
+        crate::block::can_player_place(self.world, x, y, z, id, side, false)
     }
     fn set_block(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.world.set_block_notify(x, y, z, id, meta) }
-    fn placed(&mut self, _x: i32, _y: i32, _z: i32, _id: u8, _side: u8) {} // SWARM-STUB: agent 3 (on_placed_by)
+    fn placed(&mut self, x: i32, y: i32, z: i32, id: u8, side: u8) {
+        crate::block::on_placed_on_face(self.world, x, y, z, id, side);
+        self.world.with_entity(self.player, |player, world| crate::block::on_placed_by(world, x, y, z, id, player));
+    }
     fn pause_updates(&mut self, paused: bool) { self.world.editing_blocks = paused; }
     fn notify_neighbors(&mut self, x: i32, y: i32, z: i32, id: u8) { self.world.notify_neighbors(x, y, z, id); }
     fn ray(&self, from: [f64; 3], to: [f64; 3], liquids: bool) -> Option<RayTarget> {
@@ -93,10 +92,9 @@ impl ItemWorld for WorldHands<'_> {
         if matches!(self.world.tile_entities.get(&(x, y, z)), Some(TileEntity::Sign(_))) { self.requests.push(ItemRequest::EditSign { x, y, z }); }
     }
     fn insert_record(&mut self, x: i32, y: i32, z: i32, item: i16) {
-        self.world.tile_entities.insert((x, y, z), TileEntity::Jukebox { record: item as i32 });
-        self.world.set_meta_notify(x, y, z, 1);
+        crate::block::containers::insert_record(self.world, crate::BlockPos::new(x, y, z), item as i32);
     }
-    fn grow_sapling(&mut self, x: i32, y: i32, z: i32) { self.requests.push(ItemRequest::GrowSapling { x, y, z }); }
+    fn grow_sapling(&mut self, x: i32, y: i32, z: i32) { crate::block::plants::grow_sapling(self.world, crate::BlockPos::new(x, y, z)); }
     fn ripen_crops(&mut self, x: i32, y: i32, z: i32) { self.world.set_meta_notify(x, y, z, 7); }
 
     fn swing(&mut self) { self.requests.push(ItemRequest::Swing); }
@@ -117,27 +115,14 @@ impl MapTerrain for World {
     fn block(&self, x: i32, y: i32, z: i32) -> u8 { self.block_id(x, y, z) }
 }
 
-// SWARM-STUB: agent 3 has these per block; switch over on merge. Checked by the item use harness.
 /// Blocks whose material stops movement.
-pub fn solid_material(id: u8) -> bool {
-    !matches!(id, 0 | 6 | 8..=11 | 27 | 28 | 31 | 32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 66 | 69 | 75..=78 | 83 | 90 | 93 | 94 | 97..)
-}
+pub fn solid_material(id: u8) -> bool { info(id).material.is_solid() }
 
 /// Opaque full cubes.
-pub fn normal_cube(id: u8) -> bool {
-    solid_material(id)
-        && !matches!(id, 18 | 20 | 26 | 29 | 30 | 33 | 34 | 36 | 44 | 46 | 53 | 60 | 63 | 64 | 67 | 68 | 70..=72 | 79 | 81 | 85 | 92 | 96)
-}
+pub fn normal_cube(id: u8) -> bool { info(id).solid_cube() }
 
 /// Step sound of a block, with its volume and pitch.
 pub fn step_sound(id: u8) -> (&'static str, f32, f32) {
-    match id {
-        35 | 78 | 80 | 81 | 92 => ("step.cloth", 1.0, 1.0),
-        2 | 6 | 18 | 19 | 31 | 32 | 37..=40 | 46 | 59 | 83 => ("step.grass", 1.0, 1.0),
-        3 | 13 | 60 | 82 => ("step.gravel", 1.0, 1.0),
-        12 | 88 => ("step.sand", 1.0, 1.0),
-        27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 => ("step.stone", 1.0, 1.5),
-        5 | 17 | 47 | 50 | 51 | 53 | 54 | 58 | 63..=65 | 68 | 69 | 72 | 75 | 76 | 85 | 86 | 91 | 93..=96 => ("step.wood", 1.0, 1.0),
-        _ => ("step.stone", 1.0, 1.0),
-    }
+    let sound = info(id).sound;
+    (sound.step(), sound.volume(), sound.pitch())
 }

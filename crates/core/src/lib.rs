@@ -16,7 +16,7 @@ pub mod math_helper;
 pub mod worldgen;
 pub mod caves;
 pub mod populate;
-pub mod gen_level; // SWARM-STUB: offline level used to run and test generation
+pub mod gen_level;
 pub mod big_tree;
 pub mod game;
 pub mod physics;
@@ -30,11 +30,12 @@ pub mod lighting;
 pub mod weather;
 pub mod dimension;
 pub mod events;
-pub mod block; // SWARM-STUB: agent 3
-pub mod entity; // SWARM-STUB: agent 5
+pub mod block;
+pub mod entity;
 pub mod explosion;
 pub mod tile_entity;
 pub mod item;
+pub mod input;
 pub mod container;
 pub mod stats;
 

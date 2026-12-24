@@ -4,6 +4,7 @@ use crate::block::pistons::{start_moving, MovingBlock};
 use super::{tables, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
 use crate::events::Event;
+use crate::item::MapData;
 use crate::tile_entity::TileEntity;
 use crate::Result;
 use std::collections::{HashMap, VecDeque};
@@ -66,6 +67,11 @@ pub trait ChunkStore: Send {
     fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()>;
     /// Time, weather, spawn point and the player.
     fn save_level(&mut self, world: &World) -> Result<()>;
+    /// Number of the newest map, -1 before the first.
+    fn last_map(&self) -> i16 { -1 }
+    fn keep_last_map(&mut self, _id: i16) -> Result<()> { Ok(()) }
+    fn load_map(&mut self, _id: i16) -> Result<Option<MapData>> { Ok(None) }
+    fn save_map(&mut self, _id: i16, _map: &MapData) -> Result<()> { Ok(()) }
 }
 
 impl World {
@@ -235,6 +241,7 @@ impl World {
             crate::log_warn!("world", "the level was not saved: {e}");
             return false;
         }
+        self.save_maps();
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
             let alive = c.sections.iter().any(|s| !s.is_empty());
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
@@ -243,6 +250,41 @@ impl World {
         wanted.sort_unstable();
         if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }
         wanted.into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+    }
+
+    // --- maps ---
+
+    /// A new map around this place. Its number is taken in the save at once, as in Beta.
+    pub fn craft_map(&mut self, x: f64, z: f64) -> i16 {
+        let id = self.maps.craft(x, z, self.dimension);
+        self.keep_map_number();
+        id
+    }
+
+    pub(crate) fn keep_map_number(&mut self) {
+        let Some(store) = &mut self.store else { return };
+        if let Err(e) = store.keep_last_map(self.maps.last_id) { crate::log_warn!("world", "the number of a map was not saved: {e}"); }
+    }
+
+    /// Get a map from the save when it is not here yet.
+    pub(crate) fn read_map(&mut self, id: i16) {
+        if self.maps.is_known(id) { return; }
+        let Some(store) = &mut self.store else { return };
+        match store.load_map(id) {
+            Ok(Some(map)) => { self.maps.maps.insert(id, map); }
+            Ok(None) => {}
+            Err(e) => crate::log_warn!("world", "map {id} cannot be read: {e}"),
+        }
+    }
+
+    fn save_maps(&mut self) {
+        let Some(store) = &mut self.store else { return };
+        for (&id, map) in self.maps.maps.iter_mut().filter(|(_, m)| m.changed) {
+            match store.save_map(id, map) {
+                Ok(()) => map.changed = false,
+                Err(e) => crate::log_warn!("world", "map {id} was not saved: {e}"),
+            }
+        }
     }
 
     // --- climate and spawn ---

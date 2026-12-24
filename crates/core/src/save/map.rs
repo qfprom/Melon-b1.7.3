@@ -97,6 +97,9 @@ impl MapStorage {
         Ok(id)
     }
 
+    /// The number given out last for `kind`, or -1.
+    pub fn last_id(&self, kind: &str) -> i16 { self.next_ids.iter().find(|(name, _)| name == kind).map_or(-1, |(_, last)| *last) }
+
     pub fn load_map(&self, id: i16) -> Result<Option<MapRecord>> {
         let path = file(&self.world_dir, &format!("map_{id}"));
         if !path.exists() { return Ok(None); }

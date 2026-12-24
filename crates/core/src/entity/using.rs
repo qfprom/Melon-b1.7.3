@@ -182,7 +182,7 @@ struct Pockets<'a> { world: &'a mut World, e: &'a mut Entity }
 impl ContainerHost for Pockets<'_> {
     fn drop_stack(&mut self, stack: ItemStack) { throw_item(self.e, self.world, stack, false); }
     fn add_stat(&mut self, stat: StatId, amount: i32) { self.e.player_mut().stats.count(stat, amount); }
-    fn new_map(&mut self) -> i16 { self.world.maps.craft(self.e.x, self.e.z, self.world.dimension) }
+    fn new_map(&mut self) -> i16 { self.world.craft_map(self.e.x, self.e.z) }
 }
 
 // --- maps ---
@@ -194,6 +194,8 @@ pub(super) fn update_maps(e: &mut Entity, world: &mut World) {
     if !e.player().inventory.slots.iter().flatten().any(is_map) { return; }
     let holder = |e: &Entity| MapHolder { id: e.id, x: e.x, z: e.z, yaw: e.yaw, dimension: e.player().dimension };
     let me = holder(e);
+    for stack in e.player().inventory.slots.iter().flatten().filter(|s| is_map(s)) { world.read_map(stack.damage); }
+    let numbered = world.maps.last_id;
     let mut maps = std::mem::take(&mut world.maps);
     let selected = e.player().inventory.selected;
     for slot in 0..e.player().inventory.slots.len() {
@@ -206,6 +208,7 @@ pub(super) fn update_maps(e: &mut Entity, world: &mut World) {
         e.player_mut().inventory.slots[slot] = Some(stack);
     }
     world.maps = maps;
+    if world.maps.last_id != numbered { world.keep_map_number(); }
 }
 
 // --- picking up ---

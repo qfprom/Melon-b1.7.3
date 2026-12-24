@@ -76,6 +76,11 @@ impl PlayerData {
 pub struct Controls { pub forward: bool, pub back: bool, pub left: bool, pub right: bool, pub jump: bool, pub sneak: bool }
 
 impl Controls {
+    pub fn key(&mut self, key: crate::input::MoveKey) -> &mut bool {
+        use crate::input::MoveKey::*;
+        match key { Forward => &mut self.forward, Back => &mut self.back, Left => &mut self.left, Right => &mut self.right, Jump => &mut self.jump, Sneak => &mut self.sneak }
+    }
+
     /// Wished movement as (left, forward).
     pub fn movement(&self) -> (f32, f32) {
         let axis = |plus: bool, minus: bool| {
@@ -529,6 +534,8 @@ pub struct Clicks {
 
 impl Clicks {
     pub fn next_tick(&mut self) { self.now += 1; }
+    /// A screen took the mouse. Clicks count again after the button was up, and held buttons repeat only after a new press.
+    pub fn pause(&mut self) { (self.miss, self.last) = (10_000, self.now + 10_000); }
     pub fn tick(&mut self) { if self.miss > 0 { self.miss -= 1; } }
     /// A button went down.
     pub fn press(&mut self) { self.last = self.now; }
@@ -563,6 +570,11 @@ pub struct Digging {
     ticks: i32,
     /// Ticks to wait after breaking a block.
     rest: i32,
+}
+
+impl Digging {
+    /// A new tick begins.
+    pub fn settle(&mut self) { self.prev_progress = self.progress; }
 }
 
 /// Share of a block's health one tick of digging takes off.
@@ -612,7 +624,7 @@ pub fn dig(e: &mut Entity, world: &mut World, at: BlockAt) {
 
 pub fn stop_digging(e: &mut Entity) {
     let d = &mut e.player_mut().digging;
-    (d.progress, d.prev_progress, d.rest) = (0.0, 0.0, 0);
+    (d.progress, d.rest) = (0.0, 0);
 }
 
 /// Break a block: remove it, wear the tool and drop what the tool can harvest.
@@ -773,6 +785,8 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     let p = e.player_mut();
     (p.local, p.controls, p.dimension) = (was.local, was.controls, was.dimension);
     p.stats = was.stats.clone();
+    // The hand on the mouse outlives the body.
+    p.digging = was.digging;
     let (x, y, z) = world.spawn;
     e.place(x as f64 + 0.5, (y + 1) as f64, z as f64 + 0.5, 0.0, 0.0);
     e.rise_clear(world);

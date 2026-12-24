@@ -5,13 +5,16 @@ the real jar and in Melon, and every output line must be equal: all changed cell
 every tick, the world's random state, items, sounds and note/piston actions in order, positions of test
 entities, power queries and fluid currents.
 
-Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink (reduce the first failure).
+Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink (reduce the first failure),
+--remote (the world of a client that joined a server, `World.remote` against Beta's `World.B`).
 """
 import argparse, hashlib, json, os, random, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import oracle_lib as lib
 
 STONE, LEVER, BUTTON = 1, 69, 77
+# A popped rail, and a piston and a furnace waking each other without end. See docs/KNOWN_DIFFERENCES.md.
+BETA_CRASHES = ("NullPointerException < pc.a < vo.<init>", "StackOverflowError")
 
 
 class Case:
@@ -45,8 +48,8 @@ def run_oracle(text):
     cached = os.path.join(lib.CACHE, f"circuits-{digest.hexdigest()[:20]}.txt")
     if not os.path.exists(cached):
         lib.compile_oracles()
-        r = subprocess.run(["java", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
-                           input=text, capture_output=True, text=True, timeout=300, check=True)
+        r = subprocess.run(["java", "-Xss16m", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
+                           input=text, capture_output=True, text=True, timeout=900, check=True)
         os.makedirs(lib.CACHE, exist_ok=True)
         lib._write_atomic(cached, r.stdout)
     with open(cached) as f:
@@ -78,6 +81,8 @@ def split(lines):
 def first_difference(beta, ours):
     """Index and description of the first line that differs, or None."""
     if beta and "crash" in beta[-1]:
+        if not beta[-1]["crash"].startswith(BETA_CRASHES):
+            return len(beta) - 1, f"the oracle failed in a way Beta is not known to: {beta[-1]['crash']}"
         # Beta itself died here, so there is nothing to compare with from this point on.
         beta = beta[:-1]
         ours = ours[:len(beta)]
@@ -133,21 +138,31 @@ def shrink(case):
     print("  -> " + failures([lines])[0][1])
 
 
-def main(title, fixed, fuzz, count):
-    """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case."""
+def joined(case, when, at):
+    """The case with the world turned into a joined client's before line `at`."""
+    c = Case(f"{case.name}_{when}", case.box)
+    c.lines = case.lines[:at] + ["remote"] + case.lines[at:]
+    return c
+
+
+def main(title, fixed, fuzz, count, batch=100):
+    """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case. `batch` cases share one run."""
     p = argparse.ArgumentParser()
     p.add_argument("--cases", type=int, default=count)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--only")
     p.add_argument("--shrink", action="store_true")
+    p.add_argument("--remote", action="store_true", help="every case in a client's world: joined at the start, and halfway")
     a = p.parse_args()
     cases = fixed() + [fuzz(random.Random(f"{title}-{a.seed}-{i}"), f"fuzz{i}") for i in range(a.cases)]
+    if a.remote:
+        cases = [v for c in cases for v in (joined(c, "start", 1), joined(c, "halfway", len(c.lines) // 2))]
     if a.only:
         cases = [c for c in cases if c.name == a.only]
     assert cases and len({c.name for c in cases}) == len(cases)
     beta, ours, bad, ticks, cells, crashes = {}, {}, [], 0, 0, []
-    for i in range(0, len(cases), 100):
-        b, m = run_both(cases[i:i + 100])
+    for i in range(0, len(cases), batch):
+        b, m = run_both(cases[i:i + batch])
         beta.update(split(b))
         ours.update(split(m))
     for c in cases:

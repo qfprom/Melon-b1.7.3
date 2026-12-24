@@ -58,7 +58,7 @@ impl Behavior for Object {
             Interaction::Ride => if !world.remote { player.mount_held(world, e) },
             Interaction::OpenChest => if !world.remote { using::open_window(world, player, Screen::Cart(e.id)) },
             Interaction::UseCoal => {
-                let left = p.inventory.selected_stack().map(|s| ItemStack { count: s.count - 1, ..s });
+                let left = p.inventory.selected_stack().map(|s| ItemStack { count: s.count.saturating_sub(1), ..s });
                 p.inventory.set_selected(left.filter(|s| s.count > 0));
             }
         }

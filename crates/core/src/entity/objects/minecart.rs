@@ -1,7 +1,7 @@
 //! Minecarts: empty, with a chest, with a furnace.
 
 use super::{centered, drop_item, dropped_item, follow_server};
-use crate::entity::{floor, is_normal_cube, Entity, EntityKind, MinecartData};
+use crate::entity::{floor, using, is_normal_cube, Entity, EntityKind, MinecartData};
 use crate::item::ItemStack;
 use crate::math_helper::{atan2, sqrt_d};
 use crate::world::World;
@@ -38,7 +38,11 @@ fn is_furnace(e: &Entity) -> bool { matches!(&e.kind, EntityKind::Minecart(c) if
 
 /// Throw the contents of a chest cart around in handfuls of 10 to 30.
 pub(super) fn spill(e: &mut Entity, world: &mut World) {
-    let slots: Vec<_> = cart_mut(e).cargo.iter_mut().take(CART_SLOTS).filter_map(Option::take).collect();
+    let cart = cart_mut(e);
+    let slots: Vec<_> = cart.cargo.iter().take(CART_SLOTS).copied().flatten().collect();
+    // Empty stacks stay behind for a window that is still open.
+    for stack in cart.cargo.iter_mut().flatten() { stack.count = 0; }
+    if cart.cart_type == CHEST_CART { using::cart_gone(world, e.id, &cart_mut(e).cargo); }
     for mut stack in slots {
         let mut spot = || (e.rand.next_f32() * 0.8 + 0.1) as f64;
         let (dx, dy, dz) = (spot(), spot(), spot());

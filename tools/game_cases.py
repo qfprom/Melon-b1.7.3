@@ -1,6 +1,6 @@
 """Scripts for tools/test_game_parity.py: whole games, played the same way in the real client and in Melon.
 
-A script starts with `case <name> <seed> [player name]`, which makes a new world with that seed and enters it. Then:
+A script starts with `case <name> <seed> [name=<player>]`, which makes a new world with that seed and enters it. Then:
 
     tick <n>                      let the game run; the state is compared after every tick
     press l|r|m                   click the left, right or middle button in the next tick
@@ -12,6 +12,7 @@ A script starts with `case <name> <seed> [player name]`, which makes a new world
     click <slot> <button> <shift> click in the open window
     close                         close the window
     respawn                       the button of the game over screen
+    revive                        the same, if the player is dead
 
     look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>, hurt <n>
     give <slot> <id> <count> <damage>, wear <0 boots..3 helmet> <id>
@@ -89,7 +90,7 @@ def cases():
     yield lines("cart-crash", 106, "difficulty 0", *HALL, "give 0 328 1 0", "block 0 0 2 66 0", "look 0 32", "tick 5", "press r", "tick 5", "look 0 27", "press r",
                 "tick 10", "give 0 276 1 0", "look 0 80", "tick 2", *["press l", "tick 12"] * 3, "tick 30")
     # Whose dog is it? One obeys and follows, the other belongs to someone else.
-    yield lines("dogs", "105 Steve", "difficulty 0", *HALL, "dog 0 0 2 Steve", "dog 2 0 0 Player", "tick 2", "look 0 40", "press r", "tick 20",
+    yield lines("dogs", "105 name=Steve", "difficulty 0", *HALL, "dog 0 0 2 Steve", "dog 2 0 0 Player", "tick 2", "look 0 40", "press r", "tick 20",
                 "look -90 40", "press r", "tick 20", "press l", "tick 3", "hurt 1", "summon Pig -1 0 0", "tick 2", "look 90 40", "press l", "tick 60")
     # A piston in front of a wall with a picture on it.
     for sticky in (29, 33):
@@ -99,6 +100,9 @@ def cases():
     for mob in ("Zombie", "Skeleton", "Creeper"):
         yield lines(f"killed-by-{mob.lower()}", 20 + len(mob), "time 14000", "difficulty 2", *HALL, "give 0 4 10 0", "give 9 280 3 0", "health 4",
                     f"summon {mob} 4 0 1", f"summon {mob} -4 0 2", "tick 400", "respawn", "tick 60")
+    yield lines("posthumous", 30, "difficulty 0", *HALL, "give 0 261 1 0", "give 1 262 5 0", "summon Chicken 0 0 7", "summon Chicken 1 0 7", "summon Chicken -1 0 7",
+                "look 0 8", "tick 1", "press r",
+                "tick 1", "hurt 100", "tick 1", "respawn", "tick 40")
     yield lines("armour", 31, "time 14000", *HALL, "wear 0 301", "wear 1 300", "wear 2 299", "wear 3 298", "give 0 276 1 0",
                 "summon Zombie 3 0 0", "summon Spider -3 0 0", "look -90 10", "press l", "tick 6", "press l", "tick 6", "press l", "tick 200")
     yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")

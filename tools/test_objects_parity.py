@@ -8,8 +8,13 @@ usage: python tools/test_objects_parity.py [kind ...] [--cases N] [--seed S] [--
 import argparse, hashlib, json, os, random, struct, subprocess, sys
 
 import oracle_lib as lib
+from player_harness import LWJGL
 from objects_cases import ALL, Scene
+from using_cases import USING
 
+ALL = {**ALL, **USING}
+
+SOURCES = ("ObjectsOracle", "UsingOracle", "DetLoader", "Det")
 FIELDS = ["ref", "dead", "x", "y", "z", "motion_x", "motion_y", "motion_z", "yaw", "pitch", "on_ground", "collided_h",
           "fire", "fall_distance", "vehicle", "rider"]
 
@@ -17,13 +22,13 @@ FIELDS = ["ref", "dead", "x", "y", "z", "motion_x", "motion_y", "motion_z", "yaw
 def run_oracle(text):
     """The oracle through DetLoader, which pins down Beta's unseeded random numbers. Cached by input and source."""
     h = hashlib.sha256(text.encode())
-    for name in ("ObjectsOracle", "DetLoader", "Det"):
+    for name in SOURCES:
         h.update(open(os.path.join(lib.ROOT, "tools", "oracle", "src", name + ".java"), "rb").read())
     cached = os.path.join(lib.CACHE, f"objects-{h.hexdigest()[:20]}.txt")
     if not os.path.exists(cached):
-        sources = [os.path.join(lib.ROOT, "tools", "oracle", "src", n + ".java") for n in ("ObjectsOracle", "DetLoader", "Det")]
+        sources = [os.path.join(lib.ROOT, "tools", "oracle", "src", n + ".java") for n in SOURCES]
         subprocess.run(["javac", "-nowarn", "-cp", lib.JAR, "-d", lib.OUT, *sources], check=True, timeout=120)
-        r = subprocess.run(["java", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "ObjectsOracle"],
+        r = subprocess.run(["java", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", "-cp", os.pathsep.join([lib.JAR, LWJGL, lib.OUT]), "DetLoader", "ObjectsOracle"],
                            input=text, capture_output=True, text=True, timeout=900)
         if r.returncode:
             sys.exit("oracle failed:\n" + r.stderr[-3000:])
@@ -68,6 +73,9 @@ def explain(want, got):
                 if x != y:
                     out.append(f"particle {i}: jar {[value(v) for v in x]}\n{'':12}ours {[value(v) for v in y]}")
                     break
+            continue
+        if key == "me" and a and b:
+            out += [f"player's {k}: jar {a[k]}\n{'':12}ours {b[k]}" for k in a if a[k] != b[k]]
             continue
         if key != "ents":
             out.append(f"{key}: jar {str(a)[:300]}\n{'':12}ours {str(b)[:300]}")

@@ -43,16 +43,19 @@ impl ItemStack {
 
     /// Take `n` off this stack. The count can reach zero or below; the owner clears the slot.
     pub fn split(&mut self, n: i8) -> ItemStack {
-        self.count -= n;
+        self.count = self.count.saturating_sub(n);
         ItemStack { count: n, ..*self }
     }
+
+    /// Take one item off and lose it. The owner clears the slot.
+    pub fn use_one(&mut self) { self.split(1); }
 
     /// Wear the item by `amount`. Returns true when it broke: one item is gone and the wear restarts at 0.
     pub fn wear(&mut self, amount: i16) -> bool {
         if !self.wears() { return false; }
-        self.damage += amount;
+        self.damage = self.damage.saturating_add(amount);
         if self.damage <= self.max_damage() { return false; }
-        self.count = (self.count - 1).max(0);
+        self.count = self.count.saturating_sub(1).max(0);
         self.damage = 0;
         true
     }

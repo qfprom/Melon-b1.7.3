@@ -3,7 +3,7 @@
 use super::{tables, World};
 use crate::entity::objects::projectile::shot_by;
 use crate::block::pistons;
-use crate::entity::{Entity, EntityKind};
+use crate::entity::{Entity, EntityKind, PlayerData};
 use crate::events::Event;
 use crate::physics::Aabb;
 use crate::tile_entity::TileEntity;
@@ -29,9 +29,11 @@ impl World {
     /// An ID of 0 asks the world to pick one.
     pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
         let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
-        if e.is_player() { self.load_chunk(cx, cz); } else if !self.has_chunk(cx, cz) { return -1; }
+        if !e.is_player() && !self.has_chunk(cx, cz) { return -1; }
         if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
+        // A player brings his chunk with him. What lives there is in the list before he is.
+        if !self.remote && !self.has_chunk(cx, cz) { self.load_chunk(cx, cz); }
         self.departed.retain(|p| p.id != e.id);
         let id = e.id;
         self.enter_section(id, cx, layer(e.y), cz);
@@ -58,6 +60,15 @@ impl World {
     /// Everyone who plays in this world, the dead included until they respawn.
     pub fn players(&self) -> impl Iterator<Item = &Entity> {
         self.entities.iter().chain(&self.departed).filter(|e| matches!(&e.kind, EntityKind::Player(p) if !p.gone))
+    }
+
+    /// A player who is in the world, or whose dead body has left it.
+    pub fn player_or_departed_mut(&mut self, id: i32) -> Option<&mut PlayerData> {
+        let e = match self.index_of(id) {
+            Some(i) => &mut self.entities[i],
+            None => self.departed.iter_mut().find(|e| e.id == id)?,
+        };
+        match &mut e.kind { EntityKind::Player(p) => Some(p), _ => None }
     }
 
     /// Mark an entity for removal. It leaves the list at its next turn, as in Beta. A player stops counting as
@@ -138,6 +149,7 @@ impl World {
         if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
             let layer = layer.clamp(0, 7);
             c.sections[layer as usize].push(id);
+            c.had_entities = true;
             self.entity_home.insert(id, (cx, layer, cz));
         }
     }
@@ -266,11 +278,11 @@ impl World {
                 pistons::tick_moving(self, k);
             } else if let Some(mut tile) = self.tile_entities.lift(k) {
                 // Lifted out, so that swapping the block (a furnace going on or off) cannot spill what is inside.
-                let before = self.block_id(x, y, z);
-                tile.tick(self, x, y, z);
-                let after = self.block_id(x, y, z);
-                let furnace = |id| matches!(id, 61 | 62);
-                if before == after || furnace(before) && furnace(after) { self.tile_entities.put_back(k, tile); } else { self.tile_entities.finish(k); }
+                if tile.tick(self, x, y, z) {
+                    self.tile_entities.put_back_swapped(k, tile);
+                } else {
+                    self.tile_entities.put_back(k, tile);
+                }
             }
             if !self.tile_entities.end_turn(turn) { turn += 1; }
         }

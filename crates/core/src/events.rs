@@ -30,11 +30,20 @@ pub enum Event {
     EntityStatus { id: i32, status: i8 },
     /// Arm swing and similar (packet 18).
     EntityAnimation { id: i32, animation: i8 },
+    /// Entity `by` picked `count` things up (packet 22). A client shows `thing`, which may have left the
+    /// world by now, flying from here to it.
+    PickedUp { id: i32, by: i32, count: i32, thing: Box<crate::entity::EntityKind>, x: f64, y: f64, z: f64 },
     /// Lightning struck here; the bolt is in `World::bolts`.
     Lightning { id: i32, x: f64, y: f64, z: f64 },
     /// Rain started (`true`) or stopped.
     RainChanged { raining: bool },
     TileEntityChanged { x: i32, y: i32, z: i32 },
+    /// Something could not be written to the save. At most one per round of saving; whatever it was is tried
+    /// again in the next.
+    SaveFailed { error: String },
+    /// Another program has opened this world, so nothing is saved from here on. Beta leaves the world without
+    /// saving and shows "Level save conflict".
+    SaveConflict,
     ChunkLoaded { cx: i32, cz: i32 },
     ChunkUnloaded { cx: i32, cz: i32 },
     /// Chat line for the local player or for everyone on a server.

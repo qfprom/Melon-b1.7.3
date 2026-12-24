@@ -3,7 +3,7 @@
 use super::map::MapTerrain;
 use super::usage::{ItemSpawn, ItemWorld, RayTarget};
 use crate::block::info;
-use crate::entity::{living, objects, player::swing_arm, unseeded, with_entity, Entity};
+use crate::entity::{living, objects, player::swing_arm, unseeded, with_entity, Entity, EntityKind};
 use crate::java_random::JavaRandom;
 use crate::Vec3d;
 use crate::stats::StatId;
@@ -74,10 +74,12 @@ impl ItemWorld for WorldHands<'_> {
         true
     }
     fn reel_in(&mut self) -> Option<i16> {
-        let hook = self.user()?.player_mut().fishing_hook.take()?;
-        // The line may have snapped on its own since.
-        self.world.entity(hook).filter(|h| !h.dead)?;
-        let caught = with_entity(self.world, hook, objects::reel_in)?;
+        let user = self.user()?.player_mut();
+        let (hook, line) = (user.fishing_hook.take()?, std::mem::take(&mut user.line));
+        // A hook that is gone, or was left in another dimension, still has to be wound in.
+        let mine = |h: &Entity| matches!(&h.kind, EntityKind::FishingHook(f) if f.projectile.shooter == Some(self.player));
+        let here = self.world.entity(hook).is_some_and(mine);
+        let caught = if here { with_entity(self.world, hook, objects::reel_in)? } else { line };
         if caught.fish { self.add_stat(crate::stats::FISH_CAUGHT, 1); }
         Some(caught.wear as i16)
     }

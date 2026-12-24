@@ -4,7 +4,7 @@
 //! variants, so heights, light, block callbacks and redraw events cannot get out of step.
 
 use crate::dimension::{evaporate_pitch, Dimension, EVAPORATE_VOLUME};
-use crate::entity::Entity;
+use crate::entity::{unseeded, Entity};
 use crate::item::MapStore;
 use crate::events::Event;
 use crate::java_random::JavaRandom;
@@ -114,6 +114,7 @@ pub struct World {
     tick_area: ChunkCoordSet,
     pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
+    next_chunk: u32,
     /// How many entities are lifted out by [`World::with_entity`] just now, and what waits for their return.
     lifted: u32,
     afterwards: Vec<Afterwards>,
@@ -145,8 +146,8 @@ fn split(x: i32, z: i32) -> ((i32, i32), usize, usize) {
 impl World {
     pub fn new() -> Self { Self::with_seed(0) }
 
-    /// An empty overworld. Beta seeds the shared random from the clock, so any start is as good;
-    /// deriving it from the world seed makes runs repeatable.
+    /// An empty overworld. Its randoms derive from the world seed, which makes tests repeatable. Real play
+    /// calls [`World::seed_from_clock`].
     pub fn with_seed(seed: i64) -> Self {
         let mut rand = JavaRandom::new(seed);
         let tick_seed = rand.next_i32();
@@ -158,9 +159,17 @@ impl World {
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, lifted: 0, afterwards: Vec::new(),
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
             entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
+    }
+
+    /// Start the world's randoms from the clock, as Beta does whenever it makes a world object: on opening a
+    /// save and on every change of dimension. Without this each load would replay the same events.
+    pub fn seed_from_clock(&mut self) {
+        self.tick_seed = unseeded::new_random().next_i32();
+        self.rand = unseeded::new_random();
+        self.cave_sound_wait = self.rand.next_i32_bound(12_000);
     }
 
     /// A world that makes its own terrain. Chunks appear as they are asked for.
@@ -177,6 +186,7 @@ impl World {
     /// Another dimension of the same save: same seed, clock, weather and spawn point, nothing loaded.
     pub fn sibling(&self, dimension: Dimension, generator: Arc<dyn Generator>, store: Option<Box<dyn ChunkStore>>) -> Self {
         let mut world = Self::with_generator(self.seed, generator);
+        world.seed_from_clock();
         (world.store, world.spawn, world.difficulty) = (store, self.spawn, self.difficulty);
         world.dimension = dimension.id();
         world.follow_clock(self);
@@ -473,7 +483,11 @@ impl World {
     pub fn has_chunk(&self, cx: i32, cz: i32) -> bool { self.chunks.contains_key(&(cx, cz)) }
     pub fn get_chunk(&self, cx: i32, cz: i32) -> Option<&Chunk> { self.chunks.get(&(cx, cz)) }
     /// Store a chunk as it is, light included (network, tests). Nothing is populated.
-    pub fn put_chunk(&mut self, chunk: Chunk) { self.chunks.insert((chunk.x, chunk.z), chunk); }
+    pub fn put_chunk(&mut self, mut chunk: Chunk) {
+        chunk.order = self.next_chunk;
+        self.next_chunk += 1;
+        self.chunks.insert((chunk.x, chunk.z), chunk);
+    }
     pub fn remove_chunk(&mut self, cx: i32, cz: i32) -> Option<Chunk> { self.chunks.remove(&(cx, cz)) }
 
     // --- names used by older code; new code uses the methods above ---

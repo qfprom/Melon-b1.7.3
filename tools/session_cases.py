@@ -24,6 +24,8 @@ def cases():
     yield lines("new-world", 1, "quit", "open", "tick 50", "quit", "open", "tick 100", "quit")
     yield lines("things-gone", 2, "difficulty 0", *HALL, "give 0 4 10 0", "look 0 40", "tick 40", "drop", "tick 60", "summon Pig 6 0 6", "tick 45",
                 "move f 1", "tick 40", "move f 0", "tick 45", *QUIT, "tick 60", *QUIT, "tick 20", "quit")
+    # The clock goes back between two saves.
+    yield lines("clock-back", 2, "difficulty 0", "time 5000", "tick 45", *QUIT, "time 3000", "tick 10", *QUIT, "tick 5", "quit")
     yield lines("smelt", 3, "difficulty 0", *HALL, "block 0 0 2 61 0", "look 0 30", "give 0 15 3 0", "give 1 263 2 0", "tick 5",
                 "press r", "tick 3", "click 30 0 0", "click 0 0 0", "click 31 0 0", "click 1 0 0", "tick 3", "close", "tick 90",
                 *QUIT, "tick 70", *QUIT, "tick 130", *QUIT, "tick 41", "quit")

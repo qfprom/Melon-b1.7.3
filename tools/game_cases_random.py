@@ -54,8 +54,9 @@ def script(r, hall, length):
         elif k < .98: out += [f"rain {r.randint(50, 400)} {r.randrange(2)}", "tick 5"]
         else: out += [f"tick {r.randint(20, 60)}"]
         if r.random() < .25: out += ["close"]
-        if r.random() < .15: out += ["health 20"]
+        # The dead come back first: health alone does not close the death screen.
         out += ["try-respawn"]
+        if r.random() < .15: out += ["health 20"]
     return out + ["tick 40"]
 
 

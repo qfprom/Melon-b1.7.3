@@ -4,12 +4,12 @@ Commands, one per line (see MobsOracle.run for the authority):
   case <name>                                   start afresh
   world <seed> <time> <difficulty> <chunk radius> <ground height> <nether>
   fill x0 y0 z0 x1 y1 z1 id meta                blocks, before `go` only
-  go <seed>                                     light the world, seed every random source
+  go <seed> [keep]                              light the world, seed every random source; keep the spawner's set
   player x y z [name] / mob Kind x y z yaw [option=value ...]
   tick n / state / quiet 0|1                    run, dump, drop sounds and particles from the output
   hit mob damage attacker|-1 / use mob item count damage / ride a b|-1 / move mob x y z / bolt mob
   path mob x y z range / pathto a b range / canspawn mob
-  storm / spawn hostile peaceful rounds / ambush / spawner x y z Kind delay / clear
+  storm / spawn hostile peaceful rounds / ambush / spawner x y z Kind delay / clear / order
   save mob / reload mob
 Entities are numbered in the order they appear.
 """
@@ -135,6 +135,12 @@ def cases():
         build = [f"fill {x} {y} {z} {x + 14} {y + 6} {z + 14} 0 0" for x, y, z in ((rng.randint(-150, 135), rng.randint(5, 50), rng.randint(-150, 135)) for _ in range(200))]
         out.append(case(f"spawn-nether-{i}", "player 3 64 3", "spawn 1 1 30", "clear", "spawn 1 0 10", seed=i * 977 + 7, radius=12, height=63, difficulty=i, build=build, nether=1))
         out.append(case(f"spawn-storm-{i}", "player 3 64 3", "storm", "spawn 1 1 30", seed=i * 977 + 9, radius=12, height=63, time=NOON, build=build))
+    # The spawner's set of chunks lives as long as the program. A crowd stretches its table for all later worlds.
+    for i in range(6):
+        crowd = [f"player {x} 64 {z} P{k}" for k, (x, z) in enumerate(((3, 3), (70, 66), (-60, 67), (68, -64), (-62, -66))[:1 if i == 0 else 5])]
+        holes = [f"fill {x} {y} {z} {x + 9} {y + 2} {z + 9} 0 0" for x in range(-150, 140, 25) for z in range(-150, 140, 25) for y in (12, 34)]
+        out.append(case(f"spawn-next-world-{i}", *crowd, "spawn 1 1 1", "order", "spawn 1 1 2", "order", f"world {i + 5} {NIGHT} 2 12 63 {i % 2}", *holes, f"go {i + 77} keep",
+                        "player 3 64 3", "spawn 1 1 1", "order", "spawn 1 1 25", "order", seed=i * 977 + 11, radius=12, height=63, difficulty=2, build=holes))
     for i in range(20):
         rng = random.Random(3000 + i)
         out.append(case(f"ambush-{i}", "player 0.5 20 0.5", *["ambush"] * 5, "tick 20", seed=i + 1, build=rough(rng, n=25) + ["fill -1 20 0 -1 20 0 26 0"]))

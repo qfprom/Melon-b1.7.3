@@ -7,6 +7,7 @@ use crate::events::Event;
 use crate::math_helper::floor_d as floor;
 use crate::physics::Aabb;
 use crate::world::{ChunkCoordSet, World};
+use std::cell::RefCell;
 
 /// Biomes, as far as mobs can tell them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,42 +62,25 @@ impl Category {
     }
 }
 
-/// The natural spawner. Kept between ticks because the order in which it visits chunks depends on its past.
-#[derive(Default)]
-pub struct NaturalSpawner { chunks: ChunkCoordSet }
+thread_local! {
+    /// Chunks near players, filled anew every round. Beta has one set for the whole program: its table never
+    /// shrinks, so the order in which chunks get mobs depends on all rounds before, in every world.
+    static NEAR_PLAYERS: RefCell<ChunkCoordSet> = RefCell::new(ChunkCoordSet::new());
+}
+
+/// Forget what is remembered between worlds, as if the game had just started.
+pub fn reset_shared_state() { NEAR_PLAYERS.with(|s| *s.borrow_mut() = ChunkCoordSet::new()); }
+
+/// The chunks of the last round, in the order they were visited.
+pub fn last_chunks() -> Vec<(i32, i32)> { NEAR_PLAYERS.with(|s| s.borrow().iter().collect()) }
 
 /// Chunks around each player in which mobs appear.
 const REACH: i32 = 8;
 
-impl NaturalSpawner {
-    pub fn new() -> Self { Self::default() }
-
-    /// One round of spawning, run every tick. `habitat` gives the biome of a chunk.
-    /// Returns Beta's own count of successes, which counts early members of a pack more than once.
-    pub fn run(&mut self, world: &mut World, hostile: bool, peaceful: bool, habitat: &dyn Fn(i32, i32) -> Habitat) -> i32 {
-        if !hostile && !peaceful { return 0; }
-        self.chunks.clear();
-        for p in world.entities.iter().filter(|e| e.is_player()) {
-            let (px, pz) = (floor(p.x / 16.0), floor(p.z / 16.0));
-            for x in -REACH..=REACH { for z in -REACH..=REACH { self.chunks.insert(px + x, pz + z); } }
-        }
-        let mut total = 0;
-        for group in Category::ALL {
-            if !(if group == Category::Hostile { hostile } else { peaceful }) { continue; }
-            let alive = world.entities.iter().filter(|e| group.includes(&e.kind)).count() as i32;
-            if alive > group.cap() * self.chunks.len() as i32 / 256 { continue; }
-            for (cx, cz) in self.chunks.iter() {
-                let entries = group.entries(habitat(cx, cz));
-                if !entries.is_empty() { total += spawn_in_chunk(world, group, entries, cx, cz); }
-            }
-        }
-        total
-    }
-}
-
-/// The world's own spawning round, once per tick. Returns what [`NaturalSpawner::run`] does.
+/// One round of spawning, run every tick.
+/// Returns Beta's own count of successes, which counts early members of a pack more than once.
 pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) -> i32 {
-    let mut spawner = std::mem::take(&mut world.spawner);
+    if !hostile && !peaceful { return 0; }
     let terrain = world.generator.clone();
     let dimension = world.dimension;
     let habitat = |cx, cz| match dimension {
@@ -104,9 +88,26 @@ pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) -> i32 {
         1 => Habitat::Sky,
         _ => terrain.as_ref().map_or(Habitat::Common, |t| t.habitat(cx, cz)),
     };
-    let count = spawner.run(world, hostile, peaceful, &habitat);
-    world.spawner = spawner;
-    count
+    let chunks = NEAR_PLAYERS.with(|set| {
+        let mut set = set.borrow_mut();
+        set.clear();
+        for p in world.entities.iter().filter(|e| e.is_player()) {
+            let (px, pz) = (floor(p.x / 16.0), floor(p.z / 16.0));
+            for x in -REACH..=REACH { for z in -REACH..=REACH { set.insert(px + x, pz + z); } }
+        }
+        set.iter().collect::<Vec<_>>()
+    });
+    let mut total = 0;
+    for group in Category::ALL {
+        if !(if group == Category::Hostile { hostile } else { peaceful }) { continue; }
+        let alive = world.entities.iter().filter(|e| group.includes(&e.kind)).count() as i32;
+        if alive > group.cap() * chunks.len() as i32 / 256 { continue; }
+        for &(cx, cz) in &chunks {
+            let entries = group.entries(habitat(cx, cz));
+            if !entries.is_empty() { total += spawn_in_chunk(world, group, entries, cx, cz); }
+        }
+    }
+    total
 }
 
 /// Everyone sleeps: may a monster appear beside a bed? True if one woke a player.

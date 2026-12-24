@@ -115,7 +115,6 @@ pub struct World {
     pub(crate) light: LightQueue,
     ticks: TickQueue,
     tick_area: ChunkCoordSet,
-    pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
     /// Entity ID to position in `entities`. Only a hint: checked on use.
     entity_index: HashMap<i32, usize>,
@@ -158,7 +157,7 @@ impl World {
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), next_entity_id: 1,
             entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }

@@ -226,13 +226,14 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             if p[0] == "use" { s = block::on_activated(&mut b.w, x, y, z, here, &mut who).to_string(); }
             else { block::on_clicked(&mut b.w, x, y, z, here, &mut who); }
             let _ = write!(s, " hp{}", glue::health(&who));
-            for screen in glue::take_screens() {
+            if let Some(screen) = who.player_mut().window.take().map(|w| w.at) {
                 s += match screen {
                     glue::Screen::Workbench(_) => ";open workbench",
                     glue::Screen::Furnace(_) => ";open furnace",
                     glue::Screen::Dispenser(_) => ";open dispenser",
                     glue::Screen::Chest(_) => ";open chest 27",
                     glue::Screen::LargeChest(..) => ";open chest 54",
+                    glue::Screen::Inventory | glue::Screen::Cart(_) => ";open other",
                 };
             }
             return Some(s + &b.delta());

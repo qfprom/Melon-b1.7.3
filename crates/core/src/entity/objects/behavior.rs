@@ -1,6 +1,7 @@
 //! How the objects differ from the rules every entity shares.
 use super::*;
-use crate::entity::{pass_fall, wade, Attacker, Behavior};
+use crate::block::Screen;
+use crate::entity::{pass_fall, using, wade, Attacker, Behavior};
 use crate::physics::Aabb;
 
 struct Object { steps: bool }
@@ -49,8 +50,7 @@ impl Behavior for Object {
             Interaction::Pass => return false,
             Interaction::Done => {}
             Interaction::Ride => if !world.remote { player.mount_held(world, e) },
-            // The container screen is opened by whoever drives the player: see `interact`.
-            Interaction::OpenChest => {}
+            Interaction::OpenChest => if !world.remote { using::open_window(world, player, Screen::Cart(e.id)) },
             Interaction::UseCoal => {
                 let left = p.inventory.selected_stack().map(|s| ItemStack { count: s.count - 1, ..s });
                 p.inventory.set_selected(left.filter(|s| s.count > 0));
@@ -61,7 +61,8 @@ impl Behavior for Object {
     fn touched_by_player(&self, e: &mut Entity, world: &mut World, player: &mut Entity) {
         let id = player.id;
         let EntityKind::Player(p) = &mut player.kind else { return };
-        touched_by_player(e, world, id, &mut |stack| p.inventory.add_stack(stack));
+        let picked = touched_by_player(e, world, id, &mut |stack| p.inventory.add_stack(stack));
+        if let (1.., EntityKind::Item(i)) = (picked, &e.kind) { using::picked_up(player, i.stack.id); }
     }
 }
 

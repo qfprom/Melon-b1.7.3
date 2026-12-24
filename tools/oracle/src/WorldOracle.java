@@ -65,7 +65,8 @@ public class WorldOracle {
     static class Recorder extends uu {
         final uu real;
         Recorder(int id, uu real) { super(id, real.bA); this.real = real; }
-        @Override public boolean c() { return opaque[bn]; }
+        /** The table is wrong for the double slab, which fills it in before it knows that it is one. Snow asks the block. */
+        @Override public boolean c() { return real == null ? opaque[bn] : real.c(); }
         @Override public boolean d() { return real == null || real.d(); }
         @Override public boolean a(int meta, boolean liquids) { return real.a(meta, liquids); }
         @Override public eq e(fd w, int x, int y, int z) { return real.e(w, x, y, z) == null ? null : super.e(w, x, y, z); }

@@ -18,7 +18,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// What a saved chunk held that has no live form here. Travels with the chunk and is written back with it.
 #[derive(Debug, Clone, Default)]
 pub struct KeptRecords {
-    entities: Vec<EntityRecord>,
+    /// With the place each had in the chunk's list.
+    entities: Vec<(usize, EntityRecord)>,
     other_entities: Vec<Compound>,
     other_tile_entities: Vec<Compound>,
 }
@@ -133,7 +134,8 @@ pub fn chunk_to_record(world: &World, chunk: &Chunk) -> ChunkRecord {
         other_tile_entities: chunk.kept.other_tile_entities.clone(),
         ..ChunkRecord::empty(at.0, at.1)
     };
-    record.entities = world.chunk_entities(at.0, at.1).filter_map(entity_to_record).chain(chunk.kept.entities.iter().cloned()).collect();
+    record.entities = world.chunk_entities(at.0, at.1).filter_map(entity_to_record).collect();
+    for (place, kept) in &chunk.kept.entities { record.entities.insert(record.entities.len().min(*place), kept.clone()); }
     record.entities.sort_by_key(EntityRecord::chunk_section);
     record.tile_entities = world.chunk_tile_entities(at.0, at.1).iter().map(|(at, tile)| tile_to_record(*at, tile)).collect();
     record
@@ -151,8 +153,8 @@ pub fn chunk_from_record(loaded: LoadedChunk) -> ChunkBundle {
     chunk.last_save = record.last_update;
     (chunk.kept.other_entities, chunk.kept.other_tile_entities) = (record.other_entities, record.other_tile_entities);
     let (mut entities, mut tile_entities) = (Vec::new(), Vec::new());
-    for e in record.entities {
-        match entity_from_record(&e) { Some(live) => entities.push(live), None => chunk.kept.entities.push(e) }
+    for (place, e) in record.entities.into_iter().enumerate() {
+        match entity_from_record(&e) { Some(live) => entities.push(live), None => chunk.kept.entities.push((place, e)) }
     }
     for t in record.tile_entities {
         // Beta drops a tile entity without its block as soon as the chunk loads.

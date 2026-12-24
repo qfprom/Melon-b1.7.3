@@ -413,7 +413,7 @@ fn trace(seed: i32, count: i32) {
 
 fn spawn(seed: i32) {
     let mut t = Test::new(seed, 0, 0);
-    let mut show = |t: &mut Test, key: &str| {
+    let show = |t: &mut Test, key: &str| {
         let (x, y, z) = t.w.spawn;
         t.put(key, format!("{x} {y} {z}"));
         let state = format!("{:x}", t.w.rand.seed_state());

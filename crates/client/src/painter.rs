@@ -108,7 +108,6 @@ impl Painter {
 
     fn textures_changed(&mut self) {
         self.scene.textures_changed(&self.surface);
-        self.scene.chunks.clear();
     }
 
     fn draw_world(&mut self, w: &WorldFrame, options: &Options, models: &mut dyn EntityModels) {

@@ -36,7 +36,8 @@ pub struct Figures {
     slot: usize,
     raised: Span<f32>,
     /// Colours of the map picture that is loaded.
-    map: Vec<u8>,
+    /// Pixels of the map in hand, and whether its picture is mixed for 3D glasses.
+    map: (Vec<u8>, bool),
     textures: Vec<(String, Image)>,
     /// The mobs that turn inside spawners, by name.
     caged: HashMap<String, Option<(Entity, Living)>>,
@@ -192,7 +193,7 @@ impl Figures {
             held: None,
             slot: 0,
             raised: Span::default(),
-            map: Vec::new(),
+            map: (Vec::new(), false),
             textures: Vec::new(),
             caged: HashMap::new(),
             drawn: 0,
@@ -306,8 +307,8 @@ impl Figures {
         let Some(e) = frame.session.player_entity() else { return };
         let block = |v: f64| v.floor() as i32;
         let map = self.held.as_ref().and_then(|s| frame.session.map(s)).map(|(view, colors)| {
-            if self.map != colors {
-                self.map = colors.to_vec();
+            if self.map.0 != colors || self.map.1 != anaglyph {
+                self.map = (colors.to_vec(), anaglyph);
                 let rgba = hand::map_pixels(colors, anaglyph);
                 self.textures.push((MAP_TEXTURE.into(), Image { width: MAP_SIDE, height: MAP_SIDE, rgba }));
             }

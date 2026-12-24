@@ -219,9 +219,9 @@ impl Session for Local {
     }
     fn chat(&mut self, _text: &str) {}
 
+    /// What an open window holds outside the inventory is lost, as in Beta.
     fn close(&mut self, show: Show) -> bool {
         if !std::mem::replace(&mut self.closed, true) {
-            self.close_window();
             let is_saved = self.game.save_watched(&mut on_screen([""; 2], show));
             self.hands.records.borrow_mut().save();
             return is_saved;

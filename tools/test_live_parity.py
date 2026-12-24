@@ -87,10 +87,11 @@ def sees_same(a, b):
     if len(a) != len(b) or a[:names] != b[:names]:
         return False
     # With F3 on, a number floats over each mob: how many entities the program had made before. Beta counts
-    # particles as well, so only its place and the number of its digits are compared.
+    # particles as well, so its digits and the width of the plate behind it are not compared.
     is_number = a[1] == "entities" and a[2].startswith("font/default.png|770,771")
+    is_plate = a[1] == "entities" and a[2].startswith("|770,771|off|nowrite") and int(a[3]) == 6
     for k, (x, y) in enumerate(zip(map(int, a[names:]), map(int, b[names:]))):
-        if is_number and 6 <= k < 10:
+        if is_number and (k in (1, 5) or 6 <= k < 10) or is_plate and k in (1, 5):
             continue
         limit = PLACE + abs(x) * 2e-5 if names == 2 or k < 6 else TEXTURE if k < 10 else COLOR
         if abs(x - y) > limit:

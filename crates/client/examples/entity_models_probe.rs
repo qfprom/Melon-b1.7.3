@@ -284,7 +284,7 @@ impl Session for Still {
     fn turn(&mut self, _: f32, _: f32) {}
     fn tick(&mut self, _: MoveInput, _: &Options, _: Show) {}
     fn drain_events(&mut self, _: &mut Vec<WorldEvent>) {}
-    fn pick(&self, _: f32) -> Option<Pick> {
+    fn pick(&mut self, _: f32) -> Option<Pick> {
         None
     }
     fn held(&self) -> Option<(i32, i32)> {

@@ -173,8 +173,9 @@ impl Session for Local {
         out.append(&mut self.hands.out);
     }
 
-    fn pick(&self, partial: f32) -> Option<Pick> {
-        hands::pick(&self.game.world, self.id(), partial)
+    fn pick(&mut self, partial: f32) -> Option<Pick> {
+        let id = self.id();
+        hands::pick(&mut self.game.world, id, partial)
     }
     fn held(&self) -> Option<(i32, i32)> {
         self.e()?.player().held().map(|s| (s.id.into(), s.count.into()))

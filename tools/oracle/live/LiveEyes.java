@@ -64,8 +64,9 @@ public class LiveEyes implements GameOracle.Eyes {
 
     /** The shadow of a thing that is new makes Beta load land on the way from 0, 0, 0; see docs/KNOWN_DIFFERENCES.md. */
     public void look(float partial, int pointerX, int pointerY, List<String> out) throws Exception {
+        call(px.class, mc.t, "a", partial); // Aiming in each frame does make land.
         Object chunks = GameOracle.get(fd.class, mc.f, "v");
-        GameOracle.set(fd.class, mc.f, "v", new Drawn((cl) chunks, new ew(mc.f, new byte[32768], 0, 0)));
+        GameOracle.set(fd.class, mc.f, "v", new Drawn((cl) chunks, new li(mc.f, new byte[32768], 0, 0)));
         try { draw(partial, pointerX, pointerY, out); } finally { GameOracle.set(fd.class, mc.f, "v", chunks); }
     }
 

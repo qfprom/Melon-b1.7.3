@@ -140,7 +140,8 @@ pub trait Session: std::any::Any {
     /// Move everything that happened since the last call into `out`.
     fn drain_events(&mut self, out: &mut Vec<WorldEvent>);
 
-    fn pick(&self, partial: f32) -> Option<Pick>;
+    /// What the crosshair is on. Land that the look goes through is made if it is not there yet.
+    fn pick(&mut self, partial: f32) -> Option<Pick>;
     /// Id and count of the held item.
     fn held(&self) -> Option<(i32, i32)>;
     fn swing(&mut self);

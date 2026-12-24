@@ -222,6 +222,7 @@ public class SceneOracle {
         weather();
         view();
 
+        uu.m[65].a(0, 0, 0, 1, 1, 1); // ladders keep the bounds of the last ladder asked about
         GL11.dropLists();
         GL11.reset();
         camera = new Renderer();
@@ -381,7 +382,7 @@ public class SceneOracle {
             if (map[1].isEmpty()) jh.a(px); else ia.a(px);
         }
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
-        try (DataOutputStream draws = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(argv[0]), 1 << 20))) {
+        try (FileOutputStream file = new FileOutputStream(argv[0]); DataOutputStream draws = new DataOutputStream(new BufferedOutputStream(file, 1 << 20))) {
             for (String line; (line = in.readLine()) != null;) {
                 String[] w = line.trim().split(" ");
                 boolean fresh = w[0].equals("scene");
@@ -405,6 +406,9 @@ public class SceneOracle {
                     default: act(w);
                 }
             }
+            draws.write("done".getBytes()); // tells the reader that the file is whole
+            draws.flush();
+            file.getFD().sync();
         }
         out.flush();
     }

@@ -161,35 +161,88 @@ def split_state(state):
     return head, kind, [float(v) for v in values if v != "flat"] + ([-1.0] if "flat" in values else [])
 
 
-def on_screen(v, projection):
-    """Drops triangles that lie wholly behind one side of the view and so cannot touch a pixel.
-
-    Beta looks at whether a visible section left the view only every 16th frame and until then keeps submitting it.
-    """
+def off_screen(v, projection):
+    """Which triangles lie wholly behind one side of the view and so cannot touch a pixel."""
     p = np.array(projection, dtype=np.float64).reshape(4, 4)
     x, y, _, w = (np.c_[v[:, :3], np.ones(len(v))] @ p).T
-    keep = np.ones(len(v) // 3, dtype=bool)
+    out = np.zeros(len(v) // 3, dtype=bool)
     for side in (x + w, w - x, y + w, w - y):
-        keep &= (side.reshape(-1, 3) >= 0).any(axis=1)
-    return v[np.repeat(keep, 3)]
+        out |= (side.reshape(-1, 3) < 0).all(axis=1)
+    return out
+
+
+def errors(beta, ours):
+    """How far each vertex is off, 1 being the most allowed."""
+    far = POSITION * (1 + np.abs(beta[:, :3]).max(axis=1, keepdims=True))
+    off = np.abs(beta - ours) / np.concatenate([np.repeat(far, 3, 1), np.full((len(beta), 2), TEXTURE), np.full((len(beta), 4), COLOR)], axis=1)
+    return np.nan_to_num(off.max(axis=1), nan=np.inf)
+
+
+def drop_hidden(beta, ours, projection):
+    """Beta's terrain without the sections that ours leaves out, as long as they cannot be seen.
+
+    Beta looks at whether a visible section left the view only every 16th frame and until then keeps submitting it.
+    Ours has to be the same list in the same order; every triangle it lacks must be off screen.
+    """
+    beta, ours = beta.reshape(-1, 27), ours.reshape(-1, 27)
+    keep, hidden, at, done = [], None, 0, 0
+    while done < len(ours) and at < len(beta):
+        n = min(len(beta) - at, len(ours) - done)
+        bad = (errors(beta[at:at + n].reshape(-1, 9), ours[done:done + n].reshape(-1, 9)) > 1).reshape(-1, 3).any(axis=1)
+        same = int(np.argmax(bad)) if bad.any() else n
+        keep.append(beta[at:at + same])
+        at, done = at + same, done + same
+        if done == len(ours) or at == len(beta):
+            break
+        if hidden is None:
+            hidden = off_screen(beta.reshape(-1, 9), projection)
+        # go on where Beta has our next triangle, unless something visible comes first
+        near = np.flatnonzero(np.abs(beta[at:, :9] - ours[done, :9]).max(axis=1) < 1e-2)
+        skip = next((int(i) for i in near if (errors(beta[at + i].reshape(3, 9), ours[done].reshape(3, 9)) <= 1).all()), None)
+        if not skip or not hidden[at:at + skip].all():
+            keep.append(beta[at:])
+            return np.concatenate(keep).reshape(-1, 9)
+        at += skip
+    rest = beta[at:]
+    if len(rest) and off_screen(rest.reshape(-1, 9), projection).all():
+        rest = rest[:0]
+    return np.concatenate(keep + [rest]).reshape(-1, 9) if keep else rest.reshape(-1, 9)
+
+
+def match_terrain(beta, ours):
+    """Applies `drop_hidden` to every terrain draw of a frame, and drops Beta's draws of hidden sections only."""
+    out, clears, theirs = [], 0, iter(ours["draws"])
+    own = next(theirs, None)
+    for state, v in beta["draws"]:
+        clears += state == "clear"
+        if state.startswith("triangles tex=terrain.png"):
+            projection = beta["projection"][clears // 2 * 16:][:16]
+            if own and split_state(own[0])[:2] == split_state(state)[:2]:
+                v = drop_hidden(v, own[1], projection)
+            elif off_screen(v, projection).all():
+                continue
+        out.append((state, v))
+        own = next(theirs, None)
+    beta["draws"] = out
 
 
 def read_frames(answers, path):
     """Attaches the vertex arrays to the frames and joins neighbouring draws with equal state."""
-    data, at = np.fromfile(path, dtype="<f4"), 0
+    with open(path, "rb") as f:
+        f.seek(-4, os.SEEK_END)
+        if f.read() != b"done":
+            raise SystemExit(f"{path}: damaged on its way through the disk, run again")
+    data, at = np.fromfile(path, dtype="<f4")[:-1], 0
     for a in answers:
         if "draws" not in a:
             continue
-        joined, clears = [], 0
+        joined = []
         for state, size in a["draws"]:
             if state == "clear":
                 joined.append((state, []))
-                clears += 1
                 continue
             v = data[at:at + size].reshape(-1, 9)
             at += size
-            if state.startswith("triangles tex=terrain.png"):
-                v = on_screen(v, a["projection"][clears // 2 * 16:][:16])
             if joined and joined[-1][0] == state:
                 joined[-1][1].append(v)
             else:
@@ -204,6 +257,7 @@ def close(a, b, tolerance):
 
 
 def compare_frame(beta, ours):
+    match_terrain(beta, ours)
     for key, tolerance in (("clear", 2e-6), ("projection", 1e-5), ("hand", 1e-5), ("particles", None)):
         same = beta[key] == str(ours[key]) if tolerance is None else close(beta[key], ours[key], tolerance)
         if not same:
@@ -216,10 +270,8 @@ def compare_frame(beta, ours):
             continue
         if len(bv) != len(ov):
             return f"draw {i} ({bh}): Beta {len(bv)} vertices, ours {len(ov)}"
-        far = POSITION * (1 + np.abs(bv[:, :3]).max(axis=1, keepdims=True))
-        off = np.abs(bv - ov) / np.concatenate([np.repeat(far, 3, 1), np.full((len(bv), 2), TEXTURE), np.full((len(bv), 4), COLOR)], axis=1)
-        worst = off.max(axis=1)
-        if (worst > 1).any() or np.isnan(worst).any():
+        worst = errors(bv, ov)
+        if (worst > 1).any():
             n = int(np.argmax(worst > 1))
             return f"draw {i} ({bh}): {int((worst > 1).sum())}/{len(bv)} vertices differ, first {n}:\n         Beta {bv[n].tolist()}\n         ours {ov[n].tolist()}"
     if len(beta["draws"]) != len(ours["draws"]):

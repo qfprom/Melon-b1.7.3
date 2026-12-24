@@ -296,8 +296,8 @@ public class CircuitOracle {
                     else uu.m[a[4]].a(w, a[1], a[2], a[3], m);
                 }
                 break;
-            // these two need a real player: a dispenser opens its window, TNT looks at the held item
-            case "use": if (b != null && !(b instanceof xq)) b.a(w, a[1], a[2], a[3], (gs) null); break;
+            // these two need a real player: dispensers and chests open their window, TNT looks at the held item
+            case "use": if (b != null && !(b instanceof xq) && !(b instanceof e)) b.a(w, a[1], a[2], a[3], (gs) null); break;
             case "hit": if (b != null && !(b instanceof ah)) b.b(w, a[1], a[2], a[3], (gs) null); break;
             case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
             case "ent": {

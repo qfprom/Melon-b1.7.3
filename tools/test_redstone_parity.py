@@ -70,8 +70,8 @@ def fixed():
             c.add("set", 6, 64, 5, LEVER, 5).add("use", 6, 64, 5).add("tick", 2).add("use", 5, 65, 5).add("use", 6, 64, 5).add("tick", 2)
             c.add("use", 5, 64, 5).add("set", 5, 66, 6, 76, 0).add("tick", 3).add("set", 5, 63, 5, 0, 0)
             out.append(c.add("tick", 3))
-    for below in range(97):  # every instrument; blocks that fall or change by themselves belong to other harnesses
-        if below in (6, 8, 9, 10, 11, 12, 13, 18, 26, 29, 33, 34, 36, 46, 51, 59, 60, 62, 63, 65, 68, 74, 76, 78, 79, 81, 83, 90, 92) or 27 <= below <= 41:
+    for below in range(97):  # every instrument
+        if below in (8, 10, 36):  # flowing fluid ticks on its own, 36 needs its record
             continue
         c = Case(f"note{below}", BOX).add("init", 5, 64, 5, below, 0).add("set", 5, 65, 5, 25, 0)
         out.append(c.add("set", 6, 65, 5, 1, 0).add("set", 7, 65, 5, 69, 1).add("use", 7, 65, 5).add("tick", 2).add("use", 7, 65, 5).add("use", 7, 65, 5).add("tick", 2))
@@ -82,7 +82,7 @@ def fixed():
     return out
 
 
-BLOCKS = [1, 1, 1, 1, 4, 20, 88, 22, 5, 89]  # not 44: slabs merge, which is another harness's job
+BLOCKS = [1, 1, 1, 1, 4, 20, 88, 22, 5, 89, 44, 43, 12, 13, 18, 2, 60, 79]
 MACHINES = [25, 23, 46, 64, 71, 96, 73]
 
 

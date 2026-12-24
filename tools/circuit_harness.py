@@ -8,7 +8,7 @@ entities, power queries and fluid currents.
 Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink N (reduce failures), --batch N,
 --remote (the world of a client that joined a server, `World.remote` against Beta's `World.B`), --moved.
 """
-import argparse, hashlib, json, os, random, subprocess, sys
+import argparse, hashlib, json, os, random, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import oracle_lib as lib
 
@@ -107,6 +107,18 @@ def first_difference(beta, ours):
     return None
 
 
+def until(lines, last):
+    """The script up to tick `last`."""
+    out, tick = [], 0
+    for line in lines:
+        ticks = sum(int(l[5:]) for l in line.split("\n") if l.startswith("tick "))
+        if tick + ticks > last and "\n" not in line and ticks:
+            return out + [f"tick {last - tick}"] * (last > tick)
+        out.append(line)
+        tick += ticks
+    return out
+
+
 def shrink(case, batch):
     """Remove commands and shorten waits while the case still fails. Tries many changes in a single run."""
     def failures(scripts):
@@ -123,10 +135,17 @@ def shrink(case, batch):
                 # Where the game breaks down there is nothing left to learn, so do not go looking for that.
                 found.append(None if not b or "crash" in b[-1] else first_difference(b, ours.get(c.name, [])))
         return found
-    lines, size = case.lines, max(1, len(case.lines) // 2)
+    lines, why = case.lines, failures([case.lines])[0]
+    found = re.match(r"tick (\d+):", why[1]) if why else None
+    if found:
+        early = until(lines, int(found[1]))
+        if failures([early])[0]:
+            lines = early
+    size = max(1, len(lines) // 2)
     keep = ("box", "full", "nether", "origin")
     without = lambda gone: [l for k, l in enumerate(lines) if k not in gone or l.startswith(keep)]
     while True:
+        print(f"  {case.name}: down to {len(lines)} lines", flush=True)
         spans = [range(i, i + size) for i in range(1, len(lines), size)]
         spans = [s for s in spans if len(without(s)) < len(lines)]
         dropped = [s for s, f in zip(spans, failures([without(s) for s in spans])) if f]

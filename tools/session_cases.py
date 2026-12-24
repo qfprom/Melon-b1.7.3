@@ -38,6 +38,8 @@ def cases():
                 "tick 45", *QUIT, "look 0 30", "give 0 4 20 0", "tick 5", "press r", "tick 45", *QUIT,
                 "look 38 30", "tick 3", "press r", "tick 3", "click 54 0 0", "click 3 0 0", "tick 2", "close", "tick 45", *QUIT,
                 "look -38 30", "give 0 4 5 0", "tick 3", "press r", "tick 3", "click 36 0 0", "click 4 0 0", "tick 2", "close", "tick 45", *QUIT,
+                # A click on an empty slot changes nothing, but Beta saves the chunk for it.
+                "look 38 30", "tick 3", "press r", "tick 3", "click 9 0 0", "close", "tick 45", *QUIT,
                 "block 2 0 1 76 5", "tick 10", "block 2 0 1 0 0", "tick 45", *QUIT, "tick 5", "quit")
     yield lines("dead", 4, "difficulty 0", *HALL, "give 0 4 10 0", "give 3 264 2 0", "tick 41", "health 0", "tick 5", *QUIT, "tick 4", *QUIT,
                 "tick 40", *QUIT, "tick 30", "respawn", "tick 30", *QUIT, "tick 10", "quit")

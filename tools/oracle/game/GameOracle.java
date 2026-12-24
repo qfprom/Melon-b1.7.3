@@ -317,6 +317,9 @@ public class GameOracle {
             j = (Effects) blank(Effects.class);
             u = (Toast) blank(Toast.class);
             s = new Loading(this);
+            // Chat lines are measured before they are shown.
+            q = (sj) blank(sj.class);
+            set(sj.class, q, "b", new int[256]);
             t = (View) blank(View.class);
             set(px.class, t, "j", this);
             t.c = (Arm) blank(Arm.class);

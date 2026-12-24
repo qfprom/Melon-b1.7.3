@@ -143,14 +143,6 @@ pub fn set_record(world: &mut World, p: BlockPos, record: i32) {
     world.touch_tile_entity(p.x, p.y, p.z);
 }
 
-/// Run `swap` while holding the tile entity at `p`, so it survives a block change (furnace lighting up).
-pub fn keep_tile_entity<R>(world: &mut World, p: BlockPos, swap: impl FnOnce(&mut World) -> R) -> R {
-    let kept = world.tile_entities.remove(&key(p));
-    let r = swap(world);
-    if let Some(t) = kept { world.tile_entities.insert(key(p), t); }
-    r
-}
-
 // --- trees (agent 1) ---
 
 /// The live world as the feature generators see it: trees grown from saplings and chunk population.

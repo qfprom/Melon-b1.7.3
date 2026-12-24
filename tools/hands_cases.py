@@ -5,8 +5,8 @@ from game_cases import lines
 # "hands" after the seed: the world's random numbers start anew each tick as well, and only the player and what is
 # near him is compared. Nothing else of the world is on trial here.
 SEED = "7 hands"
-# A lit stone hall high above the ground, but below the height limit, and time to land on its floor.
-HALL = ("fill -9 45 -9 9 45 9 1", "tp 0 46 0", "tick 12")
+# A lit stone hall high above the ground, but below the height limit, and time to land on its floor. Under the floor is bedrock.
+HALL = ("fill -9 44 -9 9 44 9 7", "fill -9 45 -9 9 45 9 1", "tp 0 46 0", "tick 12")
 
 
 def windows():
@@ -75,7 +75,7 @@ def fuzz(seed):
         item = r.choice(HELD)
         slot = r.randrange(9)
         script.append(f"tp {-r.randrange(2)} 0 0" if r.random() < 0.1 else "tick 1")
-        script += [f"fill -2 -1 -2 2 -1 3 {r.choice((1, 1, 2, 3, 60))}", "fill -2 0 -2 2 3 3 0"] if r.random() < 0.6 else []
+        script += ["fill -3 -2 -3 3 -2 4 7", f"fill -2 -1 -2 2 -1 3 {r.choice((1, 1, 2, 3, 60))}", "fill -2 0 -2 2 3 3 0"] if r.random() < 0.6 else []
         target = r.choice(TARGETS)
         if r.random() < 0.7:
             script.append(f"block 0 {r.choice((0, 0, 1))} {r.choice((1, 2, 2))} {target} 0")

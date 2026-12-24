@@ -100,11 +100,10 @@ impl LevelRecord {
     /// Writes through level.dat_new and keeps the previous file as level.dat_old.
     pub fn write(&self, world_dir: &Path) -> Result<()> {
         let [new, old, current] = ["level.dat_new", "level.dat_old", "level.dat"].map(|f| world_dir.join(f));
+        // Not forced to the disk: this runs every two seconds and would hold up the game for 5 to 25 ms. When a
+        // power failure leaves a damaged level.dat, `read` takes the old one.
         fs::write(&new, nbt::write_gzip(&NamedTag::root(self.to_nbt()))?)?;
-        if current.exists() {
-            if old.exists() { fs::remove_file(&old)?; }
-            fs::rename(&current, &old)?;
-        }
+        if current.exists() { fs::rename(&current, &old)?; }
         fs::rename(&new, &current)?;
         Ok(())
     }
@@ -134,9 +133,9 @@ impl WorldStorage {
     /// Fails when another program has opened the world since. Every save checks this first.
     pub fn check_session_lock(&self) -> Result<()> {
         let bytes = fs::read(self.dir.join("session.lock"))
-            .map_err(|_| MelonError::Message("Failed to check session lock, aborting".into()))?;
+            .map_err(|_| MelonError::SessionLost("Failed to check session lock, aborting".into()))?;
         if bytes.get(..8) != Some(&self.lock_stamp.to_be_bytes()[..]) {
-            return Err(MelonError::Message("The save is being accessed from another location, aborting".into()));
+            return Err(MelonError::SessionLost("The save is being accessed from another location, aborting".into()));
         }
         Ok(())
     }

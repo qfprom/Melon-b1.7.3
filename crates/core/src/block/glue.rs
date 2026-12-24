@@ -81,8 +81,9 @@ pub fn use_bed(world: &mut World, user: &mut Entity, bed: BlockPos) {
         explode(world, at.x, at.y, at.z, 5.0, true);
     }
 }
+/// Blow up. The one who touched the block gets hurt like everyone else, so he must be back in the world first.
 pub fn explode(world: &mut World, x: f64, y: f64, z: f64, power: f32, fire: bool) {
-    crate::explosion::explode(world, None, x, y, z, power, fire);
+    world.once_all_are_back(move |world| { crate::explosion::explode(world, None, x, y, z, power, fire); });
 }
 
 // --- weather (agent 2) ---
@@ -95,9 +96,10 @@ pub fn rains_at(world: &World, p: BlockPos) -> bool { world.is_rained_on(p.x, p.
 
 const fn key(p: BlockPos) -> (i32, i32, i32) { (p.x, p.y, p.z) }
 
-/// Create the tile entity that belongs to block `id`.
+/// Create the tile entity that belongs to block `id`. On a joined client the block that was here before has not
+/// taken its own away. That one leaves the map but goes on ticking, as in Beta.
 pub fn add_tile_entity(world: &mut World, p: BlockPos, id: u8) {
-    if let Some(t) = TileEntity::for_block(id) { world.tile_entities.insert(key(p), t); }
+    if let Some(t) = TileEntity::for_block(id) { world.tile_entities.add(key(p), t, true); }
 }
 pub fn remove_tile_entity(world: &mut World, p: BlockPos) {
     let Some(gone) = world.tile_entities.remove(&key(p)) else { return };
@@ -121,12 +123,14 @@ pub fn take_random_item(world: &mut World, p: BlockPos) -> Option<ItemDrop> {
     let taken = d.take_random(&mut rand);
     d.rand = rand;
     let stack = taken?;
+    world.touch_tile_entity(p.x, p.y, p.z);
     Some(ItemDrop { id: stack.id, count: stack.count, damage: stack.damage })
 }
 /// Pitch of a note block, 0..=24, and whether it was powered when last checked.
 pub fn note(world: &World, p: BlockPos) -> (u8, bool) {
     match world.tile_entities.get(&key(p)) { Some(&TileEntity::Note { note, powered }) => (note, powered), _ => (0, false) }
 }
+/// Beta does not save a chunk because a note block gained or lost power, so this alone does not mark it.
 pub fn set_note(world: &mut World, p: BlockPos, note: u8, powered: bool) {
     world.tile_entities.insert(key(p), TileEntity::Note { note, powered });
 }
@@ -134,7 +138,10 @@ pub fn set_note(world: &mut World, p: BlockPos, note: u8, powered: bool) {
 pub fn record(world: &World, p: BlockPos) -> i32 {
     match world.tile_entities.get(&key(p)) { Some(&TileEntity::Jukebox { record }) => record, _ => 0 }
 }
-pub fn set_record(world: &mut World, p: BlockPos, record: i32) { world.tile_entities.insert(key(p), TileEntity::Jukebox { record }); }
+pub fn set_record(world: &mut World, p: BlockPos, record: i32) {
+    world.tile_entities.insert(key(p), TileEntity::Jukebox { record });
+    world.touch_tile_entity(p.x, p.y, p.z);
+}
 
 // --- trees (agent 1) ---
 

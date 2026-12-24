@@ -138,6 +138,7 @@ pub struct Stats {
 impl Stats {
     pub fn add(&mut self, stat: Stat, n: i32) { self.counts[stat as usize] += n; }
     pub fn get(&self, stat: Stat) -> i32 { self.counts[stat as usize] }
+    pub fn is_empty(&self) -> bool { *self == Self::default() }
     pub fn count(&mut self, id: StatId, n: i32) { self.others.push((id, n)); }
 
     /// Take everything counted since the last time, by its number in the save format.
@@ -359,8 +360,12 @@ fn trail_cape(e: &mut Entity) {
 }
 
 /// Java's `Math.round`.
-fn round(v: f64) -> i32 { (v + 0.5).floor() as i32 }
-fn round_cm(square: f64) -> i32 { ((sqrt_d(square) * 100.0) + 0.5).floor() as i32 }
+fn round(v: f64) -> i32 {
+    // Adding a half first would round the number just below a half up.
+    let whole = v.floor();
+    whole as i32 + (v - whole >= 0.5) as i32
+}
+fn round_cm(square: f64) -> i32 { round((sqrt_d(square) * 100.0) as f64) }
 
 fn count_travel(e: &mut Entity, world: &World, from: Vec3) {
     if e.vehicle.is_some() { return; }
@@ -595,7 +600,7 @@ pub fn start_digging(e: &mut Entity, world: &mut World, (x, y, z): BlockAt, face
     let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
     if world.block_id(x + dx, y + dy, z + dz) == FIRE {
         world.events.push(Event::Aux { except: Some(e.id), kind: 1004, x: x + dx, y: y + dy, z: z + dz, data: 0 });
-        world.set_block_notify(x + dx, y + dy, z + dz, 0, 0);
+        world.set_block_id_notify(x + dx, y + dy, z + dz, 0);
     }
     let id = world.block_id(x, y, z);
     if id == 0 { return; }
@@ -638,7 +643,7 @@ pub fn stop_digging(e: &mut Entity) {
 pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> bool {
     let (id, meta) = (world.block_id(x, y, z), world.block_meta(x, y, z));
     world.play_aux(2001, x, y, z, id as i32 + meta as i32 * 256);
-    let broken = world.set_block_notify(x, y, z, 0, 0);
+    let broken = world.set_block_id_notify(x, y, z, 0);
     if broken && id != 0 { block::on_broken(world, x, y, z, id, meta); }
     let p = e.player_mut();
     let harvests = crate::tools::can_harvest_block(&p.inventory, id);
@@ -676,10 +681,10 @@ pub fn use_bed(e: &mut Entity, world: &mut World, (mut x, y, mut z): BlockAt) ->
         meta = world.block_meta(x, y, z);
     }
     if e.player().dimension == -1 {
-        world.set_block_notify(x, y, z, 0, 0);
+        world.set_block_id_notify(x, y, z, 0);
         let (dx, dz) = BED_DIRECTIONS[meta as usize & 3];
         (x, z) = (x + dx, z + dz);
-        if world.block_id(x, y, z) == BED { world.set_block_notify(x, y, z, 0, 0); }
+        if world.block_id(x, y, z) == BED { world.set_block_id_notify(x, y, z, 0); }
         return BedUse::Explodes(Vec3::new((x as f32 + 0.5) as f64, (y as f32 + 0.5) as f64, (z as f32 + 0.5) as f64));
     }
     if meta & 4 != 0 {
@@ -806,6 +811,11 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
 mod tests {
     use super::*;
     use crate::world::Chunk;
+
+    #[test]
+    fn rounds_like_java() {
+        assert_eq!([0.49999999999999994, 0.49999997f32 as f64, 0.5, 1.5, 2.4999999, -0.5, -0.6, 7.0].map(round), [0, 0, 1, 2, 2, 0, -1, 7]);
+    }
 
     fn stone_floor() -> World {
         let mut world = World::new();

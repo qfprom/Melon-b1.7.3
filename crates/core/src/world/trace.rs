@@ -12,7 +12,7 @@ pub struct RayHit { pub x: i32, pub y: i32, pub z: i32, pub face: u8, pub pos: V
 
 /// Squared steps smaller than this along an axis count as not moving along it.
 const FLAT: f64 = 1.0000000116860974E-7;
-const MAX_STEPS: usize = 200;
+const MAX_STEPS: usize = 201;
 
 fn floor(v: f64) -> i32 { v.floor() as i32 }
 fn array(v: Vec3d) -> [f64; 3] { [v.x, v.y, v.z] }
@@ -128,7 +128,7 @@ impl World {
     /// Is there any liquid in the area? Like Beta, this looks one cell further on sides that lie at
     /// negative coordinates.
     pub fn has_liquid_in(&self, area: &Aabb) -> bool {
-        let wide = |v: f64| if v < 0.0 { v - 1.0 } else { v };
+        let wide = |v: f64| if v < 0.0 { v.floor() - 1.0 } else { v };
         let area = Aabb::new(wide(area.min_x), wide(area.min_y), wide(area.min_z), area.max_x, area.max_y, area.max_z);
         self.any_block_in(&area, |id, _, _, _| tables::is_liquid(id))
     }
@@ -160,5 +160,37 @@ impl World {
             }
         }
         seen as f32 / total as f32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Chunk;
+
+    #[test]
+    fn rays_end_after_201_cells() {
+        let mut world = World::new();
+        world.put_chunk(Chunk::new(12, 0));
+        let from = Vec3d::new(0.5, 60.5, 0.5);
+        let mut reach = |x: i32| {
+            world.set_block_raw(x, 60, 0, 1, 0);
+            let hit = world.ray_trace(from, Vec3d::new(250.5, 60.5, 0.5), false, false);
+            world.set_block_raw(x, 60, 0, 0, 0);
+            hit.map(|h| h.x)
+        };
+        assert_eq!((reach(200), reach(201), reach(202)), (Some(200), Some(201), None));
+    }
+
+    #[test]
+    fn liquid_is_felt_a_cell_further_on_the_negative_side() {
+        let mut world = World::new();
+        for x in [-1, 0] { for z in [-1, 0] { world.put_chunk(Chunk::new(x, z)); } }
+        world.set_block_raw(-2, 60, 3, 9, 0);
+        let area = |min_x| Aabb::new(min_x, 60.2, 3.2, 0.5, 60.8, 3.8);
+        for (min_x, wet) in [(-1.0e-17, true), (-0.5, true), (0.0, false)] {
+            assert_eq!(world.has_liquid_in(&area(min_x)), wet, "from {min_x}");
+            assert_eq!(crate::entity::env::any_liquid(&world, &area(min_x)), wet, "from {min_x}");
+        }
     }
 }

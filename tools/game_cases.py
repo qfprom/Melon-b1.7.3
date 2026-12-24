@@ -1,6 +1,6 @@
 """Scripts for tools/test_game_parity.py: whole games, played the same way in the real client and in Melon.
 
-A script starts with `case <name> <seed>`, which makes a new world with that seed and enters it. Then:
+A script starts with `case <name> <seed> [name=<player>]`, which makes a new world with that seed and enters it. Then:
 
     tick <n>                      let the game run; the state is compared after every tick
     press l|r|m                   click the left, right or middle button in the next tick
@@ -11,15 +11,25 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     drop, inventory               the Q and E keys
     click <slot> <button> <shift> click in the open window
     close                         close the window
+    write <line> <text>           type into the sign that is being edited
     respawn                       the button of the game over screen
+    revive                        the same, if the player is dead
 
     look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>, hurt <n>
+    goto <x> <y> <z>              the one absolute place
+    view <n>                      make all chunks up to n away, nearest first, as drawing them would
+    fancy 0|1                     the graphics option, 1 at the start
     give <slot> <id> <count> <damage>, wear <0 boots..3 helmet> <id>
     block <dx> <dy> <dz> <id> <meta>, fill <dx> <dy> <dz> <dx> <dy> <dz> <id>
-    summon <mob> <dx> <dy> <dz>, time <t>, rain <ticks> <thunder 0|1>, difficulty <0..3>
+    summon <mob> <dx> <dy> <dz>, dog <dx> <dy> <dz> <owner>, bolt <dx> <dy> <dz>
+    stock <dx> <dy> <dz> <slot> <id> <count> <damage>, a stack in a container
+    nether                        go to the Nether, without looking for a portal there
+    time <t>, rain <ticks> <thunder 0|1>, difficulty <0..3>
 
 Places are relative to the block the player's feet are in.
 """
+
+from game_cases_things import things
 
 
 def lines(name, seed, *script):
@@ -67,6 +77,32 @@ def cases():
             script += ["give 0 262 9 0", "summon Zombie 3 0 0", "summon Skeleton -4 0 2", "tick 9", "hurt 40", f"tick {dead}", "respawn", "tick 9"]
         yield lines(f"respawn-hunted-{first}", seed, *script)
 
+    # Harm that a player does to himself, or that reaches him while he does something else.
+    yield lines("bed-explodes", 103, "difficulty 2", "nether", *HALL, "health 200", "block 0 0 2 26 0", "block 0 0 3 26 8", "look 0 40", "tick 5",
+                "press r", "tick 60")
+    yield lines("bed-kills", 105, "difficulty 2", "nether", *HALL, "summon PigZombie 2 0 2", "give 3 4 7 0", "block 0 0 2 26 0", "block 0 0 3 26 8",
+                "look 0 40", "tick 5", "press r", "tick 40")
+    yield lines("tnt-underfoot", 106, "difficulty 0", *HALL, "health 200", "block 0 0 0 46 0", "tp 0 1 0", "look 0 90", "give 0 259 1 0", "tick 5",
+                "press l", "tick 120")
+    yield lines("lightning", 108, "difficulty 2", *HALL, "health 200", "summon Pig 0 0 1", "summon Creeper 1 0 0", "bolt 0 0 0", "tick 60",
+                "bolt 0 0 0", "tick 2", "bolt 1 0 0", "tick 100")
+    yield lines("cactus", 110, "difficulty 0", *HALL, "block 0 -1 2 12 0", "block 0 0 2 81 0", "wear 2 299", "look 0 0", "health 60", "move f 1", "tick 120", "move f 0", "tick 20")
+    yield lines("own-arrow", 110, "difficulty 0", *HALL, "dog 2 0 0 Player", "give 0 261 1 0", "give 1 262 64 0", "look 0 -90", "health 200", "tick 3",
+                *["press r", "tick 7"] * 16, "tick 160")
+    # A new world has a backlog of block ticks. The dispensers wait until it is worked off.
+    yield lines("dispenser", 103, "difficulty 2", *HALL, "block 0 0 -4 23 3", "block 0 1 -4 23 3", "stock 0 0 -4 0 262 9 0", "stock 0 1 -4 3 344 9 0",
+                "health 60", "tick 160", *["block 1 0 -4 76 5", "tick 6", "block 1 0 -4 0 0", "tick 6"] * 9, "tick 40")
+    yield lines("burning", 105, "difficulty 2", *HALL, "block 0 0 0 10 0", "health 90", "tick 30", "block 0 0 0 8 0", "tick 60")
+    yield lines("cart-crash", 106, "difficulty 0", *HALL, "give 0 328 1 0", "block 0 0 2 66 0", "look 0 32", "tick 5", "press r", "tick 5", "look 0 27", "press r",
+                "tick 10", "give 0 276 1 0", "look 0 80", "tick 2", *["press l", "tick 12"] * 3, "tick 30")
+    # Whose dog is it? One obeys and follows, the other belongs to someone else.
+    yield lines("dogs", "105 name=Steve", "difficulty 0", *HALL, "dog 0 0 2 Steve", "dog 2 0 0 Player", "tick 2", "look 0 40", "press r", "tick 20",
+                "look -90 40", "press r", "tick 20", "press l", "tick 3", "hurt 1", "summon Pig -1 0 0", "tick 2", "look 90 40", "press l", "tick 60")
+    # A piston in front of a wall with a picture on it.
+    for sticky in (29, 33):
+        yield lines(f"painting-{sticky}", 108, "difficulty 0", *HALL, "fill 0 0 2 1 2 2 1", "give 0 321 3 0", "look 0 0", "tick 5", "press r", "tick 5",
+                    "tp 0 0 -3", "block -1 1 4 " + f"{sticky} 5", "tick 5", "block -1 1 5 76 2", "tick 10", "block -1 1 5 0 0", "tick 30")
+
     for mob in ("Zombie", "Skeleton", "Creeper"):
         yield lines(f"killed-by-{mob.lower()}", 20 + len(mob), "time 14000", "difficulty 2", *HALL, "give 0 4 10 0", "give 9 280 3 0", "health 4",
                     f"summon {mob} 4 0 1", f"summon {mob} -4 0 2", "tick 400", "respawn", "tick 60")
@@ -78,3 +114,5 @@ def cases():
     yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")
     yield lines("explosion", 33, "difficulty 0", "block 2 0 0 46 0", "block 3 0 0 46 0", "block 2 1 0 51 0", "tick 200")
     yield lines("fluids", 34, "difficulty 0", *HALL, "block 2 0 0 8 0", "block -5 0 0 10 0", "tick 250")
+
+    yield from things(lines)

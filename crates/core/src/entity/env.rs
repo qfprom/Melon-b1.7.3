@@ -26,9 +26,6 @@ pub fn step_sound(id: u8) -> (&'static str, f32, f32) {
     (sound.step(), sound.volume(), sound.pitch())
 }
 
-/// Part of the cell above a liquid's surface.
-pub fn liquid_gap(meta: u8) -> f32 { (if meta >= 8 { 0 } else { meta } + 1) as f32 / 9.0 }
-
 // --- searching a box ---
 
 /// Block cells a box reaches into, in the order Beta visits them: x, then y, then z.
@@ -60,7 +57,7 @@ pub fn wade(world: &World, b: &Aabb, e: &mut Entity) -> bool {
     let mut flow = Vec3::ZERO;
     for (x, y, z) in cells(b) {
         if !is_water(world.block_id(x, y, z)) { continue; }
-        if top < ((y + 1) as f32 - liquid_gap(world.block_meta(x, y, z))) as f64 { continue; }
+        if top < ((y + 1) as f32 - fluids::empty_part(world.block_meta(x, y, z))) as f64 { continue; }
         wet = true;
         let f = water_flow(world, x, y, z);
         flow = flow.add(f.x, f.y, f.z);

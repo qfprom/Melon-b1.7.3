@@ -291,6 +291,8 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
 }
 
 fn main() {
+    // The oracle turns fancy graphics on, as the client does once a world is shown.
+    melon_core::block::set_fancy_leaves(true);
     debug_assert_eq!(Material::Piston as usize, 27);
     let mut out = std::io::BufWriter::new(std::io::stdout());
     let mut bench = Bench::new(0);

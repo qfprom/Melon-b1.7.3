@@ -51,7 +51,9 @@ impl Behavior for Squid {
 
     fn update(&self, e: &mut Entity, world: &mut World) {
         living::update(e, world);
-        let wet = self.in_water(e, world);
+        // Looking for water lets the current push a second time in the tick. It shows on a client, where the
+        // stroke does not replace the motion.
+        let wet = wade(world, &reach(e), e);
         let s = data!(e, Squid);
         (s.prev_pitch, s.prev_roll, s.prev_phase, s.prev_tentacle) = (s.pitch, s.roll, s.phase, s.tentacle);
         s.phase += s.phase_speed;
@@ -87,5 +89,25 @@ impl Behavior for Squid {
         e.yaw = e.living.body_yaw;
         s.roll += PI * s.turn_speed * 1.5;
         s.pitch += (-(atan2(flat, e.motion_y) as f32) * 180.0 / PI - s.pitch) * 0.1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Chunk;
+
+    #[test]
+    fn a_current_pushes_twice_on_a_client() {
+        let mut world = World::new();
+        for x in -1..=1 { for z in -1..=1 { world.put_chunk(Chunk::new(x, z)); } }
+        world.remote = true;
+        for x in 0..8 { for z in 3..8 { for y in 59..63 { world.set_block_raw(x, y, z, 8, x.min(7) as u8); } } }
+        let mut squid = super::super::new_by_name("Squid").unwrap();
+        squid.place(4.5, 60.1, 5.5, 0.0, 0.0);
+        let (mut once, mut real) = (squid.clone(), squid);
+        living::update(&mut once, &mut world);
+        Squid.update(&mut real, &mut world);
+        assert!(once.motion_x > 0.0 && real.motion_x > once.motion_x, "{} then {}", once.motion_x, real.motion_x);
     }
 }

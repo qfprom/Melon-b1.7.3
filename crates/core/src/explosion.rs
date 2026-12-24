@@ -50,7 +50,7 @@ pub fn detonate(world: &mut World, exploder: Option<&Entity>, x: f64, y: f64, z:
     if fire {
         for p in cells.iter().rev() {
             let bare = world.block_id(p.x, p.y, p.z) == 0 && carries_fire(world.block_id(p.x, p.y - 1, p.z));
-            if bare && fire_rand.next_i32_bound(3) == 0 { world.set_block_notify(p.x, p.y, p.z, FIRE, 0); }
+            if bare && fire_rand.next_i32_bound(3) == 0 { world.set_block_id_notify(p.x, p.y, p.z, FIRE); }
         }
     }
     Explosion { x, y, z, size, cells }
@@ -102,7 +102,8 @@ fn push_entities(world: &mut World, exploder: Option<&Entity>, center: Vec3d, ra
     let mut blame = exploder.map(Attacker::of);
     for id in world.entities_in_aabb(&area) {
         if exploder.is_some_and(|e| e.id == id) { continue; }
-        world.with_entity(id, |e, world| {
+        // Only what is blowing up itself is not at hand, and nothing can happen to it any more.
+        crate::entity::with_entity(world, id, |e, world| {
             let (dx, dy, dz) = (e.x - center.x, e.y - center.y, e.z - center.z);
             let far = sqrt_d(dx * dx + dy * dy + dz * dz) as f64;
             if far / r > 1.0 { return; }
@@ -129,7 +130,7 @@ pub fn break_blocks(world: &mut World, blast: &Explosion, particles: bool) {
         // Only three in ten drops survive.
         let meta = world.block_meta(p.x, p.y, p.z);
         crate::block::drop_items(world, p.x, p.y, p.z, id, meta, 0.3);
-        world.set_block_notify(p.x, p.y, p.z, 0, 0);
+        world.set_block_id_notify(p.x, p.y, p.z, 0);
         crate::block::on_exploded(world, p.x, p.y, p.z, id);
     }
 }

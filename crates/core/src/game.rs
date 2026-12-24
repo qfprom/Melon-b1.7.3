@@ -20,12 +20,8 @@ const ANCHOR_PERIOD: u64 = 30;
 const ANCHOR_RADIUS: i32 = 2;
 /// Random ticks reach 9 chunks, and populating a chunk needs one more around it.
 const MIN_LOAD_RADIUS: i32 = 10;
-/// Beta keeps every chunk it ever loaded until the player leaves the dimension. So does this, up to a
-/// number that Beta could not hold in memory either. Beyond it the furthest are saved and dropped.
-const MOST_CHUNKS: usize = 4096;
-/// Chunks added, dropped and asked for per tick, so a tick stays short.
+/// Chunks added and asked for per tick, so a tick stays short.
 const INSERTS_PER_TICK: usize = 4;
-const UNLOADS_PER_TICK: usize = 4;
 const REQUESTS_IN_FLIGHT: usize = 32;
 /// Beta does one batch of light per drawn frame. This many per tick keeps up with chunk loading.
 const LIGHT_BATCHES_PER_TICK: usize = 20;
@@ -48,6 +44,7 @@ pub type Source = Arc<dyn Fn(i64, Dimension) -> (Arc<dyn Generator>, Option<Box<
 pub fn unsaved_terrain() -> Source {
     Arc::new(|seed, dimension| match dimension {
         Dimension::Nether => (Arc::new(Nether::new(seed)), None),
+        Dimension::Sky => (Arc::new(crate::dimension::SkyGenerator::new(seed)), None),
         _ => (Arc::new(Overworld::new(seed)), None),
     })
 }
@@ -67,7 +64,8 @@ pub struct Game {
     pub unlocked: Vec<&'static Achievement>,
     clicks: player::Clicks,
     source: Source,
-    /// Dimensions the player left. Only kept when there is no save to load them from again.
+    /// Dimensions the player left. Only kept when there is no save to load them from again, or when writing to it
+    /// failed.
     left_behind: HashMap<Dimension, World>,
     workers: Option<ChunkWorkers>,
     /// Called as the player leaves a dimension, with what happened there and was not picked up yet.
@@ -152,6 +150,10 @@ impl Game {
         }
     }
 
+    /// Give the player the name he plays under, before the first tick. It is not in the save: tamed wolves know
+    /// their owner by it.
+    pub fn name_player(&mut self, name: &str) { if let Some(p) = self.player_mut() { p.player_mut().name = name.into(); } }
+
     pub fn player(&self) -> Option<&Entity> { self.world.entity(self.player_id) }
     pub fn player_mut(&mut self) -> Option<&mut Entity> { self.world.entity_mut(self.player_id) }
 
@@ -219,6 +221,8 @@ impl Game {
         let Some(p) = self.player() else { return; };
         let (to, at) = destination(self.world.rules(), [p.x, p.y, p.z]);
         self.enter(to, at, watch);
+        // The dead are not led to a portal.
+        if !self.player().is_some_and(|p| p.is_alive()) { return; }
         // Beta seeds the random of each arrival from the clock.
         let seed = unseeded::new_seed();
         let feet = Teleporter::new(seed).arrive(&mut self.world.reactor(), at);
@@ -250,9 +254,9 @@ impl Game {
         // Items and maps belong to the whole game, not to one dimension.
         (self.world.maps, self.world.item_rand) = (std::mem::take(&mut left.maps), left.item_rand.clone());
         watch(Stage::SavingChunks, None);
-        if left.store.is_some() {
-            left.save_chunks(true);
-        } else {
+        let saved = left.store.is_some() && left.save_chunks(true);
+        self.world.events.extend(left.events.drain(..).filter(|e| matches!(e, Event::SaveFailed { .. } | Event::SaveConflict)));
+        if !saved {
             left.forget_scheduled_ticks();
             self.left_behind.insert(from, left);
         }
@@ -260,9 +264,9 @@ impl Game {
         let p = player.player_mut();
         // Keys held down on the way count again once they are pressed anew.
         (p.dimension, p.controls) = (to.id(), Default::default());
-        self.world.spawn_entity(player);
         self.workers = start_workers(&self.world);
-        self.build_terrain(watch);
+        self.build_terrain((player.x, player.z), watch);
+        self.world.spawn_entity(player);
     }
 
     /// Bring a dead player back, beside the bed he last slept in, else at the world spawn. Dying where
@@ -289,18 +293,21 @@ impl Game {
         self.world.remove_entity(self.player_id);
         let Some(body) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
         let player = player::respawn(&mut self.world, &body);
+        let at = (player.x, player.z);
         self.player_id = self.world.spawn_entity(player);
-        self.build_terrain(watch);
+        self.build_terrain(at, watch);
     }
 
-    /// Make the land around the player before he sees it.
-    fn build_terrain(&mut self, watch: Watch) {
+    /// Make the land around where the player will be before he sees it.
+    fn build_terrain(&mut self, (x, z): (f64, f64), watch: Watch) {
         watch(Stage::BuildingTerrain, None);
-        self.load_around_player(ENTRY_RADIUS, |done| watch(Stage::BuildingTerrain, Some(done)));
+        let centre = (x as i32 >> 4, z as i32 >> 4);
+        load_square(&mut self.world, &mut self.workers, centre, ENTRY_RADIUS, |done| watch(Stage::BuildingTerrain, Some(done)));
         watch(Stage::Simulating, None);
     }
 
-    /// Bring in chunks around the player, nearest first, and drop those far behind.
+    /// Bring in chunks around the player, nearest first. As in Beta, every chunk stays until the player leaves
+    /// the dimension: what lives, grows or is scheduled there goes on where it was when he comes back.
     fn stream_chunks(&mut self) {
         if self.world.remote { return; }
         let (px, pz) = self.player_chunk();
@@ -314,7 +321,7 @@ impl Game {
         let Some(workers) = &mut self.workers else { return; };
         for _ in 0..INSERTS_PER_TICK {
             let Some(chunk) = workers.next(false) else { break; };
-            if !self.world.has_chunk(chunk.x, chunk.z) { self.world.insert_generated(chunk); }
+            self.world.offer_generated(chunk);
         }
         if workers.pending() < REQUESTS_IN_FLIGHT {
             let side = -radius..=radius;
@@ -325,16 +332,19 @@ impl Game {
                 if !self.world.load_saved_chunk(cx, cz) { workers.request(cx, cz); }
             }
         }
-        // Without a save, dropping a chunk would lose what the player built there.
-        if self.world.store.is_some() && self.world.chunks.len() > MOST_CHUNKS.max((2 * radius as usize + 9).pow(2)) {
-            let far = |&(x, z): &(i32, i32)| (x - px).abs().max((z - pz).abs());
-            let edge = self.world.chunks.keys().map(far).max().unwrap_or(0);
-            self.world.unload_far_chunks(&[(px, pz)], edge - 1, UNLOADS_PER_TICK);
-        }
     }
 
     /// Write the level, the player and every changed chunk to the save. Returns false on failure.
-    pub fn save(&mut self) -> bool { self.world.save_chunks(true) }
+    pub fn save(&mut self) -> bool {
+        // What could not be saved on leaving a dimension gets another chance.
+        self.left_behind.retain(|_, left| {
+            let kept = left.store.is_some() && !left.save_land();
+            self.world.events.extend(left.events.drain(..).filter(|e| matches!(e, Event::SaveFailed { .. } | Event::SaveConflict)));
+            kept || left.store.is_none()
+        });
+        let left_unsaved = self.left_behind.values().any(|w| w.store.is_some());
+        self.world.save_chunks(true) && !left_unsaved
+    }
 
     /// Save everything on quitting, behind a loading screen.
     pub fn save_watched(&mut self, watch: Watch) -> bool {
@@ -365,15 +375,19 @@ fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): 
             if !world.has_chunk(cx, cz) { workers.request(cx, cz); }
         }
     }
+    // Chunks that were asked for before come first, in an order of their own.
+    let mut made = HashMap::new();
     for (i, &(cx, cz)) in wanted.iter().enumerate() {
         progress((i * 100 / wanted.len()) as f32 / 100.0);
-        let made = match workers {
-            Some(w) if w.is_waiting_for(cx, cz) => w.next(true),
-            _ => None,
-        };
-        match made {
-            Some(chunk) if !world.has_chunk(cx, cz) && !world.load_saved_chunk(cx, cz) => world.insert_generated(chunk),
-            _ => { world.load_chunk(cx, cz); }
+        if let Some(workers) = workers {
+            while workers.is_waiting_for(cx, cz) {
+                let Some(chunk) = workers.next(true) else { break };
+                made.insert((chunk.x, chunk.z), chunk);
+            }
+        }
+        match made.remove(&(cx, cz)) {
+            Some(chunk) => world.offer_generated(chunk),
+            None => { world.load_chunk(cx, cz); }
         }
         world.finish_lighting();
     }
@@ -464,7 +478,7 @@ pub fn finished_chunk(seed: i64, cx: i32, cz: i32) -> Chunk {
     let mut world = World::with_generator(seed, Arc::new(Overworld::new(seed)));
     // Lava springs draw from the world's random, which Beta seeds from the clock. A fixed one lets
     // tools/test_worldgen_parity.py compare the result.
-    world.rand = JavaRandom::new(crate::gen_level::WORLD_RAND_SEED);
+    world.rand = JavaRandom::new(42);
     for x in cx - 1..=cx + 1 {
         for z in cz - 1..=cz + 1 {
             world.load_chunk(x, z);
@@ -635,6 +649,73 @@ mod tests {
         assert_eq!(a.world.item_rand.seed_state(), first.2, "items share one random in all dimensions");
     }
 
+    /// Some of the land a player asked for is still being made when he respawns or a square is loaded.
+    #[test]
+    fn terrain_made_ahead_never_replaces_a_saved_chunk() {
+        struct OneChunk;
+        impl ChunkStore for OneChunk {
+            fn load(&mut self, cx: i32, cz: i32) -> Result<Option<crate::world::ChunkBundle>> {
+                let mut chunk = Chunk::new(cx, cz);
+                (chunk.populated, chunk.blocks[0]) = (true, 41);
+                Ok([(3, 0), (1, 1)].contains(&(cx, cz)).then_some(crate::world::ChunkBundle { chunk, entities: vec![], tile_entities: vec![], needs_sky_light: false }))
+            }
+            fn save_chunk(&mut self, _: &World, _: i32, _: i32) -> Result<()> { Ok(()) }
+            fn save_level(&mut self, _: &World) -> Result<()> { Ok(()) }
+        }
+        let mut world = World::with_generator(5, flat()(5, Dimension::Overworld).0);
+        world.store = Some(Box::new(OneChunk));
+        let mut workers = start_workers(&world);
+        for at in [(3, 0), (1, 1), (9, 9)] { workers.as_mut().unwrap().request(at.0, at.1); }
+        load_square(&mut world, &mut workers, (0, 0), 1, |_| {});
+        assert_eq!(world.block_id(16, 0, 16), 41);
+        assert_eq!(world.chunks.len(), 9, "only the square is loaded");
+        world.load_chunk(3, 0);
+        assert_eq!(world.block_id(48, 0, 0), 41);
+    }
+
+    #[test]
+    fn land_that_could_not_be_saved_on_leaving_is_saved_later() {
+        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+        #[derive(Clone, Default)]
+        struct Disk { broken: Arc<AtomicBool>, saved: Arc<Mutex<Vec<(i32, i32, i32)>>> }
+        impl ChunkStore for Disk {
+            fn load(&mut self, _: i32, _: i32) -> Result<Option<crate::world::ChunkBundle>> { Ok(None) }
+            fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()> {
+                if self.broken.load(Relaxed) { return Err(crate::MelonError::Message("disk full".into())); }
+                self.saved.lock().unwrap().push((world.dimension, cx, cz));
+                Ok(())
+            }
+            fn save_level(&mut self, _: &World) -> Result<()> { Ok(()) }
+        }
+        let disk = Disk::default();
+        let (given, land) = (disk.clone(), flat());
+        let mut game = Game::with_source(5, Arc::new(move |seed, d| (land(seed, d).0, Some(Box::new(given.clone())))));
+        game.world.set_block_raw(1, 100, 1, 41, 0);
+        disk.broken.store(true, Relaxed);
+        game.travel();
+        assert!(game.world.drain_events().contains(&Event::SaveFailed { error: "disk full".into() }));
+        assert!(!game.save());
+        assert!(disk.saved.lock().unwrap().is_empty());
+        disk.broken.store(false, Relaxed);
+        assert!(game.save());
+        assert!(disk.saved.lock().unwrap().contains(&(0, 0, 0)));
+        assert!(game.left_behind.is_empty(), "and it is loaded from there again");
+    }
+
+    #[test]
+    #[should_panic(expected = "the generator failed at chunk 2,3")]
+    fn a_worker_that_dies_is_not_waited_for() {
+        struct Broken;
+        impl Generator for Broken {
+            fn generate(&self, _: i32, _: i32) -> Chunk { panic!("no terrain today") }
+            fn populate(&self, _: &mut World, _: i32, _: i32) {}
+            fn climate(&self, _: i32, _: i32) -> Climate { Climate::default() }
+        }
+        let mut workers = ChunkWorkers::new(Arc::new(Broken), 2);
+        workers.request(2, 3);
+        workers.next(true);
+    }
+
     #[test]
     fn dying_in_the_nether_leads_home() {
         let mut game = Game::with_source(5, flat());
@@ -661,6 +742,7 @@ mod tests {
             game.tick();
             assert_eq!(game.world.players().count(), 1);
             assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+            assert!(game.world.departed.len() <= 1, "bodies pile up");
         }
     }
 }

@@ -99,7 +99,7 @@ impl Aabb {
         let mut best: Option<(u8, Vec3)> = None;
         for (face, point) in candidates {
             let Some(point) = point else { continue };
-            if best.map_or(true, |(_, b)| from.distance(point) < from.distance(b)) {
+            if best.map_or(true, |(_, b)| from.distance_sq(point) < from.distance_sq(b)) {
                 best = Some((face, point));
             }
         }
@@ -233,6 +233,14 @@ mod tests {
         c.recalc_heightmap().unwrap();
         w.put_chunk(c);
         w
+    }
+
+    #[test]
+    fn a_ray_enters_the_nearer_side_of_a_very_thin_box() {
+        let sheet = Aabb::new(1.0, 0.0, 0.0, 1.0 + 1.0e-9, 1.0, 1.0);
+        let at = |x| Vec3::new(x, 0.5, 0.5);
+        assert_eq!(sheet.ray_hit(at(3.0), at(0.0)).map(|h| h.0), Some(5));
+        assert_eq!(sheet.ray_hit(at(0.0), at(3.0)).map(|h| h.0), Some(4));
     }
 
     #[test]

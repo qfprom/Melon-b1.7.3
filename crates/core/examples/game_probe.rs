@@ -67,7 +67,7 @@ impl Probe {
     fn run(&mut self, p: &[&str], line: &str) {
         if p[0] == "case" {
             println!("{line}");
-            (self.seed, self.count, self.hands) = (p[2].parse().unwrap(), 0, p.len() > 3);
+            (self.seed, self.count, self.hands) = (p[2].parse().unwrap(), 0, p.contains(&"hands"));
             unseeded::reset(self.seed);
             seed_block_rand(self.seed);
             let source = unsaved_terrain();
@@ -81,6 +81,7 @@ impl Probe {
             let mut game = Game::start(world, source);
             set_fancy_leaves(true);
             game.load_radius = 0;
+            if let Some(name) = p.iter().find_map(|w| w.strip_prefix("name=")) { game.name_player(name); }
             if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
             println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
             self.game = Some(game);
@@ -102,8 +103,8 @@ impl Probe {
         let (seed, count, hands) = (self.seed, self.count, self.hands);
         let game = self.game.as_mut().expect("case comes first");
         // All unseeded randomness starts anew before each change, as before each tick.
-        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "hurt" | "respawn") { reset(&mut game.world, seed, count, hands); }
-        let (x, y, z) = game.player().map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
+        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "nether" | "bolt" | "dog" | "hurt" | "respawn") { reset(&mut game.world, seed, count, hands); }
+        let (x, y, z) = game.world.entity_or_departed(game.player_id).map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
         let id = game.player_id;
         match p[0] {
             "quit" => {
@@ -131,12 +132,29 @@ impl Probe {
             "inventory" => game.act(Action::OpenInventory),
             "turn" => game.turn(d(p[1]) as f32, d(p[2]) as f32),
             "click" => { with_entity(&mut game.world, id, |e, w| using::click_window(w, e, i(p[1]), i(p[2]) as u8, p[3] == "1")); }
-            "close" => { with_entity(&mut game.world, id, |e, w| using::close_window(w, e)); }
+            "write" => {
+                let Some(at) = game.player().and_then(|e| e.player().editing_sign) else { panic!("no sign is being edited") };
+                if let Some(TileEntity::Sign(t)) = game.world.tile_entities.get_mut(&at) { t.lines[i(p[1]) as usize] = p[2].into(); }
+            }
+            "close" => {
+                if let Some(e) = game.player_mut() { e.player_mut().editing_sign = None; } with_entity(&mut game.world, id, |e, w| using::close_window(w, e)); }
             "look" => if let Some(e) = game.player_mut() { (e.yaw, e.pitch) = (d(p[1]) as f32, d(p[2]) as f32); },
             "tp" => if let Some(e) = game.player_mut() {
                 let (yaw, pitch) = (e.yaw, e.pitch);
                 e.place(x as f64 + d(p[1]) + 0.5, y as f64 + d(p[2]), z as f64 + d(p[3]) + 0.5, yaw, pitch);
             },
+            "goto" => if let Some(e) = game.player_mut() {
+                let (yaw, pitch) = (e.yaw, e.pitch);
+                e.place(d(p[1]) + 0.5, d(p[2]), d(p[3]) + 0.5, yaw, pitch);
+            },
+            // Make the chunks in view, nearest first, as drawing them would.
+            "view" => {
+                let side = -i(p[1])..=i(p[1]);
+                let mut all: Vec<_> = side.clone().flat_map(|dx| side.clone().map(move |dz| (dx * dx + dz * dz, (x >> 4) + dx, (z >> 4) + dz))).collect();
+                all.sort_unstable();
+                for (_, cx, cz) in all { game.world.load_chunk(cx, cz); }
+            }
+            "fancy" => set_fancy_leaves(p[1] == "1"),
             "give" => if let Some(e) = game.player_mut() { e.player_mut().inventory.slots[i(p[1]) as usize] = item(&p[2..]); },
             "wear" => if let Some(e) = game.player_mut() { e.player_mut().inventory.armor[i(p[1]) as usize] = item(&[p[2], "1", "0"]); },
             "block" => { game.world.set_block_notify(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]) as u8, i(p[5]) as u8); }
@@ -157,12 +175,34 @@ impl Probe {
             }
             "difficulty" => game.world.difficulty = i(p[1]) as u8,
             "health" => if let Some(e) = game.player_mut() { e.living.health = i(p[1]); },
+            "nether" => {
+                for (before, health) in [(true, 0), (false, 20)] {
+                    if let Some(e) = game.player_mut() { e.living.health = health; }
+                    if before { game.travel(); }
+                }
+                if let Some(e) = game.player_mut() { e.place(e.x, 64.0, e.z, e.yaw, e.pitch); }
+                let w = &mut game.world;
+                (w.rand, w.tick_seed, w.cave_sound_wait) = (JavaRandom::new(seed + 5), seed as i32, 6000);
+                self.dump(true);
+            }
+            "bolt" => game.world.strike_lightning((x + i(p[1])) as f64, (y + i(p[2])) as f64, (z + i(p[3])) as f64),
+            "stock" => {
+                let at = (x + i(p[1]), y + i(p[2]), z + i(p[3]));
+                game.world.tile_entities.get_mut(&at).and_then(TileEntity::storage_mut).expect("a container").set(i(p[4]) as usize, item(&p[5..]));
+            }
+            "dog" => {
+                let mut e = mobs::new_by_name("Wolf").unwrap();
+                if let EntityKind::Wolf(w) = &mut e.kind { (w.tamed, w.owner) = (true, p[4].into()); }
+                e.place(x as f64 + d(p[1]) + 0.5, y as f64 + d(p[2]), z as f64 + d(p[3]) + 0.5, 0.0, 0.0);
+                game.world.spawn_entity(e);
+            }
             "hurt" => { with_entity(&mut game.world, id, |e, w| e.hurt(w, None, i(p[1]))); }
             "respawn" => {
                 game.respawn();
                 if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(seed)); }
                 self.dump(true);
             }
+            "revive" => if game.player().is_none_or(|e| e.living.health <= 0) { self.run(&["respawn"], "respawn") },
             other => panic!("unknown command {other}"),
         }
     }
@@ -211,7 +251,7 @@ impl Probe {
         };
         s += &note("due ", "due ", w.scheduled_ticks().iter().map(|t| format!("{} {} {} {} {}", t.x, t.y, t.z, t.id, t.time)).collect());
         write!(s, " chunks {}", w.chunks.len()).unwrap();
-        s += &note("entities ", "", w.entities.iter().map(entity).collect());
+        s += &note("entities ", "", w.entities.iter().map(|e| entity(w, e)).collect());
         let mut tiles: Vec<_> = w.tile_entities.iter().filter(|(_, t)| !matches!(t, TileEntity::Piston(_))).map(|(at, t)| tile(at, t)).collect();
         tiles.sort();
         s += &note("tiles ", "tile ", tiles);
@@ -258,7 +298,7 @@ fn near(game: &Game, detail: bool) {
     let close = |e: &&Entity| (e.x - x as f64).abs() <= 8.0 && (e.y - y as f64).abs() <= 8.0 && (e.z - z as f64).abs() <= 8.0;
     let body = |e: &Entity| {
         let b = &e.aabb;
-        [b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z].iter().fold(entity(e) + " box", |s, v| format!("{s} {:x}", v.to_bits()))
+        [b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z].iter().fold(entity(w, e) + " box", |s, v| format!("{s} {:x}", v.to_bits()))
     };
     let things = show(&w.entities.iter().filter(close).map(body).collect::<Vec<_>>(), "");
     let mut blocks = Hash::new();
@@ -274,7 +314,7 @@ fn near(game: &Game, detail: bool) {
     println!("  near {things} blocks {:x} tiles {}", blocks.0, show(&tiles, "tile "));
 }
 
-fn entity(e: &Entity) -> String {
+fn entity(w: &World, e: &Entity) -> String {
     let name = if e.is_player() { "Player" } else { e.kind.save_name().unwrap_or("null") };
     let mut s = format!("e {name} at");
     for v in [e.x, e.y, e.z] { write!(s, " {:x}", v.to_bits()).unwrap(); }
@@ -283,8 +323,29 @@ fn entity(e: &Entity) -> String {
     write!(s, " view {:x} {:x} ground {} fire {} age {}", e.yaw.to_bits(), e.pitch.to_bits(), e.on_ground as i32, e.fire, e.ticks_existed).unwrap();
     if e.is_living() { write!(s, " health {} {} {}", e.living.health, e.living.hurt_time, e.living.death_time).unwrap(); }
     if let EntityKind::Item(t) = &e.kind { write!(s, " stack {} {} {}", stack(Some(t.stack)), t.age, t.pickup_delay).unwrap(); }
-    write!(s, " rng {:x}", e.rand.seed_state()).unwrap();
-    s
+    write!(s, " rng {:x} fall {:x} air {}", e.rand.seed_state(), e.fall_distance.to_bits(), e.air).unwrap();
+    let place = |id: Option<i32>| id.and_then(|id| w.entities.iter().position(|e| e.id == id)).map_or(-1, |n| n as i32);
+    write!(s, " on {} under {}", place(e.vehicle), place(e.rider)).unwrap();
+    s + &special(e)
+}
+
+/// What only this kind of entity has.
+fn special(e: &Entity) -> String {
+    match &e.kind {
+        EntityKind::Painting(p) => format!(" picture {} {} {} {} {}", p.x, p.y, p.z, p.direction, p.art),
+        EntityKind::Arrow(a) => format!(" stuck {} {} {}", a.in_ground as i32, a.shake, a.from_player as i32),
+        EntityKind::Pig(p) => format!(" is {}", p.saddled as i32),
+        EntityKind::Sheep(p) => format!(" is {}", p.color | (p.sheared as u8) << 4),
+        EntityKind::Wolf(p) => format!(" is {} owner {}.", p.sitting as i32 | (p.angry as i32) << 1 | (p.tamed as i32) << 2, p.owner),
+        EntityKind::Chicken(c) => format!(" egg {}", c.egg_timer),
+        EntityKind::Boat(b) => format!(" hit {} {} {}", b.damage, b.time_since_hit, b.rocking_direction),
+        EntityKind::Minecart(c) => {
+            let mut s = format!(" hit {} {} {} cart {} fuel {} {:x} {:x}", c.damage, c.time_since_hit, c.rocking_direction, c.cart_type, c.fuel, c.push_x.to_bits(), c.push_z.to_bits());
+            if c.cart_type == 1 { for slot in &c.cargo[..27] { write!(s, " {}", stack(*slot)).unwrap(); } }
+            s
+        }
+        _ => String::new(),
+    }
 }
 
 fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
@@ -292,7 +353,10 @@ fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
     if let Some(store) = t.storage() { for n in 0..store.len() { write!(s, " {}", stack(store.get(n))).unwrap(); } }
     match t {
         TileEntity::Furnace(f) => write!(s, " burn {} {} {}", f.burn, f.burn_total, f.cook).unwrap(),
-        TileEntity::MobSpawner(m) => write!(s, " wait {}", m.delay).unwrap(),
+        TileEntity::MobSpawner(m) => write!(s, " mob {} wait {}", m.mob, m.delay).unwrap(),
+        TileEntity::Sign(t) => write!(s, " text {}", t.lines.join("|")).unwrap(),
+        TileEntity::Jukebox { record } => write!(s, " record {record}").unwrap(),
+        TileEntity::Note { note, powered } => write!(s, " note {note} {}", *powered as i32).unwrap(),
         _ => {}
     }
     s
@@ -313,4 +377,11 @@ fn player(game: &Game) {
     write!(s, " bed {} {} score {} stats", p.sleeping as i32, p.sleep_timer, p.score).unwrap();
     for (id, n) in game.stats.iter() { if !(1000..=1003).contains(&id) { write!(s, " {id}:{n}").unwrap(); } }
     println!("{s}");
+    for t in p.inventory.slots.iter().flatten().filter(|t| t.id == 358) {
+        let Some(m) = game.world.maps.maps.get(&t.damage) else { continue };
+        let pixels = m.pixels.iter().fold(1i32, |v, &b| v.wrapping_mul(31).wrapping_add(b as i8 as i32));
+        let mut s = format!("  map {} centre {} {} steps {} pixels {pixels:x} marks {}", t.damage, m.center_x, m.center_z, m.updates, m.markers.len());
+        for k in &m.markers { write!(s, " {} {} {} {}", k.kind, k.x, k.z, k.turn).unwrap(); }
+        println!("{s}");
+    }
 }

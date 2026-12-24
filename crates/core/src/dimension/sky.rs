@@ -1,21 +1,26 @@
-//! Sky dimension terrain: floating islands. Unreachable in normal play.
-//!
-//! Only the unpopulated terrain is here. Populate uses the overworld's features and is not implemented.
+//! Sky dimension: floating islands with the overworld's features. Unreachable in normal play.
 
 use super::blocks::*;
 use super::nether::{chunk_seed, index, mix};
-use super::perlin::{Fractal, Grid};
+use crate::block::glue::LiveWorld;
 use crate::caves::MapGenCaves;
 use crate::java_random::JavaRandom;
+use crate::noise::{Grid, OctaveNoise};
+use crate::populate::{populate_site, Site};
+use crate::world::{Chunk, Climate, Generator, World};
+use crate::worldgen::BetaBiome;
 
 pub struct SkyGenerator {
     seed: i64,
-    rand: JavaRandom,
-    low: Fractal,
-    high: Fractal,
-    blend: Fractal,
-    depth: Fractal,
+    low: OctaveNoise,
+    high: OctaveNoise,
+    blend: OctaveNoise,
+    depth: OctaveNoise,
+    trees: OctaveNoise,
 }
+
+/// The temperature everywhere. Snow falls below 0.5, which high ground just reaches.
+const TEMPERATURE: f64 = 0.5;
 
 /// Density samples per chunk: 3x3 columns 8 blocks apart, 33 levels 4 blocks apart.
 const COLS: usize = 3;
@@ -24,17 +29,20 @@ const LEVELS: usize = 33;
 impl SkyGenerator {
     pub fn new(seed: i64) -> Self {
         let mut r = JavaRandom::new(seed);
-        let low = Fractal::new(&mut r, 16);
-        let high = Fractal::new(&mut r, 16);
-        let blend = Fractal::new(&mut r, 8);
-        Fractal::new(&mut r, 4); // beach noise, sampled by the real generator but never used
-        let depth = Fractal::new(&mut r, 4);
-        Self { seed, rand: r, low, high, blend, depth }
+        let low = OctaveNoise::new(&mut r, 16);
+        let high = OctaveNoise::new(&mut r, 16);
+        let blend = OctaveNoise::new(&mut r, 8);
+        OctaveNoise::new(&mut r, 4); // beach noise, sampled by the real generator but never used
+        let depth = OctaveNoise::new(&mut r, 4);
+        // Two more that the real generator samples but never uses.
+        OctaveNoise::new(&mut r, 10);
+        OctaveNoise::new(&mut r, 16);
+        let trees = OctaveNoise::new(&mut r, 8);
+        Self { seed, low, high, blend, depth, trees }
     }
 
     /// Block ids of one chunk before populate, laid out as in [`super::NetherGenerator::generate`].
-    pub fn generate(&mut self, cx: i32, cz: i32) -> Vec<u8> {
-        self.rand.set_seed(chunk_seed(cx, cz));
+    pub fn generate(&self, cx: i32, cz: i32) -> Vec<u8> {
         let mut blocks = self.shape(cx, cz);
         self.surface(cx, cz, &mut blocks);
         MapGenCaves::new().generate(self.seed, cx, cz, &mut blocks);
@@ -111,13 +119,14 @@ impl SkyGenerator {
     }
 
     /// Grass over dirt on every top surface.
-    fn surface(&mut self, cx: i32, cz: i32, blocks: &mut [u8]) {
+    fn surface(&self, cx: i32, cz: i32, blocks: &mut [u8]) {
         const S: f64 = 0.0625;
+        let mut rand = JavaRandom::new(chunk_seed(cx, cz));
         let origin = [(cx * 16) as f64, (cz * 16) as f64, 0.0];
         let depth = self.depth.sample(&Grid { origin, size: [16, 16, 1], scale: [S; 3] });
         for z in 0..16 {
             for x in 0..16 {
-                let layer = (depth[z + x * 16] / 3.0 + 3.0 + self.rand.next_f64() * 0.25) as i32;
+                let layer = (depth[z + x * 16] / 3.0 + 3.0 + rand.next_f64() * 0.25) as i32;
                 let (top, fill) = if layer > 0 { (GRASS, DIRT) } else { (AIR, STONE) };
                 let mut left = -1;
                 for y in (0..128).rev() {
@@ -134,5 +143,28 @@ impl SkyGenerator {
                 }
             }
         }
+    }
+}
+
+impl Generator for SkyGenerator {
+    fn generate(&self, cx: i32, cz: i32) -> Chunk {
+        Chunk::from_blocks(cx, cz, SkyGenerator::generate(self, cx, cz))
+    }
+
+    fn populate(&self, world: &mut World, cx: i32, cz: i32) {
+        let site = Site {
+            seed: self.seed,
+            cx,
+            cz,
+            biome: BetaBiome::Sky,
+            tree_noise: self.trees.noise2((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5),
+            snow_temps: vec![TEMPERATURE; 256],
+        };
+        populate_site(&mut LiveWorld(world), &site);
+    }
+
+    /// It neither rains nor snows.
+    fn climate(&self, _x: i32, _z: i32) -> Climate {
+        Climate::default()
     }
 }

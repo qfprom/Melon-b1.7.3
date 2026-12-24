@@ -219,7 +219,6 @@ impl Game {
     pub fn travel_watched(&mut self, watch: Watch) {
         let Some(p) = self.player() else { return; };
         let (to, at) = destination(self.world.rules(), [p.x, p.y, p.z]);
-        let hook = p.player().fishing_hook.and_then(|h| self.world.entity(h)).map(|h| h.pos());
         self.enter(to, at, watch);
         // The dead are not led to a portal.
         if !self.player().is_some_and(|p| p.is_alive()) { return; }
@@ -230,11 +229,6 @@ impl Game {
             let y = y + p.y_offset as f64;
             p.set_position(x, y, z);
             (p.motion_x, p.motion_y, p.motion_z, p.pitch) = (0.0, 0.0, 0.0, 0.0);
-        }
-        // Beta travels in the middle of the old world's tick. The hook has its turn after the player and
-        // measures how far away he is now, as if both were still in one world.
-        if let (Some(hook), Some(p)) = (hook, self.player_mut()) {
-            if p.distance_sq(hook.x, hook.y, hook.z) > 1024.0 { p.player_mut().fishing_hook = None; }
         }
     }
 

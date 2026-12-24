@@ -11,9 +11,10 @@ const CHECK: u8 = 8;
 const REACH: i32 = 4;
 
 thread_local! {
-    /// Whether the leaves checked last had a log. At the edge of the loaded land Beta cannot look for one and takes
-    /// this old answer, whichever tree it was about.
-    static SUPPORTED: Cell<bool> = const { Cell::new(true) };
+    /// Was the last leaf that looked for a log within reach of one? Beta works this out in a table shared by
+    /// all leaves and fills it only when the land around is loaded, so a leaf at the edge of the loaded
+    /// land shares the fate of the leaf before it.
+    static LAST_FED: Cell<bool> = const { Cell::new(true) };
 }
 
 /// Mark leaves within `r` as needing a check.
@@ -62,8 +63,8 @@ impl Behavior for Leaves {
         if w.remote { return; }
         let meta = w.meta_at(p);
         if meta & CHECK == 0 { return; }
-        if w.loaded_around(p, REACH + 1) { SUPPORTED.set(has_log(w, p)); }
-        if SUPPORTED.get() {
+        if w.loaded_around(p, REACH + 1) { LAST_FED.set(has_log(w, p)); }
+        if LAST_FED.get() {
             w.set_meta_raw(p.x, p.y, p.z, meta & !CHECK);
         } else {
             super::plants::uproot(w, p, id);

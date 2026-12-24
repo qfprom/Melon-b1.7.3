@@ -406,7 +406,7 @@ class ItemsWorld extends fd {
         return c != null ? c[1] : 0;
     }
     public boolean f(int x, int y, int z, int id) {
-        item(caller(), "set", x, y, z, id, 0);
+        item(caller(), "setid", x, y, z, id);
         put(x, y, z, id, 0);
         return true;
     }

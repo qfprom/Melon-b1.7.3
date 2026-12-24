@@ -11,8 +11,10 @@ use crate::nbt::Compound;
 use crate::tile_entity::{Chest, Dispenser, MobSpawner, Piston, Sign, TileEntity};
 use crate::world::{Chunk, ChunkBundle, ChunkStore, NibbleArray, World};
 use crate::{MelonError, Result};
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What a saved chunk held that has no live form here. Travels with the chunk and is written back with it.
@@ -219,11 +221,39 @@ impl WorldSave {
     /// The chunks of one dimension, for [`World::store`].
     pub fn chunks(&self, dimension: Dimension) -> Box<dyn ChunkStore> {
         let maps = MapStorage::open(self.lock().storage.dir());
-        Box::new(DimensionChunks { save: self.clone(), dimension: dimension.id(), maps })
+        Box::new(DimensionChunks { save: self.clone(), dimension: dimension.id(), maps, packed: Packed::new() })
     }
 }
 
-struct DimensionChunks { save: WorldSave, dimension: i32, maps: MapStorage }
+struct DimensionChunks {
+    save: WorldSave,
+    dimension: i32,
+    maps: MapStorage,
+    /// Chunks about to be saved.
+    packed: Packed,
+}
+
+type Packed = HashMap<(i32, i32), Result<Vec<u8>>>;
+
+const PACKERS: usize = 8;
+
+/// Pack every record, on several threads when there are several.
+fn pack_all(records: &[((i32, i32), ChunkRecord)]) -> Packed {
+    let packers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(PACKERS).min(records.len());
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        while let Some((at, record)) = records.get(next.fetch_add(1, Ordering::Relaxed)) { done.push((*at, record.pack())); }
+        done
+    };
+    std::thread::scope(|s| {
+        // A thread that cannot be started leaves its share to the others.
+        let helpers: Vec<_> = (1..packers).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, work).ok()).collect();
+        let mut packed: Packed = work().into_iter().collect();
+        for h in helpers { packed.extend(h.join().expect("packing a chunk does not panic")); }
+        packed
+    })
+}
 
 impl ChunkStore for DimensionChunks {
     fn load(&mut self, cx: i32, cz: i32) -> Result<Option<ChunkBundle>> {
@@ -232,8 +262,19 @@ impl ChunkStore for DimensionChunks {
 
     fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()> {
         let Some(chunk) = world.chunks.get(&(cx, cz)) else { return Ok(()) };
+        let packed = self.packed.remove(&(cx, cz));
         let Open { storage, level } = &mut *self.save.lock();
-        storage.save_chunk(self.dimension, &chunk_to_record(world, chunk), level)
+        match packed {
+            Some(zlib) => storage.save_packed(self.dimension, (cx, cz), &zlib?, level),
+            None => storage.save_chunk(self.dimension, &chunk_to_record(world, chunk), level),
+        }
+    }
+
+    /// Packing takes most of the time and concerns one chunk only, so threads share it. Writing stays in order.
+    fn prepare(&mut self, world: &World, chunks: &[(i32, i32)]) {
+        let loaded = chunks.iter().filter_map(|at| Some((*at, world.chunks.get(at)?)));
+        let records: Vec<_> = loaded.map(|(at, c)| (at, chunk_to_record(world, c))).collect();
+        self.packed = pack_all(&records);
     }
 
     fn save_level(&mut self, world: &World) -> Result<()> {

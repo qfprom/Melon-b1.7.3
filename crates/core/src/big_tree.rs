@@ -7,8 +7,7 @@ const LOG: u8 = 17;
 const LEAVES: u8 = 18;
 /// Leaf ball height in generated terrain, also the free height each ball needs.
 const BALL_HEIGHT: i32 = 5;
-/// The same for a tree grown from a sapling.
-// SWARM-STUB (agent 1): added by the blocks agent; saplings leave Beta's default of 4.
+/// The same for a tree grown from a sapling, for which Beta leaves its default.
 pub const SAPLING_BALL_HEIGHT: i32 = 4;
 const MIN_HEIGHT: i32 = 6;
 

@@ -158,7 +158,7 @@ impl World {
     // --- where entities are ---
 
     fn enter_section(&mut self, id: i32, cx: i32, layer: i32, cz: i32) {
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+        if let Some(c) = self.chunks.edit(&(cx, cz)) {
             let layer = layer.clamp(0, 7);
             c.sections[layer as usize].push(id);
             c.had_entities = true;
@@ -168,7 +168,7 @@ impl World {
 
     fn leave_section(&mut self, id: i32) {
         let Some((cx, layer, cz)) = self.entity_home.remove(&id) else { return; };
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+        if let Some(c) = self.chunks.edit(&(cx, cz)) {
             let list = &mut c.sections[layer as usize];
             if let Some(i) = list.iter().position(|&e| e == id) { list.remove(i); }
         }
@@ -214,11 +214,18 @@ impl World {
 
     // --- ticking ---
 
-    /// Tick lightning, all entities, then all tile entities.
-    pub fn update_entities(&mut self) {
+    fn index_entities(&mut self) { self.entity_index = self.entities.iter().enumerate().map(|(i, e)| (e.id, i)).collect(); }
+
+    /// Tick lightning, all entities, then all tile entities. A player on his way to another dimension
+    /// interrupts this: the result is his turn, and [`World::finish_round`] does what is left.
+    pub fn update_entities(&mut self) -> Option<usize> {
         self.tick_bolts();
-        self.entity_index = self.entities.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
-        let mut i = 0;
+        self.index_entities();
+        self.update_entities_from(0)
+    }
+
+    fn update_entities_from(&mut self, turn: usize) -> Option<usize> {
+        let mut i = turn;
         while i < self.entities.len() {
             let id = self.entities[i].id;
             if let Some(v) = self.entities[i].vehicle {
@@ -228,6 +235,7 @@ impl World {
                 self.entities[i].vehicle = None;
             }
             if !self.entities[i].dead { self.tick_entity(id, true); }
+            if matches!(&self.entities[i].kind, EntityKind::Player(p) if p.wants_travel) { return Some(i); }
             if self.entities[i].dead {
                 self.forget_entity(id);
                 for (at, e) in self.entities.iter().enumerate().skip(i) { self.entity_index.insert(e.id, at); }
@@ -236,6 +244,41 @@ impl World {
             }
         }
         self.tick_tile_entities();
+        None
+    }
+
+    /// Do what is left of [`World::update_entities`] after a player's journey. He is still on the list of this
+    /// dimension, but at his new place, which is what his fishing line looks at. Returns him as he is after that.
+    pub fn finish_round(&mut self, turn: usize, mut player: Entity) -> Entity {
+        let id = player.id;
+        player.player_mut().gone = true;
+        self.entities.insert(turn, player);
+        self.index_entities();
+        self.update_entities_from(turn + 1);
+        let at = self.entities.iter().position(|e| e.id == id).expect("nobody removes a player who has left");
+        let mut player = self.entities.remove(at);
+        self.index_entities();
+        player.player_mut().gone = false;
+        player
+    }
+
+    /// A player who leaves is moved to his destination first and filed there, while still in this dimension.
+    /// The chunk there, if any, counts as one with entities.
+    pub fn note_departure(&mut self, x: f64, z: f64) {
+        if let Some(c) = self.chunks.edit(&((x / 16.0).floor() as i32, (z / 16.0).floor() as i32)) { c.had_entities = true; }
+    }
+
+    /// The end of the turn of a player who has left for `new`. Beta files him here once more if his first step
+    /// there led into another section. Without a chunk at that place he belongs to none and loses a tick.
+    pub fn file_departed_player(&mut self, id: i32, new: &mut World) {
+        let Some(e) = new.entity(id) else { return };
+        let now = ((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32);
+        if new.entity_home.get(&id) == Some(&now) { return; }
+        new.leave_section(id);
+        if let Some(c) = self.chunks.edit(&(now.0, now.2)) {
+            c.had_entities = true;
+            new.enter_section(id, now.0, now.1, now.2);
+        }
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.
@@ -281,7 +324,7 @@ impl World {
 
     /// What a tile entity holds has changed, so its chunk must be saved. Its block may be the same as before.
     pub fn touch_tile_entity(&mut self, x: i32, y: i32, z: i32) {
-        if let Some(c) = self.chunks.get_mut(&(x >> 4, z >> 4)).filter(|_| (0..128).contains(&y)) { c.modified = true; }
+        if let Some(c) = self.chunks.edit(&(x >> 4, z >> 4)).filter(|_| (0..128).contains(&y)) { c.modified = true; }
     }
 
     /// Tick all tile entities, moving blocks included, in the order they were added.

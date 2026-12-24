@@ -104,8 +104,13 @@ impl RegionFile {
 
     /// Compresses and stores a chunk, stamped with the current time.
     pub fn write_chunk(&mut self, x: i32, z: i32, data: &[u8]) -> Result<bool> {
+        self.write_packed(x, z, &nbt::deflate(data)?)
+    }
+
+    /// Stores zlib data, stamped with the current time.
+    pub fn write_packed(&mut self, x: i32, z: i32, zlib: &[u8]) -> Result<bool> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as u32);
-        self.write_compressed(x, z, &nbt::deflate(data)?, now)
+        self.write_compressed(x, z, zlib, now)
     }
 
     pub fn write_chunk_nbt(&mut self, x: i32, z: i32, tag: &NamedTag, timestamp: u32) -> Result<()> {

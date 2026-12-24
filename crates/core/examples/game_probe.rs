@@ -314,7 +314,11 @@ fn near(game: &Game, detail: bool) {
         format!("{} {:x}", lines.len(), h.0)
     };
     let close = |e: &&Entity| (e.x - x as f64).abs() <= 8.0 && (e.y - y as f64).abs() <= 8.0 && (e.z - z as f64).abs() <= 8.0;
-    let things = show(&w.entities.iter().filter(close).map(|e| entity(w, e)).collect::<Vec<_>>(), "");
+    let body = |e: &Entity| {
+        let b = &e.aabb;
+        [b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z].iter().fold(entity(w, e) + " box", |s, v| format!("{s} {:x}", v.to_bits()))
+    };
+    let things = show(&w.entities.iter().filter(close).map(body).collect::<Vec<_>>(), "");
     let mut blocks = Hash::new();
     for bx in x - 5..=x + 5 { for by in y - 4..=y + 4 { for bz in z - 5..=z + 5 {
         let (id, meta) = (w.block_id(bx, by, bz), w.block_meta(bx, by, bz));

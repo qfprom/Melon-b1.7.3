@@ -3,7 +3,8 @@
 //! Cells are stored column first: index = x << 11 | z << 7 | y, the layout of the save files and of
 //! the chunk packet. The height map holds, per column, the y above the highest block that dims light.
 
-use crate::lighting::opacity;
+use crate::lighting::{opacity, LightKind};
+use super::tables::ticks_randomly;
 use crate::{MelonError, Result};
 
 pub const CHUNK_SIZE_X: usize = 16;
@@ -36,6 +37,13 @@ impl NibbleArray {
         *byte = *byte & !(15 << shift) | (value & 15) << shift;
     }
 
+    /// The 128 cells of the column at (x, z), two to a byte.
+    #[inline]
+    pub fn column(&self, x: usize, z: usize) -> &[u8; 64] {
+        let start = cell(x, 0, z) / 2;
+        self.data[start..start + 64].try_into().expect("64 bytes")
+    }
+
     pub fn get(&self, x: usize, y: usize, z: usize) -> u8 { self.at(cell(x, y, z)) }
     pub fn set(&mut self, x: usize, y: usize, z: usize, value: u8) { self.put(cell(x, y, z), value) }
 }
@@ -64,6 +72,9 @@ pub struct Chunk {
     pub order: u32,
     /// IDs of the entities inside, per 16-block layer, in the order they came in.
     pub sections: [Vec<i32>; 8],
+    /// One bit for each 4 layers, from the bottom: may there be a block in them that takes random ticks? `None`
+    /// until someone needs to know. Always goes through [`Chunk::note_block`] or back to `None` when blocks change.
+    pub(crate) tick_layers: Option<u32>,
     /// Saved things in this chunk that the game has no live form for. They go back into the save.
     pub kept: crate::save::KeptRecords,
 }
@@ -78,6 +89,10 @@ impl PartialEq for Chunk {
 impl Eq for Chunk {}
 
 impl Chunk {
+    pub fn light(&self, kind: LightKind) -> &NibbleArray {
+        match kind { LightKind::Sky => &self.sky_light, LightKind::Block => &self.block_light }
+    }
+
     pub fn new(x: i32, z: i32) -> Self { Self::from_blocks(x, z, vec![0; CHUNK_BLOCK_COUNT]) }
 
     /// A chunk straight from a terrain generator. Heights and light are still empty:
@@ -87,10 +102,24 @@ impl Chunk {
         let nibbles = NibbleArray::new(CHUNK_BLOCK_COUNT);
         Self {
             x, z, blocks, data: nibbles.clone(), sky_light: nibbles.clone(), block_light: nibbles,
-            height_map: [0; 256], lowest_height: 0, populated: false, modified: false, last_save: 0, had_entities: false, order: 0,
+            height_map: [0; 256], lowest_height: 0, populated: false, modified: false, last_save: 0, had_entities: false, order: 0, tick_layers: None,
             sections: Default::default(),
             kept: Default::default(),
         }
+    }
+
+    /// Which layers random ticks have to look at.
+    pub(crate) fn tick_layers(&mut self) -> u32 {
+        let blocks = &self.blocks;
+        *self.tick_layers.get_or_insert_with(|| {
+            blocks.iter().enumerate().fold(0, |layers, (i, id)| layers | (ticks_randomly(*id) as u32) << (i >> 2 & 31))
+        })
+    }
+
+    /// Block `id` is now somewhere at height `y`.
+    #[inline]
+    pub(crate) fn note_block(&mut self, y: usize, id: u8) {
+        if let Some(layers) = &mut self.tick_layers { *layers |= (ticks_randomly(id) as u32) << (y >> 2 & 31); }
     }
 
     /// The y above the highest light-dimming block at or below `from`, scanning down.
@@ -141,6 +170,7 @@ impl Chunk {
     pub fn set_block_id(&mut self, x: usize, y: usize, z: usize, id: u8) -> Result<()> {
         let i = Self::checked(x, y, z)?;
         self.blocks[i] = id;
+        self.note_block(y, id);
         let h = self.height_map[z << 4 | x] as usize;
         if opacity(id) != 0 {
             if y >= h { self.height_map[z << 4 | x] = y as u8 + 1; }
@@ -203,6 +233,7 @@ impl Chunk {
                 }
             }
         };
+        self.tick_layers = None;
         copy(&mut self.blocks, 1);
         copy(&mut self.data.data, 2);
         copy(&mut self.block_light.data, 2);
@@ -286,16 +317,6 @@ impl Chunk {
                 self.set_height(x,z,(h as u8).saturating_add(1))?;
             }
         }
-        Ok(())
-    }
-
-    // SWARM-STUB: belongs to agent 1 (worldgen); goes away once `worldgen` has its own chunk entry point.
-    /// Deterministic Beta-shaped terrain slice (density+shape+surface pass, NOT full Beta parity).
-    /// Missing: real biome noise (xv/kd temp/humidity map), caves, ores, trees/features, lighting propagation.
-    pub fn generate_beta_shape(&mut self, seed: i64) -> Result<()> {
-        // SWARM-STUB: only the old server test asks for single chunks this way.
-        self.blocks = crate::worldgen::OverworldGenerator::new(seed).generate_chunk(self.x, self.z);
-        self.init_sky_light();
         Ok(())
     }
 

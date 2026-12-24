@@ -81,6 +81,8 @@ public class BlocksOracle {
         public void a(int x, int y, int z) {}
         public void b(int a, int b, int c, int d, int e, int f) {}
         public void a(String s, double x, double y, double z, float v, float p) {
+            // An unseeded coin picks one of the two.
+            if (s.startsWith("random.door_")) s = "random.door";
             out.append(";snd ").append(s).append(' ').append(x).append(' ').append(y).append(' ').append(z)
                     .append(' ').append(v).append(' ').append(p);
         }
@@ -94,8 +96,34 @@ public class BlocksOracle {
         public void a(String s, int x, int y, int z) { out.append(";rec ").append(s).append(' ').append(x).append(' ').append(y).append(' ').append(z); }
         public void a(int x, int y, int z, ow t) {}
         public void a(gs p, int id, int x, int y, int z, int d) {
+            if (heard && Painter.draws(id)) return; // the renderer's answer says it all
             out.append(";aux ").append(id).append(' ').append(x).append(' ').append(y).append(' ').append(z).append(' ').append(d);
         }
+    }
+
+    /** The client's renderer without a screen: it answers numbered effects by playing sounds and smoke. */
+    static class Painter extends n {
+        Painter() { super(null, null); }
+        static Painter of(fd world) throws Exception {
+            Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            f.setAccessible(true);
+            Painter made = (Painter) ((sun.misc.Unsafe) f.get(null)).allocateInstance(Painter.class);
+            Field w = n.class.getDeclaredField("k");
+            w.setAccessible(true);
+            w.set(made, world);
+            return made;
+        }
+        @Override public void a(int x, int y, int z) {}
+        @Override public void b(int a, int b, int c, int d, int e, int f) {}
+        @Override public void a(String s, double x, double y, double z, float v, float p) {}
+        @Override public void a(String s, double x, double y, double z, double a, double b, double c) { listener.a(s, x, y, z, a, b, c); }
+        @Override public void a(String s, int x, int y, int z) {}
+        @Override public void a(sn e) {}
+        @Override public void b(sn e) {}
+        @Override public void e() {}
+        @Override public void a(int x, int y, int z, ow t) {}
+        static boolean draws(int id) { return id == 1003 || id == 1004 || id == 2000; }
+        @Override public void a(gs p, int id, int x, int y, int z, int d) { if (draws(id)) super.a(p, id, x, y, z, d); }
     }
 
     static class Player extends gs {
@@ -112,7 +140,8 @@ public class BlocksOracle {
     static TestWorld world;
     static Listener listener;
     static OpenRandom rand;
-    static boolean showMotion;
+    static boolean showMotion, heard;
+    static Player stander;
     static int held;
     static Map<Long, byte[]> seenBlocks, seenMeta;
 
@@ -126,6 +155,7 @@ public class BlocksOracle {
         world = new TestWorld();
         listener = new Listener();
         world.a(listener);
+        heard = false;
         rand = new OpenRandom(seed);
         world.r = rand;
         seenBlocks = new HashMap<>();
@@ -224,6 +254,8 @@ public class BlocksOracle {
         if (e instanceof hl) { iz i = ((hl) e).a; return "item " + i.c + "x" + i.a + ":" + i.i() + " " + at + " " + ((hl) e).c; }
         if (e instanceof ju) return "fall " + ((ju) e).a + " " + at;
         if (e instanceof qw) return "tnt " + ((qw) e).a + " " + at;
+        if (e instanceof sl || e instanceof vv || e instanceof by)
+            return "shot " + (e instanceof sl ? 262 : e instanceof vv ? 344 : 332) + " " + e.aM + " " + e.aN + " " + e.aO;
         return "entity " + e.getClass().getName() + " " + at;
     }
 
@@ -300,6 +332,8 @@ public class BlocksOracle {
                 if (world.b(x, y, z) instanceof az) setRandom(world.b(x, y, z), az.class, Long.parseLong(p[4]));
                 return "ok";
             }
+            case "heard": world.a((pm) Painter.of(world)); heard = true; return "ok";
+            case "effect": world.a((gs) null, a[4], x, y, z, a[5]); return delta();
             case "tile": return tile(world.b(x, y, z));
             case "tint": {
                 ClimateSpy spy = ((Dimension) world.t).spy;
@@ -323,6 +357,11 @@ public class BlocksOracle {
             }
             case "broken": { int m = world.e(x, y, z); if (b == null) return "air"; world.b(x, y, z, 0, 0); b.c(world, x, y, z, m); return delta(); }
             case "exploded": if (b == null) return "air"; b.d(world, x, y, z); return delta();
+            case "stand": {
+                if (stander == null || stander.aI != world) { stander = new Player(world); stander.c(x + a[4] / 16.0, y, z + a[5] / 16.0, 0f, 0f); world.b(stander); }
+                else stander.c(x + a[4] / 16.0, y, z + a[5] / 16.0, 0f, 0f);
+                return box(stander.aW);
+            }
             case "canplace": return world.a(a[4], x, y, z, a[6] != 0, a[5]) + " " + uu.m[a[4]].a(world, x, y, z) + " " + uu.m[a[4]].a(world, x, y, z, a[5]);
             case "canstay": return b == null ? "air" : "" + b.g(world, x, y, z);
             case "place": {
@@ -389,6 +428,20 @@ public class BlocksOracle {
                 double d = 1 / 16.0;
                 vf h = b.a(world, x, y, z, bt.a(x + a[4] * d, y + a[5] * d, z + a[6] * d), bt.a(x + a[7] * d, y + a[8] * d, z + a[9] * d));
                 return h == null ? "miss" : h.e + " " + h.f.a + " " + h.f.b + " " + h.f.c;
+            }
+            case "outline": return b == null ? "air" : box(b.f(world, x, y, z));
+            case "collide": {
+                ArrayList<Object> l = new ArrayList<>();
+                if (b != null) b.a(world, x, y, z, eq.a(x - 2, y - 2, z - 2, x + 3, y + 3, z + 3), l);
+                String s = "all";
+                for (Object o : l) s += box((eq) o);
+                return s;
+            }
+            // ray x y z, from and to in sixteenths of a block from there, liquids, solid only
+            case "ray": {
+                double d = 1 / 16.0;
+                vf h = world.a(bt.a(x + a[4] * d, y + a[5] * d, z + a[6] * d), bt.a(x + a[7] * d, y + a[8] * d, z + a[9] * d), a[10] != 0, a[11] != 0);
+                return h == null ? "miss" : h.b + " " + h.c + " " + h.d + " " + h.e + " " + h.f.a + " " + h.f.b + " " + h.f.c;
             }
             case "portal": return uu.bf.a_(world, x, y, z) + delta();
             case "lit": return world.n(x, y, z) + " " + world.a(eb.a, x, y, z) + " " + world.a(eb.b, x, y, z);

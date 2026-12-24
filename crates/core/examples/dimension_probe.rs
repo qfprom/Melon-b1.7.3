@@ -3,128 +3,52 @@
 
 use melon_core::dimension::colors::SkyState;
 use melon_core::dimension::needle::{clock_target, compass_target, Needle};
-use melon_core::dimension::nether::due_after_load;
-use melon_core::dimension::travel::{blow_up_bed, destination, portal_pitch, PortalTimer, Teleporter, BED_BLAST_POWER};
-use melon_core::dimension::{
-    blocks, portal, BlockStorage, Dimension, EditSpace, NetherGenerator, Reactor, SkyGenerator,
-};
+use melon_core::dimension::travel::{destination, portal_pitch, PortalTimer, Teleporter, BED_BLAST_POWER};
+use melon_core::dimension::{blocks, portal, Dimension, NetherGenerator, SkyGenerator};
+use melon_core::entity::player::{use_bed, BedUse};
+use melon_core::entity::{new_player, EntityKind};
+use melon_core::game::Nether;
+use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
+use melon_core::world::{Chunk, World};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::io::{BufRead, Write as _};
-
-struct Column {
-    blocks: Vec<u8>,
-    meta: Vec<u8>,
-    height: Vec<u8>,
-}
-
-impl Column {
-    fn new(blocks: Vec<u8>) -> Self {
-        Self { blocks, meta: vec![0; 16384], height: vec![0; 256] }
-    }
-
-    fn json(&self, cx: i32, cz: i32) -> String {
-        format!(
-            "{{\"cx\":{cx},\"cz\":{cz},\"blocks\":\"{}\",\"meta\":\"{}\",\"height\":\"{}\"}}",
-            rle(&self.blocks),
-            rle(&self.meta),
-            rle(&self.height)
-        )
-    }
-}
-
-struct Store {
-    chunks: BTreeMap<(i32, i32), Column>,
-    rand: JavaRandom,
-    /// (x, y, z, id) and delay. The world's clock stands at 0 in every case.
-    ticks: Vec<([i32; 4], i32)>,
-}
+use std::sync::Arc;
 
 fn index(x: i32, y: i32, z: i32) -> usize {
     ((x & 15) << 11 | (z & 15) << 7 | y) as usize
 }
 
-fn opaque_to_light(id: u8) -> bool {
-    blocks::is_opaque_cube(id) || matches!(id, 8..=11 | 18 | 30 | 43 | 44 | 60 | 79)
+fn chunk_json(c: &Chunk) -> String {
+    format!(
+        "{{\"cx\":{},\"cz\":{},\"blocks\":\"{}\",\"meta\":\"{}\",\"height\":\"{}\"}}",
+        c.x, c.z, rle(&c.blocks), rle(c.data.as_raw()), rle(&c.height_map)
+    )
 }
 
-impl Store {
-    fn new(seed: i64) -> Self {
-        Self { chunks: BTreeMap::new(), rand: JavaRandom::new(seed), ticks: Vec::new() }
-    }
-
-    fn ticks_json(&self) -> String {
-        let mut t: Vec<_> = self.ticks.clone();
-        t.sort_by_key(|t| t.1); // stable: same time keeps insertion order
-        let t: Vec<_> = t.iter().map(|([x, y, z, id], d)| format!("[{x},{y},{z},{id},{d}]")).collect();
-        format!("[{}]", t.join(","))
-    }
-
-    fn box_rle(&self, lo: [i32; 3], hi: [i32; 3]) -> String {
-        let mut out = Vec::new();
-        for x in lo[0]..=hi[0] {
-            for z in lo[2]..=hi[2] {
-                for y in lo[1]..=hi[1] {
-                    out.push(self.id(x, y, z));
-                }
-            }
-        }
-        rle(&out)
-    }
+fn ticks_json(w: &World) -> String {
+    let t: Vec<_> = w.scheduled_ticks().iter().map(|t| format!("[{},{},{},{},{}]", t.x, t.y, t.z, t.id, t.time)).collect();
+    format!("[{}]", t.join(","))
 }
 
-impl BlockStorage for Store {
-    fn chunk_loaded(&self, cx: i32, cz: i32) -> bool {
-        self.chunks.contains_key(&(cx, cz))
-    }
-    fn id(&self, x: i32, y: i32, z: i32) -> u8 {
-        self.chunks.get(&(x >> 4, z >> 4)).map_or(0, |c| c.blocks[index(x, y, z)])
-    }
-    fn meta(&self, x: i32, y: i32, z: i32) -> u8 {
-        let i = index(x, y, z);
-        self.chunks.get(&(x >> 4, z >> 4)).map_or(0, |c| c.meta[i >> 1] >> ((i & 1) * 4) & 15)
-    }
-    fn store(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8, keeps_meta: bool) {
-        let c = self.chunks.get_mut(&(x >> 4, z >> 4)).unwrap();
-        c.blocks[index(x, y, z)] = id;
-        if !keeps_meta {
-            let h = &mut c.height[((z & 15) << 4 | (x & 15)) as usize];
-            let from = if opaque_to_light(id) && y >= *h as i32 {
-                Some(y + 1)
-            } else if !opaque_to_light(id) && y == *h as i32 - 1 {
-                Some(y)
-            } else {
-                None
-            };
-            if let Some(from) = from {
-                let mut top = from.max(*h as i32);
-                while top > 0 && !opaque_to_light(c.blocks[index(x, top - 1, z)]) {
-                    top -= 1;
-                }
-                *h = top as u8;
+fn box_rle(lo: [i32; 3], hi: [i32; 3], at: impl Fn(i32, i32, i32) -> u8) -> String {
+    let mut out = Vec::new();
+    for x in lo[0]..=hi[0] {
+        for z in lo[2]..=hi[2] {
+            for y in lo[1]..=hi[1] {
+                out.push(at(x, y, z));
             }
         }
-        self.store_meta(x, y, z, meta);
     }
-    fn store_meta(&mut self, x: i32, y: i32, z: i32, meta: u8) {
-        let i = index(x, y, z);
-        let b = &mut self.chunks.get_mut(&(x >> 4, z >> 4)).unwrap().meta[i >> 1];
-        let shift = (i & 1) * 4;
-        *b = *b & !(15 << shift) | meta << shift;
-    }
-    fn light(&self, _x: i32, _y: i32, _z: i32) -> u8 {
-        0 // the oracle does not drain its light queue either
-    }
-    fn rand(&mut self) -> &mut JavaRandom {
-        &mut self.rand
-    }
-    fn schedule(&mut self, x: i32, y: i32, z: i32, id: u8, delay: i32) {
-        let key = [x, y, z, id as i32];
-        if !self.ticks.iter().any(|t| t.0 == key) {
-            self.ticks.push((key, delay));
-        }
-    }
+    rle(&out)
+}
+
+fn new_world(dimension: i32, seed: i64) -> World {
+    let mut w = World::with_seed(1);
+    w.set_dimension(dimension);
+    w.rand = JavaRandom::new(seed);
+    w
 }
 
 fn rle(a: &[u8]) -> String {
@@ -207,12 +131,39 @@ impl Fuzz {
     }
 
     /// Loads chunks, everything else that was built stays out of the world unless listed.
-    fn load(mut self, xs: impl Iterator<Item = (i32, i32)>, seed: i64) -> Store {
-        let mut s = Store::new(seed);
-        for at in xs {
-            s.chunks.insert(at, Column::new(self.0.remove(&at).unwrap_or_else(|| vec![0; 32768])));
+    fn load(mut self, xs: impl Iterator<Item = (i32, i32)>, dimension: i32) -> World {
+        let mut w = new_world(dimension, 7);
+        for (x, z) in xs {
+            w.insert_generated(Chunk::from_blocks(x, z, self.0.remove(&(x, z)).unwrap_or_else(|| vec![0; 32768])));
         }
-        s
+        w
+    }
+}
+
+/// Things that react to a portal being built through them.
+fn furnish(w: &mut World, r: &mut JavaRandom) {
+    const THINGS: [u8; 12] = [54, 54, 81, 18, 17, 50, 12, 8, 39, 78, 64, 61];
+    for _ in 0..120 {
+        let (x, z) = (r.next_i32_bound(24) - 12, r.next_i32_bound(24) - 12);
+        let mut y = r.next_i32_bound(118) + 1;
+        let id = THINGS[r.next_i32_bound(12) as usize];
+        while y > 1 && w.block_id(x, y - 1, z) == 0 {
+            y -= 1;
+        }
+        if w.block_id(x, y, z) != 0 {
+            continue;
+        }
+        if id == 81 {
+            w.set_block_raw(x, y - 1, z, 12, 0);
+        }
+        w.set_block_raw(x, y, z, id, if id == 50 { 5 } else { 0 });
+        if id == 64 {
+            w.set_block_raw(x, y + 1, z, 64, 8);
+        }
+        if let Some(store) = w.tile_entities.get_mut(&(x, y, z)).and_then(|t| t.storage_mut()) {
+            store.set(0, Some(ItemStack::new(264, 7, 0)));
+            store.set(2, Some(ItemStack::new(4, 40, 0)));
+        }
     }
 }
 
@@ -236,33 +187,23 @@ fn run(a: &[&str]) -> Option<String> {
                 Dimension::Sky => SkyGenerator::new(long(2)).generate(cx, cz),
                 Dimension::Overworld => return None,
             };
-            let mut c = Column::new(blocks);
+            let mut c = Chunk::from_blocks(cx, cz, blocks);
             if int(1) == 1 {
-                for i in 0..256 {
-                    let col = &c.blocks[index(i & 15, 0, i >> 4)..][..128];
-                    c.height[i as usize] = col.iter().rposition(|&b| opaque_to_light(b)).map_or(0, |y| y as u8 + 1);
-                }
+                c.rebuild_heights();
             }
-            format!("\"chunk\":{}", c.json(cx, cz))
+            format!("\"chunk\":{}", chunk_json(&c))
         }
         "pop" => {
-            let mut gen = NetherGenerator::new(long(1));
-            let mut s = Store::new(long(2));
-            let mut done = std::collections::HashSet::new();
+            let mut w = World::with_generator(long(1), Arc::new(Nether::new(long(1))));
+            w.set_dimension(-1);
+            w.rand = JavaRandom::new(long(2));
             for i in (3..a.len()).step_by(2) {
-                let (cx, cz) = (int(i), int(i + 1));
-                if s.chunk_loaded(cx, cz) {
-                    continue;
-                }
-                s.chunks.insert((cx, cz), Column::new(gen.generate(cx, cz)));
-                for (x, z) in due_after_load(cx, cz, |x, z| s.chunk_loaded(x, z)) {
-                    if done.insert((x, z)) {
-                        gen.populate(&mut Reactor::new(&mut s, true), x, z);
-                    }
-                }
+                w.load_chunk(int(i), int(i + 1));
             }
-            let chunks: Vec<_> = s.chunks.iter().map(|(&(x, z), c)| c.json(x, z)).collect();
-            format!("\"chunks\":[{}],\"ticks\":{},\"rand\":{}", chunks.join(","), s.ticks_json(), s.rand.next_i32())
+            let mut chunks: Vec<_> = w.chunks.values().collect();
+            chunks.sort_by_key(|c| (c.x, c.z));
+            let chunks: Vec<_> = chunks.into_iter().map(chunk_json).collect();
+            format!("\"chunks\":[{}],\"ticks\":{},\"rand\":{}", chunks.join(","), ticks_json(&w), w.rand.next_i32())
         }
         "ignite" | "broken" => {
             let broken = a[0] == "broken";
@@ -285,7 +226,7 @@ fn run(a: &[&str]) -> Option<String> {
                 let along_x = r.next_bool();
                 w.frame(r, at, along_x, inner, 0);
             }
-            let mut s = w.load(square(-1, 1), 7);
+            let mut w = w.load(square(-1, 1), -1);
             for _ in 0..if broken { 1 + r.next_i32_bound(3) } else { 1 } {
                 let mut i = r.next_i32_bound(4) - 1;
                 let mut j = r.next_i32_bound(5) - 1;
@@ -295,9 +236,9 @@ fn run(a: &[&str]) -> Option<String> {
                 }
                 let id = if broken { [0, 0, 87, 11, 13][r.next_i32_bound(5) as usize] } else { 51 };
                 let (x, z) = if along_x { (px + i, pz) } else { (px, pz + i) };
-                Reactor::new(&mut s, true).set(x, py + j, z, id);
+                w.set_block_id_notify(x, py + j, z, id);
             }
-            format!("\"box\":\"{}\",\"ticks\":{}", s.box_rle([-7, 57, -7], [7, 72, 7]), s.ticks_json())
+            format!("\"box\":\"{}\",\"ticks\":{}", box_rle([-7, 57, -7], [7, 72, 7], |x, y, z| w.block_id(x, y, z)), ticks_json(&w))
         }
         "travel" => {
             let r = &mut JavaRandom::new(long(1));
@@ -309,20 +250,31 @@ fn run(a: &[&str]) -> Option<String> {
                 let along_x = r.next_bool();
                 w.frame(r, at, along_x, 90, 0);
             }
+            // The oracle's chunk cache loads on demand, so the whole search area exists there.
+            let mut w = w.load(square(-9, 9), if nether { -1 } else { 0 });
+            furnish(&mut w, r);
+            w.rand = JavaRandom::new(7);
             let ex = r.next_f64() * 12.0 - 6.0;
             let ey = r.next_i32_bound(128) as f64 + r.next_f64();
             let ez = r.next_f64() * 12.0 - 6.0;
             let mut teleporter = Teleporter::new(r.next_i32() as i64);
-            // The oracle's chunk cache loads on demand, so the whole search area exists there.
-            let mut s = w.load(square(-9, 9), 7);
             let at = [ex, ey + 0.125, ez]; // the traveller is an item, 0.125 above its feet
-            let feet = teleporter.arrive(&mut Reactor::new(&mut s, nether), at)?;
-            let world = s.box_rle([-32, 0, -32], [31, 127, 31]);
-            let ticks = s.ticks_json();
+            let feet = teleporter.arrive(&mut w, at)?;
+            let (lo, hi) = ([-32, 0, -32], [31, 127, 31]);
+            let world = box_rle(lo, hi, |x, y, z| w.block_id(x, y, z));
+            let meta = box_rle(lo, hi, |x, y, z| w.block_meta(x, y, z));
+            let heights = box_rle([-32, 0, -32], [31, 0, 31], |x, _, z| w.height(x, z) as u8);
+            let mut spilled = BTreeMap::new();
+            for e in &w.entities {
+                let EntityKind::Item(i) = &e.kind else { continue };
+                *spilled.entry(i.stack.id).or_insert(0) += i.stack.count as i32;
+            }
+            let spilled: Vec<_> = spilled.iter().map(|(id, n)| format!("[{id},{n}]")).collect();
+            let ticks = ticks_json(&w);
             let next = teleporter.rand().next_i32();
             // The oracle gives the position back as stored minus the offset.
             let feet = [feet[0], (feet[1] + 0.125) - 0.125, feet[2]];
-            format!("\"pos\":{},\"yaw\":{},\"box\":\"{world}\",\"ticks\":{ticks},\"rand\":{next}", vec3(feet), f(45.0))
+            format!("\"pos\":{},\"yaw\":{},\"box\":\"{world}\",\"meta\":\"{meta}\",\"height\":\"{heights}\",\"items\":[{}],\"ticks\":{ticks},\"rand\":{next},\"worldrand\":{}", vec3(feet), f(45.0), spilled.join(","), w.rand.next_i32())
         }
         "switch" => {
             let r = &mut JavaRandom::new(long(1));
@@ -341,8 +293,8 @@ fn run(a: &[&str]) -> Option<String> {
             let eye = 1.62f32 as f64;
             let (to, at) = destination(dimension(from), [ex, ey + eye, ez]);
             let near: Vec<_> = w.0.keys().copied().collect();
-            let mut s = w.load(near.into_iter(), 7);
-            let feet = Teleporter::find(&Reactor::new(&mut s, false), at)?;
+            let w = w.load(near.into_iter(), if from == -1 { 0 } else { -1 });
+            let feet = Teleporter::find(&w, at)?;
             format!("\"dim\":{},\"pos\":{}", to.id(), vec3([feet[0], (feet[1] + eye) - eye, feet[2]]))
         }
         "timer" => {
@@ -470,8 +422,8 @@ fn run(a: &[&str]) -> Option<String> {
                 }
             }
             let near: Vec<_> = w.0.keys().copied().collect();
-            let s = w.load(near.into_iter(), 7);
-            let id = |x, y, z| s.id(x, y, z);
+            let w = w.load(near.into_iter(), 0);
+            let id = |x, y, z| w.block_id(x, y, z);
             let t = &mut JavaRandom::new(r.next_i32() as i64);
             let mut events = String::new();
             for _ in 0..100 {
@@ -490,17 +442,19 @@ fn run(a: &[&str]) -> Option<String> {
         }
         "bed" => {
             let r = &mut JavaRandom::new(long(1));
-            let mut s = Fuzz::default().load(square(-1, 1), 7);
+            let mut w = Fuzz::default().load(square(-1, 1), -1);
             let dir = r.next_i32_bound(4) as usize;
             let (x, z) = (r.next_i32_bound(7) - 3, r.next_i32_bound(7) - 3);
             let step = [(0, 1), (-1, 0), (0, -1), (1, 0)][dir];
             let (hx, hz) = (x + step.0, z + step.1);
-            s.store(x, 64, z, 26, dir as u8, true);
-            s.store(hx, 64, hz, 26, dir as u8 | 8, true);
-            let (at, meta) = if r.next_bool() { ((hx, 64, hz), dir as u8 | 8) } else { ((x, 64, z), dir as u8) };
-            let boom = blow_up_bed(&mut Reactor::new(&mut s, true), at, meta)?;
-            let boom = [boom[0], boom[1], boom[2], BED_BLAST_POWER as f64, 1.0].map(|v| d(v).to_string());
-            format!("\"boom\":[{}],\"head\":{}", boom.join(","), s.id(hx, 64, hz))
+            w.set_block_raw(x, 64, z, 26, dir as u8);
+            w.set_block_raw(hx, 64, hz, 26, dir as u8 | 8);
+            let at = if r.next_bool() { (hx, 64, hz) } else { (x, 64, z) };
+            let mut user = new_player("Player");
+            user.player_mut().dimension = -1;
+            let BedUse::Explodes(boom) = use_bed(&mut user, &mut w, at) else { return None };
+            let boom = [boom.x, boom.y, boom.z, BED_BLAST_POWER as f64, 1.0].map(|v| d(v).to_string());
+            format!("\"boom\":[{}],\"head\":{}", boom.join(","), w.block_id(hx, 64, hz))
         }
         _ => return None,
     })

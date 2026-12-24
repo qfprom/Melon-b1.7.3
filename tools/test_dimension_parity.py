@@ -42,7 +42,7 @@ def cases(quick):
             if order:
                 r.shuffle(area)
             out.append(f"pop {seed} {r.randint(-9999, 9999)} " + " ".join(f"{x} {z}" for x, z in area))
-    for kind, n in [("ignite", 3000), ("broken", 3000), ("travel", 150), ("switch", 60), ("timer", 60),
+    for kind, n in [("ignite", 3000), ("broken", 3000), ("travel", 200), ("switch", 60), ("timer", 60),
                     ("needle", 60), ("bed", 80), ("effects", 200)]:
         out += [f"{kind} {i}" for i in range(scale(n))]
     for _ in range(scale(3000)):

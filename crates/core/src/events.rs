@@ -13,7 +13,8 @@ pub enum Event {
     /// One particle, by Beta particle name ("smoke"), with its velocity.
     Particle { name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64 },
     /// Combined sound and particle effect with a numeric code (packet 61): 1000..=2004.
-    /// `except` is the entity that caused it and already played it locally.
+    /// `except` is the entity that caused it and already played it locally. In single player 1003, 1004 and
+    /// 2000 come as [`Event::Sound`] and [`Event::Particle`] instead: see `world::effects`.
     Aux { except: Option<i32>, kind: i32, x: i32, y: i32, z: i32, data: i32 },
     /// The block or metadata at one position changed and must be redrawn or sent.
     BlockChanged { x: i32, y: i32, z: i32 },

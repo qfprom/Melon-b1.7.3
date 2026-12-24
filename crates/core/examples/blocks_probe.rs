@@ -93,6 +93,7 @@ impl Bench {
         }
         for e in self.w.drain_events() {
             let _ = match e {
+                Event::Sound { name, x, y, z, volume, pitch } if name.starts_with("random.door_") => write!(s, ";snd random.door {x:?} {y:?} {z:?} {volume:?} {pitch:?}"),
                 Event::Sound { name, x, y, z, volume, pitch } => write!(s, ";snd {name} {x:?} {y:?} {z:?} {volume:?} {pitch:?}"),
                 Event::Particle { name, x, y, z, vx, vy, vz } => write!(s, ";par {name} {x:?} {y:?} {z:?} {vx:?} {vy:?} {vz:?}"),
                 Event::Record { name, x, y, z } => write!(s, ";rec {} {x} {y} {z}", name.unwrap_or("null")),
@@ -188,6 +189,8 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             glue::seed_block_rand(a(4));
             if let Some(melon_core::tile_entity::TileEntity::Dispenser(d)) = b.w.tile_entities.get_mut(&(x, y, z)) { d.rand = JavaRandom::new(a(4)); }
         }
+        "heard" => b.w.played_here = true,
+        "effect" => { b.w.play_aux(n(4), x, y, z, n(5)); return Some(b.delta()); }
         "tile" => return Some(tile(b.w.tile_entities.get(&(x, y, z)))),
         "tint" => return Some(match block::tint(&b.w, x, y, z) {
             Tint::Fixed(c) => c.to_string(),
@@ -209,6 +212,13 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             return Some(b.delta());
         }
         "exploded" => { block::on_exploded(&mut b.w, x, y, z, here); return Some(b.delta()); }
+        "stand" => {
+            let (px, pz) = (x as f64 + a(4) as f64 / 16.0, z as f64 + a(5) as f64 / 16.0);
+            let id = b.w.entities.iter().find(|e| e.is_player()).map(|e| e.id).unwrap_or_else(|| b.w.spawn_entity(Entity { x: px, y: y as f64, z: pz, ..new_player("p") }));
+            let e = b.w.entity_mut(id).unwrap();
+            e.place(px, y as f64, pz, 0.0, 0.0);
+            return Some(boxed(&e.aabb));
+        }
         "canplace" => {
             let (id, face) = (a(4) as u8, a(5) as u8);
             return Some(format!("{} {} {}", block::can_player_place(&b.w, x, y, z, id, face, a(6) != 0),
@@ -280,6 +290,20 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             let at = |i: usize| Vec3d::new(x as f64 + a(i) as f64 / 16.0, y as f64 + a(i + 1) as f64 / 16.0, z as f64 + a(i + 2) as f64 / 16.0);
             return Some(match block::ray_hit(&b.w, x, y, z, at(4), at(7)) {
                 Some((face, h)) => format!("{face} {:?} {:?} {:?}", h.x, h.y, h.z),
+                None => "miss".into(),
+            });
+        }
+        "outline" => return if here == 0 { air() } else { Some(boxed(&block::selection_box(&b.w, x, y, z))) },
+        "collide" => {
+            let mut all = Vec::new();
+            let near = Aabb::new(x as f64 - 2.0, y as f64 - 2.0, z as f64 - 2.0, x as f64 + 3.0, y as f64 + 3.0, z as f64 + 3.0);
+            if here != 0 { block::collision_boxes(&b.w, x, y, z, &near, &mut all); }
+            return Some(format!("all{}", all.iter().map(boxed).collect::<String>()));
+        }
+        "ray" => {
+            let at = |i: usize| Vec3d::new(x as f64 + a(i) as f64 / 16.0, y as f64 + a(i + 1) as f64 / 16.0, z as f64 + a(i + 2) as f64 / 16.0);
+            return Some(match b.w.ray_trace(at(4), at(7), a(10) != 0, a(11) != 0) {
+                Some(h) => format!("{} {} {} {} {:?} {:?} {:?}", h.x, h.y, h.z, h.face, h.pos.x, h.pos.y, h.pos.z),
                 None => "miss".into(),
             });
         }

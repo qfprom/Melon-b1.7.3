@@ -188,6 +188,9 @@ pub trait Session {
     /// A click in that window. `slot` is -999 outside of it.
     fn click_window(&mut self, _slot: i32, _button: i32, _shift: bool) {}
     /// The window's screen is gone: put the cursor stack and the crafting grid away.
+    /// The player closes the window himself. The screen goes after this, and `close_window` follows.
+    fn leave_window(&mut self) {}
+    /// The screen of the window is gone, for whatever reason.
     fn close_window(&mut self) {}
     /// The player opened the inventory screen.
     fn opened_inventory(&mut self) {}

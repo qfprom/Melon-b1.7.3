@@ -210,6 +210,9 @@ impl Menus {
             A::Chat(text) => out(GuiAction::Chat(text)),
             A::Quit => out(GuiAction::Quit),
             A::LeaveContainer => {
+                if let Some(s) = ctx.session.as_deref_mut() {
+                    s.leave_window();
+                }
                 self.gui.close();
                 for action in self.gui.take_actions() {
                     self.carry_out(action, from, ctx);

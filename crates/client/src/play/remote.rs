@@ -159,8 +159,6 @@ pub struct Remote {
     /// Spawn number of every entity that the world got from the server.
     known: HashMap<i32, u32>,
     waiting: Vec<Entity>,
-    /// A window's screen is open.
-    in_window: bool,
     /// The player has a place in the world.
     placed: bool,
 }
@@ -169,7 +167,7 @@ impl Remote {
     fn new(net: NetClient, username: &str, records: SharedRecords) -> Self {
         Self {
             net, world: blank_world(0, 0), hands: Hands::new(records), username: username.into(), known: HashMap::new(),
-            waiting: Vec::new(), in_window: false, placed: false,
+            waiting: Vec::new(), placed: false,
         }
     }
 
@@ -301,7 +299,6 @@ impl Remote {
                 } else {
                     out.extend([WorldEvent::NewPlayer, WorldEvent::CloseScreen]);
                 }
-                self.in_window = false;
                 self.embody();
             }
             ClientEvent::Chat(text) => out.push(WorldEvent::Chat(text)),
@@ -311,13 +308,9 @@ impl Remote {
                 }
             }
             ClientEvent::WindowOpened { kind, title } => {
-                self.in_window = true;
                 out.push(WorldEvent::Open(Screen::Container { kind: container(kind), title }));
             }
-            ClientEvent::WindowClosed => {
-                self.in_window = false;
-                out.push(WorldEvent::CloseScreen);
-            }
+            ClientEvent::WindowClosed => out.push(WorldEvent::CloseScreen),
             // The state is already in the client, and `ride` follows it.
             ClientEvent::Riding { .. } => {}
             ClientEvent::Sleeping { bed } => {
@@ -781,15 +774,13 @@ impl Session for Remote {
         self.net.click(slot as i16, button as i8, shift);
         self.receive_inventory();
     }
-    fn close_window(&mut self) {
-        // The server's own close is answered already.
-        if std::mem::take(&mut self.in_window) {
-            self.net.close_window();
-            self.receive_inventory();
-        }
+    fn leave_window(&mut self) {
+        self.net.close_window();
+        self.receive_inventory();
     }
+    /// A window that gives way to another screen is not reported, and the server's own close is answered already.
+    fn close_window(&mut self) {}
     fn opened_inventory(&mut self) {
-        self.in_window = true;
         self.hands.count(stats::OPEN_INVENTORY, 1);
     }
     fn finish_sign(&mut self, lines: [String; 4]) {

@@ -20,6 +20,8 @@ const WIDEST: i32 = 110;
 
 /// Field of view of the world, in whole degrees.
 static FOV: AtomicI32 = AtomicI32::new(NORMAL);
+/// The name that a player without one got at the first start.
+static NAME: Mutex<Option<String>> = Mutex::new(None);
 /// Where the settings are kept, once the game folder is known.
 static FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -38,12 +40,14 @@ pub fn load(dir: &Path) {
         }
     };
     FOV.store(read_fov(&text), Relaxed);
+    *NAME.lock().unwrap() = read_name(&text);
     *FILE.lock().unwrap() = Some(path);
 }
 
 pub fn save() {
     if let Some(path) = &*FILE.lock().unwrap() {
-        if let Err(e) = melon_core::disk::replace_file(path, format!("fov:{}\n", FOV.load(Relaxed)).as_bytes()) {
+        let name = NAME.lock().unwrap().as_ref().map_or(String::new(), |n| format!("name:{n}\n"));
+        if let Err(e) = melon_core::disk::replace_file(path, format!("fov:{}\n{name}", FOV.load(Relaxed)).as_bytes()) {
             eprintln!("Failed to save extras: {e}");
         }
     }
@@ -52,6 +56,24 @@ pub fn save() {
 fn read_fov(text: &str) -> i32 {
     let value = text.lines().find_map(|l| l.trim().strip_prefix("fov:")).and_then(|v| v.trim().parse::<f32>().ok());
     value.filter(|v| v.is_finite()).map_or(NORMAL, |v| (v.round() as i32).clamp(NARROWEST, WIDEST))
+}
+
+fn read_name(text: &str) -> Option<String> {
+    let name = text.lines().find_map(|l| l.trim().strip_prefix("name:"))?.trim();
+    let is_plain = (1..=16).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    is_plain.then(|| name.into())
+}
+
+/// The name for a player who gave none. Beta makes up a new one at every start; this keeps the first.
+pub fn keep_name(made_up: String) -> String {
+    let mut name = NAME.lock().unwrap();
+    let is_new = name.is_none();
+    let kept = name.get_or_insert(made_up).clone();
+    drop(name);
+    if is_new {
+        save();
+    }
+    kept
 }
 
 // ---- option widgets ----
@@ -106,6 +128,14 @@ mod tests {
     }
 
     #[test]
+    fn names_come_from_a_plain_line() {
+        assert_eq!(read_name("fov:70\r\nname: Player42 \r\n").as_deref(), Some("Player42"));
+        for text in ["", "fov:70\n", "name:", "name:two words", "name:abcdefghijklmnopq", "name:\u{fffd}"] {
+            assert_eq!(read_name(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
     fn labels() {
         assert_eq!([30, 70, 85, 110].map(fov_label), ["FOV: 30", "FOV: Normal", "FOV: 85", "FOV: Quake Pro"]);
     }
@@ -139,6 +169,9 @@ mod tests {
             assert_eq!(FOV.load(Relaxed), fov);
         }
         assert_eq!([slide(FOV_ID, 0.0), slide(FOV_ID, 1.0)], ["FOV: 30", "FOV: Quake Pro"]);
+        assert_eq!([keep_name("Player1".into()), keep_name("Player2".into())], ["Player1"; 2]);
+        load(&dir);
+        assert_eq!(keep_name("Player3".into()), "Player1");
         std::fs::remove_dir_all(&dir).unwrap();
         load(&dir);
         assert_eq!(FOV.load(Relaxed), 70);

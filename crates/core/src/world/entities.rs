@@ -63,7 +63,7 @@ impl World {
     }
 
     /// Take an entity out at once.
-    pub(super) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
+    pub(crate) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
         self.leave_section(id);
         let e = self.entities.remove(self.index_of(id)?);
         self.entity_index.remove(&id);
@@ -169,6 +169,7 @@ impl World {
             }
         }
         self.tick_tile_entities();
+        crate::block::pistons::tick_moving_blocks(self); // SWARM-STUB (agent 2): keep this call.
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.

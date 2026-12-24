@@ -1,11 +1,10 @@
 //! Day and night, rain, thunder and lightning.
 
+use crate::dimension::colors::SkyState;
 use crate::events::Event;
 use crate::java_random::JavaRandom;
-use crate::math_helper::cos;
 use crate::physics::Aabb;
 use crate::world::{tables, World};
-use std::f32::consts::PI;
 
 pub const DAY_LENGTH: i64 = 24000;
 
@@ -80,93 +79,25 @@ impl Weather {
     pub fn is_thundering(&self) -> bool { self.thunder_at(1.0) as f64 > 0.9 }
 }
 
-/// Where the sun stands, 0 at noon to 1, for a world time in the overworld. The path is a circle
-/// bent a third of the way towards a cosine, which makes dawn and dusk linger.
-pub fn overworld_sun(time: i64, partial: f32) -> f32 {
-    let tick = (time % DAY_LENGTH) as i32;
-    let mut turn = (tick as f32 + partial) / 24000.0 - 0.25;
-    if turn < 0.0 { turn += 1.0; }
-    if turn > 1.0 { turn -= 1.0; }
-    let bent = 1.0 - (((turn as f64 * std::f64::consts::PI).cos() + 1.0) / 2.0) as f32;
-    turn + (bent - turn) / 3.0
-}
-
-/// Brightness drawn for each light level: 0 dark to 1 full. `floor` is what light level 0 still shows.
-pub fn brightness_table(floor: f32) -> [f32; 16] {
-    std::array::from_fn(|level| {
-        let dark = 1.0 - level as f32 / 15.0;
-        (1.0 - dark) / (dark * 3.0 + 1.0) * (1.0 - floor) + floor
-    })
-}
-
 impl World {
-    /// Sun position for this dimension: fixed in the Nether and in the sky dimension.
-    pub fn sun_angle(&self, partial: f32) -> f32 {
-        match self.dimension { -1 => 0.5, 1 => 0.0, _ => overworld_sun(self.time, partial) }
+    /// What sky colours and darkness depend on right now. Pass it to the methods of [`World::rules`].
+    pub fn sky_state(&self, partial: f32) -> SkyState {
+        SkyState {
+            time: self.time, partial, rain: self.weather.rain_at(partial),
+            thunder: self.weather.thunder_at(partial), flash: self.weather.flash,
+        }
     }
 
-    /// Daylight as drawn: 0 at night, 1 by day, before weather. `base` moves the curve.
-    fn daylight(&self, partial: f32, base: f32) -> f32 {
-        (cos(self.sun_angle(partial) * PI * 2.0) * 2.0 + base).clamp(0.0, 1.0)
-    }
+    /// Sun position, 0 at noon to 1. Fixed where there is no day.
+    pub fn sun_angle(&self, partial: f32) -> f32 { self.rules().celestial_angle(self.time, partial) }
 
     /// How many levels sky light loses to night and weather: 0 to 11.
     pub fn compute_sky_darkening(&self, partial: f32) -> i32 {
-        let dim = |light: f32, weather: f32| (light as f64 * (1.0 - (weather * 5.0) as f64 / 16.0)) as f32;
-        // Written as Beta rounds it: darkness clamped first, then turned into light.
-        let dark = (1.0 - (cos(self.sun_angle(partial) * PI * 2.0) * 2.0 + 0.5)).clamp(0.0, 1.0);
-        let light = dim(dim(1.0 - dark, self.weather.rain_at(partial)), self.weather.thunder_at(partial));
-        ((1.0 - light) * 11.0) as i32
+        self.rules().sky_light_loss(&self.sky_state(partial)) as i32
     }
 
     /// By day monsters burn and beds refuse.
     pub fn is_day(&self) -> bool { self.sky_darkening < 4 }
-
-    pub fn star_brightness(&self, partial: f32) -> f32 {
-        let dark = (1.0 - (cos(self.sun_angle(partial) * PI * 2.0) * 2.0 + 0.75)).clamp(0.0, 1.0);
-        dark * dark * 0.5
-    }
-
-    /// Sky colour for a player standing where the biome's clear sky is `clear`.
-    pub fn sky_color(&self, clear: [f32; 3], partial: f32) -> [f32; 3] {
-        let day = self.daylight(partial, 0.5);
-        let mut c = clear.map(|v| v * day);
-        c = grey(c, self.weather.rain_at(partial), 0.6, 0.75);
-        c = grey(c, self.weather.thunder_at(partial), 0.2, 0.75);
-        if self.weather.flash > 0 {
-            let f = (self.weather.flash as f32 - partial).min(1.0) * 0.45;
-            c = [c[0] * (1.0 - f) + 0.8 * f, c[1] * (1.0 - f) + 0.8 * f, c[2] * (1.0 - f) + f];
-        }
-        c
-    }
-
-    pub fn cloud_color(&self, partial: f32) -> [f32; 3] {
-        let day = self.daylight(partial, 0.5);
-        let c = grey([1.0; 3], self.weather.rain_at(partial), 0.6, 0.95);
-        let c = [c[0] * (day * 0.9 + 0.1), c[1] * (day * 0.9 + 0.1), c[2] * (day * 0.85 + 0.15)];
-        grey(c, self.weather.thunder_at(partial), 0.2, 0.95)
-    }
-
-    pub fn fog_color(&self, partial: f32) -> [f32; 3] {
-        let day = self.daylight(partial, 0.5);
-        let scale = [day * 0.94 + 0.06, day * 0.94 + 0.06, day * 0.91 + 0.09];
-        let base = match self.dimension {
-            -1 => return [0.2, 0.03, 0.03],
-            1 => [128.0 / 255.0, 128.0 / 255.0, 160.0 / 255.0],
-            _ => [0.752_941_2, 0.847_058_83, 1.0],
-        };
-        [base[0] * scale[0], base[1] * scale[1], base[2] * scale[2]]
-    }
-
-    /// Sunrise and sunset glow, red green blue alpha, or nothing outside those hours.
-    pub fn sunrise_color(&self, partial: f32) -> Option<[f32; 4]> {
-        if self.dimension == 1 { return None; }
-        let height = cos(self.sun_angle(partial) * PI * 2.0);
-        if !(-0.4..=0.4).contains(&height) { return None; }
-        let t = height / 0.4 * 0.5 + 0.5;
-        let a = 1.0 - (1.0 - crate::math_helper::sin(t * PI)) * 0.99;
-        Some([t * 0.3 + 0.7, t * t * 0.7 + 0.2, 0.2, a * a])
-    }
 
     /// First y rain or snow does not pass, or -1 for a column of air.
     pub fn rain_height(&self, x: i32, z: i32) -> i32 {
@@ -261,14 +192,6 @@ impl Bolt {
         }
         alive
     }
-}
-
-/// Pull a colour towards a grey of `level` times its own brightness.
-fn grey(c: [f32; 3], strength: f32, level: f32, most: f32) -> [f32; 3] {
-    if strength <= 0.0 { return c; }
-    let tone = (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * level;
-    let keep = 1.0 - strength * most;
-    c.map(|v| v * keep + tone * (1.0 - keep))
 }
 
 #[cfg(test)]

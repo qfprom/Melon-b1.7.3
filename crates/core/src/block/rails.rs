@@ -182,6 +182,8 @@ impl Track {
 }
 
 fn settle(world: &mut World, x: i32, y: i32, z: i32, force: bool) {
+    // Removing the block that was here before can already have popped the new rail off. Beta crashes then.
+    if !is_rail_at(world, x, y, z) { return; }
     let powered = is_powered(world, x, y, z);
     Track::at(world, (x, y, z)).settle(world, powered, force);
 }
@@ -249,7 +251,7 @@ pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 fn detect(world: &mut World, x: i32, y: i32, z: i32) {
     let meta = world.block_meta(x, y, z);
     let area = plate_area(x, y, z);
-    let now = world.entities.iter().any(|e: &Entity| e.is_minecart() && e.bounding_box().intersects(&area));
+    let now = world.entities.iter().any(|e: &Entity| matches!(e.kind, crate::entity::EntityKind::Minecart(_)) && e.bounding_box().intersects(&area));
     if now != (meta & 8 != 0) {
         world.set_meta_notify(x, y, z, if now { meta | 8 } else { meta & 7 });
         world.notify_neighbors(x, y, z, DETECTOR_RAIL);

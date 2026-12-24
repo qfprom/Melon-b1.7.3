@@ -1,4 +1,4 @@
-﻿use crate::{MelonError, Result};
+use crate::{MelonError, Result};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ByteBuf {
@@ -149,14 +149,12 @@ pub fn encode_java_modified_utf8(s: &str) -> Vec<u8> {
     out
 }
 
+/// Accepts exactly what `DataInputStream.readUTF` accepts, including a raw zero byte and overlong forms.
 pub fn decode_java_modified_utf8(bytes: &[u8]) -> Result<String> {
     let mut out: Vec<u16> = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        let b1 = bytes[i] & 0xFF;
-        if b1 == 0 {
-            return Err(MelonError::Parse("embedded NUL in Java modified UTF-8".into()));
-        }
+        let b1 = bytes[i];
         if b1 < 0x80 {
             out.push(b1 as u16);
             i += 1;
@@ -178,7 +176,8 @@ pub fn decode_java_modified_utf8(bytes: &[u8]) -> Result<String> {
             return Err(MelonError::Parse(format!("invalid Java modified UTF-8 byte: 0x{b1:02x}")));
         }
     }
-    String::from_utf16(&out).map_err(|e| MelonError::Parse(format!("invalid UTF-16 from Java modified UTF-8: {e}")))
+    // Java strings may hold unpaired surrogates and Rust strings may not: those become U+FFFD.
+    Ok(String::from_utf16_lossy(&out))
 }
 
 #[cfg(test)]
@@ -206,6 +205,16 @@ mod tests {
         assert_eq!(r.read_f32().unwrap(), 1.5);
         assert_eq!(r.read_f64().unwrap(), -2.25);
         assert_eq!(r.remaining(), 0);
+    }
+
+    #[test]
+    fn modified_utf8_edge_cases() {
+        assert_eq!(encode_java_modified_utf8("a\0\u{1F600}"), [b'a', 0xC0, 0x80, 0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]);
+        assert_eq!(decode_java_modified_utf8(&[0, 0xC0, 0x80]).unwrap(), "\0\0");
+        assert_eq!(decode_java_modified_utf8(&[0xED, 0xA0, 0xBD]).unwrap(), "\u{FFFD}");
+        assert!(decode_java_modified_utf8(&[0xF0, 0x9F, 0x98, 0x80]).is_err());
+        assert!(decode_java_modified_utf8(&[0xC3]).is_err());
+        assert!(ByteBuf::new().write_java_utf(&"x".repeat(65536)).is_err());
     }
 
     #[test]

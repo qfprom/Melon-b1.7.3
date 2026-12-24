@@ -17,6 +17,9 @@ public class DetLoader extends ClassLoader {
     private static final ClassDesc RANDOM = ClassDesc.of("java.util.Random");
     private static final ClassDesc DET = ClassDesc.of("Det");
 
+    /** Set with -Dstrict=true: also pin down Math.sin and Math.cos. */
+    private static final boolean STRICT = Boolean.getBoolean("strict");
+
     DetLoader(ClassLoader parent) { super(parent); }
 
     @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
@@ -42,6 +45,11 @@ public class DetLoader extends ClassLoader {
                 if (owner.equals("java/util/Random") && name.equals("<init>") && type.equals("()V")) {
                     b.invokestatic(DET, "seed", MethodTypeDesc.of(ConstantDescs.CD_long));
                     b.invokespecial(RANDOM, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_long));
+                    return;
+                }
+                // Math.sin may differ in the last bit from one JVM to the next; StrictMath.sin may not.
+                if (STRICT && owner.equals("java/lang/Math") && (name.equals("sin") || name.equals("cos"))) {
+                    b.invokestatic(ClassDesc.of("java.lang.StrictMath"), name, i.typeSymbol());
                     return;
                 }
                 if (owner.equals("java/lang/Math") && name.equals("random")) {

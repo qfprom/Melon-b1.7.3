@@ -1,6 +1,6 @@
 //! Bed, cake, web, fence, slabs, stairs, pumpkins and the April Fools locked chest.
 use super::containers::yaw_quarter;
-use super::glue::{self, SleepResult};
+use super::glue;
 use super::ids::*;
 use super::plants::uproot;
 use super::{drop_items, is_replaceable, Behavior};
@@ -10,7 +10,6 @@ use crate::BlockPos;
 
 pub struct Bed;
 /// Bed metadata: 0..=3 direction, bit 4 occupied, bit 8 head half.
-pub const BED_OCCUPIED: u8 = 4;
 pub const BED_HEAD: u8 = 8;
 /// From foot to head, by direction.
 pub const BED_DIRECTIONS: [(i32, i32); 4] = [(0, 1), (-1, 0), (0, -1), (1, 0)];
@@ -21,58 +20,9 @@ fn bed_partner(p: BlockPos, meta: u8) -> BlockPos {
     if meta & BED_HEAD != 0 { p.offset(-dx, 0, -dz) } else { p.offset(dx, 0, dz) }
 }
 
-pub fn set_bed_occupied(w: &mut World, p: BlockPos, occupied: bool) {
-    let meta = w.meta_at(p);
-    w.put_meta(p, if occupied { meta | BED_OCCUPIED } else { meta & !BED_OCCUPIED });
-}
-
-/// Where someone getting out of the bed at `p` stands, skipping the first `skip` free places.
-pub fn bed_exit(w: &World, p: BlockPos, mut skip: i32) -> Option<BlockPos> {
-    let (dx, dz) = BED_DIRECTIONS[(w.meta_at(p) & 3) as usize];
-    for half in 0..=1 {
-        let middle = p.offset(-dx * half, 0, -dz * half);
-        for x in -1..=1 { for z in -1..=1 {
-            let q = middle.offset(x, 0, z);
-            if w.solid_cube_at(q.down()) && w.id_at(q) == AIR && w.id_at(q.up()) == AIR {
-                if skip <= 0 { return Some(q); }
-                skip -= 1;
-            }
-        } }
-    }
-    None
-}
-
 impl Behavior for Bed {
-    fn on_activated(&self, w: &mut World, p: BlockPos, id: u8, player: &mut Entity) -> bool {
-        if w.remote { return true; }
-        let mut head = p;
-        if w.meta_at(p) & BED_HEAD == 0 {
-            head = bed_partner(p, w.meta_at(p));
-            if w.id_at(head) != id { return true; }
-        }
-        let meta = w.meta_at(head);
-        if !glue::beds_work_here(w) {
-            w.clear(head);
-            // Beta steps in the bed's direction from the head, which is away from the foot half.
-            let (dx, dz) = BED_DIRECTIONS[(meta & 3) as usize];
-            let next = head.offset(dx, 0, dz);
-            if w.id_at(next) == id { w.clear(next); }
-            let mid = |v: i32| (v as f32 + 0.5f32) as f64;
-            glue::explode(w, mid(next.x), mid(next.y), mid(next.z), 5.0, true);
-            return true;
-        }
-        if meta & BED_OCCUPIED != 0 {
-            if glue::someone_sleeps_in(w, head) {
-                glue::say(player, "tile.bed.occupied");
-                return true;
-            }
-            set_bed_occupied(w, head, false);
-        }
-        match glue::try_sleep(w, player, head) {
-            SleepResult::Ok => set_bed_occupied(w, head, true),
-            SleepResult::NotNight => glue::say(player, "tile.bed.noSleep"),
-            SleepResult::Other => {}
-        }
+    fn on_activated(&self, w: &mut World, p: BlockPos, _: u8, player: &mut Entity) -> bool {
+        glue::use_bed(w, player, p);
         true
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) {

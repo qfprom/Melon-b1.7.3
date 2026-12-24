@@ -35,7 +35,7 @@ pub mod shape;
 pub mod texture;
 
 pub use containers::dispense;
-pub use drops::{drop_items, drops, harvest, spawn_drop};
+pub use drops::{pop_off, drop_items, drops, harvest, spawn_drop};
 pub use fire::prime_tnt;
 pub use glue::{ItemDrop, Screen};
 pub use material::{Material, Push};
@@ -211,6 +211,11 @@ dispatch_read! {
 pub fn ticks_randomly(id: u8) -> bool { info(id).ticks_randomly }
 /// Beta render type of the block: 0 cube, 1 cross, 2 torch, 3 fire, 4 fluid, and so on; -1 for none.
 pub fn render_type(id: u8) -> i32 { info(id).render_type as i32 }
+
+/// Can the crosshair hit this block? Fluids only count for a bucket (`liquids`), and only their sources.
+pub fn is_targetable(id: u8, meta: u8, liquids: bool) -> bool {
+    match id { ids::WATER_FLOWING..=ids::LAVA => liquids && meta == 0, ids::AIR | ids::FIRE => false, _ => true }
+}
 
 /// Is there nothing here, or something a new block simply overwrites?
 pub fn is_replaceable(world: &World, p: BlockPos) -> bool { world.material_at(p).is_replaceable() }

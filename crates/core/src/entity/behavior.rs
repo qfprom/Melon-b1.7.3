@@ -136,9 +136,14 @@ pub fn base_lightning(e: &mut Entity, world: &mut World) {
     if e.fire == 0 { e.fire = 300; }
 }
 
+/// Nothing but the shared rules.
+struct Plain;
+impl Behavior for Plain {}
+
 pub fn of(kind: &EntityKind) -> &'static dyn Behavior {
     match kind {
         EntityKind::Player(_) => &player::PlayerBehavior,
+        EntityKind::Mob => &Plain,
         k if k.is_mob() => mobs::behavior(k),
         k => objects::behavior(k),
     }

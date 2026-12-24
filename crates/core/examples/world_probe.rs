@@ -68,7 +68,7 @@ fn flush(w: &mut World, calls: &Log) {
     }
 }
 
-struct Terrain { seed: i32, style: i32, calls: Log }
+struct Terrain { seed: i32, style: i32, nether: bool, calls: Log }
 
 const CLEAR: [i32; 6] = [1, 20, 8, 9, 10, 51];
 
@@ -105,6 +105,8 @@ impl Generator for Terrain {
         }
     }
 
+    fn lights_new_chunks(&self) -> bool { !self.nether }
+
     fn climate(&self, x: i32, z: i32) -> Climate {
         let kind = pick(self.seed + 9, x >> 3, 0, z >> 3, 4);
         Climate { snows: kind == 0 || kind == 3, rains: kind < 2 }
@@ -123,7 +125,7 @@ impl Test {
     fn new(seed: i32, dim: i32, style: i32) -> Self {
         let text = std::env::var("MELON_TRACE").is_ok().then(String::new);
         let calls: Log = Arc::new(Mutex::new(Calls { hash: Hash::new(), text }));
-        let mut w = World::with_generator(seed as i64, Arc::new(Terrain { seed, style, calls: calls.clone() }));
+        let mut w = World::with_generator(seed as i64, Arc::new(Terrain { seed, style, nether: dim == -1, calls: calls.clone() }));
         (w.spawn_hostile, w.spawn_peaceful, w.difficulty) = (false, false, 0);
         w.set_dimension(dim);
         let mut t = Self { w, calls, line: Line::default() };
@@ -298,7 +300,7 @@ fn ticks(seed: i32, count: i32, length: i32) {
     t.put("ticks", "immediate"); t.state(); t.chunks(-3..=3, -3..=3); t.end();
 }
 
-fn player(id: i32, x: f64, y: f64, z: f64) -> Entity { Entity { id, x, y, z, kind: EntityKind::Player, ..Entity::default() } }
+fn player(id: i32, x: f64, y: f64, z: f64) -> Entity { Entity { id, x, y, z, kind: EntityKind::Player(Default::default()), ..Entity::default() } }
 
 fn play(seed: i32, dim: i32, length: i32) {
     let mut t = Test::new(seed, dim, 0);
@@ -357,14 +359,13 @@ fn sky(dim: i32) {
             for p in 0..3 {
                 let partial = p as f32 * 0.5;
                 t.w.time = time as i64 * if mode == 1 { 7919 } else { 1 };
-                let c = mix(time, p, mode as i32, 0) & 0xFFFFFF;
-                let clear = [c >> 16 & 255, c >> 8 & 255, c & 255].map(|v| v as f32 / 255.0);
-                let w = &t.w;
-                h[0].f(w.sun_angle(partial)); h[1].i(w.compute_sky_darkening(partial)); h[2].f(w.star_brightness(partial));
-                for v in w.sky_color(clear, partial) { h[3].f(v); }
-                for v in w.cloud_color(partial) { h[4].f(v); }
-                for v in w.fog_color(partial) { h[5].f(v); }
-                let glow = w.sunrise_color(partial);
+                let temperature = pick(time, p, mode as i32, 0, 1001) as f64 / 1000.0;
+                let (w, rules, now) = (&t.w, t.w.rules(), t.w.sky_state(partial));
+                h[0].f(w.sun_angle(partial)); h[1].i(w.compute_sky_darkening(partial)); h[2].f(rules.stars(&now));
+                for v in rules.sky(&now, temperature as f32) { h[3].f(v); }
+                for v in rules.clouds(&now) { h[4].f(v); }
+                for v in rules.fog(w.sun_angle(partial)) { h[5].f(v); }
+                let glow = rules.sunrise(w.sun_angle(partial));
                 h[6].i(glow.is_some() as i32);
                 for v in glow.into_iter().flatten() { h[6].f(v); }
                 if time % 500 == 0 && p == 2 {
@@ -375,8 +376,7 @@ fn sky(dim: i32) {
             }
         }
     }
-    let floor = if dim == -1 { 0.1 } else { 0.05 };
-    let table: String = melon_core::weather::brightness_table(floor).iter().map(|v| format!("{:x} ", v.to_bits())).collect();
+    let table: String = t.w.rules().brightness().iter().map(|v| format!("{:x} ", v.to_bits())).collect();
     t.put("sky", "brightness"); t.put("table", table); t.end();
 }
 
@@ -462,6 +462,30 @@ fn entities(seed: i32, steps: i32) {
     }
 }
 
+/// Real Nether chunks: through the world, on worker threads for odd seeds, light partly drained.
+fn nether(seed: i32, radius: i32) {
+    use melon_core::{game::Nether, world::ChunkWorkers};
+    let mut t = Test::new(seed, -1, 1);
+    let generator: Arc<dyn Generator> = Arc::new(Nether::new(seed as i64));
+    t.w.generator = Some(generator.clone());
+    t.w.block_hook = None;
+    let mut workers = (seed % 2 != 0).then(|| ChunkWorkers::new(generator, 4));
+    let side = radius * 2 + 1;
+    let order: Vec<_> = (0..side * side).map(|i| i * 31 % (side * side)).map(|i| (i / side - radius, i % side - radius)).collect();
+    if let Some(w) = &mut workers { for &(x, z) in &order { w.request(x, z); } }
+    for (i, &(x, z)) in order.iter().enumerate() {
+        match &mut workers {
+            Some(w) => { let chunk = w.next(true).unwrap(); t.w.insert_generated(chunk); }
+            None => { t.w.load_chunk(x, z); }
+        }
+        for _ in 0..pick(seed + 90, i as i32, 0, 0, 4) { t.w.update_lighting(); }
+        if i % 20 == 19 { t.put("nether", i); t.state(); t.end(); }
+    }
+    t.put("nether", "loaded"); t.state(); t.chunks(-radius..=radius, -radius..=radius); t.end();
+    t.w.finish_lighting();
+    t.put("nether", "settled"); t.state(); t.chunks(-radius..=radius, -radius..=radius); t.end();
+}
+
 fn main() {
     let lines: Vec<String> = std::io::stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()).collect();
     assert!(!lines.is_empty(), "no commands");
@@ -478,6 +502,7 @@ fn main() {
             "sky" => sky(n[0]),
             "trace" => trace(n[0], n[1]),
             "spawn" => spawn(n[0]),
+            "nether" => nether(n[0], n[1]),
             "entities" => entities(n[0], n[1]),
             _ => panic!("unknown command {mode}"),
         }

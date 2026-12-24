@@ -3,11 +3,16 @@
 use super::{Chest, Dispenser, MobSpawner, Piston, Sign, TileEntity, LINE_CHARS};
 use crate::container::Storage;
 use crate::furnace::{fuel_ticks, Furnace, FUEL};
-use crate::item::{Inventory, ItemStack, MAIN_SLOTS};
+use crate::item::{def, Inventory, ItemStack, MAIN_SLOTS};
 use crate::nbt::NbtTag;
-use std::collections::BTreeMap;
 
-type Compound = BTreeMap<String, NbtTag>;
+use crate::nbt::Compound;
+
+fn compound<const N: usize>(tags: [(&str, NbtTag); N]) -> Compound {
+    let mut out = Compound::new();
+    for (name, tag) in tags { out.insert(name.into(), tag); }
+    out
+}
 
 // Missing values read as zero, like the game's own reader.
 fn int(tag: &Compound, key: &str) -> i32 {
@@ -23,10 +28,10 @@ fn text(tag: &Compound, key: &str) -> String { if let Some(NbtTag::String(v)) = 
 
 impl ItemStack {
     pub fn to_nbt(&self) -> Compound {
-        BTreeMap::from([
-            ("id".into(), NbtTag::Short(self.id)),
-            ("Count".into(), NbtTag::Byte(self.count)),
-            ("Damage".into(), NbtTag::Short(self.damage)),
+        compound([
+            ("id", NbtTag::Short(self.id)),
+            ("Count", NbtTag::Byte(self.count)),
+            ("Damage", NbtTag::Short(self.damage)),
         ])
     }
     pub fn from_nbt(tag: &Compound) -> Self {
@@ -71,7 +76,9 @@ impl Inventory {
 
     pub fn from_nbt(tag: Option<&NbtTag>) -> Self {
         let mut inv = Self::new();
+        // Unlike block storages, the player drops items the game does not know.
         read_slots(tag, |slot, stack| match slot {
+            _ if def(stack.id).is_none() => {}
             0..MAIN_SLOTS => inv.slots[slot] = Some(stack),
             ARMOR_BASE..=103 => inv.armor[slot - ARMOR_BASE] = Some(stack),
             _ => {}
@@ -96,11 +103,11 @@ impl TileEntity {
     }
 
     pub fn to_nbt(&self, x: i32, y: i32, z: i32) -> NbtTag {
-        let mut tag = BTreeMap::from([
-            ("id".to_string(), NbtTag::String(self.id().into())),
-            ("x".into(), NbtTag::Int(x)),
-            ("y".into(), NbtTag::Int(y)),
-            ("z".into(), NbtTag::Int(z)),
+        let mut tag = compound([
+            ("id", NbtTag::String(self.id().into())),
+            ("x", NbtTag::Int(x)),
+            ("y", NbtTag::Int(y)),
+            ("z", NbtTag::Int(z)),
         ]);
         let mut put = |key: &str, value: NbtTag| { tag.insert(key.into(), value); };
         match self {

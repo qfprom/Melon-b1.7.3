@@ -5,8 +5,11 @@ use crate::populate::GenWorld;
 
 const LOG: u8 = 17;
 const LEAVES: u8 = 18;
-/// Leaf ball height, also the free height each ball needs.
+/// Leaf ball height in generated terrain, also the free height each ball needs.
 const BALL_HEIGHT: i32 = 5;
+/// The same for a tree grown from a sapling.
+// SWARM-STUB (agent 1): added by the blocks agent; saplings leave Beta's default of 4.
+pub const SAPLING_BALL_HEIGHT: i32 = 4;
 const MIN_HEIGHT: i32 = 6;
 
 type Pos = [i32; 3];
@@ -18,6 +21,10 @@ struct Branch {
 }
 
 pub fn generate<W: GenWorld + ?Sized>(world: &mut W, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    generate_with(world, rand, x, y, z, BALL_HEIGHT)
+}
+
+pub fn generate_with<W: GenWorld + ?Sized>(world: &mut W, rand: &mut JavaRandom, x: i32, y: i32, z: i32, ball: i32) -> bool {
     // The tree draws one value from the caller and then runs on its own sequence.
     let mut rand = JavaRandom::new(rand.next_long());
     let base = [x, y, z];
@@ -33,9 +40,9 @@ pub fn generate<W: GenWorld + ?Sized>(world: &mut W, rand: &mut JavaRandom, x: i
     }
 
     let trunk_height = ((height as f64 * 0.618) as i32).min(height - 1);
-    let branches = plan_branches(world, &mut rand, base, height, y + trunk_height);
+    let branches = plan_branches(world, &mut rand, base, height, y + trunk_height, ball);
     for b in &branches {
-        leaf_ball(world, b.end);
+        leaf_ball(world, b.end, ball);
     }
     line(world, base, [x, y + trunk_height, z], LOG);
     for b in &branches {
@@ -46,11 +53,11 @@ pub fn generate<W: GenWorld + ?Sized>(world: &mut W, rand: &mut JavaRandom, x: i
     true
 }
 
-fn plan_branches<W: GenWorld + ?Sized>(world: &W, rand: &mut JavaRandom, base: Pos, height: i32, trunk_top: i32) -> Vec<Branch> {
+fn plan_branches<W: GenWorld + ?Sized>(world: &W, rand: &mut JavaRandom, base: Pos, height: i32, trunk_top: i32, ball: i32) -> Vec<Branch> {
     let [x, y, z] = base;
     let density = height as f64 / 13.0;
     let per_layer = ((1.382 + density * density) as i32).max(1);
-    let top = height - BALL_HEIGHT;
+    let top = height - ball;
     let mut branches = vec![Branch { end: [x, y + top, z], trunk_y: trunk_top }];
     // The layer counter starts one above the height used for placement, as in Beta.
     for layer in (0..=top).rev() {
@@ -62,7 +69,7 @@ fn plan_branches<W: GenWorld + ?Sized>(world: &W, rand: &mut JavaRandom, base: P
             let bx = (reach * angle.sin() + x as f64 + 0.5).floor() as i32;
             let bz = (reach * angle.cos() + z as f64 + 0.5).floor() as i32;
             let end = [bx, by, bz];
-            if obstruction(world, end, [bx, by + BALL_HEIGHT, bz]).is_some() {
+            if obstruction(world, end, [bx, by + ball, bz]).is_some() {
                 continue;
             }
             let (dx, dz) = ((x - bx) as f64, (z - bz) as f64);
@@ -94,9 +101,9 @@ fn crown_radius(height: i32, layer: i32) -> Option<f32> {
     Some(radius * 0.5)
 }
 
-fn leaf_ball<W: GenWorld + ?Sized>(world: &mut W, [x, y, z]: Pos) {
-    for layer in 0..BALL_HEIGHT {
-        let radius = if layer == 0 || layer == BALL_HEIGHT - 1 { 2.0f64 } else { 3.0 };
+fn leaf_ball<W: GenWorld + ?Sized>(world: &mut W, [x, y, z]: Pos, ball: i32) {
+    for layer in 0..ball {
+        let radius = if layer == 0 || layer == ball - 1 { 2.0f64 } else { 3.0 };
         let r = (radius + 0.618) as i32;
         for dx in -r..=r {
             for dz in -r..=r {

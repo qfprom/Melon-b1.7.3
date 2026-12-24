@@ -109,7 +109,7 @@ impl World {
 
     /// Queue a box of cells (corners inclusive) to have its light worked out again.
     pub fn queue_light(&mut self, kind: LightKind, lo: [i32; 3], hi: [i32; 3]) {
-        if kind == LightKind::Sky && !self.has_sky { return; }
+        if kind == LightKind::Sky && !self.has_sky() { return; }
         // Only the chunk under the middle of the box has to be there.
         if !self.has_chunk(((lo[0] + hi[0]) / 2) >> 4, ((lo[2] + hi[2]) / 2) >> 4) { return; }
         let boxes = &mut self.light.boxes;
@@ -242,7 +242,7 @@ impl World {
     }
 
     /// Same for a column whose chunk is not in the world yet. A missing neighbour has height 0.
-    pub(crate) fn queue_steps_around(&mut self, x: i32, z: i32, h: i32) {
+    pub fn queue_steps_around(&mut self, x: i32, z: i32, h: i32) {
         for (nx, nz) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
             let other = self.height(nx, nz);
             if other != h { self.queue_light(LightKind::Sky, [nx, other.min(h), nz], [nx, other.max(h), nz]); }

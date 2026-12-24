@@ -2,7 +2,7 @@
 //!
 //! All arithmetic is done in the order Beta 1.7.3 does it. Positions are compared bit for bit
 //! against the real game (`tools/test_entity_physics_parity.py`), so do not reorder sums.
-use crate::math_helper::{floor_d, sqrt_d};
+use crate::math_helper::sqrt_d;
 use crate::world::World;
 
 /// Axis-aligned box in world space.
@@ -98,7 +98,7 @@ impl Aabb {
         let mut best: Option<(u8, Vec3)> = None;
         for (face, point) in candidates {
             let Some(point) = point else { continue };
-            if best.map_or(true, |(_, b)| from.distance_sq(point) < from.distance_sq(b)) {
+            if best.map_or(true, |(_, b)| from.distance(point) < from.distance(b)) {
                 best = Some((face, point));
             }
         }
@@ -155,44 +155,7 @@ impl Vec3 {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlockHit { pub x: i32, pub y: i32, pub z: i32, pub face: u8, pub pos: Vec3 }
 
-/// Walks the block cells crossed by `from`..`to` and returns the first hit reported by `test`,
-/// which receives the cell and the remaining segment. Gives up after 200 cells.
-///
-/// Beta moves the segment start to each cell border while it walks, so hit points carry the
-/// rounding of those steps. That is why this does not use the usual incremental traversal.
-pub fn trace_cells<T>(from: Vec3, to: Vec3, mut test: impl FnMut(i32, i32, i32, Vec3, Vec3) -> Option<T>) -> Option<T> {
-    let bad = |v: Vec3| v.x.is_nan() || v.y.is_nan() || v.z.is_nan();
-    if bad(from) || bad(to) { return None; }
-    let end = [floor_d(to.x), floor_d(to.y), floor_d(to.z)];
-    let mut cell = [floor_d(from.x), floor_d(from.y), floor_d(from.z)];
-    let mut at = from;
-    if let Some(hit) = test(cell[0], cell[1], cell[2], at, to) { return Some(hit); }
-    for _ in 0..=200 {
-        if bad(at) || cell == end { return None; }
-        let start = [at.x, at.y, at.z];
-        let delta = [to.x - at.x, to.y - at.y, to.z - at.z];
-        // Border plane of the current cell and the fraction of the segment needed to reach it.
-        let mut plane = [999.0f64; 3];
-        let mut t = [999.0f64; 3];
-        for a in 0..3 {
-            if end[a] > cell[a] { plane[a] = cell[a] as f64 + 1.0 }
-            else if end[a] < cell[a] { plane[a] = cell[a] as f64 + 0.0 }
-            else { continue }
-            t[a] = (plane[a] - start[a]) / delta[a];
-        }
-        let axis = if t[0] < t[1] && t[0] < t[2] { 0 } else if t[1] < t[2] { 1 } else { 2 };
-        let mut p = [0.0; 3];
-        for a in 0..3 { p[a] = if a == axis { plane[a] } else { start[a] + delta[a] * t[axis] }; }
-        let backwards = end[axis] <= cell[axis];
-        at = Vec3::new(p[0], p[1], p[2]);
-        cell = [floor_d(at.x), floor_d(at.y), floor_d(at.z)];
-        if backwards { cell[axis] -= 1; }
-        if let Some(hit) = test(cell[0], cell[1], cell[2], at, to) { return Some(hit); }
-    }
-    None
-}
-
-// SWARM-STUB: `is_solid`, `player_aabb` and `move_aabb` exist only for the old game.rs.
+// SWARM-STUB: `is_solid`, `player_aabb` and `move_aabb` exist only for the client's legacy_game.rs.
 // Delete them together with it; entities use `Entity::move_entity`.
 
 pub fn is_solid(id: u8) -> bool {

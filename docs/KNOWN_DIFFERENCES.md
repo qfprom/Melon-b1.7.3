@@ -81,6 +81,7 @@ Short because every partial row of the ledger at `315d17c` is fixed or deliberat
 says what nobody has tested.
 
 ### World and blocks
+- If an Overworld feature loads a neighbouring chunk while it is being placed, the rest of the chunk could differ. Beta's generator goes on with its one random, which the neighbour has moved. Ours keeps a random per chunk (`worldgen.rs`, `populate`). It did not happen in 16 seeds of 17x17 chunks. The Nether is right in this (`74a3892`).
 - `finished_chunk` always loads 3x3 chunks, so borders differ from a real session. On client-int only tests and the old server (`net/adapter.rs`) still use it; server-int no longer has the latter (`game.rs`).
 
 ## 4. Never tested
@@ -141,6 +142,8 @@ stack put into the same slot as the same object, because our stacks are values. 
 | Blocks set by using an item or growing a tree used the setter for ID and metadata | `4e3fa15` |
 | Rules that read a chunk which is not loaded did not make it first; the whole-game harness now fails on such a read (`World::missed_reads`) | `1c9e425` |
 | A journey through a portal happened after the tick, not in the player's turn | `0e51af3`, `bd4639e` |
+| A loaded player's previous yaw lost its full turns | `a428938` |
+| A pressure plate was pressed by an item leaving it | `ab7ff65` |
 | The Nether could freeze when a feature reached into land not made yet | `74a3892` |
 | The view and the sounds of a dead player fell back to 0, 0, 0 after 21 ticks | `1479f93` |
 | Skeletons and zombie pigmen were drawn with empty hands | `f7d849e` |

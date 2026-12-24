@@ -17,7 +17,7 @@ import random
 
 NIGHT, NOON = 18000, 6000
 WALKERS = ["Pig", "Sheep", "Cow", "Chicken", "Wolf", "Zombie", "Skeleton", "Spider", "Creeper", "PigZombie"]
-ALL = WALKERS + ["Giant", "Slime", "Ghast", "Squid"]
+ALL = WALKERS + ["Giant", "Slime", "Ghast", "Squid", "Monster"]
 STONE, GRASS, WATER, LAVA, GLOW = 1, 2, 9, 11, 89
 
 
@@ -138,6 +138,9 @@ def cases():
     for i in range(20):
         rng = random.Random(3000 + i)
         out.append(case(f"ambush-{i}", "player 0.5 20 0.5", *["ambush"] * 5, "tick 20", seed=i + 1, build=rough(rng, n=25) + ["fill -1 20 0 -1 20 0 26 0"]))
+    # What a spawner counts as its own kind: pigmen are zombies, and most hostiles are monsters.
+    for kind, other in [("Zombie", "PigZombie"), ("PigZombie", "Zombie"), ("Monster", "Spider"), ("Monster", "Slime"), ("Mob", "Pig")]:
+        add(f"spawner-full-{kind}-{other}", "player 5.5 20 1.5", f"spawner 0 21 0 {kind} 5", *[f"mob {other} {k}.5 20 3.5 0" for k in range(-3, 3)], "tick 12", build=["fill 0 21 0 0 21 0 52 0"])
     for i, kind in enumerate(ALL):
         add(f"spawner-{kind}", "player 5.5 20 1.5", f"spawner 0 21 0 {kind} 5", "tick 30", seed=i + 141, build=["fill 0 21 0 0 21 0 52 0"])
         add(f"storm-{kind}", "player 9.5 20 3.5", f"mob {kind} 0.5 20 0.5 30 fire=60", "storm", "tick 200", seed=i + 181, time=NOON)

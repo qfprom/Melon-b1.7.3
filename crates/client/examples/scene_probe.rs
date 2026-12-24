@@ -122,21 +122,21 @@ impl TestWorld {
 }
 
 /// Collision heights of the blocks the test world uses.
-fn solid_box(id: u8, meta: u8) -> Option<[f64; 6]> {
+fn solid_boxes(id: u8, meta: u8) -> Vec<[f64; 6]> {
     let edge = 0.0625;
-    Some(match id {
-        0 | 6 | 8..=11 | 30 | 31 | 37 | 50 | 51 | 55 => return None,
+    vec![match id {
+        0 | 6 | 8..=11 | 30 | 31 | 37 | 50 | 51 | 55 | 76 | 78 => return Vec::new(),
+        53 => return vec![[0.0, 0.0, 0.0, 0.5, 1.0, 1.0], [0.5, 0.0, 0.0, 1.0, 0.5, 1.0]], // only metadata 1 occurs
         44 => [0.0, 0.0, 0.0, 1.0, 0.5, 1.0],
         65 => match meta {
             2 => [0.0, 0.0, 0.875, 1.0, 1.0, 1.0],
-            _ => return None,
+            _ => return Vec::new(),
         },
-        78 => return None,
         81 => [edge, 0.0, edge, 1.0 - edge, 1.0 - edge, 1.0 - edge],
         85 => [0.0, 0.0, 0.0, 1.0, 1.5, 1.0],
         88 => [0.0, 0.0, 0.0, 1.0, 0.875, 1.0],
         _ => [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
-    })
+    }]
 }
 
 fn outline_box(id: u8, meta: u8) -> [f64; 6] {
@@ -146,7 +146,7 @@ fn outline_box(id: u8, meta: u8) -> [f64; 6] {
         6 | 31 => plant(0.4, 0.8),
         37 => plant(0.2, 0.6),
         44 => [0.0, 0.0, 0.0, 1.0, 0.5, 1.0],
-        50 if meta == 5 => plant(0.1, 0.6),
+        50 | 76 if meta == 5 => plant(0.1, 0.6),
         55 => [0.0, 0.0, 0.0, 1.0, 0.0625, 1.0],
         65 if meta == 2 => [0.0, 0.0, 0.875, 1.0, 1.0, 1.0],
         78 => [0.0, 0.0, 0.0, 1.0, 0.125, 1.0],
@@ -203,10 +203,8 @@ impl WorldSource for TestWorld {
             for z in area[2].floor() as i32..(area[5] + 1.0).floor() as i32 {
                 for y in area[1].floor() as i32 - 1..(area[4] + 1.0).floor() as i32 {
                     let c = render::source::cell(self, x, y, z);
-                    let Some(b) = solid_box(c.id, c.meta).map(|b| moved(b, [x, y, z])) else { continue };
-                    if (0..3).all(|i| b[i + 3] > area[i] && b[i] < area[i + 3]) {
-                        out.push(b);
-                    }
+                    let boxes = solid_boxes(c.id, c.meta).into_iter().map(|b| moved(b, [x, y, z]));
+                    out.extend(boxes.filter(|b| (0..3).all(|i| b[i + 3] > area[i] && b[i] < area[i + 3])));
                 }
             }
         }

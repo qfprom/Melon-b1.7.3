@@ -194,8 +194,8 @@ impl<C: Canvas> Scene<C> {
         self.ticks += 1;
         let rain = self.splashes.tick(w, pos, self.ticks, view.options.fancy, &mut self.particles);
         self.particles.tick(w, pos);
-        let mut sounds = self.particles.take_sounds();
-        sounds.extend(rain);
+        let mut sounds: Vec<Sound> = rain.into_iter().collect();
+        sounds.extend(self.particles.take_sounds());
         sounds
     }
 
@@ -244,7 +244,7 @@ impl<C: Canvas> Scene<C> {
 
         extra(Stage::Entities, r);
         r.set_camera(&proj, &look);
-        self.particles.draw_footprints(r, w, eye, partial);
+        self.particles.draw_footprints(r, w, partial);
         self.particles.draw(r, w, eye, &Facing::new(viewer.yaw, viewer.pitch), partial);
 
         let submerged = air.fluid == Some(Fluid::Water);

@@ -143,6 +143,19 @@ def split_state(state):
     return head, kind, [float(v) for v in values if v != "flat"] + ([-1.0] if "flat" in values else [])
 
 
+def on_screen(v, projection):
+    """Drops triangles that lie wholly behind one side of the view and so cannot touch a pixel.
+
+    Beta looks at whether a visible section left the view only every 16th frame and until then keeps submitting it.
+    """
+    p = np.array(projection, dtype=np.float64).reshape(4, 4)
+    x, y, _, w = (np.c_[v[:, :3], np.ones(len(v))] @ p).T
+    keep = np.ones(len(v) // 3, dtype=bool)
+    for side in (x + w, w - x, y + w, w - y):
+        keep &= (side.reshape(-1, 3) >= 0).any(axis=1)
+    return v[np.repeat(keep, 3)]
+
+
 def read_frames(answers, path):
     """Attaches the vertex arrays to the frames and joins neighbouring draws with equal state."""
     data, at = np.fromfile(path, dtype="<f4"), 0
@@ -153,6 +166,8 @@ def read_frames(answers, path):
         for state, size in a["draws"]:
             v = data[at:at + size].reshape(-1, 9)
             at += size
+            if state.startswith("triangles tex=terrain.png"):
+                v = on_screen(v, a["projection"])
             if joined and joined[-1][0] == state:
                 joined[-1][1].append(v)
             else:

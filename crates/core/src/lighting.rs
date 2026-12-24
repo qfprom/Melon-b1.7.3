@@ -102,7 +102,7 @@ impl World {
     /// Set stored light directly.
     pub fn set_light(&mut self, kind: LightKind, x: i32, y: i32, z: i32, value: u8) {
         if !(0..128).contains(&y) { return; }
-        let Some(c) = self.chunks.get_mut(&(x >> 4, z >> 4)) else { return; };
+        let Some(c) = self.chunks.edit(&(x >> 4, z >> 4)) else { return; };
         let i = cell((x & 15) as usize, y as usize, (z & 15) as usize);
         match kind { LightKind::Sky => c.sky_light.put(i, value), LightKind::Block => c.block_light.put(i, value) }
         c.modified = true;
@@ -237,7 +237,7 @@ impl World {
 
     /// Find a column's height again, looking down from `from` or the old height.
     fn move_height(&mut self, x: i32, z: i32, from: i32) {
-        let Some(c) = self.chunks.get_mut(&(x >> 4, z >> 4)) else { return; };
+        let Some(c) = self.chunks.edit(&(x >> 4, z >> 4)) else { return; };
         let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
         let old = c.height_map[lz << 4 | lx] as usize;
         let new = c.scan_height(lx, lz, old.max(from as usize));

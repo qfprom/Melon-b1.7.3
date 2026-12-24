@@ -147,11 +147,11 @@ impl World {
 
     fn populate_chunk(&mut self, cx: i32, cz: i32) {
         // Marked first, so features reaching further out cannot start it again.
-        let Some(c) = self.chunks.get_mut(&(cx, cz)) else { return; };
+        let Some(c) = self.chunks.edit(&(cx, cz)) else { return; };
         c.populated = true;
         let Some(generator) = self.generator.clone() else { return; };
         generator.populate(self, cx, cz);
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) { c.modified = true; }
+        if let Some(c) = self.chunks.edit(&(cx, cz)) { c.modified = true; }
     }
 
     /// Take a chunk out of the world together with what lives in it.
@@ -198,7 +198,7 @@ impl World {
         self.store = Some(store);
         match done {
             Ok(()) => {
-                if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+                if let Some(c) = self.chunks.edit(&(cx, cz)) {
                     (c.modified, c.last_save) = (false, self.time);
                     c.had_entities = c.sections.iter().any(|s| !s.is_empty());
                 }

@@ -154,7 +154,7 @@ fn with_storage<R>(world: &mut World, at: Screen, lost: &mut Lost, f: impl FnOnc
     for ((p, tile), lost) in places.into_iter().zip(stores).zip(lost) {
         if lost.is_some() { *lost = Some(tile); continue; }
         world.tile_entities.insert((p.x, p.y, p.z), tile);
-        if let Some(c) = world.chunks.get_mut(&(p.x >> 4, p.z >> 4)) { c.modified = true; }
+        if let Some(c) = world.chunks.edit(&(p.x >> 4, p.z >> 4)) { c.modified = true; }
     }
     out
 }

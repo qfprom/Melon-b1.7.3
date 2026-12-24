@@ -315,9 +315,10 @@ impl World {
         if !in_bounds(x, y, z) { return false; }
         let height = self.height(x, z);
         let (key, lx, lz) = split(x, z);
-        let Some(c) = self.chunks.get_mut(&key) else { return false; };
+        let Some(c) = self.chunks.edit(&key) else { return false; };
         let i = cell(lx, y as usize, lz);
         let old = std::mem::replace(&mut c.blocks[i], id);
+        c.note_block(y as usize, id);
         c.modified = true;
         if old != 0 && tell_old { self.call_block(BlockCall::Removed, x, y, z, old); }
         self.set_meta_raw(x, y, z, meta);
@@ -366,7 +367,7 @@ impl World {
         if !in_bounds(x, y, z) { return false; }
         self.reach(x, z);
         let (key, lx, lz) = split(x, z);
-        let Some(c) = self.chunks.get_mut(&key) else { return false; };
+        let Some(c) = self.chunks.edit(&key) else { return false; };
         c.data.set(lx, y as usize, lz, meta);
         c.modified = true;
         true

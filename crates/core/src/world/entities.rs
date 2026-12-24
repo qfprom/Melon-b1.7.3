@@ -130,7 +130,7 @@ impl World {
     // --- where entities are ---
 
     fn enter_section(&mut self, id: i32, cx: i32, layer: i32, cz: i32) {
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+        if let Some(c) = self.chunks.edit(&(cx, cz)) {
             let layer = layer.clamp(0, 7);
             c.sections[layer as usize].push(id);
             c.had_entities = true;
@@ -140,7 +140,7 @@ impl World {
 
     fn leave_section(&mut self, id: i32) {
         let Some((cx, layer, cz)) = self.entity_home.remove(&id) else { return; };
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+        if let Some(c) = self.chunks.edit(&(cx, cz)) {
             let list = &mut c.sections[layer as usize];
             if let Some(i) = list.iter().position(|&e| e == id) { list.remove(i); }
         }

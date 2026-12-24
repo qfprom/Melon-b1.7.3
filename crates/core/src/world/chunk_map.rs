@@ -43,8 +43,15 @@ impl ChunkMap {
 
     #[inline]
     pub fn get(&self, at: &At) -> Option<&Chunk> { self.find(*at).map(|i| &self.list[i]) }
+    /// A chunk to do anything with. What was noted about its blocks is forgotten, as they may be changed.
+    pub fn get_mut(&mut self, at: &At) -> Option<&mut Chunk> {
+        let c = self.edit(at)?;
+        c.tick_layers = None;
+        Some(c)
+    }
+    /// The quick `get_mut`, for code that keeps [`Chunk::tick_layers`] right when it changes blocks.
     #[inline]
-    pub fn get_mut(&mut self, at: &At) -> Option<&mut Chunk> { self.find(*at).map(|i| &mut self.list[i]) }
+    pub(crate) fn edit(&mut self, at: &At) -> Option<&mut Chunk> { self.find(*at).map(|i| &mut self.list[i]) }
     #[inline]
     pub fn contains_key(&self, at: &At) -> bool { self.find(*at).is_some() }
 
@@ -86,7 +93,7 @@ impl ChunkMap {
 
     pub fn keys(&self) -> impl Iterator<Item = &At> { self.index.keys() }
     pub fn values(&self) -> impl Iterator<Item = &Chunk> { self.list.iter() }
-    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Chunk> { self.list.iter_mut() }
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Chunk> { self.list.iter_mut().map(|c| { c.tick_layers = None; c }) }
     pub fn iter(&self) -> impl Iterator<Item = (&At, &Chunk)> { self.index.iter().map(|(at, &i)| (at, &self.list[i as usize])) }
 
     /// Take everything out.

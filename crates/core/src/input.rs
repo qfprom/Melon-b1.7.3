@@ -142,7 +142,7 @@ fn use_window(e: &mut Entity, world: &mut World, action: &WindowAction) {
         WindowAction::Close => {
             using::close_window(world, e);
             let Some((x, y, z)) = e.player_mut().editing_sign.take() else { return };
-            if let Some(c) = world.chunks.get_mut(&(x >> 4, z >> 4)) { c.modified = true; }
+            if let Some(c) = world.chunks.edit(&(x >> 4, z >> 4)) { c.modified = true; }
             world.events.push(crate::events::Event::TileEntityChanged { x, y, z });
         }
     }

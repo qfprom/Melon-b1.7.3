@@ -131,18 +131,25 @@ impl World {
             let r = self.next_cell();
             self.try_freeze(bx + (r & 15), bz + (r >> 8 & 15));
         }
-        // Most cells hold blocks that do not care. Looking at all of them in one go lets the processor fetch
-        // many at once. After each block tick the rest is looked at again, as it may have changed.
         let mut cells = [0i32; RANDOM_TICKS_PER_CHUNK];
         cells.fill_with(|| self.next_cell());
+        // Most cells hold blocks that do not care, and most lie in layers without any block that does. Those are
+        // left out without a look at the blocks, which would have to come from slow memory.
         let mut from = 0;
-        while let Some(chunk) = self.chunks.get(&(cx, cz)) {
+        while let Some(chunk) = self.chunks.edit(&(cx, cz)) {
+            let layers = chunk.tick_layers();
             let id = |r: i32| chunk.blocks[cell((r & 15) as usize, (r >> 16 & 127) as usize, (r >> 8 & 15) as usize)];
-            let Some(n) = cells[from..].iter().position(|&r| tables::ticks_randomly(id(r))) else { break; };
-            let r = cells[from + n];
+            let (mut maybe, mut count) = ([0u8; RANDOM_TICKS_PER_CHUNK], 0);
+            for (n, r) in cells.iter().enumerate().skip(from) {
+                maybe[count] = n as u8;
+                count += (layers >> (r >> 18 & 31) & 1) as usize;
+            }
+            // A block tick may change blocks further on, so the rest is looked at again after each.
+            let Some(n) = maybe[..count].iter().map(|&n| n as usize).find(|&n| tables::ticks_randomly(id(cells[n]))) else { break; };
+            let r = cells[n];
             let id = id(r);
             self.call_block(BlockCall::Tick, bx + (r & 15), r >> 16 & 127, bz + (r >> 8 & 15), id);
-            from += n + 1;
+            from = n + 1;
         }
     }
 

@@ -4,6 +4,7 @@
 //! the chunk packet. The height map holds, per column, the y above the highest block that dims light.
 
 use crate::lighting::{opacity, LightKind};
+use super::tables::ticks_randomly;
 use crate::{MelonError, Result};
 
 pub const CHUNK_SIZE_X: usize = 16;
@@ -71,6 +72,9 @@ pub struct Chunk {
     pub order: u32,
     /// IDs of the entities inside, per 16-block layer, in the order they came in.
     pub sections: [Vec<i32>; 8],
+    /// One bit for each 4 layers, from the bottom: may there be a block in them that takes random ticks? `None`
+    /// until someone needs to know. Always goes through [`Chunk::note_block`] or back to `None` when blocks change.
+    pub(crate) tick_layers: Option<u32>,
     /// Saved things in this chunk that the game has no live form for. They go back into the save.
     pub kept: crate::save::KeptRecords,
 }
@@ -98,10 +102,24 @@ impl Chunk {
         let nibbles = NibbleArray::new(CHUNK_BLOCK_COUNT);
         Self {
             x, z, blocks, data: nibbles.clone(), sky_light: nibbles.clone(), block_light: nibbles,
-            height_map: [0; 256], lowest_height: 0, populated: false, modified: false, last_save: 0, had_entities: false, order: 0,
+            height_map: [0; 256], lowest_height: 0, populated: false, modified: false, last_save: 0, had_entities: false, order: 0, tick_layers: None,
             sections: Default::default(),
             kept: Default::default(),
         }
+    }
+
+    /// Which layers random ticks have to look at.
+    pub(crate) fn tick_layers(&mut self) -> u32 {
+        let blocks = &self.blocks;
+        *self.tick_layers.get_or_insert_with(|| {
+            blocks.iter().enumerate().fold(0, |layers, (i, id)| layers | (ticks_randomly(*id) as u32) << (i >> 2 & 31))
+        })
+    }
+
+    /// Block `id` is now somewhere at height `y`.
+    #[inline]
+    pub(crate) fn note_block(&mut self, y: usize, id: u8) {
+        if let Some(layers) = &mut self.tick_layers { *layers |= (ticks_randomly(id) as u32) << (y >> 2 & 31); }
     }
 
     /// The y above the highest light-dimming block at or below `from`, scanning down.
@@ -152,6 +170,7 @@ impl Chunk {
     pub fn set_block_id(&mut self, x: usize, y: usize, z: usize, id: u8) -> Result<()> {
         let i = Self::checked(x, y, z)?;
         self.blocks[i] = id;
+        self.note_block(y, id);
         let h = self.height_map[z << 4 | x] as usize;
         if opacity(id) != 0 {
             if y >= h { self.height_map[z << 4 | x] = y as u8 + 1; }
@@ -214,6 +233,7 @@ impl Chunk {
                 }
             }
         };
+        self.tick_layers = None;
         copy(&mut self.blocks, 1);
         copy(&mut self.data.data, 2);
         copy(&mut self.block_light.data, 2);
@@ -306,6 +326,7 @@ impl Chunk {
     pub fn generate_beta_shape(&mut self, seed: i64) -> Result<()> {
         // SWARM-STUB: only the old server test asks for single chunks this way.
         self.blocks = crate::worldgen::OverworldGenerator::new(seed).generate_chunk(self.x, self.z);
+        self.tick_layers = None;
         self.init_sky_light();
         Ok(())
     }

@@ -1,7 +1,8 @@
 //! Monsters that walk: zombie, skeleton, spider, creeper, giant and zombie pigman.
 
-use super::super::{closest_player, living, Attacker, Behavior, Entity, EntityKind};
+use super::super::{closest_player, living, stack, Attacker, Behavior, Entity, EntityKind};
 use super::{ai, data, peek};
+use crate::item::ItemStack;
 use crate::math_helper::{atan2, sqrt_d as sqrt};
 use crate::world::World;
 use crate::Vec3d;
@@ -31,7 +32,9 @@ macro_rules! voice {
 }
 pub(super) use voice;
 
+const BOW: i32 = 261;
 const ARROW: i32 = 262;
+const GOLDEN_SWORD: i32 = 283;
 const COOKED_PORK: i32 = 320;
 const GUNPOWDER: i32 = 289;
 const FEATHER: i32 = 288;
@@ -63,6 +66,7 @@ pub struct Skeleton;
 impl Behavior for Skeleton {
     monster!(hurt find_target can_spawn block_weight);
     voice!(Some("mob.skeleton"), "mob.skeletonhurt", "mob.skeletonhurt");
+    fn held_item(&self, _e: &Entity) -> Option<ItemStack> { Some(stack(BOW, 1, 0)) }
     fn update(&self, e: &mut Entity, world: &mut World) {
         ai::catch_fire_in_daylight(e, world);
         ai::monster_update(e, world);
@@ -193,6 +197,7 @@ impl Behavior for PigZombie {
     monster!(@attack);
     monster!(@block_weight);
     voice!(Some("mob.zombiepig.zpig"), "mob.zombiepig.zpighurt", "mob.zombiepig.zpigdeath");
+    fn held_item(&self, _e: &Entity) -> Option<ItemStack> { Some(stack(GOLDEN_SWORD, 1, 0)) }
     fn act(&self, e: &mut Entity, world: &mut World) { ai::creature(e, world) }
     fn update(&self, e: &mut Entity, world: &mut World) { Zombie.update(e, world) }
     fn tick(&self, e: &mut Entity, world: &mut World) {

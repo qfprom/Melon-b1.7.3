@@ -314,6 +314,7 @@ impl Probe {
         if e.kind.is_mob() {
             write!(s, " hurt={}/{} die={} atk={} age={} body={} in={},{},{} jump={} look={} w={},{}", e.hurt_resist, l.hurt_time, l.death_time, l.attack_time,
                 l.idle_ticks, hf(l.body_yaw), hf(l.strafe), hf(l.forward), hf(l.turn), bit(l.jumping), self.idx(l.look_target), hf(e.width), hf(e.height)).unwrap();
+            write!(s, " hand={}", e.behavior().held_item(e).map_or("-".into(), |i| format!("{},{},{}", i.id, i.count, i.damage))).unwrap();
             if !matches!(e.kind, EntityKind::Slime(_) | EntityKind::Ghast(_)) {
                 write!(s, " tgt={} path=", self.idx(l.target)).unwrap();
                 match &l.path { None => s.push('-'), Some(p) => write!(s, "{}/{}", p.next, p.points.len()).unwrap() }

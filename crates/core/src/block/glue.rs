@@ -1,9 +1,8 @@
 //! The one place where block rules touch entities, tile entities, trees, weather and screens, which other
 //! modules own. Everything a block needs from them goes through a function here.
-// SWARM-STUB: bodies marked STUB wait for agents 1, 2, 5, 7 and 9. Signatures are what the block code needs.
 use super::ids::*;
 use crate::big_tree;
-use crate::entity::{env, living, player, Entity, EntityKind, FallingSandData, PrimedTntData};
+use crate::entity::{env, living, objects, player, Entity, EntityKind};
 use crate::item::ItemStack;
 use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
@@ -52,26 +51,20 @@ pub fn take_screens() -> Vec<Screen> { SCREENS.take() }
 pub fn spawn(world: &mut World, what: Spawn) {
     let e = match what {
         Spawn::Item { item, x, y, z, pickup_delay, motion } => {
-            let mut e = Entity::new_item(x, y, z, ItemStack::new(item.id, item.count, item.damage));
+            let mut e = objects::dropped_item(x, y, z, ItemStack::new(item.id, item.count, item.damage));
             if let EntityKind::Item(i) = &mut e.kind { i.pickup_delay = pickup_delay; }
             if let Some(m) = motion { (e.motion_x, e.motion_y, e.motion_z) = m; }
             e
         }
-        // SWARM-STUB (agent 7): the plain constructor until the object module is merged.
-        Spawn::FallingBlock { id, x, y, z } => at(EntityKind::FallingSand(FallingSandData { block_id: id, fall_time: 0 }), x, y, z),
-        Spawn::Tnt { x, y, z, fuse } => at(EntityKind::PrimedTnt(PrimedTntData { fuse }), x, y, z),
-        Spawn::Projectile { item, x, y, z, .. } => at(match item {
-            items::ARROW => EntityKind::Arrow(Default::default()),
-            items::EGG => EntityKind::Egg(Default::default()),
-            _ => EntityKind::Snowball(Default::default()),
-        }, x, y, z),
+        Spawn::FallingBlock { id, x, y, z } => objects::falling_block(x, y, z, id),
+        Spawn::Tnt { x, y, z, fuse } => {
+            let mut e = objects::primed_tnt(x, y, z);
+            if let EntityKind::PrimedTnt(t) = &mut e.kind { t.fuse = fuse; }
+            e
+        }
+        Spawn::Projectile { item, x, y, z, dx, dz } => objects::dispensed(item, x, y, z, dx, dz),
     };
     world.spawn_entity(e);
-}
-fn at(kind: EntityKind, x: f64, y: f64, z: f64) -> Entity {
-    let mut e = Entity::new(kind);
-    e.set_position(x, y, z);
-    e
 }
 /// Is an entity that blocks building inside `area`?
 pub fn entity_blocks(world: &World, area: &Aabb) -> bool { env::is_occupied(world, area) }
@@ -92,7 +85,9 @@ pub fn use_bed(world: &mut World, user: &mut Entity, bed: BlockPos) {
         explode(world, at.x, at.y, at.z, 5.0, true);
     }
 }
-pub fn explode(_world: &mut World, _x: f64, _y: f64, _z: f64, _power: f32, _fire: bool) {} // SWARM-STUB (agent 7)
+pub fn explode(world: &mut World, x: f64, y: f64, z: f64, power: f32, fire: bool) {
+    crate::explosion::explode(world, None, x, y, z, power, fire);
+}
 
 // --- weather (agent 2) ---
 

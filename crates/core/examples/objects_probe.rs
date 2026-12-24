@@ -1,0 +1,260 @@
+//! Our side of tools/test_objects_parity.py. Same commands and output as tools/oracle/src/ObjectsOracle.java.
+use melon_core::entity::objects::{self, geom, trig};
+use melon_core::entity::{mobs, new_player, Attacker, unseeded, Entity, EntityKind};
+use melon_core::events::Event;
+use melon_core::item::ItemStack;
+use melon_core::java_random::JavaRandom;
+use melon_core::world::{Chunk, World};
+use melon_core::Vec3d;
+use std::io::{BufRead, Write};
+
+fn d(v: f64) -> String { format!("\"{:x}\"", if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() }) }
+fn f(v: f32) -> String { format!("\"f{:x}\"", if v.is_nan() { 0x7fc0_0000 } else { v.to_bits() }) }
+
+struct Bench { name: String, world: World, refs: Vec<i32>, before: Vec<(Vec<u8>, Vec<u8>)>, out: String, list: bool }
+
+impl Bench {
+    fn index(&self, id: Option<i32>) -> i32 {
+        id.and_then(|id| self.refs.iter().position(|r| *r == id)).map_or(-1, |i| i as i32)
+    }
+
+    fn kind(&self, e: &Entity) -> String {
+        match &e.kind {
+            EntityKind::Item(i) => format!("\"item\",{},{},{},{},{},{}", i.stack.id, i.stack.count, i.stack.damage, i.age, i.pickup_delay, i.health),
+            EntityKind::Arrow(a) => format!("\"arrow\",{},{},{},{},{},{},{}", a.in_ground, a.ticks_in_ground, a.ticks_in_air, a.shake, a.tile.0, a.tile.1, a.tile.2),
+            EntityKind::Snowball(t) => format!("\"snowball\",{}", t.ticks_in_air),
+            EntityKind::Egg(t) => format!("\"egg\",{}", t.ticks_in_air),
+            EntityKind::Fireball(b) => format!("\"fireball\",{},{},{},{}", d(b.accel_x), d(b.accel_y), d(b.accel_z), b.projectile.ticks_in_air),
+            EntityKind::PrimedTnt(t) => format!("\"tnt\",{}", t.fuse),
+            EntityKind::FallingSand(s) => format!("\"falling\",{},{}", s.block_id, s.fall_time),
+            EntityKind::Boat(b) => format!("\"boat\",{},{},{}", b.damage, b.time_since_hit, b.rocking_direction),
+            EntityKind::Minecart(c) => format!(
+                "\"cart\",{},{},{},{},{},{},{}",
+                c.cart_type, c.damage, c.time_since_hit, c.rocking_direction, c.fuel, d(c.push_x), d(c.push_z)
+            ),
+            EntityKind::Painting(p) => format!("\"painting\",\"{}\",{},{},{},{}", objects::ARTS[p.art].name, p.direction, p.x, p.y, p.z),
+            EntityKind::FishingHook(h) => format!("\"hook\",{},{},{},{}", h.projectile.in_ground, h.projectile.ticks_in_air, h.ticks_catchable, self.index(h.hooked)),
+            EntityKind::Player(_) => format!("\"player\",{}", e.living.health),
+            k if k.is_mob() => format!("\"mob\",\"{}\",{}", k.save_name().unwrap(), e.living.health),
+            k => format!("\"{k:?}\""),
+        }
+    }
+
+    fn entity(&self, e: &Entity) -> String {
+        format!(
+            "[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]",
+            self.kind(e), self.index(Some(e.id)), e.dead, d(e.x), d(e.y), d(e.z), d(e.motion_x), d(e.motion_y), d(e.motion_z),
+            f(e.yaw), f(e.pitch), e.on_ground, e.collided_horizontally, e.fire, f(e.fall_distance), self.index(e.vehicle), self.index(e.rider)
+        )
+    }
+
+    fn snapshot(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        (0..16).map(|i| {
+            let c = self.world.get_chunk(i % 4 - 2, i / 4 - 2).unwrap();
+            let meta = (0..32768).map(|j| c.data.get(j >> 11, j & 127, j >> 7 & 15)).collect();
+            (c.blocks.to_vec(), meta)
+        }).collect()
+    }
+
+    fn report(&mut self, tick: i32) {
+        let mut ents: Vec<String> = self.world.entities.iter().map(|e| self.entity(e)).collect();
+        let zero = d(0.0);
+        ents.extend(self.world.bolts.iter().map(|b| format!(
+            "[\"bolt\",{},{},\"{}\",{},false,{},{},{},{zero},{zero},{zero},{},{},false,false,0,{},-1,-1]",
+            b.visible, b.flashes, b.shape, self.index(Some(b.id)), d(b.x), d(b.y), d(b.z), f(0.0), f(0.0), f(0.0)
+        )));
+        let (mut sounds, mut particles, mut hash) = (Vec::new(), 0, 0i64);
+        let mut text = String::new();
+        let mut mix = |v: i64| {
+            hash = (hash ^ v).wrapping_mul(1099511628211);
+            hash ^= ((hash as u64) >> 29) as i64;
+        };
+        for event in self.world.drain_events() {
+            match event {
+                Event::Sound { name, x, y, z, volume, pitch } => {
+                    sounds.push(format!("[\"{name}\",{},{},{},{},{}]", d(x), d(y), d(z), f(volume), f(pitch)));
+                }
+                Event::Particle { name, x, y, z, vx, vy, vz } => {
+                    particles += 1;
+                    if self.list { text += &format!(",[\"{name}\",{},{},{},{},{},{}]", d(x), d(y), d(z), d(vx), d(vy), d(vz)); }
+                    for c in name.chars() { mix(c as i64); }
+                    for v in [x, y, z, vx, vy, vz] { mix(if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() as i64 }); }
+                }
+                _ => {}
+            }
+        }
+        let now = self.snapshot();
+        let mut blocks = Vec::new();
+        for (i, (new, old)) in now.iter().zip(&self.before).enumerate() {
+            for j in 0..32768 {
+                if new.0[j] == old.0[j] && new.1[j] == old.1[j] { continue; }
+                let (x, z) = ((i as i32 % 4 - 2) * 16 + (j as i32 >> 11), (i as i32 / 4 - 2) * 16 + (j as i32 >> 7 & 15));
+                blocks.push(format!("[{x},{},{z},{},{}]", j & 127, new.0[j], new.1[j]));
+            }
+        }
+        self.before = now;
+        self.out += &format!(
+            "{{\"case\":\"{}\",\"tick\":{tick},\"ents\":[{}],\"sounds\":[{}],\"particles\":[{particles},\"{hash:x}\"{text}],\"blocks\":[{}]}}\n",
+            self.name, ents.join(","), sounds.join(","), blocks.join(",")
+        );
+    }
+
+    fn add(&mut self, e: Entity) { let id = self.world.spawn_entity(e); self.refs.push(id); }
+
+    fn make(&mut self, p: &[&str]) {
+        let a: Vec<f64> = p[1..].iter().map(|v| v.parse().unwrap()).collect();
+        let (x, y, z) = (a[0], a[1], a[2]);
+        let extra = &a[9..];
+        let mut e = match p[0] {
+            "item" => objects::dropped_item(x, y, z, ItemStack::new(extra[0] as i16, extra[1] as i8, extra[2] as i16)),
+            "arrow" => objects::arrow(x, y, z),
+            "snowball" => objects::thrown_snowball(x, y, z),
+            "egg" => objects::thrown_egg(x, y, z),
+            "fireball" => objects::fireball(x, y, z, Vec3d::new(extra[0], extra[1], extra[2])),
+            "tnt" => {
+                let mut e = objects::primed_tnt(x, y, z);
+                if let EntityKind::PrimedTnt(t) = &mut e.kind { t.fuse = extra[0] as i32; }
+                e
+            }
+            "falling" => objects::falling_block(x, y, z, extra[0] as u8),
+            "boat" => objects::boat(x, y, z),
+            "cart" => {
+                let mut e = objects::minecart(x, y, z, extra[0] as i32);
+                if let EntityKind::Minecart(c) = &mut e.kind { (c.fuel, c.push_x, c.push_z) = (extra[1] as i32, extra[2], extra[3]); }
+                e
+            }
+            "player" => {
+                let mut e = new_player("p");
+                e.set_position(x, y, z);
+                (e.prev_x, e.prev_y, e.prev_z) = (x, y, z);
+                e
+            }
+            k => {
+                let mut e = mobs::new_by_name(k.trim_start_matches("mob:")).unwrap_or_else(|| panic!("unknown entity {k}"));
+                e.set_position(x, y, z);
+                e
+            }
+        };
+        (e.motion_x, e.motion_y, e.motion_z) = (a[3], a[4], a[5]);
+        (e.yaw, e.pitch) = (a[6] as f32, a[7] as f32);
+        (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch);
+        e.rand = JavaRandom::new(a[8] as i64);
+        self.add(e);
+    }
+
+    fn put(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) {
+        let c = self.world.get_or_create_chunk(x >> 4, z >> 4);
+        let i = ((x & 15) << 11 | (z & 15) << 7 | y) as usize;
+        c.blocks[i] = id;
+        c.data.set((x & 15) as usize, y as usize, (z & 15) as usize, meta);
+    }
+
+    fn run(&mut self, p: &[&str]) {
+        let int = |i: usize| p[i].parse::<f64>().unwrap() as i32;
+        let num = |i: usize| p[i].parse::<f64>().unwrap();
+        let touching = p[0] == "touch";
+        match p[0] {
+            "case" => {
+                let seed: i64 = p[2].parse().unwrap();
+                self.name = p[1].into();
+                self.world = World::with_seed(seed);
+                for x in -8..8 { for z in -8..8 { self.world.put_chunk(Chunk::new(x, z)); } }
+                self.world.rand = JavaRandom::new(seed);
+                self.refs.clear();
+                self.list = false;
+                unseeded::reset(seed);
+            }
+            "fill" => {
+                for x in int(1)..=int(4) { for y in int(2)..=int(5) { for z in int(3)..=int(6) {
+                    self.put(x, y, z, int(7) as u8, int(8) as u8);
+                } } }
+            }
+            "b" => self.put(int(1), int(2), int(3), int(4) as u8, int(5) as u8),
+            "ready" => {
+                for x in -2..2 { for z in -2..2 { self.world.get_or_create_chunk(x, z).init_sky_light(); } }
+                self.world.drain_events();
+                self.before = self.snapshot();
+            }
+            "e" => self.make(&p[1..]),
+            "hold" => {
+                let id = self.refs[int(1) as usize];
+                let stack = ItemStack::new(int(2) as i16, 1, 0);
+                if let EntityKind::Player(q) = &mut self.world.entity_mut(id).unwrap().kind { q.inventory.set_selected(Some(stack)); }
+            }
+            "shoot" => {
+                let by = self.world.entity(self.refs[int(2) as usize]).unwrap().clone();
+                self.add(match p[1] {
+                    "arrow" => objects::shoot_arrow(&by),
+                    "snowball" => objects::shoot_snowball(&by),
+                    "egg" => objects::shoot_egg(&by),
+                    "hook" => objects::cast_hook(&by),
+                    _ => objects::shoot_fireball(&by, Vec3d::new(num(3), num(4), num(5))),
+                });
+            }
+            "ride" => {
+                let vehicle = self.refs[int(2) as usize];
+                self.world.with_entity(self.refs[int(1) as usize], |r, w| r.mount(w, Some(vehicle)));
+            }
+            "hit" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, None, int(2))); }
+            "strike" => {
+                let by = self.world.entity(self.refs[int(3) as usize]).map(Attacker::of);
+                self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, by.as_ref(), int(2)));
+            }
+            "health" => self.world.entity_mut(self.refs[int(1) as usize]).unwrap().living.health = int(2),
+            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
+            "touch" | "use" => {
+                let (id, player) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);
+                self.world.with_entity(id, |e, w| w.with_entity(player, |p, w| {
+                    if e.kind == EntityKind::None || p.kind == EntityKind::None { return; }
+                    if touching { e.behavior().touched_by_player(e, w, p); } else { e.behavior().interact(e, w, p); }
+                }));
+            }
+            "reel" => {
+                let id = self.refs[int(1) as usize];
+                let r = self.world.with_entity(id, objects::reel_in).unwrap();
+                self.out += &format!("{{\"case\":\"{}\",\"reel\":{}}}\n", self.name, r.wear);
+            }
+            "painting" => {
+                let e = objects::hang_painting(&self.world, int(1), int(2), int(3), int(4));
+                let id = e.map_or(-1, |e| self.world.spawn_entity(e));
+                self.refs.push(id);
+                let text = self.world.entity(id).map_or("null".into(), |e| self.entity(e));
+                self.out += &format!("{{\"case\":\"{}\",\"painting\":{text},\"ok\":{}}}\n", self.name, id >= 0);
+            }
+            "bolt" => {
+                self.world.strike_lightning(num(1), num(2), num(3));
+                self.refs.push(self.world.bolts.last().unwrap().id);
+            }
+            "boom" => { melon_core::explosion::explode(&mut self.world, None, num(1), num(2), num(3), num(4) as f32, num(5) != 0.0); }
+            "run" => for t in 0..int(1) { self.world.update_entities(); self.report(t); },
+            "report" => self.report(-1),
+            "peek" => {
+                let seed = unseeded::new_random().seed_state() ^ 0x5DEECE66D;
+                self.out += &format!("{{\"case\":\"{}\",\"seed\":{seed}}}\n", self.name);
+            }
+            "particles" => self.list = true,
+            c => panic!("unknown command {c}"),
+        }
+    }
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some("trig") {
+        // `count` lines: atan2, sin and cos of random numbers, as raw bits.
+        let mut r = JavaRandom::new(1);
+        let mut out = String::new();
+        for _ in 0..200_000 {
+            let (y, x) = ((r.next_f64() - 0.5) * 4.0, (r.next_f64() - 0.5) * 4.0);
+            let (s, c) = trig::sin_cos(((r.next_f32() - 0.5) * 720.0) as f64 * std::f64::consts::PI / 180.0);
+            out += &format!("{:x} {:x} {:x}\n", geom::atan2(y, x).to_bits(), s.to_bits(), c.to_bits());
+        }
+        print!("{out}");
+        return;
+    }
+    let mut bench = Bench { name: String::new(), world: World::new(), refs: vec![], before: vec![], out: String::new(), list: false };
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let p: Vec<&str> = line.split_whitespace().collect();
+        if !p.is_empty() { bench.run(&p); }
+    }
+    std::io::stdout().write_all(bench.out.as_bytes()).unwrap();
+}

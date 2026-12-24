@@ -63,7 +63,7 @@ impl World {
     }
 
     /// Take an entity out at once.
-    pub(super) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
+    pub(crate) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
         self.leave_section(id);
         let e = self.entities.remove(self.index_of(id)?);
         self.entity_index.remove(&id);
@@ -169,6 +169,7 @@ impl World {
             }
         }
         self.tick_tile_entities();
+        crate::block::pistons::tick_moving_blocks(self); // SWARM-STUB (agent 2): keep this call.
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.
@@ -178,6 +179,7 @@ impl World {
         const M: i32 = ACTIVE_MARGIN;
         if active && !self.area_loaded(x - M, 0, z - M, x + M, 128, z + M) { return; }
         let before = (e.x, e.y, e.z, e.yaw, e.pitch);
+        if let Some(e) = self.entity_mut(id) { (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch); }
         if active && self.entity_home.contains_key(&id) {
             self.with_entity(id, |e, world| if e.vehicle.is_some() { e.tick_ridden(world) } else { e.tick(world) });
         }

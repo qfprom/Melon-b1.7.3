@@ -494,7 +494,7 @@ pub fn update_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
             click(world, x, y, z, 0.5, false);
             mark_changed(world, x, y, z);
         }
-        STONE_PLATE | WOODEN_PLATE if meta != 0 => update_plate(world, x, y, z, id),
+        STONE_PLATE | WOODEN_PLATE if meta != 0 => update_plate(world, x, y, z, id, None),
         ORE_LIT => { set_id(world, x, y, z, ORE); }
         _ => {}
     }
@@ -528,8 +528,8 @@ pub fn on_clicked(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     }
 }
 
-pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if matches!(id, STONE_PLATE | WOODEN_PLATE) && world.block_meta(x, y, z) != 1 { update_plate(world, x, y, z, id); }
+pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8, entity: &Entity) {
+    if matches!(id, STONE_PLATE | WOODEN_PLATE) && world.block_meta(x, y, z) != 1 { update_plate(world, x, y, z, id, Some(entity)); }
 }
 
 // --- redstone ore ---
@@ -633,10 +633,14 @@ pub(crate) fn plate_area(x: i32, y: i32, z: i32) -> Aabb {
 /// Stone plates feel living things, wooden ones feel everything.
 fn presses(id: u8, entity: &Entity) -> bool { id == WOODEN_PLATE || entity.is_living() }
 
-fn update_plate(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
+/// `moving` is the entity that steps on the plate: it is lifted out of the world while it moves, so the search
+/// does not see it.
+fn update_plate(world: &mut World, x: i32, y: i32, z: i32, id: u8, moving: Option<&Entity>) {
     let was = world.block_meta(x, y, z) == 1;
     let area = plate_area(x, y, z);
-    let now = world.entities_in_aabb(&area).into_iter().filter_map(|e| world.entity(e)).any(|e| presses(id, e));
+    let now = world.entities_in_aabb(&area).into_iter().filter_map(|e| world.entity(e))
+        .chain(moving.filter(|e| e.bounding_box().intersects(&area)))
+        .any(|e| presses(id, e));
     if now != was {
         world.set_meta_notify(x, y, z, now as u8);
         world.notify_neighbors(x, y, z, id);
@@ -696,7 +700,7 @@ impl Behavior for Redstone {
     fn on_removed(&self, w: &mut World, p: BlockPos, id: u8) { on_removed(w, p.x, p.y, p.z, id) }
     fn on_activated(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) -> bool { on_activated(w, p.x, p.y, p.z, id) }
     fn on_clicked(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) { on_clicked(w, p.x, p.y, p.z, id) }
-    fn on_entity_collide(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) { on_entity_collide(w, p.x, p.y, p.z, id) }
+    fn on_entity_collide(&self, w: &mut World, p: BlockPos, id: u8, e: &mut Entity) { on_entity_collide(w, p.x, p.y, p.z, id, e) }
     fn on_entity_walk(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) {
         if matches!(id, ORE | ORE_LIT) { light_ore(w, p.x, p.y, p.z, id); }
     }

@@ -12,7 +12,6 @@ mod animals;
 mod ghast;
 mod hands;
 mod hostile;
-mod pending;
 mod slime;
 mod squid;
 mod wolf;

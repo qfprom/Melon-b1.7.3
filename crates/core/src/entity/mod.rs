@@ -24,7 +24,7 @@ pub use player::{new_player, PlayerData};
 use crate::item::ItemStack;
 use crate::java_random::JavaRandom;
 use crate::math_helper::{abs_max, cos, sin, sqrt_d, sqrt_f};
-use crate::physics::{trace_cells, Aabb, BlockHit, Vec3};
+use crate::physics::{Aabb, BlockHit, Vec3};
 use crate::world::World;
 
 /// Bits of `Entity::flags`, as sent in entity metadata.
@@ -131,21 +131,19 @@ impl Entity {
     pub fn flag(&self, bit: u8) -> bool { self.flags & (1 << bit) != 0 }
     pub fn set_flag(&mut self, bit: u8, on: bool) { self.flags = self.flags & !(1 << bit) | (on as u8) << bit; }
     pub fn is_sneaking(&self) -> bool { self.behavior().is_sneaking(self) }
+    /// Nothing can be built where it stands.
+    pub fn blocks_building(&self) -> bool { self.prevents_spawning }
+    pub fn is_sleeping(&self) -> bool { matches!(&self.kind, EntityKind::Player(p) if p.sleeping) }
+    /// In bed for long enough to skip the night.
+    pub fn is_fully_asleep(&self) -> bool { matches!(&self.kind, EntityKind::Player(p) if p.sleeping && p.sleep_timer >= player::FULL_SLEEP) }
+    /// Morning: get up, and respawn at this bed from now on.
+    pub fn wake_up(&mut self, world: &mut World) { if self.is_player() { player::wake_up(self, world, false, true); } }
     pub fn is_burning(&self) -> bool { self.fire > 0 || self.flag(FLAG_BURNING) }
 
     // --- shortcuts to what the kind does ---
 
     /// One game tick.
     pub fn tick(&mut self, world: &mut World) { self.behavior().tick(self, world) }
-    /// In a bed.
-    pub fn is_sleeping(&self) -> bool { matches!(&self.kind, EntityKind::Player(p) if p.sleeping) }
-    /// In a bed for long enough to skip the night.
-    pub fn is_fully_asleep(&self) -> bool { matches!(&self.kind, EntityKind::Player(p) if p.sleeping && p.sleep_timer >= 100) }
-    /// Blocks may not be placed inside this entity.
-    pub fn blocks_building(&self) -> bool { self.prevents_spawning }
-    /// Get out of bed because morning came.
-    pub fn wake_up(&mut self, world: &mut World) { player::wake_up(self, world, false, true) }
-
     /// One game tick while riding `self.vehicle`.
     pub fn tick_ridden(&mut self, world: &mut World) { self.behavior().tick_ridden(self, world) }
     pub fn move_entity(&mut self, world: &mut World, dx: f64, dy: f64, dz: f64) { self.behavior().move_entity(self, world, dx, dy, dz) }
@@ -561,6 +559,7 @@ impl Entity {
     }
 
     pub fn base_tick_ridden(&mut self, world: &mut World) {
+        (self.prev_yaw, self.prev_pitch) = (self.yaw, self.pitch);
         if self.vehicle.is_none_or(|v| world.entity(v).is_none_or(|v| v.dead)) { self.vehicle = None; }
         if self.vehicle.is_some() {
             (self.motion_x, self.motion_y, self.motion_z) = (0.0, 0.0, 0.0);
@@ -622,14 +621,14 @@ impl Entity {
     }
 }
 
+/// A lightning bolt hit entity `id`: fire, damage, and what pigs and creepers turn into.
+pub fn struck_by_lightning(world: &mut World, id: i32) {
+    with_entity(world, id, |e, w| e.behavior().struck_by_lightning(e, w));
+}
+
 pub fn floor(v: f64) -> i32 { crate::math_helper::floor_d(v) }
 
 /// Take 0.05 off a sneaking step, or end it.
 fn shorten(d: f64) -> f64 {
     if (-0.05..0.05).contains(&d) { 0.0 } else if d > 0.0 { d - 0.05 } else { d + 0.05 }
-}
-
-/// A lightning bolt hit entity `id`: fire, damage, pigs and creepers change.
-pub fn struck_by_lightning(world: &mut World, id: i32) {
-    world.with_entity(id, |e, world| e.behavior().struck_by_lightning(e, world));
 }

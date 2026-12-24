@@ -70,7 +70,7 @@ impl JavaRandom {
             let b = 2.0 * self.next_f64() - 1.0;
             let s = a * a + b * b;
             if s < 1.0 && s != 0.0 {
-                let m = (-2.0 * s.ln() / s).sqrt();
+                let m = (-2.0 * crate::math_helper::ln(s) / s).sqrt();
                 self.spare_gaussian = Some(b * m);
                 return a * m;
             }

@@ -38,6 +38,8 @@ pub struct Living {
     pub camera_pitch: f32, pub prev_camera_pitch: f32,
     pub look_target: Option<i32>,
     pub look_ticks: i32,
+    /// Eyes of a look target that has just left the world: it is faced once more.
+    pub last_look: Option<Vec3>,
     /// Grows until the next idle sound.
     pub talk_timer: i32,
     /// Moved by a server: does not decide anything itself.
@@ -57,7 +59,7 @@ impl Default for Living {
             attacked_yaw: 0.0, idle_ticks: 0, strafe: 0.0, forward: 0.0, turn: 0.0, jumping: false, speed: 0.7,
             body_yaw: 0.0, prev_body_yaw: 0.0, limb_swing: 0.0, limb_speed: 0.0, prev_limb_speed: 0.0,
             stride: 0.0, prev_stride: 0.0, swing: 0.0, prev_swing: 0.0, camera_pitch: 0.0, prev_camera_pitch: 0.0,
-            look_target: None, look_ticks: 0, talk_timer: 0, puppet: false, lerp: Lerp::default(),
+            look_target: None, look_ticks: 0, last_look: None, talk_timer: 0, puppet: false, lerp: Lerp::default(),
             target: None, path: None, circling: false,
         }
     }
@@ -92,6 +94,10 @@ pub fn tick(e: &mut Entity, world: &mut World) {
     b.base_tick(e, world);
     b.update(e, world);
     turn_body(e);
+    if e.dead {
+        let eyes = e.eyes();
+        for watcher in world.entities.iter_mut().filter(|w| w.living.look_target == Some(e.id)) { watcher.living.last_look = Some(eyes); }
+    }
 }
 
 /// Say something in character.
@@ -429,6 +435,7 @@ pub fn idle(e: &mut Entity, world: &mut World) {
     if let Some(id) = e.living.look_target {
         let nod = e.behavior().nod_speed(e);
         face(e, world, id, 10.0, nod);
+        if let Some(at) = e.living.last_look.take().filter(|_| world.entity(id).is_none()) { face_point(e, at, 10.0, nod); }
         let ticks = e.living.look_ticks;
         e.living.look_ticks -= 1;
         let lost = world.entity(id).is_none_or(|t| t.dead || t.distance_sq(e.x, e.y, e.z) > 64.0);
@@ -444,9 +451,19 @@ pub fn idle(e: &mut Entity, world: &mut World) {
 /// Turn towards another entity, no faster than this many degrees.
 pub fn face(e: &mut Entity, world: &World, other: i32, max_yaw: f32, max_pitch: f32) {
     let Some(o) = world.entity(other) else { return };
-    let (dx, dz) = (o.x - e.x, o.z - e.z);
+    if o.is_living() { return face_point(e, o.eyes(), max_yaw, max_pitch); }
+    // Beta looks up at things below and down at things above when they are not alive.
     let eyes = e.y + e.eye_height() as f64;
-    let drop = if o.is_living() { eyes - (o.y + o.eye_height() as f64) } else { (o.aabb.min_y + o.aabb.max_y) / 2.0 - eyes };
+    let mirrored = (o.aabb.min_y + o.aabb.max_y) / 2.0 - eyes;
+    turn_to(e, o.x - e.x, mirrored, o.z - e.z, max_yaw, max_pitch);
+}
+
+fn face_point(e: &mut Entity, at: Vec3, max_yaw: f32, max_pitch: f32) {
+    let drop = e.y + e.eye_height() as f64 - at.y;
+    turn_to(e, at.x - e.x, drop, at.z - e.z, max_yaw, max_pitch);
+}
+
+fn turn_to(e: &mut Entity, dx: f64, drop: f64, dz: f64, max_yaw: f32, max_pitch: f32) {
     let flat = sqrt_d(dx * dx + dz * dz) as f64;
     let degrees = |a: f64| (a * 180.0 / PI as f64) as f32;
     let step = |from: f32, to: f32, max: f32| from + wrap_degrees(to - from).clamp(-max, max);

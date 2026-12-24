@@ -16,7 +16,7 @@ const FIRE: u8 = 51;
 /// Step from the foot of a bed to its head, by the low two metadata bits.
 const BED_DIRECTIONS: [(i32, i32); 4] = [(0, 1), (-1, 0), (0, -1), (1, 0)];
 /// Ticks in bed until the night is skipped.
-const FULL_SLEEP: i32 = 100;
+pub const FULL_SLEEP: i32 = 100;
 
 pub type BlockAt = (i32, i32, i32);
 
@@ -381,9 +381,10 @@ pub fn throw_item(e: &mut Entity, world: &mut World, stack: ItemStack, scatter: 
         item.motion_z = (cos(yaw) * cos(pitch) * 0.3) as f64;
         let angle = (e.rand.next_f32() * PI * 2.0) as f64;
         let speed = (0.02 * e.rand.next_f32()) as f64;
-        item.motion_x += angle.cos() * speed;
+        let (sine, cosine) = objects::trig::sin_cos(angle);
+        item.motion_x += cosine * speed;
         item.motion_y += (e.spread() * 0.1) as f64;
-        item.motion_z += angle.sin() * speed;
+        item.motion_z += sine * speed;
     }
     e.player_mut().stats.add(Stat::ItemsDropped, 1);
     world.spawn_entity(item)
@@ -616,7 +617,7 @@ pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> boo
     }
     if broken && harvests {
         e.player_mut().stats.blocks_mined.push((id, 1));
-        block::harvest(world, x, y, z, id, meta, e);
+        block::harvest(world, x, y, z, id, meta, e.player().held().map_or(0, |s| s.id));
     }
     broken
 }
@@ -738,22 +739,6 @@ pub fn beside_bed(world: &World, (x, y, z): BlockAt, skip: usize) -> Option<Bloc
         (cx - 1..=cx + 1).flat_map(move |x| (cz - 1..=cz + 1).map(move |z| (x, z)))
     }).filter(|&(x, z)| is_normal_cube(world, x, y - 1, z) && world.is_air(x, y, z) && world.is_air(x, y + 1, z))
         .nth(skip).map(|(x, z)| (x, y, z))
-}
-
-fn players(world: &World) -> impl Iterator<Item = &PlayerData> {
-    world.entities.iter().filter_map(|e| if let EntityKind::Player(p) = &e.kind { Some(&**p) } else { None })
-}
-
-/// Is everyone in bed long enough for the night to be skipped? For the world tick, which then tries the ambush
-/// and, when nothing comes, moves the time to morning and calls [`wake_everyone`].
-pub fn everyone_slept(world: &World) -> bool {
-    !world.remote && players(world).next().is_some() && players(world).all(|p| p.sleeping && p.sleep_timer >= FULL_SLEEP)
-}
-
-/// Morning: everyone gets up and will respawn at their bed.
-pub fn wake_everyone(world: &mut World) {
-    let sleepers: Vec<i32> = world.entities.iter().filter(|e| matches!(&e.kind, EntityKind::Player(p) if p.sleeping)).map(|e| e.id).collect();
-    for id in sleepers { with_entity(world, id, |e, w| wake_up(e, w, false, true)); }
 }
 
 /// The mob that crept up on a sleeper wakes it.

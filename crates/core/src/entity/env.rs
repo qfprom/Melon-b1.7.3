@@ -134,12 +134,7 @@ pub fn is_occupied(world: &World, area: &Aabb) -> bool {
 
 /// The closest player within `range`, or at any distance when `range` is negative.
 pub fn closest_player(world: &World, x: f64, y: f64, z: f64, range: f64) -> Option<&Entity> {
-    let mut best: Option<(&Entity, f64)> = None;
-    for p in world.entities.iter().filter(|e| e.is_player()) {
-        let d = p.distance_sq(x, y, z);
-        if (range < 0.0 || d < range * range) && best.is_none_or(|(_, b)| d < b) { best = Some((p, d)); }
-    }
-    best.map(|(p, _)| p)
+    world.closest_player(x, y, z, range).and_then(|id| world.entity(id))
 }
 
 /// Is the straight line free of blocks?
@@ -149,11 +144,9 @@ pub fn clear_line(world: &World, from: Vec3, to: Vec3) -> bool {
 
 /// First block with an outline between two points. `liquids` also stops at source liquid blocks.
 pub fn trace_blocks(world: &World, from: Vec3, to: Vec3, liquids: bool) -> Option<BlockHit> {
-    trace_cells(from, to, |x, y, z, from, to| {
-        let id = world.block_id(x, y, z);
-        if id == 0 || id == 51 || id == 90 || is_liquid(id) && !(liquids && world.block_meta(x, y, z) == 0) { return None; }
-        crate::block::selection_box(world, x, y, z).ray_hit(from, to).map(|(face, pos)| BlockHit { x, y, z, face, pos })
-    })
+    let [from, to] = [from, to].map(|v| crate::Vec3d::new(v.x, v.y, v.z));
+    let hit = world.ray_trace(from, to, liquids, false)?;
+    Some(BlockHit { x: hit.x, y: hit.y, z: hit.z, face: hit.face, pos: Vec3::new(hit.pos.x, hit.pos.y, hit.pos.z) })
 }
 
 // --- light and weather ---
@@ -164,8 +157,8 @@ pub fn is_day(world: &World) -> bool { world.is_day() }
 
 // --- acting on other entities ---
 
-/// Take an entity out of the world, let `f` change both, and put it back. A stand-in with the same ID and
-/// box holds its place. `None` when there is no such entity or it is already taken out.
+/// Run `f` with another entity lifted out of the world, so it can change both. `None` when there is no such
+/// entity or it is already lifted out, which includes the one being ticked.
 pub fn with_entity<R>(world: &mut World, id: i32, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
     if world.entity(id)?.kind == EntityKind::None { return None; }
     world.with_entity(id, f)

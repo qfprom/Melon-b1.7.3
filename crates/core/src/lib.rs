@@ -1,4 +1,4 @@
-﻿use std::fmt;
+use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -32,9 +32,11 @@ pub mod dimension;
 pub mod events;
 pub mod block; // SWARM-STUB: agent 3
 pub mod entity; // SWARM-STUB: agent 5
+pub mod explosion;
 pub mod tile_entity;
 pub mod item;
 pub mod container;
+pub mod stats;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

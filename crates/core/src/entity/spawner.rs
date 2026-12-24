@@ -245,8 +245,8 @@ impl SpawnerBlock {
         self.prev_spin = self.spin;
         let corner = (x as f64, y as f64, z as f64);
         if closest_player(world, corner.0 + 0.5, corner.1 + 0.5, corner.2 + 0.5, 16.0).is_none() { return; }
-        let mut spot = |c: f64| c + world.rand.next_f32() as f64;
-        flames(&mut (spot(corner.0), spot(corner.1), spot(corner.2)), world);
+        let mut spot = |c: i32| (c as f32 + world.rand.next_f32()) as f64;
+        flames(&mut (spot(x), spot(y), spot(z)), world);
         self.spin += (1000.0 / (self.delay as f32 + 200.0)) as f64;
         while self.spin > 360.0 {
             self.spin -= 360.0;

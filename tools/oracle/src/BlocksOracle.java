@@ -132,10 +132,16 @@ public class BlocksOracle {
         seenMeta = new HashMap<>();
     }
 
-    static void raw(int x, int y, int z, int id, int meta) {
+    static void raw(int x, int y, int z, int id, int meta) throws Exception {
         lm c = world.provider.b(x >> 4, z >> 4);
+        world.p(x, y, z);
         c.b[(x & 15) << 11 | (z & 15) << 7 | y] = (byte) id;
         c.e.a(x & 15, y, z & 15, meta);
+        if (uu.m[id] instanceof rw holder && id != 36) {
+            java.lang.reflect.Method make = rw.class.getDeclaredMethod("a_");
+            make.setAccessible(true);
+            world.a(x, y, z, (ow) make.invoke(holder));
+        }
     }
 
     static void light() {
@@ -401,7 +407,7 @@ public class BlocksOracle {
             bt.b();
             String r;
             try { r = run(line.split("\\s+")); }
-            catch (Exception e) { r = "threw " + e; if (args.length > 0) e.printStackTrace(); }
+            catch (Exception e) { r = "threw " + e.toString().replace('"', '\''); if (args.length > 0) e.printStackTrace(); }
             if (!r.equals("ok")) out.println("[" + n + ",\"" + r + "\"]");
         }
         out.flush();

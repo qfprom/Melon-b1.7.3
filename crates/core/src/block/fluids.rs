@@ -285,8 +285,8 @@ fn is_flammable(id: u8) -> bool {
     matches!(id, 5 | 17 | 18 | 25 | 26 | 35 | 46 | 47 | 53 | 54 | 58 | 63 | 64 | 68 | 72 | 84 | 85 | 95 | 96)
 }
 
-// SWARM-STUB: agent 8 (dimensions) has no "hot world" flag on World yet; the Nether needs `true` here.
-fn world_is_hot(_world: &World) -> bool { false }
+/// In the Nether lava runs as far and as fast as water does elsewhere.
+fn world_is_hot(world: &World) -> bool { world.rules().lava_step() == 1 }
 
 // --- current ---
 

@@ -287,6 +287,7 @@ public class BlocksOracle {
             case "light": light(); delta(); return "ok";
             case "seed": world.r = rand = new OpenRandom(Long.parseLong(p[1])); return "ok";
             case "motion": showMotion = a[1] != 0; return "ok";
+            case "rain": world.h(a[1]); return "ok";
             case "hold": held = a[1]; return "ok";
             case "note": { tn t = (tn) world.b(x, y, z); t.a = (byte) a[4]; t.b = a[5] != 0; return "ok"; }
             case "record": { eg t = (eg) world.b(x, y, z); t.a = a[4]; return "ok"; }

@@ -356,6 +356,30 @@ def fires(c, rnd):
         c("run 500")
 
 
+def raining(c, rnd):
+    """Rain puts out fires and waters farmland, but only under the open sky and where it can rain."""
+    for n in range(10):
+        c.world(n * 11 + 5)
+        ox, oz = rnd.randint(-30, 30), rnd.randint(-30, 30)
+        c("fill %d 59 %d %d 59 %d %d 0" % (ox - 6, oz - 6, ox + 6, oz + 6, rnd.choice([1, 3, 87])))
+        for _ in range(90):
+            c("raw %d %d %d %d 0" % (ox + rnd.randint(-5, 5), rnd.randint(60, 65), oz + rnd.randint(-5, 5), rnd.choice([5, 17, 18, 35, 47, 85, 1, 87, 20, 0])))
+        for x in range(-6, 7):
+            c("raw %d 60 %d 60 %d" % (ox + x, oz + 6, rnd.randrange(8)))
+            c("raw %d %d %d 5 0" % (ox + x, 64, oz + 6) if x % 3 == 0 else "raw %d 61 %d 59 3" % (ox + x, oz + 6))
+        c("raw %d 60 %d 0 0" % (ox, oz))
+        c("light")
+        c("rain 1")
+        c("base")
+        c("set %d 60 %d 51 0" % (ox, oz))
+        c("run 200")
+        for _ in range(3):
+            c("set %d %d %d 51 0" % (ox + rnd.randint(-5, 5), rnd.randint(61, 66), oz + rnd.randint(-5, 5)))
+            c("run 60")
+        for _ in range(60):
+            c("tick %d 60 %d" % (ox + rnd.randint(-6, 6), oz + 6))
+
+
 def portals(c, rnd):
     for n in range(120):
         if n % 60 == 0:
@@ -428,7 +452,7 @@ def trees(c, rnd):
 
 CATEGORIES = OrderedDict((f.__name__, f) for f in (
     statics, textures, shapes, traces, looks, drops, placement, placing, neighbors, setting, using, contents, entities,
-    display, leaves, fires, portals, falling, growing, trees))
+    display, leaves, fires, raining, portals, falling, growing, trees))
 
 
 def token(t):

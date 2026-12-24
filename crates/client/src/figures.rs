@@ -413,7 +413,7 @@ impl EntityModels for Figures {
             Stage::Entities => {
                 let world = frame.session.world();
                 self.drawn = world.bolts.len();
-                for bolt in &world.bolts {
+                for bolt in world.bolts.iter().filter(|b| b.visible >= 0) {
                     let at = Body { pos: Span::still([bolt.x, bolt.y, bolt.z]), ..Body::default() };
                     objects::lightning(c, &view, &at, bolt.shape);
                 }

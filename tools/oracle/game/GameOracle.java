@@ -104,9 +104,10 @@ public class GameOracle {
             case "drop" -> Keyboard.events.add(new int[]{16, 1});
             case "inventory" -> Keyboard.events.add(new int[]{18, 1});
             // The same as single events, for tools/test_live_parity.py: mouse <button> <down>, key <code> <down> [character],
-            // point slot|button <number> on the open screen, and a known generator for a new player.
+            // point slot|button <number> on the open screen, and escape, which only closes a screen.
             case "mouse" -> { int b = i(p[1]); Mouse.events.add(new int[]{b, i(p[2]), 0, pointer[0], pointer[1]}); Mouse.down[b] = p[2].equals("1"); }
             case "key" -> { Keyboard.events.add(new int[]{i(p[1]), i(p[2]), p.length > 3 ? p[3].charAt(0) : 0}); if (p[2].equals("1")) Keyboard.down.add(i(p[1])); else Keyboard.down.remove(i(p[1])); }
+            case "escape" -> { if (mc.r != null) { Keyboard.events.add(new int[]{1, 1, 0}); Keyboard.events.add(new int[]{1, 0, 0}); } }
             case "point" -> point(p[1], i(p[2]));
             case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
             // Windows: click <slot> <button> <shift>, close
@@ -135,6 +136,7 @@ public class GameOracle {
     /** Move the pointer to the middle of a slot (-999 for outside the window) or button of the open screen. */
     static void point(String what, int number) throws Exception {
         int x = 1, y = 1;
+        if (mc.r == null) return;
         if (what.equals("slot") && number >= 0) {
             dw all = ((id) mc.r).j;
             gp slot = (gp) all.e.get(number);

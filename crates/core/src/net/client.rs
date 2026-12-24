@@ -27,8 +27,6 @@ const HOTBAR: usize = 9;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Ticks that the server has to confirm a predicted block.
 const PREDICTION_TICKS: u32 = 80;
-/// Ticks between two finished blocks.
-const DIG_DELAY: u32 = 5;
 /// Spawn point until the server names one.
 const DEFAULT_SPAWN: (i32, i32, i32) = (8, 64, 8);
 const KEEP_ALIVE_TICKS: u32 = 20;
@@ -214,12 +212,6 @@ impl OpenWindow {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Digging {
-    at: (i32, i32, i32),
-    progress: f32,
-}
-
 /// What the server knows about our position.
 struct Sent {
     pos: [f64; 4],
@@ -253,8 +245,6 @@ pub struct NetClient {
     own_window: OpenWindow,
     open: Option<OpenWindow>,
     predictions: Vec<Prediction>,
-    digging: Option<Digging>,
-    dig_delay: u32,
     sent: Sent,
     waiting: u32,
 }
@@ -299,8 +289,6 @@ impl NetClient {
             own_window: OpenWindow::new(0, WindowKind::Player),
             open: None,
             predictions: Vec::new(),
-            digging: None,
-            dig_delay: 0,
             sent: Sent { pos: [0.0; 4], look: [0.0; 2], sneaking: false, slot: 0 },
             waiting: 0,
         })
@@ -525,59 +513,7 @@ impl NetClient {
         self.act(Packet::Animation { entity_id: self.entity_id, animation: 1 });
     }
 
-    /// Start on a block. `strength` is the part of the block that one tick breaks with the current tool. Returns
-    /// whether the block broke at once; it is gone from the world then.
-    pub fn start_digging(&mut self, world: &mut impl ClientWorld, at: (i32, i32, i32), face: u8, strength: f32) -> bool {
-        if self.digging.is_some_and(|d| d.at == at) {
-            return false;
-        }
-        self.dig_packet(0, at, face);
-        if world.block(at.0, at.1, at.2).0 > 0 && strength >= 1.0 {
-            self.predict(world, at, 0, 0);
-            return true;
-        }
-        self.digging = Some(Digging { at, progress: 0.0 });
-        false
-    }
-
-    /// One tick with the button held down. Returns whether the block broke.
-    pub fn keep_digging(&mut self, world: &mut impl ClientWorld, at: (i32, i32, i32), face: u8, strength: f32) -> bool {
-        let Some(mut digging) = self.digging else { return false };
-        self.sync_slot();
-        if self.dig_delay > 0 {
-            self.dig_delay -= 1;
-            return false;
-        }
-        if digging.at != at {
-            return self.start_digging(world, at, face, strength);
-        }
-        if world.block(at.0, at.1, at.2).0 == 0 {
-            self.digging = None;
-            return false;
-        }
-        digging.progress += strength;
-        self.digging = Some(digging);
-        if digging.progress < 1.0 {
-            return false;
-        }
-        self.digging = None;
-        self.dig_delay = DIG_DELAY;
-        self.dig_packet(2, at, face);
-        self.predict(world, at, 0, 0);
-        true
-    }
-
-    /// The button was released.
-    pub fn stop_digging(&mut self) {
-        self.digging = None;
-    }
-
-    /// From 0 to 1, for the cracks.
-    pub fn dig_progress(&self) -> f32 {
-        self.digging.map_or(0.0, |d| d.progress)
-    }
-
-    // The three below serve an application that keeps the digging progress and runs item use on its own world.
+    // The three below serve an application that digs and uses items on its own world ([`crate::digging`]).
 
     /// The inventory for local predictions. The server's next report overrules them.
     pub fn inventory_mut(&mut self) -> &mut [Slot; INVENTORY_SIZE] {
@@ -818,7 +754,6 @@ impl NetClient {
         self.health = None;
         self.vehicle = None;
         self.reported = [0; 3];
-        self.digging = None;
         self.sent.pos = [0.0; 4];
         self.sent.look = [0.0; 2];
         self.sent.sneaking = false;

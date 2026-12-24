@@ -431,6 +431,8 @@ impl Live {
             // Letting go of the pointer puts it in the middle of the window.
             if let HostRequest::Grab(false) = request {
                 self.app.input.move_pointer(SIZE.0 / 2, SIZE.1 / 2 - 1);
+                // The figure in the inventory looks at where the pointer was a frame ago.
+                self.app.frame();
             }
         }
     }
@@ -494,12 +496,21 @@ impl Live {
 
     fn run(&mut self, line: &str, words: &[&str]) {
         let n = |i: usize| words[i].parse::<i32>().expect("a number");
+        let no_screen = self.app.screen_name().is_empty();
         let input = &mut self.app.input;
         match words[0] {
             "tick" => (0..n(1)).for_each(|_| self.tick()),
             "mouse" => input.push_button(n(1), n(2) == 1),
             "wheel" => input.push_wheel(n(1)),
             "key" => input.push_key(KeyEvent { code: n(1), down: n(2) == 1, ch: words.get(3).and_then(|w| w.chars().next()).unwrap_or('\0') }, false),
+            "escape" => {
+                if !no_screen {
+                    for down in [true, false] {
+                        input.push_key(KeyEvent { code: 1, down, ch: '\0' }, false);
+                    }
+                }
+            }
+            "point" if no_screen => {}
             "point" => {
                 let (x, y) = self.point(words[1], n(2));
                 self.app.input.move_pointer(x, y);

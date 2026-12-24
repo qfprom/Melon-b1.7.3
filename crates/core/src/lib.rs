@@ -37,6 +37,7 @@ pub mod explosion;
 pub mod tile_entity;
 pub mod item;
 pub mod input;
+pub mod digging;
 pub mod container;
 pub mod stats;
 // SWARM-STUB: added by the client integrator, for saving after a crash.

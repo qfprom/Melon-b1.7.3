@@ -306,7 +306,7 @@ impl Game {
         let Some(workers) = &mut self.workers else { return; };
         for _ in 0..INSERTS_PER_TICK {
             let Some(chunk) = workers.next(false) else { break; };
-            if !self.world.has_chunk(chunk.x, chunk.z) { self.world.insert_generated(chunk); }
+            self.world.offer_generated(chunk);
         }
         if workers.pending() < REQUESTS_IN_FLIGHT {
             let side = -radius..=radius;
@@ -357,15 +357,19 @@ fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): 
             if !world.has_chunk(cx, cz) { workers.request(cx, cz); }
         }
     }
+    // Chunks that were asked for before come first, in an order of their own.
+    let mut made = HashMap::new();
     for (i, &(cx, cz)) in wanted.iter().enumerate() {
         progress((i * 100 / wanted.len()) as f32 / 100.0);
-        let made = match workers {
-            Some(w) if w.is_waiting_for(cx, cz) => w.next(true),
-            _ => None,
-        };
-        match made {
-            Some(chunk) if !world.has_chunk(cx, cz) && !world.load_saved_chunk(cx, cz) => world.insert_generated(chunk),
-            _ => { world.load_chunk(cx, cz); }
+        if let Some(workers) = workers {
+            while workers.is_waiting_for(cx, cz) {
+                let Some(chunk) = workers.next(true) else { break };
+                made.insert((chunk.x, chunk.z), chunk);
+            }
+        }
+        match made.remove(&(cx, cz)) {
+            Some(chunk) => world.offer_generated(chunk),
+            None => { world.load_chunk(cx, cz); }
         }
         world.finish_lighting();
     }
@@ -607,6 +611,44 @@ mod tests {
         let nether = World::with_seed(5);
         assert_ne!(a.world.tick_seed, nether.tick_seed);
         assert_eq!(a.world.item_rand.seed_state(), first.2, "items share one random in all dimensions");
+    }
+
+    /// Some of the land a player asked for is still being made when he respawns or a square is loaded.
+    #[test]
+    fn terrain_made_ahead_never_replaces_a_saved_chunk() {
+        struct OneChunk;
+        impl ChunkStore for OneChunk {
+            fn load(&mut self, cx: i32, cz: i32) -> Result<Option<crate::world::ChunkBundle>> {
+                let mut chunk = Chunk::new(cx, cz);
+                (chunk.populated, chunk.blocks[0]) = (true, 41);
+                Ok([(3, 0), (1, 1)].contains(&(cx, cz)).then_some(crate::world::ChunkBundle { chunk, entities: vec![], tile_entities: vec![], needs_sky_light: false }))
+            }
+            fn save_chunk(&mut self, _: &World, _: i32, _: i32) -> Result<()> { Ok(()) }
+            fn save_level(&mut self, _: &World) -> Result<()> { Ok(()) }
+        }
+        let mut world = World::with_generator(5, flat()(5, Dimension::Overworld).0);
+        world.store = Some(Box::new(OneChunk));
+        let mut workers = start_workers(&world);
+        for at in [(3, 0), (1, 1), (9, 9)] { workers.as_mut().unwrap().request(at.0, at.1); }
+        load_square(&mut world, &mut workers, (0, 0), 1, |_| {});
+        assert_eq!(world.block_id(16, 0, 16), 41);
+        assert_eq!(world.chunks.len(), 9, "only the square is loaded");
+        world.load_chunk(3, 0);
+        assert_eq!(world.block_id(48, 0, 0), 41);
+    }
+
+    #[test]
+    #[should_panic(expected = "the generator failed at chunk 2,3")]
+    fn a_worker_that_dies_is_not_waited_for() {
+        struct Broken;
+        impl Generator for Broken {
+            fn generate(&self, _: i32, _: i32) -> Chunk { panic!("no terrain today") }
+            fn populate(&self, _: &mut World, _: i32, _: i32) {}
+            fn climate(&self, _: i32, _: i32) -> Climate { Climate::default() }
+        }
+        let mut workers = ChunkWorkers::new(Arc::new(Broken), 2);
+        workers.request(2, 3);
+        workers.next(true);
     }
 
     #[test]

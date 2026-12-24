@@ -1,7 +1,7 @@
 
 use melon_core::nbt::{self, NbtTag};
 use melon_core::region::RegionFile;
-use melon_core::world::Chunk;
+use melon_core::save::LoadedChunk;
 
 
 fn gen_chunk_blocks(seed:i64, cx:i32, cz:i32) -> Vec<u8> {
@@ -62,7 +62,7 @@ fn compare_generated_chunks_to_real_beta_world() {
     let region = RegionFile::load(std::path::Path::new(&region_path)).unwrap();
     // stage detail for chunk (0,0)
     if let Some(real_tag) = region.read_chunk_nbt(0,0).unwrap() {
-        let real = Chunk::from_nbt(&real_tag).unwrap();
+        let real = LoadedChunk::from_nbt(real_tag.tag.as_compound().unwrap(), 0, 0).unwrap().unwrap().record;
         use melon_core::worldgen::{BetaTerrainGenerator, BiomeSource, biome_from_climate};
         use melon_core::caves::MapGenCaves;
         use melon_core::java_random::JavaRandom;
@@ -99,7 +99,7 @@ fn compare_generated_chunks_to_real_beta_world() {
     for (x,z) in samples {
         let Some(real_tag) = region.read_chunk_nbt(x as i32, z as i32).unwrap() else { continue; };
         found+=1;
-        let real = Chunk::from_nbt(&real_tag).unwrap();
+        let real = LoadedChunk::from_nbt(real_tag.tag.as_compound().unwrap(), x, z).unwrap().unwrap().record;
         let gen = gen_chunk_blocks(seed, real.x, real.z);
         let mut same=0usize; let mut real_nonair=0usize; let mut gen_nonair=0usize;
         let mut mismatch_by_pair: std::collections::BTreeMap<(u8,u8), usize> = std::collections::BTreeMap::new();
@@ -142,7 +142,7 @@ fn compare_world_trees_cross_chunk() {
     let region_path = format!(r"{base}\region\r.0.0.mcr");
     let region = RegionFile::load(std::path::Path::new(&region_path)).unwrap();
     let real_tag = region.read_chunk_nbt(0,0).unwrap().expect("chunk 0,0 present");
-    let real = Chunk::from_nbt(&real_tag).unwrap();
+    let real = LoadedChunk::from_nbt(real_tag.tag.as_compound().unwrap(), 0, 0).unwrap().unwrap().record;
 
     let mut world = World::new();
     // terrain for 3x3
@@ -155,7 +155,7 @@ fn compare_world_trees_cross_chunk() {
         terrain.generate_surface(cx,cz,&mut blocks,&top,&fill);
         let mut caves = MapGenCaves::new();
         caves.generate(seed,cx,cz,&mut blocks);
-        let mut chunk = Chunk::new(cx,cz);
+        let mut chunk = melon_core::world::Chunk::new(cx,cz);
         chunk.blocks = blocks;
         world.chunks.insert((cx,cz), chunk);
         let _=(temps,hums,top,fill,terrain);

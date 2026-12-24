@@ -5,8 +5,11 @@ use crate::dimension::travel::{destination, portal_pitch, respawn_dimension, Por
 use crate::dimension::{Dimension, NetherGenerator};
 use crate::entity::{Entity, EntityKind};
 use crate::java_random::JavaRandom;
+use crate::save::{player_from_record, WorldSave};
 use crate::world::{Chunk, ChunkStore, ChunkWorkers, Climate, Generator, World};
+use crate::Result;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 /// Every so many ticks the chunks right around the player are loaded without waiting for workers.
@@ -63,6 +66,27 @@ impl Game {
         world.find_spawn();
         world.refresh_sky_darkening();
         Self::from_world(world, source, spawn_player)
+    }
+
+    /// Open a saved world, or start one there. `seed` counts only for a new one; `name` replaces the
+    /// stored name, as in Beta.
+    pub fn open(saves_dir: &Path, folder: &str, name: &str, seed: i64) -> Result<Self> {
+        let (save, is_new) = WorldSave::open(saves_dir, folder, name, seed)?;
+        let level = save.level();
+        let player = save.player()?;
+        let dimension = save.dimension()?;
+        let unsaved = unsaved_terrain();
+        let source: Source = Arc::new(move |seed, dimension| (unsaved(seed, dimension).0, Some(save.chunks(dimension))));
+        if is_new {
+            let mut game = Self::with_source(level.seed, source);
+            game.save();
+            return Ok(game);
+        }
+        let (generator, store) = source(level.seed, dimension);
+        let mut world = World::with_generator(level.seed, generator);
+        (world.store, world.dimension) = (store, dimension.id());
+        world.read_level(&level);
+        Ok(Self::from_world(world, source, |world| player.map_or_else(|| spawn_player(world), |p| player_from_record(&p))))
     }
 
     /// Continue in a world that is already set up. `player` makes the player entity for it.
@@ -260,8 +284,8 @@ impl Game {
         }
     }
 
-    /// Write every changed chunk to the save.
-    pub fn save(&mut self) { self.world.save_chunks(true); }
+    /// Write the level, the player and every changed chunk to the save. Returns false on failure.
+    pub fn save(&mut self) -> bool { self.world.save_chunks(true) }
 }
 
 fn start_workers(world: &World) -> Option<ChunkWorkers> {

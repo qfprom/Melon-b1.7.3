@@ -1,5 +1,7 @@
 //! Players and mobs: placement, animation, overlay layers, held items, damage tint, name tags, shadow and fire.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use super::canvas::{Canvas, Paint};
 use super::item::{cell, draw_held, grip, item_look, Stack, TERRAIN};
 use super::part::{parts, BoxDef, Part};
@@ -121,10 +123,21 @@ pub struct Player {
     pub y_offset: f32,
     /// Boots, leggings, chestplate, helmet.
     pub armor: [Option<Stack>; 4],
+    /// Shared by all players that are drawn one after the other.
+    pub armor_poses: Rc<Cell<ArmorPoses>>,
     pub sleeping: Option<Sleep>,
     /// A fishing line is out.
     pub fishing: bool,
     pub cape: Option<Cape>,
+}
+
+/// Swing and riding of the two armour models. Beta has one pair of models for all players, and tells a new swing only
+/// to the model of the last piece it drew. The other keeps what it had, even from another player.
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct ArmorPoses {
+    /// Of the model for boots, chestplates and helmets, and the one for leggings.
+    poses: [(f32, bool); 2],
+    last: Option<usize>,
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -269,19 +282,16 @@ impl Frame<'_> {
         }
     }
 
-    /// Armour comes in two sizes, each its own model. Beta passes swing and riding only to the model of the last
-    /// piece it drew, so the other size keeps its arms, torso and legs in the plain walking pose.
+    /// Armour comes in two sizes, each its own model.
     fn armor_layer(&self, p: &Player, slot: usize) -> Option<Vec<Part>> {
         use biped::*;
-        let worn = |slot: usize| p.armor[slot].filter(|s| item_look(s.id, s.damage).armor >= 0);
-        worn(slot)?;
+        p.armor[slot].filter(|s| item_look(s.id, s.damage).armor >= 0)?;
         let is_leggings = slot == 1;
-        let last_drawn = (0..4).find(|&s| worn(s).is_some())?;
-        let mut m = self.motion;
-        if is_leggings != (last_drawn == 1) {
-            m.swing = 0.0;
-            m.riding = false;
-        }
+        let mut shared = p.armor_poses.get();
+        shared.last = Some(usize::from(is_leggings));
+        p.armor_poses.set(shared);
+        let (swing, riding) = shared.poses[usize::from(is_leggings)];
+        let m = Motion { swing, riding, ..self.motion };
         let mut parts = self.e.mob.posed(if is_leggings { BIPED_LEGGINGS } else { BIPED_ARMOR }, &m, self.view.partial);
         let shown: &[usize] = match slot {
             3 => &[HEAD, HAT],
@@ -553,6 +563,13 @@ fn motion(e: &Living, partial: f32) -> Motion {
 /// differs from the entity's own light only inside a mob spawner.
 pub(super) fn draw_model(c: &mut Canvas, view: &View, e: &Living, base: f32) {
     let f = Frame { e, view, motion: motion(e, view.partial) };
+    if let Mob::Player(p) = &e.mob {
+        let mut shared = p.armor_poses.get();
+        if let Some(last) = shared.last {
+            shared.poses[last] = (f.motion.swing, f.motion.riding);
+        }
+        p.armor_poses.set(shared);
+    }
     c.paint = Paint { cull: false, ..Paint::default() };
     c.grey(base);
     c.push();

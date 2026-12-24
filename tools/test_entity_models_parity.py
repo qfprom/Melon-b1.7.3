@@ -200,6 +200,11 @@ class Gen:
             c.rust["capepos"] = ",".join(map(str, prev + cur))
             c.span("bob", "h", "i", f(0, 0.1), f(0, 0.1))
             c.span("walked", "bi", "bj", f(0, 50), f(0, 50))
+        if chance(0.3):  # Another player is drawn first.
+            c.both(other=1, otherswing=f"{f(0, 0.8)},{f(0, 1)}", otherriding=int(chance(0.5)))
+            for slot in range(4):
+                if chance(0.5):
+                    c.both(**{f"other{slot}": "%d:0" % (298 + r.randrange(5) * 4 + 3 - slot)})
         return c
 
     # Objects.

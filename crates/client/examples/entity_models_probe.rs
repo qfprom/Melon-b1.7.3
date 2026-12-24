@@ -111,6 +111,7 @@ fn mob(a: &Args) -> living::Mob {
             local: a.on("local"),
             y_offset: a.f("yoff"),
             armor: [0, 1, 2, 3].map(|i| a.stack(&format!("armor{i}"))),
+            armor_poses: Default::default(),
             sleeping: a.get("bedyaw").map(|_| living::Sleep { offset: a.vec3("lying").map(|v| v as f32), yaw: a.f("bedyaw") }),
             fishing: a.on("fishing"),
             cape: a.text("cape").map(|texture| living::Cape { texture, pos: a.path("capepos"), bob: a.span("bob"), walked: a.span("walked") }),
@@ -197,7 +198,20 @@ fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
     };
     let (c_, v, w) = (&mut c, &view, &World);
     match kind {
-        "living" => living::draw(c_, v, w, font, &living(a)),
+        "living" => {
+            let e = living(a);
+            if let living::Mob::Player(p) = &e.mob {
+                // The armour models remember who was drawn before: another player, or this one in the last frame.
+                let mut before = e.clone();
+                if let (true, living::Mob::Player(other)) = (a.on("other"), &mut before.mob) {
+                    other.armor = [0, 1, 2, 3].map(|i| a.stack(&format!("other{i}")));
+                    (before.swing, before.riding) = (a.span("otherswing"), a.on("otherriding"));
+                }
+                debug_assert!(matches!(&before.mob, living::Mob::Player(o) if std::rc::Rc::ptr_eq(&o.armor_poses, &p.armor_poses)));
+                living::draw(&mut Canvas::new(), v, w, font, &before);
+            }
+            living::draw(c_, v, w, font, &e)
+        }
         "item" => {
             let e = objects::DroppedItem { body: body(a), stack: a.stack("stack").unwrap(), age: a.i("age"), phase: a.f("phase") };
             objects::dropped_item(c_, v, w, &e)

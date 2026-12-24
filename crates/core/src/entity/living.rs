@@ -184,8 +184,19 @@ pub fn update(e: &mut Entity, world: &mut World) {
 
 /// Glide towards the position a server sent, and step out of the ground at the end of it.
 fn follow_server(e: &mut Entity, world: &World) {
+    if !glide(e) { return; }
+    let ground = obstacles(world, e, &e.aabb.contract(0.03125, 0.0, 0.03125));
+    if !ground.is_empty() {
+        let (x, y, z) = (e.x, e.y, e.z);
+        let top = ground.iter().fold(0.0, |top: f64, b| top.max(b.max_y));
+        e.set_position(x, y + (top - e.aabb.min_y), z);
+    }
+}
+
+/// One step towards the position a server sent. False when there was nothing left to do.
+pub fn glide(e: &mut Entity) -> bool {
     let to = e.living.lerp.clone();
-    if to.steps <= 0 { return; }
+    if to.steps <= 0 { return false; }
     let n = to.steps as f64;
     let (x, y, z) = (e.x + (to.x - e.x) / n, e.y + (to.y - e.y) / n, e.z + (to.z - e.z) / n);
     let mut turn = to.yaw - e.yaw as f64;
@@ -196,11 +207,7 @@ fn follow_server(e: &mut Entity, world: &World) {
     e.living.lerp.steps -= 1;
     e.set_position(x, y, z);
     e.set_rotation(yaw, pitch);
-    let ground = obstacles(world, e, &e.aabb.contract(0.03125, 0.0, 0.03125));
-    if !ground.is_empty() {
-        let top = ground.iter().fold(0.0, |top: f64, b| top.max(b.max_y));
-        e.set_position(x, y + (top - e.aabb.min_y), z);
-    }
+    true
 }
 
 pub fn jump(e: &mut Entity) { e.motion_y = 0.41999998688697815; }
@@ -295,7 +302,8 @@ pub fn heal(e: &mut Entity, by: i32) {
     e.hurt_resist = 10;
 }
 
-fn flash(e: &mut Entity) {
+/// Turn red for a moment.
+pub fn flash(e: &mut Entity) {
     (e.living.hurt_time, e.living.max_hurt_time) = (10, 10);
     e.living.attacked_yaw = 0.0;
 }

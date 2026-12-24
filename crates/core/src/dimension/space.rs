@@ -24,7 +24,7 @@ pub trait EditSpace {
 
 impl EditSpace for World {
     fn id(&self, x: i32, y: i32, z: i32) -> u8 { self.block_id(x, y, z) }
-    fn chunk_loaded(&self, cx: i32, cz: i32) -> bool { self.has_chunk(cx, cz) }
+    fn chunk_loaded(&self, cx: i32, cz: i32) -> bool { self.counts_as_loaded(cx, cz) }
     fn can_stay(&self, x: i32, y: i32, z: i32, id: u8) -> bool { block::can_stay(self, x, y, z, id) }
     fn set(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool { self.set_block_id_notify(x, y, z, id) }
     fn set_quiet(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool { self.set_block_id(x, y, z, id) }

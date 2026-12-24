@@ -1,5 +1,18 @@
 # Known Differences / Stuck Harnesses
 
+## GUI (`python tools/test_gui_parity.py --sweeps`)
+- Servers that check accounts: Beta asks the login service and shows "Failed to login: ..." or "Internal client error: ...". This client has no login, so it says that authentication is not supported.
+- Not reachable in the harness: a real connect timeout (the screen is compared, the dialling is not), and a connection reset by the server in the middle of a session.
+- Text is stored as Unicode scalars. Half a surrogate pair, left by a paste that is cut at 32 units or by Backspace, becomes U+FFFD, which draws nothing, as in Beta.
+- Beta crashes on slabs with damage above 3 and on dye with damage above 15 when it needs their name. Those are left out.
+- The inventory figure is compared up to its matrix, angles, lights and GL state. The model itself belongs to the entity harness.
+- `du` and `kw`, the GUI particles, are dead code in 1.7.3: nothing creates one, so there is nothing to draw.
+
+## Multiplayer client (`cargo test -p melon-client play::remote`)
+- Beta reports the player's movement from the login on, also while he still falls through the world without terrain. This client keeps the connection alive until the server first says where he is, and reports from then on.
+- Particles over a chunk that the server has not sent are dark and do not burn. In Beta every chunk of a server counts as loaded for them.
+- More than 256 values in one entity metadata list end the connection. There are only 32 indexes, and Beta reads until its memory is full.
+
 ## worldgen (matches, with one part that cannot be reproduced)
 - `python tools/test_worldgen_parity.py`: climate, shape, surface and caves stage by stage, then whole loaded areas of the live `World` against the jar's own chunk cache, in the overworld and the Sky dimension, with fancy and fast graphics.
 - `python tools/test_worldgen_route_parity.py`: the same land while a player walks and flies across it, in the client's own tick.
@@ -23,3 +36,6 @@ Harnesses: `tools/test_world_parity.py`, `tools/test_game_parity.py` (whole game
 - Matched, once listed as open: Beta makes a missing chunk whenever something reads a block in it, which can populate further neighbours in turn and changes what random ticks at the edge of the land find. Rules that only read go through `World::look` or `World::reach`, which make the chunk first. The whole-game harness fails when a rule reads a chunk that Beta would have made (`World::missed_reads`). A rule that no script brings to the edge of the loaded land may still miss a call.
 - Not reproducible: in play, Melon makes the land around the player on other threads and adds it nearest first. Beta makes it when the renderer or a rule first reads it. The harness turns the workers off and gives both the same order.
 - Deliberate: files stay readable when a write fails or stops halfway. Map, statistics and region files are written so that the old data survives. When `idcounts.dat` is damaged or missing, new maps count on from the highest map file; Beta starts at 0 again and overwrites old maps.
+
+## Pictures (`python tools/visual_parity.py`)
+- Fog on large surfaces: Beta asks for fog by distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the card this was measured on (NVIDIA GeForce RTX 5060 Laptop GPU, driver 621.14) the distance is taken at the corners of a polygon and interpolated in between, which shows on the sky and on clouds. `render/draw.wgsl` does the same on every card. What other cards and drivers do with Beta has not been measured.

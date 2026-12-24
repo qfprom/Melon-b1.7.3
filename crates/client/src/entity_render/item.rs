@@ -55,10 +55,10 @@ impl Stack {
         Self { id, damage, count: 1 }
     }
     /// Set when the item draws as a solid block rather than as an icon.
-    pub fn block(&self) -> Option<&'static BlockLook> {
+    pub fn block(&self) -> Option<BlockLook> {
         block_look(self.id, self.damage)
     }
-    pub fn look(&self) -> &'static ItemLook {
+    pub fn look(&self) -> ItemLook {
         item_look(self.id, self.damage)
     }
     pub fn sheet(&self) -> &'static str {
@@ -70,16 +70,23 @@ impl Stack {
     }
 }
 
-/// The solid form of a block, or `None` for blocks shown as flat icons.
-pub fn block_look(id: i32, meta: i32) -> Option<&'static BlockLook> {
-    let start = BLOCKS.partition_point(|b| b.id < id);
-    BLOCKS[start..].iter().take_while(|b| b.id == id).find(|b| b.metas >> (meta & 15) & 1 != 0)
+/// Fast graphics turn leaves to the tile without holes, one further, in item form too.
+pub fn opaque_shift(id: i32) -> i32 {
+    i32::from(id == 18 && !melon_core::block::fancy_leaves())
 }
 
-pub fn item_look(id: i32, damage: i32) -> &'static ItemLook {
+/// The solid form of a block, or `None` for blocks shown as flat icons.
+pub fn block_look(id: i32, meta: i32) -> Option<BlockLook> {
+    let start = BLOCKS.partition_point(|b| b.id < id);
+    BLOCKS[start..].iter().take_while(|b| b.id == id).find(|b| b.metas >> (meta & 15) & 1 != 0)
+        .map(|b| BlockLook { tex: b.tex.map(|t| t + opaque_shift(id)), ..*b })
+}
+
+pub fn item_look(id: i32, damage: i32) -> ItemLook {
     const UNKNOWN: ItemLook = ItemLook { id: 0, damages: 0xffff, icon: 0, color: 0xffffff, tool: false, flip: false, armor: -1 };
     let start = ITEMS.partition_point(|i| i.id < id);
-    ITEMS[start..].iter().take_while(|i| i.id == id).find(|i| i.damages >> (damage & 15) & 1 != 0).unwrap_or(&UNKNOWN)
+    let look = ITEMS[start..].iter().take_while(|i| i.id == id).find(|i| i.damages >> (damage & 15) & 1 != 0);
+    look.map_or(UNKNOWN, |i| ItemLook { icon: i.icon + opaque_shift(id), ..*i })
 }
 
 /// Texture rectangle `[u0, v0, u1, v1]` of a cell in a 16x16 sheet.
@@ -134,7 +141,7 @@ fn block_box(c: &mut Canvas, bounds: &[f32; 6], tex: &[i32; 6], side_inset: f32)
 }
 
 /// Draws a block centred on the origin, one unit wide, tinted and lit. Leaves the tint as the current colour.
-pub fn draw_block(c: &mut Canvas, look: &BlockLook, light: f32) {
+pub fn draw_block(c: &mut Canvas, look: BlockLook, light: f32) {
     const POST: f32 = 0.125;
     const RAIL: f32 = 0.0625;
     let rail = |top: f32| [0.5 - RAIL, top - RAIL * 3.0, -RAIL * 2.0, 0.5 + RAIL, top - RAIL, 1.0 + RAIL * 2.0];

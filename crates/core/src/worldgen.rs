@@ -157,6 +157,10 @@ impl BiomeSource {
         t
     }
 
+    // SWARM-STUB: added by the client integrator for the renderer.
+    /// The plain temperature noise of one column, which the sky colour comes from.
+    pub fn sky_noise(&self, x: i32, z: i32) -> f64 { Self::sample(&self.temperature, x, z, 1, 1, 0.02500000037252903, 0.5)[0] }
+
     pub fn climate(&self, x: i32, z: i32, w: i32, d: i32) -> Climate {
         let variation = self.variation(x, z, w, d);
         let mut temps = Self::sample(&self.temperature, x, z, w, d, 0.02500000037252903, 0.25);

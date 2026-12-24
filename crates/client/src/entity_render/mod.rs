@@ -26,6 +26,7 @@ pub mod pose;
 pub mod tables;
 pub mod text;
 pub mod tiles;
+pub mod world_blocks;
 
 pub use canvas::{Canvas, Layer, LineStrip};
 pub use text::Font;

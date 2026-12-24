@@ -21,6 +21,7 @@ fn main() {
             Some(&"furnace") => furnace(&p),
             Some(&"dispense") => dispense(&p),
             Some(&"map") => map(&p),
+            Some(&"mapnet") => map_packets(&p),
             _ => continue,
         };
         println!("{out}");
@@ -318,6 +319,33 @@ impl MapTerrain for Land {
         if self.mix(x >> 3, 3, z >> 3) % 3 == 0 { return if y > top - 2 - self.mix(x >> 2, 4, z >> 2) % 12 { 9 } else { 12 }; }
         if y > top - 4 { (self.mix(x >> 1, y, z >> 1) % 97) as u8 } else { 1 }
     }
+}
+
+/// Map packets and drawn maps on a client: `p<id>.<bytes in hex>` or `d<id>`.
+fn map_packets(p: &[&str]) -> String {
+    let mut store = MapStore::default();
+    let java_hash = |values: &mut dyn Iterator<Item = i32>| values.fold(1i32, |h, v| h.wrapping_mul(31).wrapping_add(v));
+    list(p[2].split(',').map(|step| {
+        let mut shown = -1;
+        if let Some(packet) = step.strip_prefix('p') {
+            let (id, hex) = packet.split_once('.').expect("id.hex");
+            let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex")).collect();
+            store.received(num(id)).apply_packet(&bytes);
+        } else {
+            let mut item = ItemStack::new(358, 1, num(&step[1..]));
+            store.of(&mut item, (-37, 81), num(p[1]));
+            shown = item.damage;
+        }
+        let mut ids: Vec<i16> = store.maps.keys().copied().collect();
+        ids.sort_unstable();
+        let maps = list(ids.iter().map(|id| {
+            let m = &store.maps[id];
+            let markers = list(m.markers.iter().map(|k| format!("[{},{},{},{}]", k.kind, k.x, k.z, k.turn)));
+            let pixels = java_hash(&mut m.pixels.iter().map(|&v| v as i8 as i32));
+            format!("[{id},{},{},{},{},{markers},{pixels}]", m.center_x, m.center_z, m.scale, m.dimension)
+        }));
+        format!("[{shown},{maps}]")
+    }))
 }
 
 fn map(p: &[&str]) -> String {

@@ -1,9 +1,17 @@
-﻿[package]
+[package]
 name = "melon-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+
+[lib]
+name = "melon_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "melon-server"
+path = "src/main.rs"
 
 [dependencies]
 melon-core = { workspace = true }

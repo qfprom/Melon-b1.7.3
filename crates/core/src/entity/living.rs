@@ -261,7 +261,7 @@ pub fn swing_limbs(e: &mut Entity) {
 }
 
 /// The body follows the direction of travel and never strays far from the head.
-fn turn_body(e: &mut Entity) {
+pub(super) fn turn_body(e: &mut Entity) {
     let (dx, dz) = (e.x - e.prev_x, e.z - e.prev_z);
     let moved = sqrt_d(dx * dx + dz * dz);
     let l = &mut e.living;
@@ -402,8 +402,9 @@ pub fn on_status(e: &mut Entity, world: &mut World, status: i8) {
     }
 }
 
-pub fn has_room(e: &Entity, world: &World) -> bool {
-    !is_occupied(world, &e.aabb) && obstacles(world, e, &e.aabb).is_empty() && !any_liquid(world, &e.aabb)
+/// Looking for liquid makes the chunks it looks at, one block further out than the rest.
+pub fn has_room(e: &Entity, world: &mut World) -> bool {
+    !is_occupied(world, &e.aabb) && obstacles(world, e, &e.aabb).is_empty() && !world.look(|w| any_liquid(w, &e.aabb))
 }
 
 /// Despawn when no player is near: at once beyond 128 blocks, now and then beyond 32.

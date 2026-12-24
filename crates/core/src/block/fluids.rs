@@ -130,8 +130,8 @@ fn harden(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
         .iter().any(|d| world.look(|w| fluid_at(w, x + d.0, y + d.1, z + d.2)) == Some(Fluid::Water));
     if !wet { return; }
     match world.block_meta(x, y, z) {
-        0 => { world.set_block_notify(x, y, z, OBSIDIAN, 0); }
-        1..=4 => { world.set_block_notify(x, y, z, COBBLESTONE, 0); }
+        0 => { world.set_block_id_notify(x, y, z, OBSIDIAN); }
+        1..=4 => { world.set_block_id_notify(x, y, z, COBBLESTONE); }
         _ => {}
     }
     fizz(world, x, y, z);
@@ -269,7 +269,7 @@ fn ignite(world: &mut World, mut x: i32, mut y: i32, mut z: i32) {
         if id == 0 {
             let near = [(-1, 0, 0), (1, 0, 0), (0, 0, -1), (0, 0, 1), (0, -1, 0), (0, 1, 0)];
             if near.iter().any(|d| is_flammable(world.look(|w| w.block_id(x + d.0, y + d.1, z + d.2)))) {
-                world.set_block_notify(x, y, z, FIRE, 0);
+                world.set_block_id_notify(x, y, z, FIRE);
                 return;
             }
         } else if material_blocks(id) {

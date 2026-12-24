@@ -71,11 +71,11 @@ pub(super) fn tick_falling(e: &mut Entity, world: &mut World) {
     fall(e, world);
     let (x, y, z) = (floor(e.x), floor(e.y), floor(e.z));
     // The first tick takes the block it came from out of the world.
-    if world.block_id(x, y, z) == block { world.set_block_notify(x, y, z, 0, 0); }
+    if world.block_id(x, y, z) == block { world.set_block_id_notify(x, y, z, 0); }
     if e.on_ground {
         bounce(e);
         e.remove(world);
-        let lands = gives_way(world.block_id(x, y, z)) && !falls_through(world, x, y - 1, z) && world.set_block_notify(x, y, z, block, 0);
+        let lands = gives_way(world.block_id(x, y, z)) && !falls_through(world, x, y - 1, z) && world.set_block_id_notify(x, y, z, block);
         if !lands && !world.remote { drop_item(e, world, block as i16); }
     } else if ticks > 100 && !world.remote {
         drop_item(e, world, block as i16);

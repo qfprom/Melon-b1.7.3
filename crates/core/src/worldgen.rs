@@ -68,7 +68,7 @@ impl BetaBiome {
 
     /// False for the two deserts and for snowy biomes.
     pub fn has_rain(self) -> bool {
-        !self.has_snow() && self != Self::Desert
+        !self.has_snow() && !matches!(self, Self::Desert | Self::Sky)
     }
 }
 

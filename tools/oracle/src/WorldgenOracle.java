@@ -8,10 +8,11 @@ import java.util.*;
  * Input, one case per line:
  *   stages SEED CX CZ
  *       One unpopulated chunk. Prints climate, shape, surface and caves output separately.
- *   world SEED DRAIN CX,CZ CX,CZ ...
+ *   world SEED DIM DRAIN FANCY CX,CZ CX,CZ ...
  *       Loads the chunks in that order through a fresh real chunk cache, so population happens
  *       exactly when the game would do it. DRAIN=1 runs the light queue dry after each load,
- *       like the "Building terrain" screen. Prints every loaded chunk in its final state.
+ *       like the "Building terrain" screen. FANCY is the graphics option. Prints every loaded chunk
+ *       in its final state, then the scheduled ticks and the next long of the world's random.
  *   noise SEED X Y Z XSIZE YSIZE ZSIZE XSCALE YSCALE ZSCALE AMPLITUDE
  *       One octave of gradient noise.
  *   random SEED BOUND COUNT
@@ -42,18 +43,21 @@ public class WorldgenOracle {
     }
 
     /** A real world whose save handler does nothing, so no file is written. */
-    static Object newWorld(long seed) throws Exception {
+    static Object newWorld(long seed, int dim) throws Exception {
         final Class<?> wt = Class.forName("wt");
         Object save = Proxy.newProxyInstance(wt.getClassLoader(), new Class<?>[] {wt}, new InvocationHandler() {
             public Object invoke(Object p, Method m, Object[] a) { return null; }
         });
         Class<?> fd = Class.forName("fd");
-        Object world = fd.getConstructor(wt, String.class, long.class).newInstance(save, "w", seed);
+        Object world = fd.getConstructor(wt, String.class, long.class, Class.forName("xa"))
+            .newInstance(save, "w", seed, dim == 1 ? make("ay") : null);
         ((Random) get(fd, world, "r")).setSeed(WORLD_RAND_SEED);
         // The constructor loads chunks while it looks for a spawn point. Start again with an empty cache.
         ((List<?>) get(fd, world, "C")).clear();
+        ((Set<?>) get(fd, world, "E")).clear();
+        ((Set<?>) get(fd, world, "F")).clear();
         Class<?> cl = Class.forName("cl");
-        Object gen = Class.forName("yf").getConstructor(fd, long.class).newInstance(world, seed);
+        Object gen = Class.forName(dim == 1 ? "jd" : "yf").getConstructor(fd, long.class).newInstance(world, seed);
         Object cache = Class.forName("ok").getConstructor(fd, Class.forName("bf"), cl).newInstance(world, null, gen);
         Field v = fd.getDeclaredField("v");
         v.setAccessible(true);
@@ -61,12 +65,18 @@ public class WorldgenOracle {
         return world;
     }
 
+    static Object make(String type) throws Exception { return Class.forName(type).getConstructor().newInstance(); }
+
+    static void fancy(boolean on) throws Exception {
+        method(Class.forName("bk"), "a", boolean.class).invoke(get(Class.forName("uu"), null, "L"), on);
+    }
+
     static void stages(String[] p, Map<Long, Object> worlds) throws Exception {
         long seed = Long.parseLong(p[1]);
         int cx = Integer.parseInt(p[2]), cz = Integer.parseInt(p[3]);
         Class<?> fd = Class.forName("fd"), yf = Class.forName("yf"), xv = Class.forName("xv"), cl = Class.forName("cl");
         Object world = worlds.get(seed);
-        if (world == null) worlds.put(seed, world = newWorld(seed));
+        if (world == null) worlds.put(seed, world = newWorld(seed, 0));
         Object gen = yf.getConstructor(fd, long.class).newInstance(world, seed);
         Object climate = method(fd, "a").invoke(world);
         ((Random) get(yf, gen, "j")).setSeed(cx * 341873128712L + cz * 132897987541L);
@@ -117,22 +127,24 @@ public class WorldgenOracle {
 
     static void world(String[] p) throws Exception {
         long seed = Long.parseLong(p[1]);
-        boolean drain = p[2].equals("1");
+        int dim = Integer.parseInt(p[2]);
+        boolean drain = p[3].equals("1");
+        fancy(p[4].equals("1"));
         Class<?> fd = Class.forName("fd"), lm = Class.forName("lm"), wi = Class.forName("wi");
-        Object world = newWorld(seed);
+        Object world = newWorld(seed, dim);
         Method load = fd.getMethod("c", int.class, int.class);
         Method light = fd.getMethod("j");
-        for (int i = 3; i < p.length; i++) {
+        for (int i = 5; i < p.length; i++) {
             String[] c = p[i].split(",");
             load.invoke(world, Integer.parseInt(c[0]), Integer.parseInt(c[1]));
             if (drain) while ((Boolean) light.invoke(world)) { }
         }
         int loaded = ((Map<?, ?>) get(Class.forName("ok"), get(fd, world, "v"), "e")).size();
-        for (int i = 3; i < p.length; i++) {
+        for (int i = 5; i < p.length; i++) {
             String[] c = p[i].split(",");
             int cx = Integer.parseInt(c[0]), cz = Integer.parseInt(c[1]);
             Object chunk = load.invoke(world, cx, cz);
-            System.out.println("{\"cx\":" + cx + ",\"cz\":" + cz + ",\"loaded\":" + loaded
+            System.out.println("{\"cx\":" + cx + ",\"cz\":" + cz
                 + ",\"populated\":" + get(lm, chunk, "n")
                 + ",\"blocks\":\"" + b64((byte[]) get(lm, chunk, "b"))
                 + "\",\"meta\":\"" + b64((byte[]) get(wi, get(lm, chunk, "e"), "a"))
@@ -141,6 +153,14 @@ public class WorldgenOracle {
                 + "\",\"light\":\"" + b64((byte[]) get(wi, get(lm, chunk, "g"), "a"))
                 + "\",\"tiles\":[" + tiles(chunk) + "]}");
         }
+        StringBuilder ticks = new StringBuilder();
+        for (Object t : (Set<?>) get(fd, world, "E")) {
+            Class<?> qy = Class.forName("qy");
+            ticks.append(ticks.length() == 0 ? "" : ",");
+            for (String f : new String[] {"a", "b", "c", "d", "e"}) ticks.append(f.equals("a") ? "" : " ").append(get(qy, t, f));
+        }
+        long rand = ((Random) get(fd, world, "r")).nextLong();
+        System.out.println("{\"loaded\":" + loaded + ",\"rand\":\"" + rand + "\",\"ticks\":\"" + ticks + "\"}");
     }
 
     static void noise(String[] p) throws Exception {
@@ -167,9 +187,7 @@ public class WorldgenOracle {
 
     public static void main(String[] args) throws Exception {
         PrintStream out = System.out;
-        // Fancy graphics is the client default. It makes leaves non-opaque for snow support checks.
-        Class<?> uu = Class.forName("uu");
-        method(Class.forName("bk"), "a", boolean.class).invoke(get(uu, null, "L"), true);
+        Class.forName("uu");
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         Map<Long, Object> worlds = new HashMap<Long, Object>();
         for (String line; (line = in.readLine()) != null; ) {

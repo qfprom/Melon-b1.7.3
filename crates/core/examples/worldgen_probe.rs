@@ -1,9 +1,13 @@
 //! Probe for tools/test_worldgen_parity.py. Same input and output as tools/oracle/src/WorldgenOracle.java,
 //! plus `game SEED CX CZ`: the chunk that the client and server get.
 
-use melon_core::gen_level::{GenLevel, GenTile};
+use melon_core::block::set_fancy_leaves;
+use melon_core::dimension::Dimension;
+use melon_core::game::unsaved_terrain;
 use melon_core::java_random::JavaRandom;
 use melon_core::noise::PerlinNoise;
+use melon_core::tile_entity::TileEntity;
+use melon_core::world::World;
 use melon_core::worldgen::OverworldGenerator;
 use std::io::BufRead;
 
@@ -44,44 +48,50 @@ fn stages(seed: i64, cx: i32, cz: i32) {
     );
 }
 
-fn world(seed: i64, drain: bool, order: &[(i32, i32)]) {
-    let mut level = GenLevel::new(seed);
+/// Beta seeds the world's random from the clock. The oracle uses this seed too.
+const WORLD_RAND_SEED: i64 = 42;
+
+fn world(seed: i64, dimension: Dimension, drain: bool, fancy: bool, order: &[(i32, i32)]) {
+    set_fancy_leaves(fancy);
+    let mut world = World::with_generator(seed, unsaved_terrain()(seed, dimension).0);
+    world.set_dimension(dimension.id());
+    world.rand = JavaRandom::new(WORLD_RAND_SEED);
     for &(cx, cz) in order {
-        level.load_chunk(cx, cz);
+        world.load_chunk(cx, cz);
         if drain {
-            level.drain_light();
+            world.finish_lighting();
         }
     }
-    assert_eq!(level.missing_accesses.get(), 0, "generation touched an unloaded chunk");
+    assert_eq!(world.missed_reads().0, 0, "generation read a chunk that was not loaded");
     for &(cx, cz) in order {
-        let c = &level.chunks[&(cx, cz)];
-        let mut tiles: Vec<String> = level
-            .tiles
-            .iter()
-            .filter(|((x, _, z), _)| (x >> 4, z >> 4) == (cx, cz))
-            .map(|((x, y, z), t)| {
-                let body = match t {
-                    GenTile::Spawner(mob) => format!("spawner {mob}"),
-                    GenTile::Chest(slots) => {
-                        slots.iter().fold("chest".to_string(), |s, (slot, (id, n, damage))| format!("{s} {slot}:{id}x{n}/{damage}"))
-                    }
-                };
-                format!("\"{x},{y},{z} {body}\"")
-            })
-            .collect();
+        let c = &world.chunks[&(cx, cz)];
+        let mut tiles: Vec<String> = world.chunk_tile_entities(cx, cz).iter().map(|(at, t)| tile(*at, t)).collect();
         tiles.sort();
         println!(
-            "{{\"cx\":{cx},\"cz\":{cz},\"loaded\":{},\"populated\":{},\"blocks\":\"{}\",\"meta\":\"{}\",\"heightmap\":\"{}\",\"sky\":\"{}\",\"light\":\"{}\",\"tiles\":[{}]}}",
-            level.chunks.len(),
+            "{{\"cx\":{cx},\"cz\":{cz},\"populated\":{},\"blocks\":\"{}\",\"meta\":\"{}\",\"heightmap\":\"{}\",\"sky\":\"{}\",\"light\":\"{}\",\"tiles\":[{}]}}",
             c.populated,
             b64(&c.blocks),
-            b64(&c.meta),
-            b64(&c.heights),
-            b64(&c.sky),
-            b64(&c.light),
+            b64(c.data.as_raw()),
+            b64(&c.height_map),
+            b64(c.sky_light.as_raw()),
+            b64(c.block_light.as_raw()),
             tiles.join(",")
         );
     }
+    let ticks: Vec<_> = world.scheduled_ticks().iter().map(|t| format!("{} {} {} {} {}", t.x, t.y, t.z, t.id, t.time)).collect();
+    println!("{{\"loaded\":{},\"rand\":\"{}\",\"ticks\":\"{}\"}}", world.chunks.len(), world.rand.next_long(), ticks.join(","));
+}
+
+fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
+    let body = match t {
+        TileEntity::MobSpawner(s) => format!("spawner {}", s.mob),
+        _ => {
+            let store = t.storage().expect("generation makes only spawners and chests");
+            let stacks = (0..store.len()).filter_map(|n| store.get(n).map(|s| format!(" {n}:{}x{}/{}", s.id, s.count, s.damage)));
+            format!("chest{}", stacks.collect::<String>())
+        }
+    };
+    format!("\"{x},{y},{z} {body}\"")
 }
 
 fn noise(seed: i64, a: &[f64]) {
@@ -99,6 +109,7 @@ fn random(seed: i64, bound: i32, count: usize) {
 }
 
 fn game(seed: i64, cx: i32, cz: i32) {
+    set_fancy_leaves(true);
     let c = melon_core::game::finished_chunk(seed, cx, cz);
     println!(
         "{{\"blocks\":\"{}\",\"meta\":\"{}\",\"heightmap\":\"{}\",\"sky\":\"{}\",\"light\":\"{}\"}}",
@@ -119,8 +130,9 @@ fn run() {
             None => {}
             Some("stages") => stages(p[1].parse().unwrap(), int(p[2]), int(p[3])),
             Some("world") => {
-                let order: Vec<_> = p[3..].iter().map(|c| c.split_once(',').unwrap()).map(|(x, z)| (int(x), int(z))).collect();
-                world(p[1].parse().unwrap(), p[2] == "1", &order);
+                let order: Vec<_> = p[5..].iter().map(|c| c.split_once(',').unwrap()).map(|(x, z)| (int(x), int(z))).collect();
+                let dimension = Dimension::from_id(int(p[2])).expect("a dimension");
+                world(p[1].parse().unwrap(), dimension, p[3] == "1", p[4] == "1", &order);
             }
             Some("noise") => noise(p[1].parse().unwrap(), &p[2..].iter().map(|v| v.parse().unwrap()).collect::<Vec<_>>()),
             Some("random") => random(p[1].parse().unwrap(), int(p[2]), p[3].parse().unwrap()),

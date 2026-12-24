@@ -21,3 +21,8 @@ opt-level = 3
 
 [profile.dev.package.melon-core]
 opt-level = 2
+# Java numbers wrap around, and the game must not stop at one that does.
+overflow-checks = false
+
+[profile.dev.package.melon-client]
+overflow-checks = false

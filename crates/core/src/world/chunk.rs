@@ -320,17 +320,6 @@ impl Chunk {
         Ok(())
     }
 
-    // SWARM-STUB: belongs to agent 1 (worldgen); goes away once `worldgen` has its own chunk entry point.
-    /// Deterministic Beta-shaped terrain slice (density+shape+surface pass, NOT full Beta parity).
-    /// Missing: real biome noise (xv/kd temp/humidity map), caves, ores, trees/features, lighting propagation.
-    pub fn generate_beta_shape(&mut self, seed: i64) -> Result<()> {
-        // SWARM-STUB: only the old server test asks for single chunks this way.
-        self.blocks = crate::worldgen::OverworldGenerator::new(seed).generate_chunk(self.x, self.z);
-        self.tick_layers = None;
-        self.init_sky_light();
-        Ok(())
-    }
-
     pub fn to_map_chunk_packet(&self) -> Result<crate::packets::Packet> {
         let raw = self.build_raw_payload();
         let compressed = deflate_zlib(&raw)?;

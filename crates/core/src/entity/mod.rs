@@ -4,14 +4,24 @@ use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
 use crate::world::World;
 
+/// Natural mob spawning. Owned by agent 6.
+pub mod spawner {
+    use crate::world::World;
+    /// One round of spawning around all players.
+    pub fn spawn_tick(_world: &mut World, _hostile: bool, _peaceful: bool) {}
+    /// Everyone sleeps: may a monster appear beside a bed? True if one woke a player.
+    pub fn disturb_sleepers(_world: &mut World) -> bool { false }
+}
+
+/// A lightning bolt hit entity `id`: fire, damage, pigs and creepers change.
+pub fn struck_by_lightning(_world: &mut World, _id: i32) {}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum EntityKind {
     /// Stand-in left in `World::entities` while the real entity is being ticked.
     #[default]
     None,
     Player,
-    /// Lightning bolt with (ticks left visible, flashes left).
-    Lightning,
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +64,15 @@ impl Entity {
         let bottom = y - self.y_offset as f64;
         self.aabb = Aabb::new(x - half, bottom, z - half, x + half, bottom + self.height as f64, z + half);
     }
+
+    /// In a bed.
+    pub fn is_sleeping(&self) -> bool { false }
+    /// In a bed for long enough to skip the night.
+    pub fn is_fully_asleep(&self) -> bool { false }
+    /// Get out of bed because morning came.
+    pub fn wake_up(&mut self, _world: &mut World) {}
+    /// Blocks may not be placed inside this entity.
+    pub fn blocks_building(&self) -> bool { self.is_player() }
 
     /// One game tick. Dispatches on `kind`.
     pub fn tick(&mut self, _world: &mut World) { self.ticks_existed += 1; }

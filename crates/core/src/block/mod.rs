@@ -15,7 +15,11 @@ pub fn on_removed(_world: &mut World, _x: i32, _y: i32, _z: i32, _id: u8) {}
 /// A lone block action (note block, piston) reached the world.
 pub fn on_block_action(_world: &mut World, _x: i32, _y: i32, _z: i32, _id: u8, _a: i32, _b: i32) {}
 pub fn random_display_tick(_world: &mut World, _x: i32, _y: i32, _z: i32, _id: u8) {}
-pub fn can_place_at(_world: &World, _x: i32, _y: i32, _z: i32, _id: u8) -> bool { true }
+pub fn can_place_at(world: &World, x: i32, y: i32, z: i32, id: u8) -> bool {
+    // Snow needs a full opaque block below; leaves count while drawn fancy, ice does not.
+    let below = world.block_id(x, y - 1, z);
+    id != 78 || crate::world::tables::blocks_movement(below) && crate::lighting::opacity(below) == 255
+}
 /// Does this block ask for random ticks?
 pub fn ticks_randomly(_id: u8) -> bool { false }
 

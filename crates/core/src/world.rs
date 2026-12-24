@@ -105,6 +105,12 @@ pub struct World {
     pub maps: MapStore,
     pub generator: Option<Arc<dyn Generator>>,
     pub store: Option<Box<dyn ChunkStore>>,
+    // SWARM-STUB: these two serve the client of a server.
+    /// With `remote`: blocks that were changed here and not by the server, with what was there before. The
+    /// connection takes them back unless the server confirms them.
+    pub guesses: Vec<((i32, i32, i32), (u8, u8))>,
+    /// With `remote`: entities that left in their tick. The server may still have them.
+    pub left: Vec<Entity>,
     /// For harnesses and tests: when set, gets the callbacks the world makes instead of the blocks.
     pub block_hook: Option<BlockHook>,
     pub(crate) light: LightQueue,
@@ -118,6 +124,7 @@ pub struct World {
     entity_home: HashMap<i32, (i32, i32, i32)>,
     /// Where shared reads found no chunk although Beta would have made one. See [`World::reach`].
     missed: Cell<(u32, (i32, i32))>,
+    first_missed: Cell<Option<(i32, i32)>>,
 }
 
 impl Default for World {
@@ -151,9 +158,9 @@ impl World {
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
-            generator: None, store: None, block_hook: None, light: LightQueue::default(),
+            generator: None, store: None, guesses: Vec::new(), left: Vec::new(), block_hook: None, light: LightQueue::default(),
             ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
-            entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(),
+            entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
 
@@ -205,10 +212,32 @@ impl World {
     /// How many reads found no chunk that [`World::reach`] should have made, and where the last one was.
     pub fn missed_reads(&self) -> (u32, (i32, i32)) { self.missed.get() }
 
+    /// Work something out from the world, making the chunks it looks at as Beta does. `f` must only look: it
+    /// starts again after a chunk was missing.
+    pub fn look<R>(&mut self, f: impl Fn(&World) -> R) -> R {
+        let before = self.missed.get();
+        loop {
+            self.missed.set((0, before.1));
+            self.first_missed.set(None);
+            let found = f(self);
+            let missing = self.first_missed.take();
+            if let Some((cx, cz)) = missing.filter(|_| !self.remote) {
+                self.missed.set(before);
+                self.load_chunk(cx, cz);
+                if self.has_chunk(cx, cz) { continue; }
+            }
+            self.missed.set(before);
+            return found;
+        }
+    }
+
     /// The chunk for a read that would make it in Beta.
     fn chunk_read(&self, at: (i32, i32)) -> Option<&Chunk> {
         let chunk = self.chunks.get(&at);
-        if chunk.is_none() && self.generator.is_some() { self.missed.set((self.missed.get().0 + 1, at)); }
+        if chunk.is_none() && self.generator.is_some() {
+            self.missed.set((self.missed.get().0 + 1, at));
+            if self.first_missed.get().is_none() { self.first_missed.set(Some(at)); }
+        }
         chunk
     }
 
@@ -259,19 +288,29 @@ impl World {
     /// neighbours are not told. Returns false when nothing changed.
     pub fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool {
         self.reach(x, z);
-        if self.block_id(x, y, z) == id && self.block_meta(x, y, z) == meta { return false; }
+        let before = (self.block_id(x, y, z), self.block_meta(x, y, z));
+        if before == (id, meta) { return false; }
         // On a joined client the old block is not told, but the new one is.
-        self.store_block(x, y, z, id, meta, !self.remote, true, self.has_sky())
+        let stored = self.store_block(x, y, z, id, meta, !self.remote, true, self.has_sky());
+        self.guess(stored, (x, y, z), before)
     }
 
     /// Like [`set_block_raw`](Self::set_block_raw) with metadata 0, except that a cell already
     /// holding this ID is left alone, metadata included.
     pub fn set_block_id(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool {
         self.reach(x, z);
-        if self.block_id(x, y, z) == id { return false; }
+        let before = (self.block_id(x, y, z), self.block_meta(x, y, z));
+        if before.0 == id { return false; }
         // The two Beta setters disagree on who is told on a joined client, and on whether heights
         // are kept up to date without a sky.
-        self.store_block(x, y, z, id, 0, true, !self.remote, true)
+        let stored = self.store_block(x, y, z, id, 0, true, !self.remote, true);
+        self.guess(stored, (x, y, z), before)
+    }
+
+    /// Note a change that the server has not confirmed. Passes `stored` on.
+    fn guess(&mut self, stored: bool, at: (i32, i32, i32), before: (u8, u8)) -> bool {
+        if stored && self.remote { self.guesses.push((at, before)); }
+        stored
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -284,9 +323,9 @@ impl World {
         let old = std::mem::replace(&mut c.blocks[i], id);
         c.modified = true;
         if old != 0 && tell_old { self.call_block(BlockCall::Removed, x, y, z, old); }
-        self.set_meta_raw(x, y, z, meta);
+        self.store_meta(x, y, z, meta);
         self.relight_after_edit(x, y, z, id, heights.then_some(height));
-        self.set_meta_raw(x, y, z, meta);
+        self.store_meta(x, y, z, meta);
         if id != 0 && tell_new { self.call_block(BlockCall::Placed, x, y, z, id); }
         true
     }
@@ -327,6 +366,12 @@ impl World {
     /// Change metadata only, without any callback or notification. Returns false if there is no such
     /// cell.
     pub fn set_meta_raw(&mut self, x: i32, y: i32, z: i32, meta: u8) -> bool {
+        let before = (self.block_id(x, y, z), self.block_meta(x, y, z));
+        let stored = self.store_meta(x, y, z, meta);
+        self.guess(stored, (x, y, z), before)
+    }
+
+    fn store_meta(&mut self, x: i32, y: i32, z: i32, meta: u8) -> bool {
         if !in_bounds(x, y, z) { return false; }
         self.reach(x, z);
         let (key, lx, lz) = split(x, z);

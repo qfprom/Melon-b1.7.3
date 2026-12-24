@@ -1,15 +1,9 @@
 //! Draws the cases of `tools/test_entity_models_parity.py` and prints every vertex as JSON, one line per case.
 //! Input lines are `kind key=value ...`.
 
-#[path = "../src/entity_render/mod.rs"]
-#[allow(dead_code, unused_imports)]
-mod entity_render;
-#[path = "../src/render/mod.rs"]
-#[allow(dead_code, unused_imports)]
-mod render;
 
-use entity_render::{hand, item, living, objects, tiles, Canvas, Font, Span, Surroundings, View};
-use render::{batch::Blend, jar::Archive, Vertex};
+use melon_client::entity_render::{hand, item, living, objects, text, tiles, Canvas, Font, Span, Surroundings, View};
+use melon_client::render::{batch::Blend, jar::Archive, Vertex};
 use std::collections::HashMap;
 use std::io::BufRead;
 
@@ -282,7 +276,7 @@ fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
             });
             if let Some(cells) = a.get("mapIn") {
                 let cells: Vec<u8> = cells.split(',').map(|n| n.parse().unwrap()).collect();
-                extra = format!(",\"mapOut\":{:?}", hand::map_pixels(&cells));
+                extra = format!(",\"mapOut\":{:?}", hand::map_pixels(&cells, a.get("ana").is_some()));
             }
             let h = hand::Hand {
                 item: a.stack("held"),
@@ -325,12 +319,13 @@ fn blend(b: Blend) -> &'static str {
 fn main() {
     let jar = Archive::open_default().expect("Beta jar not found");
     let chars = String::from_utf8(jar.read("font.txt").unwrap()).unwrap();
-    let font = Font::new(&jar.image(entity_render::text::FONT_SHEET).unwrap(), &chars);
+    let mut font = Font::new(&jar.image(text::FONT_SHEET).unwrap(), melon_client::gui::lang::allowed_chars(&chars));
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let mut parts = line.split(' ');
         let kind = parts.next().unwrap();
         let args = Args(parts.map(|p| p.split_once('=').unwrap()).map(|(k, v)| (k.into(), v.into())).collect());
+        font.set_anaglyph(args.get("ana").is_some());
         let (mut c, extra) = draw(kind, &args, &font);
         let (layers, lines) = c.take_layers();
         let on = |b: bool, yes: &'static str, no: &'static str| if b { yes } else { no };

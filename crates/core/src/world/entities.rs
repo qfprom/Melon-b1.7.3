@@ -70,7 +70,7 @@ impl World {
     }
 
     /// Take an entity out at once.
-    pub(crate) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
+    pub fn forget_entity(&mut self, id: i32) -> Option<Entity> {
         self.leave_section(id);
         let e = self.entities.remove(self.index_of(id)?);
         self.entity_index.remove(&id);
@@ -184,7 +184,8 @@ impl World {
             }
             if !self.entities[i].dead { self.tick_entity(id, true); }
             if self.entities[i].dead {
-                self.forget_entity(id);
+                let gone = self.forget_entity(id);
+                if self.remote { self.left.extend(gone); }
                 for (at, e) in self.entities.iter().enumerate().skip(i) { self.entity_index.insert(e.id, at); }
             } else {
                 i += 1;

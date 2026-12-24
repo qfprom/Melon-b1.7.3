@@ -39,7 +39,7 @@ harness cannot see.
 | redstone | fuzzed circuits | power level per cell per tick |
 | nbt_save | write a world in Java, read it in Rust, and the reverse | byte-equal or field-equal |
 | protocol | packet encode/decode with fuzzed fields | bytes |
-| gui_layout | Gui screen classes at fuzzed window sizes, intercepting draw calls (stub the GL/tessellator class) | button rects, texture uv rects, text strings and positions |
+| gui (`tools/test_gui_parity.py`) | every Gui screen class, HUD and toast at fuzzed window sizes, options, contents and input, with a recording GL | every quad: texture, position, UV, colour, blend state; resulting actions and options |
 
 Fix order inside a harness: the first mismatching case, smallest input first. Reruns until zero mismatches,
 then commit, push, and add the harness to `docs/P4_PARITY_REPORT.md` as "harness: pass (N cases)".

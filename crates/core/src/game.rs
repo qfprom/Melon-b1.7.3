@@ -52,6 +52,9 @@ pub struct Game {
     pub ticks: u64,
     /// What the player does. The next tick takes the events; held buttons stay until changed.
     pub input: Input,
+    // SWARM-STUB: for the client, whose shell has its own order of input.
+    /// The owner calls the player's actions itself, and `input` is not used.
+    pub steered: bool,
     /// Totals for the statistics screen, over all worlds. Whoever owns the file loads and saves them.
     pub stats: stats::Stats,
     /// Achievements reached since this list was last emptied.
@@ -67,22 +70,31 @@ impl Game {
     /// A new, unsaved overworld for this seed, with the player standing at its spawn point.
     pub fn new(seed: i64) -> Self { Self::with_source(seed, unsaved_terrain()) }
 
-    pub fn with_source(seed: i64, source: Source) -> Self {
+    pub fn with_source(seed: i64, source: Source) -> Self { Self::create(seed, source, &mut |_| {}) }
+
+    fn create(seed: i64, source: Source, progress: &mut dyn FnMut(f32)) -> Self {
         let (generator, store) = source(seed, Dimension::Overworld);
         let mut world = World::with_generator(seed, generator);
         world.store = store;
-        Self::start(world, source)
+        Self::start_watched(world, source, progress)
     }
 
     /// Start playing in a new, still empty world.
-    pub fn start(mut world: World, source: Source) -> Self {
+    pub fn start(world: World, source: Source) -> Self { Self::start_watched(world, source, &mut |_| {}) }
+
+    fn start_watched(mut world: World, source: Source, progress: &mut dyn FnMut(f32)) -> Self {
         world.find_spawn();
-        Self::enter_new(world, source, spawn_player, stats::CREATE_WORLD)
+        Self::enter_new(world, source, spawn_player, stats::CREATE_WORLD, progress)
     }
 
     /// Open a saved world, or start one there. `seed` counts only for a new one; `name` replaces the
     /// stored name, as in Beta.
     pub fn open(saves_dir: &Path, folder: &str, name: &str, seed: i64) -> Result<Self> {
+        Self::open_watched(saves_dir, folder, name, seed, &mut |_| {})
+    }
+
+    /// The same, telling how much of the land is ready, 0 to 1.
+    pub fn open_watched(saves_dir: &Path, folder: &str, name: &str, seed: i64, progress: &mut dyn FnMut(f32)) -> Result<Self> {
         let (save, is_new) = WorldSave::open(saves_dir, folder, name, seed)?;
         let level = save.level();
         let player = save.player()?;
@@ -90,7 +102,7 @@ impl Game {
         let unsaved = unsaved_terrain();
         let source: Source = Arc::new(move |seed, dimension| (unsaved(seed, dimension).0, Some(save.chunks(dimension))));
         if is_new {
-            let mut game = Self::with_source(level.seed, source);
+            let mut game = Self::create(level.seed, source, progress);
             game.save();
             return Ok(game);
         }
@@ -107,16 +119,16 @@ impl Game {
                 player::wake_up(&mut player, world, true, false);
             }
             player
-        }, stats::LOAD_WORLD))
+        }, stats::LOAD_WORLD, progress))
     }
 
     /// Show a world for the first time: load the land around its spawn point, then bring in the player.
-    fn enter_new(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity, how: stats::StatId) -> Self {
+    fn enter_new(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity, how: stats::StatId, progress: &mut dyn FnMut(f32)) -> Self {
         world.refresh_sky_darkening();
         if let Some(store) = &world.store { world.maps.last_id = store.last_map(); }
         let mut workers = start_workers(&world);
         let centre = (world.spawn.0 >> 4, world.spawn.2 >> 4);
-        load_square(&mut world, &mut workers, centre, ENTRY_RADIUS, |_| {});
+        load_square(&mut world, &mut workers, centre, ENTRY_RADIUS, progress);
         let mut game = Self::from_world(world, source, player);
         for id in [how, stats::START_GAME] { game.stats.add(id, 1); }
         game
@@ -130,7 +142,7 @@ impl Game {
         let workers = start_workers(&world);
         Self {
             world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
-            input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::default(),
+            input: Input::default(), steered: false, stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::default(),
             source, left_behind: HashMap::new(), workers,
         }
     }
@@ -161,7 +173,7 @@ impl Game {
     /// One game tick, 1/20 s.
     pub fn tick(&mut self) {
         self.ticks += 1;
-        input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input);
+        if !self.steered { input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input); }
         self.stream_chunks();
         if self.world.weather.flash > 0 { self.world.weather.flash -= 1; }
         self.world.update_entities();

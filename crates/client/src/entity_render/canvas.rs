@@ -1,7 +1,7 @@
 //! Matrix stack, draw state and vertex lighting for entity drawing.
 
 use crate::render::batch::{Batch, Blend, Renderer, State, Vertex};
-use crate::render::mat::{apply, Mat, IDENTITY};
+use crate::render::mat::{apply, Mat, Mat4, IDENTITY};
 
 /// Fixed directions of Beta's two entity lights, before normalising.
 const LIGHTS: [[f32; 3]; 2] = [[0.2, 1.0, -0.7], [-0.2, 1.0, 0.7]];
@@ -20,12 +20,12 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// Draw state for [`Renderer::draw_vertices`]. The renderer has no depth-equal test yet, so tints over a model use
-    /// the normal test and also cover the holes that alpha testing left in hats and armour.
+    /// Draw state for [`Renderer::draw_vertices`].
     pub fn state(&self, fog: bool) -> State {
         State {
             blend: self.batch.blend,
             depth_test: self.batch.depth_test,
+            depth_equal: self.depth_equal,
             depth_write: self.batch.depth_write,
             cull: self.cull,
             alpha_ref: if self.alpha_test { 0.1 } else { -1.0 },
@@ -109,6 +109,11 @@ pub fn packed_normal(n: [f32; 3]) -> [f32; 3] {
 impl Canvas {
     pub fn new() -> Self {
         Self { paint: Paint::default(), m: Mat::identity(), stack: Vec::new(), lights: LIGHTS.map(normalized), layers: Vec::new(), lines: Vec::new() }
+    }
+
+    /// Starts in another space, with the directions to both lights in it.
+    pub fn in_space(matrix: Mat4, lights: [[f32; 3]; 2]) -> Self {
+        Self { m: Mat(matrix), lights: lights.map(normalized), ..Self::new() }
     }
 
     /// Fixes the lights in the current coordinate space. The default is world space; first-person drawing calls this

@@ -301,6 +301,7 @@ class Gen:
         c = self.tile("sign")
         post = self.chance(0.5)
         c.both(id=63 if post else 68, meta=self.r.randrange(16) if post else self.r.choice([2, 3, 4, 5]), editing=self.r.choice([-1, -1, 0, 1, 2, 3]))
+        c.both(ana=1 if self.chance(0.3) else None)
         for i in range(4):
             c.both(**{f"line{i}": quote(self.r.choice(["", "Hello world", "a!b.c,d;e", "~[MMMMMMMMMMM]~", "\u00a7cred \u00a76gold", "\u00e9\u00fc\u00f1 \u00a7zodd"]))})
         return c
@@ -344,7 +345,7 @@ class Gen:
         if held == "358:0":
             r = self.r
             marks = ";".join(",".join(map(str, [r.randrange(4), r.randint(-128, 127), r.randint(-128, 127), r.randint(-8, 15)])) for _ in range(r.randrange(4)))
-            c.both(mapSeed=r.randrange(1 << 30), mapName="map_7", markers=marks or None)
+            c.both(mapSeed=r.randrange(1 << 30), mapName="map_7", markers=marks or None, ana=1 if r.random() < 0.4 else None)
         return c
 
     def overlay(self, which):

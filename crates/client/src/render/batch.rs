@@ -13,6 +13,8 @@
 //! r.save_png("out.png")?;
 //! ```
 
+use super::anaglyph;
+use super::canvas::Channels;
 use super::jar::{encode_png, Archive, Image};
 use super::mat::{apply, mul, Mat4, IDENTITY};
 use std::collections::HashMap;
@@ -147,6 +149,8 @@ impl Fog {
 pub struct State {
     pub blend: Blend,
     pub depth_test: bool,
+    /// Draw only where the depth buffer already holds this exact surface.
+    pub depth_equal: bool,
     pub depth_write: bool,
     pub color_write: bool,
     /// Cull clockwise faces.
@@ -165,6 +169,7 @@ impl Default for State {
         Self {
             blend: Blend::None,
             depth_test: true,
+            depth_equal: false,
             depth_write: true,
             color_write: true,
             cull: false,
@@ -201,8 +206,10 @@ struct PipelineKey {
     layout: Layout,
     blend: Blend,
     depth_test: bool,
+    depth_equal: bool,
     depth_write: bool,
     color_write: bool,
+    channels: Channels,
     cull: bool,
     offset: bool,
 }
@@ -272,6 +279,9 @@ pub struct Renderer {
     textures: Vec<Texture>,
     texture_ids: HashMap<String, usize>,
     archives: Vec<Archive>,
+    /// Textures that did not come from a file, as they were given.
+    given: HashMap<String, Image>,
+    generation: u32,
     // frame being recorded
     commands: Vec<Command>,
     uniform_data: Vec<u8>,
@@ -280,6 +290,9 @@ pub struct Renderer {
     projection: Mat4,
     view: Mat4,
     fog: Fog,
+    channels: Channels,
+    /// Mix textures for 3D glasses.
+    anaglyph: bool,
     /// Fog by distance from the eye instead of view depth. Beta asks for this with `NV_fog_distance`,
     /// so it is on for NVIDIA adapters only.
     pub radial_fog: bool,
@@ -299,22 +312,17 @@ impl Renderer {
 
     fn create(window: Option<Arc<winit::window::Window>>, width: u32, height: u32) -> Self {
         let size = (width.max(1), height.max(1));
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = window.map(|w| instance.create_surface(w).expect("window surface"));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: surface.as_ref(),
-            force_fallback_adapter: false,
+            ..Default::default()
         }))
         .expect("graphics adapter");
         let radial_fog = adapter.get_info().vendor == 0x10de;
         let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("melon"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-            },
-            None,
+            &wgpu::DeviceDescriptor { label: Some("melon"), ..Default::default() },
         ))
         .expect("graphics device");
 
@@ -358,8 +366,8 @@ impl Renderer {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("draw"),
-            bind_group_layouts: &[&uniform_layout, &texture_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&uniform_layout), Some(&texture_layout)],
+            immediate_size: 0,
         });
         let window = surface.map(|surface| {
             let caps = surface.get_capabilities(&adapter);
@@ -372,6 +380,7 @@ impl Renderer {
                 present_mode: wgpu::PresentMode::AutoNoVsync,
                 desired_maximum_frame_latency: 2,
                 alpha_mode: caps.alpha_modes[0],
+                color_space: Default::default(),
                 view_formats: vec![],
             };
             surface.configure(&device, &config);
@@ -402,6 +411,8 @@ impl Renderer {
             textures: Vec::new(),
             texture_ids: HashMap::new(),
             archives: Archive::open_default().into_iter().collect(),
+            given: HashMap::new(),
+            generation: 0,
             commands: Vec::new(),
             uniform_data: Vec::new(),
             stream_data: Vec::new(),
@@ -409,6 +420,8 @@ impl Renderer {
             projection: IDENTITY,
             view: IDENTITY,
             fog: Fog::Off,
+            channels: Channels::All,
+            anaglyph: false,
             radial_fog,
         };
         r.set_texture("", &Image { width: 1, height: 1, rgba: vec![255; 4] });
@@ -442,16 +455,38 @@ impl Renderer {
 
     // ---- textures ----
 
-    /// Uses a texture pack zip in front of the jar (`None` restores the default pack). Drops cached textures
-    /// that came from archives; textures registered with `set_texture` under other names stay.
+    /// Puts a texture pack in front of the jar (`None` for the jar alone) and reloads every loaded texture that
+    /// comes from a file. See `texture_pack::TexturePacks` for the list and selection.
     pub fn set_texture_pack(&mut self, pack: Option<Archive>) {
         self.archives = pack.into_iter().chain(Archive::open_default()).collect();
-        let names: Vec<String> = self.texture_ids.keys().filter(|n| self.load_image(n).is_some()).cloned().collect();
-        for n in names {
-            if let Some(img) = self.load_image(&n) {
-                self.set_texture(&n, &img);
+        self.generation += 1;
+        self.reload_textures();
+    }
+
+    /// Turns the "3D Anaglyph" conversion of all textures on or off. Cheap when nothing changes, so call it
+    /// every frame with the option's value, also in menus.
+    pub fn set_anaglyph(&mut self, on: bool) {
+        if std::mem::replace(&mut self.anaglyph, on) != on {
+            self.reload_textures();
+        }
+    }
+
+    fn reload_textures(&mut self) {
+        let names: Vec<String> = self.texture_ids.keys().cloned().collect();
+        for name in names {
+            if let Some(img) = self.load_image(&name) {
+                self.upload(&name, &img);
+            } else if let Some(img) = self.given.remove(&name) {
+                self.upload(&name, &img);
+                self.given.insert(name, img);
             }
         }
+    }
+
+    /// Changes whenever the texture pack does. Whoever caches decoded images (colour maps, animated tiles)
+    /// reloads them when this differs.
+    pub fn texture_generation(&self) -> u32 {
+        self.generation
     }
 
     fn load_image(&self, name: &str) -> Option<Image> {
@@ -464,6 +499,11 @@ impl Renderer {
         self.load_image(path)
     }
 
+    /// Like `image`, but always the game's own file.
+    pub fn builtin_image(&self, path: &str) -> Option<Image> {
+        self.archives.last()?.image(strip_flags(path).0)
+    }
+
     /// Any file of the active pack or the jar (`font.txt`, language files, ...).
     pub fn resource(&self, path: &str) -> Option<Vec<u8>> {
         self.archives.iter().find_map(|a| a.read(path))
@@ -471,6 +511,11 @@ impl Renderer {
 
     /// Creates or replaces a texture under a name that batches can refer to.
     pub fn set_texture(&mut self, name: &str, img: &Image) {
+        self.given.insert(normalise(name), Image { width: img.width, height: img.height, rgba: img.rgba.clone() });
+        self.upload(name, img);
+    }
+
+    fn upload(&mut self, name: &str, img: &Image) {
         let key = normalise(name);
         if let Some(&id) = self.texture_ids.get(&key) {
             if self.textures[id].size == (img.width, img.height) {
@@ -520,15 +565,17 @@ impl Renderer {
     }
 
     fn write_texture(&self, id: usize, x: u32, y: u32, img: &Image) {
+        let mixed = self.anaglyph.then(|| anaglyph::mixed(img));
+        let img = mixed.as_ref().unwrap_or(img);
         self.queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &self.textures[id].texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d { x, y, z: 0 },
                 aspect: wgpu::TextureAspect::All,
             },
             &img.rgba,
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(img.width * 4), rows_per_image: None },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(img.width * 4), rows_per_image: None },
             extent(img.width, img.height),
         );
     }
@@ -540,9 +587,9 @@ impl Renderer {
         }
         let img = self.load_image(&key).unwrap_or_else(|| {
             eprintln!("missing texture: {name}");
-            Image { width: 1, height: 1, rgba: vec![255, 0, 255, 255] }
+            Image { width: 64, height: 64, rgba: vec![255; 64 * 64 * 4] }
         });
-        self.set_texture(&key, &img);
+        self.upload(&key, &img);
         self.texture_ids[&key]
     }
 
@@ -556,6 +603,12 @@ impl Renderer {
         self.projection = IDENTITY;
         self.view = IDENTITY;
         self.fog = Fog::Off;
+        self.channels = Channels::All;
+    }
+
+    /// Limits following draws to some colour channels.
+    pub fn set_channels(&mut self, channels: Channels) {
+        self.channels = channels;
     }
 
     /// Sets projection and view for following draws. The projection uses OpenGL clip space (see `mat`).
@@ -576,6 +629,12 @@ impl Renderer {
     /// Starts a fresh depth range: Beta clears depth before the held item and before the GUI.
     pub fn clear_depth(&mut self) {
         self.commands.push(Command::ClearDepth);
+    }
+
+    /// Starts the overlay part of a frame, as Beta does before drawing the GUI: fresh depth and no fog.
+    pub fn begin_gui(&mut self) {
+        self.clear_depth();
+        self.fog = Fog::Off;
     }
 
     pub fn draw_batches(&mut self, batches: &[Batch]) {
@@ -718,9 +777,11 @@ impl Renderer {
             layout,
             blend: state.blend,
             depth_test: state.depth_test,
+            depth_equal: state.depth_equal,
             // GL never writes depth while the depth test is disabled
             depth_write: state.depth_write && state.depth_test,
             color_write: state.color_write,
+            channels: self.channels,
             cull: state.cull,
             offset: state.offset,
         };
@@ -757,6 +818,7 @@ impl Renderer {
                 label: Some("frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.target.color_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
@@ -793,13 +855,17 @@ impl Renderer {
             }
         }
 
+        use wgpu::CurrentSurfaceTexture as Next;
         let frame = self.window.as_ref().and_then(|w| match w.surface.get_current_texture() {
-            Ok(f) => Some(f),
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+            Next::Success(f) | Next::Suboptimal(f) => Some(f),
+            Next::Lost | Next::Outdated => {
                 w.surface.configure(&self.device, &w.config);
-                w.surface.get_current_texture().ok()
+                match w.surface.get_current_texture() {
+                    Next::Success(f) | Next::Suboptimal(f) => Some(f),
+                    _ => None,
+                }
             }
-            Err(_) => None,
+            _ => None,
         });
         if let (Some(w), Some(f)) = (&self.window, &frame) {
             let view = f.texture.create_view(&Default::default());
@@ -807,6 +873,7 @@ impl Renderer {
                 label: Some("present"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                 })],
@@ -818,7 +885,7 @@ impl Renderer {
         }
         self.queue.submit([encoder.finish()]);
         if let Some(f) = frame {
-            f.present();
+            self.queue.present(f);
         }
         self.commands.clear();
     }
@@ -836,16 +903,16 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
             self.target.color.as_image_copy(),
-            wgpu::ImageCopyBuffer {
+            wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(h) },
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(h) },
             },
             extent(w, h),
         );
         self.queue.submit([encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map readback"));
-        self.device.poll(wgpu::Maintain::Wait);
-        let mapped = buffer.slice(..).get_mapped_range();
+        self.device.poll(wgpu::PollType::wait_indefinitely()).expect("wait for readback");
+        let mapped = buffer.slice(..).get_mapped_range().expect("readback range");
         let mut rgba = Vec::with_capacity((w * h * 4) as usize);
         for row in mapped.chunks_exact(stride as usize) {
             rgba.extend_from_slice(&row[..(w * 4) as usize]);
@@ -1015,22 +1082,27 @@ fn draw_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: entry,
+            entry_point: Some(entry),
             compilation_options: Default::default(),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: stride as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes,
-            }],
+            })],
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: "fs",
+            entry_point: Some("fs"),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: COLOR_FORMAT,
                 blend: blend_state(key.blend),
-                write_mask: if key.color_write { wgpu::ColorWrites::ALL } else { wgpu::ColorWrites::empty() },
+                write_mask: match key.channels {
+                    _ if !key.color_write => wgpu::ColorWrites::empty(),
+                    Channels::All => wgpu::ColorWrites::ALL,
+                    Channels::Red => wgpu::ColorWrites::RED,
+                    Channels::Cyan => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE,
+                },
             })],
         }),
         primitive: wgpu::PrimitiveState {
@@ -1039,8 +1111,12 @@ fn draw_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: key.depth_write,
-            depth_compare: if key.depth_test { wgpu::CompareFunction::LessEqual } else { wgpu::CompareFunction::Always },
+            depth_write_enabled: Some(key.depth_write),
+            depth_compare: Some(match (key.depth_test, key.depth_equal) {
+                (false, _) => wgpu::CompareFunction::Always,
+                (true, true) => wgpu::CompareFunction::Equal,
+                (true, false) => wgpu::CompareFunction::LessEqual,
+            }),
             stencil: Default::default(),
             bias: if key.offset {
                 wgpu::DepthBiasState { constant: -3, slope_scale: -3.0, clamp: 0.0 }
@@ -1049,7 +1125,8 @@ fn draw_pipeline(
             },
         }),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }
 
@@ -1064,27 +1141,28 @@ fn blit_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("present"),
-        bind_group_layouts: &[texture_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(texture_layout)],
+        immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("present"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: "vs",
+            entry_point: Some("vs"),
             compilation_options: Default::default(),
             buffers: &[],
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: "fs",
+            entry_point: Some("fs"),
             compilation_options: Default::default(),
             targets: &[Some(format.into())],
         }),
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }

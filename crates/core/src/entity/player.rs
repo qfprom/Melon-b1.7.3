@@ -156,6 +156,7 @@ impl Behavior for PlayerBehavior {
     fn tick(&self, e: &mut Entity, world: &mut World) {
         lie_in_bed(e, world);
         living::tick(e, world);
+        if e.living.puppet { living::swing_limbs(e); }
         using::check_window(e, world);
         trail_cape(e);
         let riding = e.vehicle.is_some();
@@ -173,20 +174,19 @@ impl Behavior for PlayerBehavior {
     }
 
     fn update(&self, e: &mut Entity, world: &mut World) {
+        if e.living.puppet {
+            // Another player on a server: no physics, just the way there.
+            self.act(e, world);
+            living::glide(e);
+            return bob(e);
+        }
         if e.player().local { steer(e, world); }
         if world.difficulty == 0 && e.living.health < 20 && e.ticks_existed % 20 * 12 == 0 { living::heal(e, 1); }
         e.player_mut().inventory.tick();
         using::update_maps(e, world);
         living::update(e, world);
-
-        let alive = e.living.health > 0;
-        let bob = if e.on_ground && alive { sqrt_d(e.motion_x * e.motion_x + e.motion_z * e.motion_z).min(0.1) } else { 0.0 };
-        let tilt = if e.on_ground || !alive { 0.0 } else { atan(-e.motion_y * 0.20000000298023224) as f32 * 15.0 };
-        let p = e.player_mut();
-        p.prev_bob = p.bob;
-        p.bob += (bob - p.bob) * 0.4;
-        e.living.camera_pitch += (tilt - e.living.camera_pitch) * 0.8;
-        if !alive { return; }
+        bob(e);
+        if e.living.health <= 0 { return; }
         for id in world.entities_in_aabb(&e.aabb.expand(1.0, 0.0, 1.0)) {
             if id == e.id { continue; }
             with_entity(world, id, |o, w| if !o.dead { o.behavior().touched_by_player(o, w, e) });
@@ -234,7 +234,7 @@ impl Behavior for PlayerBehavior {
 
     fn in_portal(&self, e: &mut Entity) { e.player_mut().portal.touch(); }
 
-    fn eye_height(&self, _e: &Entity) -> f32 { 0.12 }
+    fn eye_height(&self, e: &Entity) -> f32 { if e.living.puppet { 0.0 } else { 0.12 } }
     fn riding_height(&self, e: &Entity) -> f64 { (e.y_offset - 0.5) as f64 }
     fn is_inside_block(&self, e: &Entity, world: &World) -> bool { !e.player().sleeping && e.base_is_inside_block(world) }
     fn held_item(&self, e: &Entity) -> Option<ItemStack> { e.player().held() }
@@ -284,6 +284,17 @@ impl Behavior for PlayerBehavior {
 }
 
 // --- ticking ---
+
+/// The view sways with the steps and tilts in the air.
+fn bob(e: &mut Entity) {
+    let alive = e.living.health > 0;
+    let bob = if e.on_ground && alive { sqrt_d(e.motion_x * e.motion_x + e.motion_z * e.motion_z).min(0.1) } else { 0.0 };
+    let tilt = if e.on_ground || !alive { 0.0 } else { atan(-e.motion_y * 0.20000000298023224) as f32 * 15.0 };
+    let p = e.player_mut();
+    p.prev_bob = p.bob;
+    p.bob += (bob - p.bob) * 0.4;
+    e.living.camera_pitch += (tilt - e.living.camera_pitch) * 0.8;
+}
 
 /// What the local player's keys and surroundings do before the common living update.
 fn steer(e: &mut Entity, world: &mut World) {
@@ -406,6 +417,8 @@ pub fn throw_item(e: &mut Entity, world: &mut World, stack: ItemStack, scatter: 
         item.motion_z += sine * speed;
     }
     e.player_mut().stats.add(Stat::ItemsDropped, 1);
+    // The server drops what its player throws.
+    if world.remote && e.player().local { return 0; }
     world.spawn_entity(item)
 }
 
@@ -641,7 +654,7 @@ pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> boo
         Some(ItemKind::Shears) if matches!(id, 18 | 30) => wear_held_item(p, 1),
         _ => {}
     }
-    if broken && harvests {
+    if broken && harvests && !world.remote {
         e.player_mut().stats.blocks_mined.push((id, 1));
         block::harvest(world, x, y, z, id, meta, e);
     }
@@ -730,7 +743,7 @@ pub fn lie_down(e: &mut Entity, world: &mut World, bed: BlockAt) -> SleepResult 
 /// Get out of bed. `at_once` skips the slow clearing of the screen; `set_spawn` makes this bed the spawn point.
 pub fn wake_up(e: &mut Entity, world: &mut World, at_once: bool, set_spawn: bool) {
     e.set_size(0.6, 1.8);
-    e.y_offset = 1.62;
+    e.y_offset = if e.living.puppet { 0.0 } else { 1.62 };
     let bed = e.player().bed;
     if let Some((x, y, z)) = bed.filter(|&(x, y, z)| world.block_id(x, y, z) == BED) {
         set_occupied(world, (x, y, z), false);

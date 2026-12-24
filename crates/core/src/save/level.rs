@@ -169,9 +169,16 @@ impl WorldStorage {
     /// Saves a chunk and adds the file growth to the level's `SizeOnDisk`.
     pub fn save_chunk(&mut self, dimension: i32, chunk: &ChunkRecord, level: &mut LevelRecord) -> Result<()> {
         self.check_session_lock()?;
+        self.save_packed(dimension, (chunk.x, chunk.z), &chunk.pack()?, level)
+    }
+
+    /// Saves a chunk that [`ChunkRecord::pack`] has made ready.
+    pub fn save_packed(&mut self, dimension: i32, (x, z): (i32, i32), zlib: &[u8], level: &mut LevelRecord) -> Result<()> {
+        self.check_session_lock()?;
         let dir = self.dimension_dir(dimension);
-        self.regions.write(&dir, chunk.x, chunk.z, &chunk.to_bytes()?)?;
-        level.size_on_disk += self.regions.region(&dir, chunk.x, chunk.z)?.take_growth() as i64;
+        let region = self.regions.region(&dir, x, z)?;
+        region.write_packed(x & 31, z & 31, zlib)?;
+        level.size_on_disk += region.take_growth() as i64;
         Ok(())
     }
 

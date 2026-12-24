@@ -831,10 +831,11 @@ public class SessionOracle {
         // As the server said, whatever the game did to its copy since.
         wolf.b(true);
         a.click(a.find(gi.class));
-        // At once, before it walks to where the fence hides it.
         check("wolf stands up", until(20, () -> wolf.ad().a(16) == 4) >= 0, wolf.ad().a(16));
-        a.click(a.find(gi.class));
-        check("wolf sits down", until(20, () -> wolf.ad().a(16) == 5) >= 0, wolf.ad().a(16));
+        // A click does nothing while a fence post hides the wolf.
+        int orders = 0;
+        do { a.click(a.find(gi.class)); orders++; } while (until(8, () -> wolf.ad().a(16) == 5) < 0 && orders < 10);
+        check("wolf sits down", wolf.ad().a(16) == 5, wolf.ad().a(16) + " after " + orders);
         near(a, -1.0, -3.6);
         ww chicken = a.find(ww.class);
         int hits = 0;

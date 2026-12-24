@@ -3,7 +3,7 @@
 use super::{tables, World};
 use crate::entity::objects::projectile::shot_by;
 use crate::block::pistons;
-use crate::entity::{Entity, EntityKind};
+use crate::entity::{Entity, EntityKind, PlayerData};
 use crate::events::Event;
 use crate::physics::Aabb;
 use crate::tile_entity::TileEntity;
@@ -57,6 +57,15 @@ impl World {
     /// Everyone who plays in this world, the dead included until they respawn.
     pub fn players(&self) -> impl Iterator<Item = &Entity> {
         self.entities.iter().chain(&self.departed).filter(|e| matches!(&e.kind, EntityKind::Player(p) if !p.gone))
+    }
+
+    /// A player who is in the world, or whose dead body has left it.
+    pub fn player_or_departed_mut(&mut self, id: i32) -> Option<&mut PlayerData> {
+        let e = match self.index_of(id) {
+            Some(i) => &mut self.entities[i],
+            None => self.departed.iter_mut().find(|e| e.id == id)?,
+        };
+        match &mut e.kind { EntityKind::Player(p) => Some(p), _ => None }
     }
 
     /// Mark an entity for removal. It leaves the list at its next turn, as in Beta. A player stops counting as

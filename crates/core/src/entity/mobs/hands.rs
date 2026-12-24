@@ -23,6 +23,7 @@ pub fn replace(player: &mut Entity, item: i32) { put(player, Some(stack(item, 1,
 /// One use of a tool.
 pub fn wear(player: &mut Entity) {
     let Some(mut s) = held(player) else { return };
-    s.wear(1);
+    let broke = s.wear(1);
     put(player, Some(s));
+    if let (true, EntityKind::Player(p)) = (broke, &mut player.kind) { p.stats.items_broken.push((s.id, 1)); }
 }

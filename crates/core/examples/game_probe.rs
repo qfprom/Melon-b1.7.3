@@ -1,6 +1,6 @@
 //! Rust side of tools/test_game_parity.py: plays the scripts of tools/game_cases.py in a real [`Game`] and prints
 //! the state after every tick. Twin of tools/oracle/game/GameOracle.java.
-use melon_core::block::{glue::seed_block_rand, Screen};
+use melon_core::block::{glue::seed_block_rand, set_fancy_leaves, Screen};
 use melon_core::entity::{mobs, unseeded, using, with_entity, Entity, EntityKind};
 use melon_core::game::{unsaved_terrain, Game};
 use melon_core::input::{Action, Button, MoveKey};
@@ -53,6 +53,8 @@ impl Probe {
         if p[0] == "case" {
             println!("{line}");
             (self.seed, self.count) = (p[2].parse().unwrap(), 0);
+            // Nothing has told the leaves about the graphics option yet.
+            set_fancy_leaves(false);
             unseeded::reset(self.seed);
             let source = unsaved_terrain();
             let (generator, _) = source(self.seed, melon_core::dimension::Dimension::Overworld);
@@ -60,6 +62,8 @@ impl Probe {
             // Beta makes these from two generators seeded by the clock, in this order.
             world.tick_seed = unseeded::new_random().next_i32();
             world.rand = unseeded::new_random();
+            // The cave carver is seeded anew for each chunk, but draws one seed when it is made.
+            unseeded::new_seed();
             world.cave_sound_wait = world.rand.next_i32_bound(12_000);
             let mut game = Game::start(world, source);
             game.load_radius = 0;
@@ -95,6 +99,18 @@ impl Probe {
                 let (yaw, pitch) = (e.yaw, e.pitch);
                 e.place(x as f64 + d(p[1]) + 0.5, y as f64 + d(p[2]), z as f64 + d(p[3]) + 0.5, yaw, pitch);
             },
+            "goto" => if let Some(e) = game.player_mut() {
+                let (yaw, pitch) = (e.yaw, e.pitch);
+                e.place(d(p[1]) + 0.5, d(p[2]), d(p[3]) + 0.5, yaw, pitch);
+            },
+            // Make the chunks in view, nearest first, as drawing them would.
+            "view" => {
+                let side = -i(p[1])..=i(p[1]);
+                let mut all: Vec<_> = side.clone().flat_map(|dx| side.clone().map(move |dz| (dx * dx + dz * dz, (x >> 4) + dx, (z >> 4) + dz))).collect();
+                all.sort_unstable();
+                for (_, cx, cz) in all { game.world.load_chunk(cx, cz); }
+            }
+            "fancy" => set_fancy_leaves(p[1] == "1"),
             "give" => if let Some(e) = game.player_mut() { e.player_mut().inventory.slots[i(p[1]) as usize] = item(&p[2..]); },
             "wear" => if let Some(e) = game.player_mut() { e.player_mut().inventory.armor[i(p[1]) as usize] = item(&[p[2], "1", "0"]); },
             "block" => { game.world.set_block_notify(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]) as u8, i(p[5]) as u8); }
@@ -196,7 +212,7 @@ fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
     if let Some(store) = t.storage() { for n in 0..store.len() { write!(s, " {}", stack(store.get(n))).unwrap(); } }
     match t {
         TileEntity::Furnace(f) => write!(s, " burn {} {} {}", f.burn, f.burn_total, f.cook).unwrap(),
-        TileEntity::MobSpawner(m) => write!(s, " wait {}", m.delay).unwrap(),
+        TileEntity::MobSpawner(m) => write!(s, " mob {} wait {}", m.mob, m.delay).unwrap(),
         _ => {}
     }
     s

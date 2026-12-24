@@ -1,8 +1,9 @@
 //! Our side of tools/test_objects_parity.py. Same commands and output as tools/oracle/src/ObjectsOracle.java.
-use melon_core::entity::objects::{self, geom, trig};
+use melon_core::entity::objects::{self, trig};
 use melon_core::entity::{mobs, new_player, Attacker, unseeded, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::item::ItemStack;
+use melon_core::math_helper;
 use melon_core::java_random::JavaRandom;
 use melon_core::world::{Chunk, World};
 use melon_core::Vec3d;
@@ -156,7 +157,7 @@ impl Bench {
         // Commands about entities that have left the world do nothing.
         let gone = |i: usize| self.world.entity(self.refs[p[i].parse::<usize>().unwrap()]).is_none_or(|e| e.dead);
         if p[0] == "shoot" && gone(2) { self.refs.push(-1); return; }
-        if p[0] == "strike" && (gone(1) || gone(3)) || matches!(p[0], "moveto" | "motion") && gone(1) { return; }
+        if p[0] == "strike" && (gone(1) || gone(3)) || matches!(p[0], "moveto" | "motion" | "reel") && gone(1) { return; }
         match p[0] {
             "case" => {
                 let seed: i64 = p[2].parse().unwrap();
@@ -212,7 +213,7 @@ impl Bench {
             }
             "motion" => objects::motion_from_server(self.world.entity_mut(self.refs[int(1) as usize]).unwrap(), num(2), num(3), num(4)),
             "health" => self.world.entity_mut(self.refs[int(1) as usize]).unwrap().living.health = int(2),
-            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
+            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, _| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
             "touch" | "use" => {
                 let (id, player) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);
                 self.world.with_entity(id, |e, w| w.with_entity(player, |p, w| {
@@ -257,7 +258,7 @@ fn main() {
         for _ in 0..200_000 {
             let (y, x) = ((r.next_f64() - 0.5) * 4.0, (r.next_f64() - 0.5) * 4.0);
             let (s, c) = trig::sin_cos(((r.next_f32() - 0.5) * 720.0) as f64 * std::f64::consts::PI / 180.0);
-            out += &format!("{:x} {:x} {:x}\n", geom::atan2(y, x).to_bits(), s.to_bits(), c.to_bits());
+            out += &format!("{:x} {:x} {:x}\n", math_helper::atan2(y, x).to_bits(), s.to_bits(), c.to_bits());
         }
         print!("{out}");
         return;

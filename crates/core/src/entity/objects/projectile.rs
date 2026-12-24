@@ -3,10 +3,11 @@
 //! All of them fly the same way: test the segment covered this tick against blocks and entities,
 //! react to the first hit, move, turn towards the motion, slow down.
 
-use super::geom::{clip, contains, degrees, distance, grow, solid_box, sqrt_f, stretch, unwrap_angle};
+use super::geom::{clip, degrees, distance, solid_box, unwrap_angle};
 use super::{new_entity, strike};
 use crate::entity::{living, Attacker, Entity, EntityKind, FireballData, ProjectileData};
-use crate::math_helper::{cos, sin};
+use crate::math_helper::{cos, sin, sqrt_d};
+use crate::physics::Vec3;
 use crate::world::{RayHit, World};
 use crate::Vec3d;
 use std::f32::consts::PI;
@@ -50,7 +51,7 @@ fn flight(e: &mut Entity) -> Option<&mut ProjectileData> {
 }
 
 fn toward(aim: Vec3d) -> Vec3d {
-    let len = sqrt_f(aim.x * aim.x + aim.y * aim.y + aim.z * aim.z) as f64;
+    let len = sqrt_d(aim.x * aim.x + aim.y * aim.y + aim.z * aim.z) as f64;
     Vec3d::new(aim.x / len * 0.1, aim.y / len * 0.1, aim.z / len * 0.1)
 }
 
@@ -69,7 +70,7 @@ pub(super) fn launch(e: &mut Entity, shooter: &Entity, eye_y: f64, strength: f32
 
 /// Set the motion to `aim` scaled to `speed`, with a random error proportional to `spread`.
 pub fn throw(e: &mut Entity, aim: Vec3d, speed: f32, spread: f32) {
-    let len = sqrt_f(aim.x * aim.x + aim.y * aim.y + aim.z * aim.z) as f64;
+    let len = sqrt_d(aim.x * aim.x + aim.y * aim.y + aim.z * aim.z) as f64;
     let mut aimed = |v: f64| (v / len + e.rand.next_gaussian() * 0.0075f32 as f64 * spread as f64) * speed as f64;
     let (x, y, z) = (aimed(aim.x), aimed(aim.y), aimed(aim.z));
     (e.motion_x, e.motion_y, e.motion_z) = (x, y, z);
@@ -79,7 +80,7 @@ pub fn throw(e: &mut Entity, aim: Vec3d, speed: f32, spread: f32) {
 
 /// Point along the motion at once, without turning.
 pub(super) fn face_motion(e: &mut Entity) {
-    let flat = sqrt_f(e.motion_x * e.motion_x + e.motion_z * e.motion_z);
+    let flat = sqrt_d(e.motion_x * e.motion_x + e.motion_z * e.motion_z);
     e.yaw = degrees(e.motion_x, e.motion_z);
     e.pitch = degrees(e.motion_y, flat as f64);
     (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch);
@@ -119,7 +120,7 @@ pub(super) fn scan(e: &Entity, world: &World, owner: Option<i32>, in_grace: bool
     let block = world.ray_trace(from, to, false, solid_only);
     if let Some(hit) = &block { to = hit.pos; }
     if world.remote && matches!(e.kind, EntityKind::Snowball(_) | EntityKind::Egg(_)) { return block.map(Hit::Block); }
-    let area = grow(&stretch(&e.aabb, e.motion_x, e.motion_y, e.motion_z), 1.0, 1.0, 1.0);
+    let area = e.aabb.stretch(e.motion_x, e.motion_y, e.motion_z).expand(1.0, 1.0, 1.0);
     let mut best: Option<i32> = None;
     let mut best_far = 0.0;
     for id in world.entities_in_aabb(&area) {
@@ -127,7 +128,7 @@ pub(super) fn scan(e: &Entity, world: &World, owner: Option<i32>, in_grace: bool
         let Some(other) = world.entity(id) else { continue };
         if !other.behavior().is_target(other) { continue; }
         let margin = 0.3f32 as f64;
-        let Some((point, _)) = clip(&grow(&other.aabb, margin, margin, margin), from, to) else { continue };
+        let Some(point) = clip(&other.aabb.expand(margin, margin, margin), from, to) else { continue };
         let far = distance(from, point);
         // A hit at distance zero never counts as nearest, so a later entity replaces it.
         if far < best_far || best_far == 0.0 { (best, best_far) = (Some(id), far); }
@@ -144,7 +145,7 @@ fn shake_loose(e: &mut Entity) {
 
 /// Turn a fifth of the way from the previous angles towards the motion.
 pub(super) fn turn_to_motion(e: &mut Entity) {
-    let flat = sqrt_f(e.motion_x * e.motion_x + e.motion_z * e.motion_z);
+    let flat = sqrt_d(e.motion_x * e.motion_x + e.motion_z * e.motion_z);
     let (yaw, pitch) = (degrees(e.motion_x, e.motion_z), degrees(e.motion_y, flat as f64));
     e.prev_pitch = unwrap_angle(pitch, e.prev_pitch);
     e.prev_yaw = unwrap_angle(yaw, e.prev_yaw);
@@ -184,7 +185,7 @@ pub(super) fn tick_arrow(e: &mut Entity, world: &mut World) {
     if e.prev_pitch == 0.0 && e.prev_yaw == 0.0 { face_motion(e); }
     let here = Vec3d::new(e.x, e.y, e.z);
     let (x, y, z) = arrow_mut(e).tile;
-    if world.block_id(x, y, z) > 0 && solid_box(world, x, y, z).is_some_and(|b| contains(&b, here)) { arrow_mut(e).in_ground = true; }
+    if world.block_id(x, y, z) > 0 && solid_box(world, x, y, z).is_some_and(|b| b.contains(Vec3::new(here.x, here.y, here.z))) { arrow_mut(e).in_ground = true; }
     let a = arrow_mut(e);
     if a.shake > 0 { a.shake -= 1; }
     if a.in_ground {
@@ -221,7 +222,7 @@ pub(super) fn tick_arrow(e: &mut Entity, world: &mut World) {
             e.motion_x = (hit.pos.x - e.x) as f32 as f64;
             e.motion_y = (hit.pos.y - e.y) as f32 as f64;
             e.motion_z = (hit.pos.z - e.z) as f32 as f64;
-            let far = sqrt_f(e.motion_x * e.motion_x + e.motion_y * e.motion_y + e.motion_z * e.motion_z) as f64;
+            let far = sqrt_d(e.motion_x * e.motion_x + e.motion_y * e.motion_y + e.motion_z * e.motion_z) as f64;
             // Stop just short of the surface.
             let back = 0.05f32 as f64;
             e.x -= e.motion_x / far * back;

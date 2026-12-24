@@ -2,36 +2,80 @@
 //!
 //! The live structs belong to other modules. When they change, only this file has to follow.
 
-use super::{is_known_item, ChunkRecord, EntityRecord, ItemRecord, LevelRecord, LivingRecord, LoadedChunk, PlayerRecord, TileEntityRecord, WorldStorage};
+use super::{is_known_item, ChunkRecord, EntityRecord, ItemRecord, LevelRecord, LivingRecord, LoadedChunk, PlayerRecord, TileEntityData, TileEntityRecord, WorldStorage};
 use crate::dimension::Dimension;
-use crate::entity::{mobs, new_player, Entity};
+use crate::entity::{mobs, new_player, objects, Entity};
+use crate::furnace::{self, Furnace};
 use crate::item::ItemStack;
 use crate::nbt::Compound;
-use crate::tile_entity::TileEntity;
+use crate::tile_entity::{Chest, Dispenser, MobSpawner, Piston, Sign, TileEntity};
 use crate::world::{Chunk, ChunkBundle, ChunkStore, NibbleArray, World};
 use crate::{MelonError, Result};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// What a saved chunk held that has no live form: unknown things, and kinds not built yet. Travels
-/// with the chunk and is written back with it.
+/// What a saved chunk held that has no live form here. Travels with the chunk and is written back with it.
 #[derive(Debug, Clone, Default)]
 pub struct KeptRecords {
     entities: Vec<EntityRecord>,
-    tile_entities: Vec<TileEntityRecord>,
     other_entities: Vec<Compound>,
     other_tile_entities: Vec<Compound>,
 }
 
 // --- single things ---
-// SWARM-STUB: these four know no kinds yet, so everything saved stays in `KeptRecords`. Fill them in
-// as agents 6, 7 and 9 bring their structs: a record turned live here is saved from its live form.
 
-fn entity_from_record(record: &EntityRecord) -> Option<Entity> { mobs::saved::from_record(record) }
-fn entity_to_record(entity: &Entity) -> Option<EntityRecord> { mobs::saved::to_record(entity) }
-fn tile_from_record(_record: &TileEntityRecord) -> Option<TileEntity> { None }
-fn tile_to_record(_at: (i32, i32, i32), _tile: &TileEntity) -> Option<TileEntityRecord> { None }
+fn entity_from_record(record: &EntityRecord) -> Option<Entity> {
+    mobs::saved::from_record(record).or_else(|| objects::saved::from_record(record))
+}
+fn entity_to_record(entity: &Entity) -> Option<EntityRecord> {
+    mobs::saved::to_record(entity).or_else(|| objects::saved::to_record(entity))
+}
+
+fn item_record(s: &Option<ItemStack>) -> Option<ItemRecord> { s.map(|s| ItemRecord::new(s.id, s.count, s.damage)) }
+fn live_item(r: &Option<ItemRecord>) -> Option<ItemStack> { r.as_ref().map(|r| ItemStack::new(r.id, r.count, r.damage)) }
+
+fn tile_from_record(record: &TileEntityRecord) -> TileEntity {
+    fn fill<const N: usize>(items: &[Option<ItemRecord>]) -> [Option<ItemStack>; N] {
+        std::array::from_fn(|i| items.get(i).and_then(live_item))
+    }
+    match &record.data {
+        TileEntityData::Furnace { items, burn_time, cook_time } => {
+            let slots = fill(items);
+            // The save lacks how long the fuel lasts in total, so Beta asks what lies in the fuel slot now.
+            let burn_total = slots[furnace::FUEL].map_or(0, |s: ItemStack| furnace::fuel_ticks(s.id));
+            TileEntity::Furnace(Furnace { slots, burn: *burn_time as i32, cook: *cook_time as i32, burn_total })
+        }
+        TileEntityData::Chest { items } => TileEntity::Chest(Chest { slots: fill(items) }),
+        TileEntityData::Dispenser { items } => TileEntity::Dispenser(Dispenser { slots: fill(items) }),
+        TileEntityData::Jukebox { record } => TileEntity::Jukebox { record: *record },
+        TileEntityData::Sign { lines } => TileEntity::Sign(Sign { lines: lines.clone(), editing: None, editable: false }),
+        TileEntityData::MobSpawner { entity_id, delay } =>
+            TileEntity::MobSpawner(MobSpawner { mob: entity_id.clone(), delay: *delay as i32, ..Default::default() }),
+        TileEntityData::NoteBlock { note } => TileEntity::Note { note: *note as u8, powered: false },
+        TileEntityData::Piston { block_id, block_data, facing, progress, extending } => TileEntity::Piston(Piston {
+            block: *block_id as u8, meta: *block_data as u8, facing: *facing as u8, extending: *extending, is_base: false,
+            progress: *progress, last_progress: *progress,
+        }),
+    }
+}
+
+fn tile_to_record((x, y, z): (i32, i32, i32), tile: &TileEntity) -> TileEntityRecord {
+    let list = |slots: &[Option<ItemStack>]| slots.iter().map(item_record).collect();
+    let data = match tile {
+        TileEntity::Furnace(f) => TileEntityData::Furnace { items: list(&f.slots), burn_time: f.burn as i16, cook_time: f.cook as i16 },
+        TileEntity::Chest(c) => TileEntityData::Chest { items: list(&c.slots) },
+        TileEntity::Dispenser(d) => TileEntityData::Dispenser { items: list(&d.slots) },
+        TileEntity::Jukebox { record } => TileEntityData::Jukebox { record: *record },
+        TileEntity::Sign(s) => TileEntityData::Sign { lines: s.lines.clone() },
+        TileEntity::MobSpawner(s) => TileEntityData::MobSpawner { entity_id: s.mob.clone(), delay: s.delay as i16 },
+        TileEntity::Note { note, .. } => TileEntityData::NoteBlock { note: *note as i8 },
+        TileEntity::Piston(p) => TileEntityData::Piston {
+            block_id: p.block as i32, block_data: p.meta as i32, facing: p.facing as i32, progress: p.last_progress, extending: p.extending,
+        },
+    };
+    TileEntityRecord { x, y, z, data }
+}
 
 /// Player as saved. `old` is the tag of the last save: what the live player lacks is taken from it.
 fn player_to_record(player: &Entity, dimension: i32, old: Option<&Compound>) -> Result<PlayerRecord> {
@@ -42,9 +86,8 @@ fn player_to_record(player: &Entity, dimension: i32, old: Option<&Compound>) -> 
     (record.base.yaw, record.base.pitch, record.base.fall_distance) = (player.yaw, player.pitch, player.fall_distance);
     (record.base.fire, record.base.air, record.base.on_ground) = (player.fire as i16, player.air as i16, player.on_ground);
     record.living = LivingRecord { health: l.health as i16, hurt_time: l.hurt_time as i16, death_time: l.death_time as i16, attack_time: l.attack_time as i16 };
-    let item = |s: &Option<ItemStack>| s.map(|s| ItemRecord::new(s.id, s.count, s.damage));
-    record.main = p.inventory.slots.iter().map(item).collect();
-    record.armor = p.inventory.armor.iter().map(item).collect();
+    record.main = p.inventory.slots.iter().map(item_record).collect();
+    record.armor = p.inventory.armor.iter().map(item_record).collect();
     record.dimension = dimension;
     (record.sleeping, record.sleep_timer) = (p.sleeping, p.sleep_timer as i16);
     record.spawn = p.spawn.map(|(x, y, z)| [x, y, z]);
@@ -64,9 +107,8 @@ pub fn player_from_record(record: &PlayerRecord) -> Entity {
     (l.health, l.hurt_time) = (living.health as i32, living.hurt_time as i32);
     (l.death_time, l.attack_time) = (living.death_time as i32, living.attack_time as i32);
     let p = player.player_mut();
-    let stack = |r: &Option<ItemRecord>| r.as_ref().map(|r| ItemStack::new(r.id, r.count, r.damage));
-    for (slot, r) in p.inventory.slots.iter_mut().zip(&record.main) { *slot = stack(r); }
-    for (slot, r) in p.inventory.armor.iter_mut().zip(&record.armor) { *slot = stack(r); }
+    for (slot, r) in p.inventory.slots.iter_mut().zip(&record.main) { *slot = live_item(r); }
+    for (slot, r) in p.inventory.armor.iter_mut().zip(&record.armor) { *slot = live_item(r); }
     (p.dimension, p.sleeping, p.sleep_timer) = (record.dimension, record.sleeping, record.sleep_timer as i32);
     if p.sleeping { p.bed = Some((x.floor() as i32, y.floor() as i32, z.floor() as i32)); }
     p.spawn = record.spawn.map(|[x, y, z]| (x, y, z));
@@ -93,14 +135,7 @@ pub fn chunk_to_record(world: &World, chunk: &Chunk) -> ChunkRecord {
     };
     record.entities = world.chunk_entities(at.0, at.1).filter_map(entity_to_record).chain(chunk.kept.entities.iter().cloned()).collect();
     record.entities.sort_by_key(EntityRecord::chunk_section);
-    record.tile_entities = world.chunk_tile_entities(at.0, at.1).filter_map(|(at, tile)| tile_to_record(at, tile)).collect();
-    // A kept tile entity goes when its block did, or when a live one took its place.
-    for kept in &chunk.kept.tile_entities {
-        let replaced = record.tile_entities.iter().any(|t| (t.x, t.y, t.z) == (kept.x, kept.y, kept.z));
-        let outside = (kept.x >> 4, kept.z >> 4) != at || !(0..128).contains(&kept.y);
-        let block = || chunk.blocks[((kept.x & 15) << 11 | (kept.z & 15) << 7 | kept.y) as usize];
-        if !replaced && (outside || kept.data.belongs_to(block())) { record.tile_entities.push(kept.clone()); }
-    }
+    record.tile_entities = world.chunk_tile_entities(at.0, at.1).iter().map(|(at, tile)| tile_to_record(*at, tile)).collect();
     record
 }
 
@@ -120,7 +155,11 @@ pub fn chunk_from_record(loaded: LoadedChunk) -> ChunkBundle {
         match entity_from_record(&e) { Some(live) => entities.push(live), None => chunk.kept.entities.push(e) }
     }
     for t in record.tile_entities {
-        match tile_from_record(&t) { Some(live) => tile_entities.push(((t.x, t.y, t.z), live)), None => chunk.kept.tile_entities.push(t) }
+        // Beta drops a tile entity without its block as soon as the chunk loads.
+        let inside = (t.x >> 4, t.z >> 4) == (chunk.x, chunk.z) && (0..128).contains(&t.y);
+        if inside && t.data.belongs_to(chunk.blocks[((t.x & 15) << 11 | (t.z & 15) << 7 | t.y) as usize]) {
+            tile_entities.push(((t.x, t.y, t.z), tile_from_record(&t)));
+        }
     }
     ChunkBundle { chunk, entities, tile_entities, needs_sky_light: loaded.needs_sky_light }
 }

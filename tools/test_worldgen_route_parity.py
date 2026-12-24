@@ -42,21 +42,21 @@ def fly(steps, dx, dz, view=VIEW):
 
 
 def routes():
-    yield lines("spawn-walk", 42, "difficulty 0", "fancy 1", *walk(15))
-    yield lines("spawn-walk-fast", 1234, "difficulty 0", *walk(15))
-    yield lines("spawn-fly", 7, "difficulty 0", "fancy 1", "tp 0 60 0", *fly(200, 3, 1))
-    yield lines("no-view-fly", 99, "difficulty 0", "fancy 1", "tp 0 60 0", *fly(200, 4, -3, 0))
-    yield lines("mobs-fly", 404, "difficulty 2", "fancy 1", "tp 0 60 0", *fly(200, -3, 2))
+    yield lines("spawn-walk", 42, "difficulty 0", *walk(15))
+    yield lines("spawn-walk-fast", 1234, "difficulty 0", "fancy 0", *walk(15))
+    yield lines("spawn-fly", 7, "difficulty 0", "tp 0 60 0", *fly(200, 3, 1))
+    yield lines("no-view-fly", 99, "difficulty 0", "tp 0 60 0", *fly(200, 4, -3, 0))
+    yield lines("mobs-fly", 404, "difficulty 2", "tp 0 60 0", *fly(200, -3, 2))
     for biome, areas in BIOME_AREAS.items():
         name = biome.lower().replace(" ", "-")
         for (seed, cx, cz), kind in zip(areas, ("walk", "fly")):
             there = [f"goto {cx * 16 + 8} 100 {cz * 16 + 8}", f"view {VIEW}"]
             moves = walk(10) if kind == "walk" else fly(120, 2, 3)
-            yield lines(f"{name}-{kind}", seed, "difficulty 0", "fancy 1", *there, *moves)
-    # Snow lies on leaves only with fast graphics.
+            yield lines(f"{name}-{kind}", seed, "difficulty 0", *there, *moves)
+    # Snow lies on leaves only with fast graphics. The option can change on the way.
     for biome in ("Taiga", "Tundra"):
         seed, cx, cz = BIOME_AREAS[biome][1]
-        yield lines(f"{biome.lower()}-fast", seed, "difficulty 0", f"goto {cx * 16 + 8} 100 {cz * 16 + 8}", f"view {VIEW}", *fly(100, 3, 2), "fancy 1", *fly(60, 2, 3))
+        yield lines(f"{biome.lower()}-fast", seed, "difficulty 0", "fancy 0", f"goto {cx * 16 + 8} 100 {cz * 16 + 8}", f"view {VIEW}", *fly(100, 3, 2), "fancy 1", *fly(60, 2, 3))
 
 
 def main():

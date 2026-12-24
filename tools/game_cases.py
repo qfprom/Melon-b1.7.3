@@ -16,7 +16,7 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>
     goto <x> <y> <z>              the one absolute place
     view <n>                      make all chunks up to n away, nearest first, as drawing them would
-    fancy 0|1                     the graphics option; a new session starts with 0
+    fancy 0|1                     the graphics option, 1 at the start
     give <slot> <id> <count> <damage>, wear <0 boots..3 helmet> <id>
     block <dx> <dy> <dz> <id> <meta>, fill <dx> <dy> <dz> <dx> <dy> <dz> <id>
     summon <mob> <dx> <dy> <dz>, time <t>, rain <ticks> <thunder 0|1>, difficulty <0..3>
@@ -29,8 +29,8 @@ def lines(name, seed, *script):
     return "\n".join([f"case {name} {seed}", *script]) + "\n"
 
 
-# A lit stone hall high above the ground: nothing of the landscape matters in it.
-HALL = ("fill -9 60 -9 9 60 9 1", "tp 0 61 0", "tick 5")
+# A cleared stone floor above the ground: little of the landscape matters on it.
+HALL = ("fill -9 20 -9 9 26 9 0", "fill -9 19 -9 9 19 9 1", "tp 0 20 0", "tick 5")
 
 
 def cases():

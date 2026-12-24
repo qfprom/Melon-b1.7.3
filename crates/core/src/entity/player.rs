@@ -533,6 +533,8 @@ pub struct Clicks {
 }
 
 impl Clicks {
+    /// As a game starts: the loading screen had the mouse until now.
+    pub fn after_screen() -> Self { let mut clicks = Self::default(); clicks.pause(); clicks }
     pub fn next_tick(&mut self) { self.now += 1; }
     /// A screen took the mouse. Clicks count again after the button was up, and held buttons repeat only after a new press.
     pub fn pause(&mut self) { (self.miss, self.last) = (10_000, self.now + 10_000); }

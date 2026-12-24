@@ -6,7 +6,7 @@ use crate::java_random::JavaRandom;
 use crate::populate::{self, plant_can_stay, props, GenWorld};
 use crate::worldgen::OverworldGenerator;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Light removed per block, by ID.
@@ -109,7 +109,7 @@ impl LightBox {
 }
 
 /// Block tick that generation left for the running world to perform.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PendingTick {
     pub x: i32,
     pub y: i32,
@@ -122,7 +122,9 @@ pub struct GenLevel {
     pub generator: Arc<OverworldGenerator>,
     pub chunks: HashMap<(i32, i32), GenChunk>,
     pub tiles: HashMap<(i32, i32, i32), GenTile>,
+    /// In scheduling order, without duplicates.
     pub pending_ticks: Vec<PendingTick>,
+    known_ticks: HashSet<PendingTick>,
     /// The world's own random. Beta seeds it from the clock; it only affects nested lava ticks.
     pub world_rand: JavaRandom,
     /// Accesses to chunks that were not loaded. Beta would generate them; it must stay 0.
@@ -146,6 +148,7 @@ impl GenLevel {
             chunks: HashMap::new(),
             tiles: HashMap::new(),
             pending_ticks: Vec::new(),
+            known_ticks: HashSet::new(),
             world_rand: JavaRandom::new(seed),
             missing_accesses: Cell::new(0),
             light_queue: Vec::new(),
@@ -313,6 +316,12 @@ impl GenLevel {
                 }
             }
         }
+    }
+
+    /// Takes the ticks scheduled so far.
+    pub fn take_pending_ticks(&mut self) -> Vec<PendingTick> {
+        self.known_ticks.clear();
+        std::mem::take(&mut self.pending_ticks)
     }
 
     /// Queues a cell whose light differs from what a neighbour now gives it.
@@ -511,7 +520,7 @@ impl GenLevel {
             _ => 3,
         };
         let tick = PendingTick { x, y, z, id, delay };
-        if !self.pending_ticks.contains(&tick) {
+        if self.known_ticks.insert(tick) {
             self.pending_ticks.push(tick);
         }
     }
@@ -819,15 +828,18 @@ impl GenWorld for GenLevel {
 
 /// A finished overworld chunk: everything that population writes into it is done.
 ///
-/// SWARM-STUB: this keeps one level per thread for callers that still ask for single chunks.
-/// The live world should call `generate_chunk` and `populate` itself, in `load_chunk`'s order.
+/// SWARM-STUB: this keeps one level per thread for callers that still ask for single chunks, and
+/// drops scheduled ticks and tile contents. Features that cross chunk borders depend on load order,
+/// so the live world should call `generate_chunk` and `populate` itself, in `load_chunk`'s order.
 pub fn finished_chunk(seed: i64, cx: i32, cz: i32) -> GenChunk {
+    /// About 80 KB each. Starting over costs time and can change features at old borders.
+    const MAX_CHUNKS: usize = 2048;
     thread_local! {
         static LEVEL: RefCell<Option<GenLevel>> = const { RefCell::new(None) };
     }
     LEVEL.with(|slot| {
         let mut slot = slot.borrow_mut();
-        if slot.as_ref().is_none_or(|l| l.generator.seed != seed) {
+        if slot.as_ref().is_none_or(|l| l.generator.seed != seed || l.chunks.len() > MAX_CHUNKS) {
             *slot = Some(GenLevel::new(seed));
         }
         let level = slot.as_mut().unwrap();
@@ -837,6 +849,7 @@ pub fn finished_chunk(seed: i64, cx: i32, cz: i32) -> GenChunk {
                 level.drain_light();
             }
         }
+        level.take_pending_ticks();
         level.chunks[&(cx, cz)].clone()
     })
 }

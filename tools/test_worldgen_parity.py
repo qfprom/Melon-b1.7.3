@@ -17,6 +17,22 @@ STAGES = ["temps", "hums", "biomes", "snow_temps", "shape", "surface", "caves"]
 WORLD = ["loaded", "populated", "blocks", "meta", "heightmap", "sky", "light", "tiles"]
 FIXED_SEEDS = [404, 1337, 0, -1, 3365863294776449022, -4172144997902289642]
 
+# Corners of areas that lie in one biome: seed, chunk x, chunk z.
+BIOME_AREAS = {
+    "Desert": [(404, -600, -96), (99, -600, -300)],
+    "Forest": [(1337, -600, -432), (-77, -600, -552)],
+    "Plains": [(404, -534, -312), (-77, -534, 588)],
+    "Rainforest": [(404, -552, 438), (1337, -600, 60)],
+    "Savanna": [(404, -600, -240), (99, -600, -84)],
+    "Seasonal Forest": [(404, -600, 6), (-77, -582, -24)],
+    "Shrubland": [(1337, -582, 510), (-77, -594, -270)],
+    "Swampland": [(404, -510, 282), (1337, -582, 198)],
+    "Taiga": [(404, -582, 282), (99, -588, -42)],
+    "Tundra": [(1337, -600, -384), (-77, -600, -210)],
+}
+# Block IDs that only population places, plus the ices, sand and snow. All must appear.
+REQUIRED_BLOCKS = [2, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 24, 31, 32, 37, 38, 39, 40, 48, 49, 52, 54, 56, 73, 78, 79, 81, 82, 83, 86]
+
 
 def square(cx, cz, size):
     return [(cx + x, cz + z) for x in range(size) for z in range(size)]
@@ -39,6 +55,14 @@ def make_cases(args):
         elif i % 4 == 3:
             order.reverse()
         worlds.append((s, 0 if i % 5 == 4 else 1, order))
+    if not args.quick:
+        for areas in BIOME_AREAS.values():
+            for s, cx, cz in areas:
+                stages.append((s, cx + 2, cz + 2))
+                worlds.append((s, 1, square(cx, cz, 7)))
+        # Large areas for rare features such as dungeons, pumpkins and clay.
+        worlds.append((404, 1, square(0, 0, 24)))
+        worlds.append((-77, 1, square(-12, -12, 24)))
     return stages, worlds
 
 
@@ -105,19 +129,26 @@ def main():
     populated = sum(c["populated"] for c in chunks)
     tiles = [t for c in chunks for t in c["tiles"]]
     seen = set()
+    woods = set()
     for c in chunks:
-        seen.update(base64.b64decode(c["blocks"]))
-    print(f"worldgen: {'FAIL' if failures else 'PASS'}, {len(failures)} of {len(labels)} chunks differ "
+        blocks, meta = base64.b64decode(c["blocks"]), base64.b64decode(c["meta"])
+        seen.update(blocks)
+        woods.update(meta[i >> 1] >> (i & 1) * 4 & 3 for i, b in enumerate(blocks) if b == 17)
+    uncovered = [] if args.quick else [b for b in REQUIRED_BLOCKS if b not in seen]
+    print(f"worldgen: {'FAIL' if failures or uncovered else 'PASS'}, {len(failures)} of {len(labels)} chunks differ "
           f"({len(stages)} staged, {len(chunks)} in {len(worlds)} worlds, {populated} populated)")
     print(f"  coverage: {len(set(s for s, _, _ in worlds))} seeds, {sum(' spawner' in t for t in tiles)} spawners, "
-          f"{sum(' chest' in t for t in tiles)} chests, block IDs {sorted(seen)}")
+          f"{sum(' chest' in t for t in tiles)} chests, "
+          f"wood types {sorted(woods)}, block IDs {sorted(seen)}")
     biomes = collections.Counter(n for b in beta[:len(stages)] for n in b["biomes"].split(","))
     print(f"  biomes in staged columns: {dict(biomes)}")
+    if uncovered:
+        print(f"  the cases no longer produce block IDs {uncovered}")
     if failures:
         print(f"  mismatches by field: {dict(per_field)}")
     for _, line in sorted(failures)[:25]:
         print("  " + line)
-    return 1 if failures else 0
+    return 1 if failures or uncovered else 0
 
 
 if __name__ == "__main__":

@@ -2,7 +2,8 @@
 import glob, hashlib, json, os, subprocess, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JAR = os.environ.get("MELON_BETA_JAR", r"C:\Users\liqui\AppData\Roaming\PrismLauncher\libraries\com\mojang\minecraft\b1.7.3\minecraft-b1.7.3-client.jar")
+JAR = os.environ.get("MELON_BETA_JAR") or os.path.join(
+    os.environ.get("APPDATA", ""), "PrismLauncher", "libraries", "com", "mojang", "minecraft", "b1.7.3", "minecraft-b1.7.3-client.jar")
 OUT = os.path.join(ROOT, ".local", "oracle")
 CACHE = os.path.join(ROOT, ".local", "oracle-cache")
 

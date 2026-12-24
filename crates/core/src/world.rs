@@ -117,7 +117,6 @@ pub struct World {
     /// With `remote`: the land the server's seed would make, asked only where it is cold or dry. See
     /// [`World::learn_seed`].
     pub distant_land: Option<Arc<dyn Generator>>,
-    // SWARM-STUB: these two serve the client of a server.
     /// With `remote`: blocks that were changed here and not by the server, with what was there before. The
     /// connection takes them back unless the server confirms them.
     pub guesses: Vec<((i32, i32, i32), (u8, u8))>,

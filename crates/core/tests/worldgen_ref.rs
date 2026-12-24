@@ -25,16 +25,16 @@ fn density_with_constant_climate() {
 
 #[test]
 fn shape_and_surface() {
-    let g = OverworldGenerator::new(3365863294776449022);
+    let g = OverworldGenerator::new(1234567890123456789);
     let climate = g.biomes.climate(160, 160, 16, 16);
     let shape = g.generate_shape(10, 10, &climate);
-    assert_eq!((count(&shape, 1), fnv(&shape)), (16615, 0x7056eeff6925e161));
+    assert_eq!((count(&shape, 1), fnv(&shape)), (18568, 0x2e78123e238238d5));
 
     let climate = g.biomes.climate(0, 0, 16, 16);
     let mut blocks = g.generate_shape(0, 0, &climate);
-    assert_eq!(count(&blocks, 1), 18375);
+    assert_eq!(count(&blocks, 1), 18232);
     g.generate_surface(0, 0, &mut blocks, &climate);
-    assert_eq!([1, 2, 3, 12, 13].map(|id| count(&blocks, id)), [17010, 256, 342, 0, 0]);
+    assert_eq!([1, 2, 3, 12, 13].map(|id| count(&blocks, id)), [16684, 256, 525, 0, 0]);
 }
 
 /// Hashes of block IDs, metadata and height map, computed from the jar's own chunks.

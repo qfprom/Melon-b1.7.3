@@ -12,7 +12,10 @@ pub struct Fire;
 /// Can a flame live next to this block?
 pub fn catches_fire(id: u8) -> bool { info(id).catches_fire > 0 }
 
-fn fuel_beside(w: &World, p: BlockPos) -> bool { (0..6).any(|f| catches_fire(w.id_at(p.side(f)))) }
+/// The order in which a flame looks around, which is the order missing chunks are made in.
+const AROUND: [u8; 6] = [EAST, WEST, DOWN, UP, NORTH, SOUTH];
+
+fn fuel_beside(w: &World, p: BlockPos) -> bool { AROUND.iter().any(|&f| catches_fire(w.id_at(p.side(f)))) }
 
 /// Fire can burn here: on a solid floor or against something that burns.
 fn fire_fits(w: &World, p: BlockPos) -> bool { w.solid_cube_at(p.down()) || fuel_beside(w, p) }
@@ -22,7 +25,7 @@ fn spread_age(w: &mut World, age: i32) -> u8 { (age + w.rand.next_i32_bound(5) /
 
 /// The flame at age `age` tries to burn away the block at `p`; it succeeds more often for small `odds`.
 fn burn(w: &mut World, p: BlockPos, odds: i32, age: i32) {
-    let id = w.id_at(p);
+    let id = w.look(|w| w.id_at(p));
     if w.rand.next_i32_bound(odds) >= info(id).burns_away as i32 { return; }
     if w.rand.next_i32_bound(age + 10) < 5 && !glue::rains_at(w, p) {
         let age = spread_age(w, age);
@@ -37,17 +40,17 @@ impl Behavior for Fire {
     fn can_place_at(&self, w: &World, p: BlockPos, _: u8) -> bool { fire_fits(w, p) }
     fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) {
         if w.id_at(p.down()) == OBSIDIAN && light_portal(w, p) { return; }
-        if fire_fits(w, p) { w.tick_later(p, id, info(id).tick_rate as i32); } else { w.clear(p); }
+        if w.look(|w| fire_fits(w, p)) { w.tick_later(p, id, info(id).tick_rate as i32); } else { w.clear(p); }
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, _: u8, _: u8) {
-        if !fire_fits(w, p) { w.clear(p); }
+        if !w.look(|w| fire_fits(w, p)) { w.clear(p); }
     }
 
     fn update_tick(&self, w: &mut World, p: BlockPos, id: u8) {
         let eternal = w.id_at(p.down()) == NETHERRACK;
-        if !fire_fits(w, p) { w.clear(p); }
+        if !w.look(|w| fire_fits(w, p)) { w.clear(p); }
         if !eternal && glue::is_raining(w)
-            && (glue::rains_at(w, p) || SIDES.iter().any(|&s| glue::rains_at(w, p.side(s))))
+            && w.look(|w| glue::rains_at(w, p) || SIDES.iter().any(|&s| glue::rains_at(w, p.side(s))))
         {
             w.clear(p);
             return;
@@ -59,7 +62,7 @@ impl Behavior for Fire {
         }
         w.tick_later(p, id, info(id).tick_rate as i32);
         if !eternal {
-            if !fuel_beside(w, p) {
+            if !w.look(|w| fuel_beside(w, p)) {
                 if !w.solid_cube_at(p.down()) || age > 3 { w.clear(p); }
                 return;
             }
@@ -74,16 +77,18 @@ impl Behavior for Fire {
         for dx in -1..=1 { for dz in -1..=1 { for dy in -1..=4 {
             if (dx, dy, dz) == (0, 0, 0) { continue; }
             let q = p.offset(dx, dy, dz);
-            if w.id_at(q) != AIR { continue; }
-            let fuel = (0..6).map(|f| info(w.id_at(q.side(f))).catches_fire as i32).max().unwrap_or(0);
+            let fuel = w.look(|w| {
+                if w.id_at(q) != AIR { return 0; }
+                AROUND.iter().map(|&f| info(w.id_at(q.side(f))).catches_fire as i32).max().unwrap_or(0)
+            });
             if fuel == 0 { continue; }
             // Flames climb easily for one block, then ever less.
             let odds = if dy > 1 { 100 * dy } else { 100 };
             let chance = (fuel + 40) / (age + 30);
             if chance <= 0 || w.rand.next_i32_bound(odds) > chance { continue; }
             // Beta mixes up two coordinates in the western rain check, so it looks beside the original flame.
-            let wet = glue::rains_at(w, q) || glue::rains_at(w, BlockPos::new(q.x - 1, q.y, p.z))
-                || glue::rains_at(w, q.side(EAST)) || glue::rains_at(w, q.side(NORTH)) || glue::rains_at(w, q.side(SOUTH));
+            let wet = w.look(|w| glue::rains_at(w, q) || glue::rains_at(w, BlockPos::new(q.x - 1, q.y, p.z))
+                || glue::rains_at(w, q.side(EAST)) || glue::rains_at(w, q.side(NORTH)) || glue::rains_at(w, q.side(SOUTH)));
             if wet { continue; }
             let age = spread_age(w, age);
             w.put(q, id, age);

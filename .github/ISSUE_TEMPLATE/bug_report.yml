@@ -1,0 +1,29 @@
+name: Bug
+description: A crash, a hang, a damaged world, or something else that is plainly wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: With the message, if there was one. Do not attach files of the original game.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Melon version
+      description: The release, or the commit you built (`git rev-parse --short HEAD`). Say so if you built with `--features extras`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and graphics card
+      placeholder: Windows 11, NVIDIA RTX 3060

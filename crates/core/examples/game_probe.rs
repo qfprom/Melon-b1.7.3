@@ -127,7 +127,7 @@ impl Probe {
         let game = self.game.as_mut().expect("case comes first");
         // Things a random script tries: they happen only when they can. A tick begins between death and its screen.
         if let Some(what) = p[0].strip_prefix("try-") {
-            let can = game.world.entity_or_departed(game.player_id).is_some_and(|e| if what == "click" { e.player().window.is_some() } else { self.death_screen && e.living.health <= 0 });
+            let can = game.world.entity_or_departed(game.player_id).is_some_and(|e| if what == "click" { e.player().window.as_ref().is_some_and(|w| i(p[1]) < w.slots.slot_count() as i32) } else { self.death_screen && e.living.health <= 0 });
             if can { self.run(&[&[what], &p[1..]].concat(), line); }
             return;
         }

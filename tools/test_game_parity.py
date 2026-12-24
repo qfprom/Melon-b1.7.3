@@ -34,17 +34,17 @@ def build():
         sys.exit(f"game: probe does not build\n{run.stderr[-3000:]}")
 
 
-def play(script, detail="0-0"):
-    """Output lines and complaints of both sides."""
-    java = subprocess.run(["java", "-Xmx1g", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", f"-Ddetail={detail}",
+def play(script, detail="0-0", saves=(".", ".")):
+    """Output lines and complaints of both sides. `saves`: where each side keeps the worlds of a `saved` script."""
+    java = subprocess.run(["java", "-Xmx1g", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", f"-Ddetail={detail}", f"-Dsaves={saves[0]}",
                            "-cp", os.pathsep.join([CLASSES, JAR, LWJGL]), "DetLoader", "GameOracle"],
                           input=script, capture_output=True, text=True, timeout=600)
-    ours = subprocess.run([PROBE], input=script, capture_output=True, text=True, timeout=600, env={**os.environ, "MELON_DETAIL": detail})
+    ours = subprocess.run([PROBE], input=script, capture_output=True, text=True, timeout=600, env={**os.environ, "MELON_DETAIL": detail, "MELON_SAVES": saves[1]})
     return java.stdout.splitlines(), ours.stdout.splitlines(), java, ours
 
 
-def check(script):
-    beta, melon, java, ours = play(script)
+def check(script, saves=(".", ".")):
+    beta, melon, java, ours = play(script, saves=saves)
     if java.returncode or any(l.startswith("ERROR") for l in beta):
         return len(beta), "oracle failed: " + " ".join(l for l in beta if l.startswith("ERROR")) + java.stderr[-1500:], None
     if ours.returncode:
@@ -58,8 +58,8 @@ def check(script):
     return len(beta), f"tick {tick}, beta / melon: {describe(b, m)}", int(tick)
 
 
-def explain(script, tick):
-    beta, melon, *_ = play(script, f"{tick}-{tick}")
+def explain(script, tick, saves=(".", ".")):
+    beta, melon, *_ = play(script, f"{tick}-{tick}", saves)
     for name, side, other in (("beta", beta, set(melon)), ("melon", melon, set(beta))):
         side = [l for l in side if l not in other and l.startswith("  ")]
         print(*(f"    {name:5} {l[:1200]}" for l in side[:12]), sep="\n")

@@ -58,6 +58,25 @@ public class GameOracle {
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
                 dump(true);
             }
+            // saved <name> <seed>: like case, but the world is in the folder w of the saves folder (-Dsaves).
+            case "saved" -> {
+                out.println(line);
+                seed = Long.parseLong(p[2]); count = 0; snapshots = 0;
+                Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
+                mc = new Mc();
+                set(gm.class, null, "b", new Random(seed ^ 0x17E3));
+                Det.reset(seed);
+                enter("Generating level");
+            }
+            // Save and quit to the title, then copy the world folder to snap<n>.
+            case "quit" -> {
+                reset();
+                mc.a((fd) null);
+                rj.a();
+                copy(new File(SAVES, "w").toPath(), new File(SAVES, "snap" + snapshots++).toPath());
+                out.println("quit");
+            }
+            case "open" -> { reset(); enter("Loading level"); }
             case "tick" -> { for (int n = 0; n < i(p[1]); n++) tick(); }
             // The mouse and keyboard. They act in the next tick.
             case "press" -> { int b = "lrm".indexOf(p[1]); Mouse.events.add(new int[]{b, 1, 0}); }
@@ -85,6 +104,23 @@ public class GameOracle {
             case "health" -> me.Y = i(p[1]);
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             default -> throw new IllegalArgumentException(p[0]);
+        }
+    }
+
+    static final File SAVES = new File(System.getProperty("saves", "."));
+    static int snapshots;
+
+    static void enter(String title) throws Exception {
+        fd world = new fd(new hi(SAVES).a("w", false), "w", seed);
+        mc.a(world, title, null);
+        set(sn.class, mc.h, "bs", new Random(seed + 77));
+        out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
+        dump(true);
+    }
+
+    static void copy(java.nio.file.Path from, java.nio.file.Path to) throws IOException {
+        try (var all = java.nio.file.Files.walk(from)) {
+            for (var f : (Iterable<java.nio.file.Path>) all::iterator) java.nio.file.Files.copy(f, to.resolve(from.relativize(f).toString()));
         }
     }
 

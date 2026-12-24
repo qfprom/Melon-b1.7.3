@@ -3,7 +3,8 @@
 An independently written Rust version of **Minecraft Java Edition Beta 1.7.3**: a client first, then a dedicated server.
 
 **Target:** 1:1 parity with the real Beta 1.7.3 client, verified against the running game.
-Byte-identical worlds and pixel-identical frames are not required.
+The Rust is our own, but its results must match: the same seed gives the same blocks, the same inputs give the same
+ticks, and screens match pixel for pixel where the GPU allows. Record every remaining difference; never wave one through.
 
 **Order:** fastest playable game, with the most accuracy that costs no extra time, then parity passes.
 

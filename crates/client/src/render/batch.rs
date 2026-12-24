@@ -4,13 +4,9 @@
 //! to an internal RGBA8 target, which is presented to a window when there is one, so an offscreen renderer
 //! (`Renderer::new_offscreen`) produces the same pixels as a visible window.
 //!
-//! A frame has two parts. First the 3D scene, into its own colour and depth targets; then, after
-//! `begin_gui`, the GUI at window size. Screens without a world call `begin_gui` right away.
-//!
 //! ```ignore
 //! let mut r = Renderer::new_offscreen(854, 480);
 //! r.begin_frame([0.0, 0.0, 0.0, 1.0]);
-//! r.begin_gui();
 //! r.set_camera(&mat::ortho(0.0, 427.0, 240.0, 0.0, 1000.0, 3000.0), &gui_view); // gui_view = translate(0,0,-2000)
 //! r.draw_batches(&batches);
 //! r.end_frame();
@@ -236,53 +232,6 @@ enum Source {
 enum Command {
     Draw { key: PipelineKey, texture: usize, uniform: u32, source: Source },
     ClearDepth,
-    /// Everything after this goes to the window-sized output, on top of the resolved scene.
-    BeginGui,
-}
-
-/// Camera of one frame's 3D scene. Vertices are relative to `eye`.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct SceneCamera {
-    pub projection: Mat4,
-    pub view: Mat4,
-    /// World position of the eye.
-    pub eye: [f64; 3],
-}
-
-impl Default for SceneCamera {
-    fn default() -> Self {
-        Self { projection: IDENTITY, view: IDENTITY, eye: [0.0; 3] }
-    }
-}
-
-impl SceneCamera {
-    pub fn view_projection(&self) -> Mat4 {
-        mul(&self.projection, &self.view)
-    }
-}
-
-/// What a [`SceneResolve`] gets: the finished 3D scene, and the texture the GUI is drawn over next.
-pub struct SceneFrame<'a> {
-    pub color: &'a wgpu::Texture,
-    /// `Depth32Float`, 0 near and 1 far, holding the world without the held item.
-    pub depth: &'a wgpu::Texture,
-    pub scene_size: (u32, u32),
-    /// `Rgba8Unorm`, usable as a render attachment and as a copy destination.
-    pub output: &'a wgpu::Texture,
-    pub output_size: (u32, u32),
-    pub camera: SceneCamera,
-    pub previous_camera: SceneCamera,
-}
-
-/// Replaces the plain copy from the scene to the output, for example with an upscaler.
-pub trait SceneResolve {
-    fn resolve(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &SceneFrame,
-    );
 }
 
 struct Texture {
@@ -298,11 +247,9 @@ struct Window {
 }
 
 struct Target {
-    size: (u32, u32),
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
     color_bind: wgpu::BindGroup,
-    depth: wgpu::Texture,
     depth_view: wgpu::TextureView,
 }
 
@@ -310,20 +257,8 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     window: Option<Window>,
-    /// The 3D scene; its size can differ from the window.
-    scene: Target,
-    /// Window-sized: the resolved scene with the GUI on top.
-    output: Target,
-    /// World depth saved before the held item clears it. Only kept while `resolve` is set.
-    saved_depth: Option<wgpu::Texture>,
-    scene_size: Option<(u32, u32)>,
+    target: Target,
     size: (u32, u32),
-    copy: wgpu::RenderPipeline,
-    scale: wgpu::RenderPipeline,
-    resolve: Option<Box<dyn SceneResolve>>,
-    camera: SceneCamera,
-    previous_camera: SceneCamera,
-    in_gui: bool,
     uniform_layout: wgpu::BindGroupLayout,
     texture_layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
@@ -437,13 +372,10 @@ impl Renderer {
                 view_formats: vec![],
             };
             surface.configure(&device, &config);
-            let blit = blit_pipeline(&device, &texture_layout, format, "fs");
+            let blit = blit_pipeline(&device, &texture_layout, format);
             Window { surface, config, blit }
         });
-        let scene = make_target(&device, &texture_layout, size);
-        let output = make_target(&device, &texture_layout, size);
-        let copy = blit_pipeline(&device, &texture_layout, COLOR_FORMAT, "fs");
-        let scale = blit_pipeline(&device, &texture_layout, COLOR_FORMAT, "fs_scaled");
+        let target = make_target(&device, &texture_layout, size);
         let uniforms = uniform_buffer(&device, 256);
         let uniform_bind = uniform_group(&device, &uniform_layout, &uniforms);
         let stream = stream_buffer(&device, 1 << 20);
@@ -452,17 +384,8 @@ impl Renderer {
             device,
             queue,
             window,
-            scene,
-            output,
-            saved_depth: None,
-            scene_size: None,
+            target,
             size,
-            copy,
-            scale,
-            resolve: None,
-            camera: SceneCamera::default(),
-            previous_camera: SceneCamera::default(),
-            in_gui: false,
             uniform_layout,
             texture_layout,
             pipeline_layout,
@@ -490,45 +413,8 @@ impl Renderer {
         r
     }
 
-    /// Window size, which is also the GUI's size.
     pub fn size(&self) -> (u32, u32) {
         self.size
-    }
-
-    /// Size the 3D scene is rendered at.
-    pub fn scene_size(&self) -> (u32, u32) {
-        self.scene.size
-    }
-
-    /// Renders the 3D scene at another size than the window. `None` follows the window.
-    pub fn set_scene_size(&mut self, size: Option<(u32, u32)>) {
-        self.scene_size = size.map(|(w, h)| (w.max(1), h.max(1)));
-        self.fit_targets();
-    }
-
-    /// Installs the step between scene and GUI. `None` restores the plain copy.
-    pub fn set_scene_resolve(&mut self, resolve: Option<Box<dyn SceneResolve>>) {
-        self.resolve = resolve;
-        self.saved_depth = None;
-    }
-
-    pub fn device(&self) -> &wgpu::Device {
-        &self.device
-    }
-
-    pub fn queue(&self) -> &wgpu::Queue {
-        &self.queue
-    }
-
-    fn fit_targets(&mut self) {
-        let scene = self.scene_size.unwrap_or(self.size);
-        if self.scene.size != scene {
-            self.scene = make_target(&self.device, &self.texture_layout, scene);
-            self.saved_depth = None;
-        }
-        if self.output.size != self.size {
-            self.output = make_target(&self.device, &self.texture_layout, self.size);
-        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -536,7 +422,7 @@ impl Renderer {
             return;
         }
         self.size = (width, height);
-        self.fit_targets();
+        self.target = make_target(&self.device, &self.texture_layout, self.size);
         if let Some(w) = &mut self.window {
             w.config.width = width;
             w.config.height = height;
@@ -675,30 +561,6 @@ impl Renderer {
         self.projection = IDENTITY;
         self.view = IDENTITY;
         self.fog = Fog::Off;
-        self.previous_camera = self.camera;
-        self.in_gui = false;
-    }
-
-    /// Ends the 3D scene. Later draws land on the window-sized output, over the resolved scene, with fresh
-    /// depth and no fog. A frame that never calls this is all scene.
-    pub fn begin_gui(&mut self) {
-        if !self.in_gui {
-            self.in_gui = true;
-            self.fog = Fog::Off;
-            self.commands.push(Command::BeginGui);
-        }
-    }
-
-    /// Like `set_camera`, and remembers the camera as this frame's scene camera. The projection is used exactly
-    /// as given, so a caller can add sub-pixel jitter to it.
-    pub fn set_scene_camera(&mut self, camera: SceneCamera) {
-        self.camera = camera;
-        self.set_camera(&camera.projection, &camera.view);
-    }
-
-    /// The scene cameras of this frame and of the one before.
-    pub fn scene_cameras(&self) -> (SceneCamera, SceneCamera) {
-        (self.camera, self.previous_camera)
     }
 
     /// Sets projection and view for following draws. The projection uses OpenGL clip space (see `mat`).
@@ -719,6 +581,12 @@ impl Renderer {
     /// Starts a fresh depth range: Beta clears depth before the held item and before the GUI.
     pub fn clear_depth(&mut self) {
         self.commands.push(Command::ClearDepth);
+    }
+
+    /// Starts the overlay part of a frame, as Beta does before drawing the GUI: fresh depth and no fog.
+    pub fn begin_gui(&mut self) {
+        self.clear_depth();
+        self.fog = Fog::Off;
     }
 
     pub fn draw_batches(&mut self, batches: &[Batch]) {
@@ -777,10 +645,7 @@ impl Renderer {
     pub fn draw_lines(&mut self, points: &[([f32; 3], [f32; 4])], width: f32, transform: &Mat4, state: &State) {
         let model_view = mul(&self.view, transform);
         let mvp = mul(&self.projection, &model_view);
-        let size = if self.in_gui { self.size } else { self.scene.size };
-        let (w, h) = (size.0 as f32, size.1 as f32);
-        // the same share of the picture when the scene is rendered smaller than the window
-        let width = width * h / self.size.1 as f32;
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let mut out: Vec<ClipVertex> = Vec::with_capacity(points.len() * 3);
         for pair in points.chunks_exact(2) {
             let mut ends = [[0.0; 4]; 2];
@@ -891,41 +756,52 @@ impl Renderer {
         self.queue.write_buffer(&self.stream, 0, &self.stream_data);
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let gui = self.commands.iter().position(|c| matches!(c, Command::BeginGui));
-        let (scene, gui) = self.commands.split_at(gui.unwrap_or(self.commands.len()));
-        for (i, segment) in scene.split(|c| matches!(c, Command::ClearDepth)).enumerate() {
-            if i == 1 && self.resolve.is_some() {
-                let saved = self.saved_depth.get_or_insert_with(|| depth_texture(&self.device, self.scene.size));
-                encoder.copy_texture_to_texture(
-                    self.scene.depth.as_image_copy(),
-                    saved.as_image_copy(),
-                    extent(self.scene.size.0, self.scene.size.1),
-                );
-            }
-            self.draw_segment(&mut encoder, &self.scene, segment, i == 0);
-        }
-        let cleared = scene.iter().any(|c| matches!(c, Command::ClearDepth));
-        match &mut self.resolve {
-            Some(resolve) => {
-                let frame = SceneFrame {
-                    color: &self.scene.color,
-                    depth: self.saved_depth.as_ref().filter(|_| cleared).unwrap_or(&self.scene.depth),
-                    scene_size: self.scene.size,
-                    output: &self.output.color,
-                    output_size: self.size,
-                    camera: self.camera,
-                    previous_camera: self.previous_camera,
-                };
-                resolve.resolve(&self.device, &self.queue, &mut encoder, &frame);
-            }
-            None => {
-                let pipeline = if self.scene.size == self.size { &self.copy } else { &self.scale };
-                blit(&mut encoder, pipeline, &self.scene.color_bind, &self.output.color_view);
-            }
-        }
-        if let Some((_, gui)) = gui.split_first() {
-            for segment in gui.split(|c| matches!(c, Command::ClearDepth)) {
-                self.draw_segment(&mut encoder, &self.output, segment, false);
+        let segments: Vec<&[Command]> = self.commands.split(|c| matches!(c, Command::ClearDepth)).collect();
+        for (i, segment) in segments.iter().enumerate() {
+            let c = self.clear.map(f64::from);
+            let load = if i == 0 {
+                wgpu::LoadOp::Clear(wgpu::Color { r: c[0], g: c[1], b: c[2], a: c[3] })
+            } else {
+                wgpu::LoadOp::Load
+            };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("frame"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.target.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.target.depth_view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            let mut bound: (Option<PipelineKey>, Option<usize>) = (None, None);
+            for command in segment.iter() {
+                let Command::Draw { key, texture, uniform, source } = command else { continue };
+                if bound.0 != Some(*key) {
+                    pass.set_pipeline(&self.pipelines[key]);
+                    bound.0 = Some(*key);
+                }
+                if bound.1 != Some(*texture) {
+                    pass.set_bind_group(1, &self.textures[*texture].bind, &[]);
+                    bound.1 = Some(*texture);
+                }
+                pass.set_bind_group(0, &self.uniform_bind, &[*uniform]);
+                match source {
+                    Source::Stream { offset, count } => {
+                        pass.set_vertex_buffer(0, self.stream.slice(*offset..));
+                        pass.draw(0..*count, 0..1);
+                    }
+                    Source::Quads { vertices } => {
+                        pass.set_vertex_buffer(0, vertices.vertices.slice(..));
+                        pass.set_index_buffer(self.quad_index.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..vertices.quads * 6, 0, 0..1);
+                    }
+                }
             }
         }
 
@@ -943,62 +819,25 @@ impl Renderer {
         });
         if let (Some(w), Some(f)) = (&self.window, &frame) {
             let view = f.texture.create_view(&Default::default());
-            blit(&mut encoder, &w.blit, &self.output.color_bind, &view);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("present"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&w.blit);
+            pass.set_bind_group(0, &self.target.color_bind, &[]);
+            pass.draw(0..3, 0..1);
         }
         self.queue.submit([encoder.finish()]);
         if let Some(f) = frame {
             self.queue.present(f);
         }
         self.commands.clear();
-    }
-
-    /// One render pass over a target, starting with cleared depth.
-    fn draw_segment(&self, encoder: &mut wgpu::CommandEncoder, target: &Target, commands: &[Command], clear: bool) {
-        let c = self.clear.map(f64::from);
-        let load = if clear {
-            wgpu::LoadOp::Clear(wgpu::Color { r: c[0], g: c[1], b: c[2], a: c[3] })
-        } else {
-            wgpu::LoadOp::Load
-        };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("draw"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.color_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &target.depth_view,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
-                stencil_ops: None,
-            }),
-            ..Default::default()
-        });
-        let mut bound: (Option<PipelineKey>, Option<usize>) = (None, None);
-        for command in commands {
-            let Command::Draw { key, texture, uniform, source } = command else { continue };
-            if bound.0 != Some(*key) {
-                pass.set_pipeline(&self.pipelines[key]);
-                bound.0 = Some(*key);
-            }
-            if bound.1 != Some(*texture) {
-                pass.set_bind_group(1, &self.textures[*texture].bind, &[]);
-                bound.1 = Some(*texture);
-            }
-            pass.set_bind_group(0, &self.uniform_bind, &[*uniform]);
-            match source {
-                Source::Stream { offset, count } => {
-                    pass.set_vertex_buffer(0, self.stream.slice(*offset..));
-                    pass.draw(0..*count, 0..1);
-                }
-                Source::Quads { vertices } => {
-                    pass.set_vertex_buffer(0, vertices.vertices.slice(..));
-                    pass.set_index_buffer(self.quad_index.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..vertices.quads * 6, 0, 0..1);
-                }
-            }
-        }
     }
 
     /// The last finished frame, alpha forced opaque.
@@ -1013,7 +852,7 @@ impl Renderer {
         });
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
-            self.output.color.as_image_copy(),
+            self.target.color.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(h) },
@@ -1061,63 +900,28 @@ fn extent(width: u32, height: u32) -> wgpu::Extent3d {
 }
 
 fn make_target(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, size: (u32, u32)) -> Target {
-    use wgpu::TextureUsages as Use;
-    let color = attachment(device, size, COLOR_FORMAT, Use::COPY_SRC);
-    let depth = depth_texture(device, size);
+    let make = |format, usage| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("target"),
+            size: extent(size.0, size.1),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    };
+    let attach = wgpu::TextureUsages::RENDER_ATTACHMENT;
+    let color =
+        make(COLOR_FORMAT, attach | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING);
+    let depth = make(DEPTH_FORMAT, attach);
     Target {
-        size,
         color_view: color.create_view(&Default::default()),
-        color_bind: texture_group(device, layout, &color, true, true),
+        color_bind: texture_group(device, layout, &color, false, true),
         depth_view: depth.create_view(&Default::default()),
         color,
-        depth,
     }
-}
-
-fn depth_texture(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
-    attachment(device, size, DEPTH_FORMAT, wgpu::TextureUsages::COPY_SRC)
-}
-
-/// A render attachment that can also be sampled and copied to.
-fn attachment(
-    device: &wgpu::Device,
-    size: (u32, u32),
-    format: wgpu::TextureFormat,
-    extra: wgpu::TextureUsages,
-) -> wgpu::Texture {
-    use wgpu::TextureUsages as Use;
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("target"),
-        size: extent(size.0, size.1),
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: Use::RENDER_ATTACHMENT | Use::TEXTURE_BINDING | Use::COPY_DST | extra,
-        view_formats: &[],
-    })
-}
-
-/// Fills a whole attachment from a bound texture.
-fn blit(
-    encoder: &mut wgpu::CommandEncoder,
-    pipeline: &wgpu::RenderPipeline,
-    source: &wgpu::BindGroup,
-    view: &wgpu::TextureView,
-) {
-    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-        label: Some("blit"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-        })],
-        ..Default::default()
-    });
-    pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, source, &[]);
-    pass.draw(0..3, 0..1);
 }
 
 fn texture_group(
@@ -1275,7 +1079,6 @@ fn blit_pipeline(
     device: &wgpu::Device,
     texture_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
-    fragment: &str,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("present"),
@@ -1297,7 +1100,7 @@ fn blit_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: Some(fragment),
+            entry_point: Some("fs"),
             compilation_options: Default::default(),
             targets: &[Some(format.into())],
         }),

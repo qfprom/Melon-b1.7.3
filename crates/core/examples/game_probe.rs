@@ -260,7 +260,7 @@ impl Probe {
         let w = &game.world;
         if self.hands {
             println!("t {}", self.count);
-            player(game);
+            player(game, detail);
             return near(game, detail);
         }
         let mut s = format!("t {} time {} rand {:x} cells {} cave {} dark {}", self.count, w.time, w.rand.seed_state(), w.tick_seed, w.cave_sound_wait, w.sky_darkening);
@@ -278,7 +278,7 @@ impl Probe {
         tiles.sort();
         s += &note("tiles ", "tile ", tiles);
         println!("{s}");
-        player(game);
+        player(game, detail);
         if land { self.land(detail); }
     }
 
@@ -384,7 +384,7 @@ fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
     s
 }
 
-fn player(game: &Game) {
+fn player(game: &Game, detail: bool) {
     let Some(e) = game.world.entity_or_departed(game.player_id) else { return println!("  me nowhere") };
     let p = e.player();
     let mut s = format!("  me {} dead {} held {} slots", e.living.health, e.dead as i32, p.inventory.selected);
@@ -405,5 +405,6 @@ fn player(game: &Game) {
         let mut s = format!("  map {} centre {} {} steps {} pixels {pixels:x} marks {}", t.damage, m.center_x, m.center_z, m.updates, m.markers.len());
         for k in &m.markers { write!(s, " {} {} {} {}", k.kind, k.x, k.z, k.turn).unwrap(); }
         println!("{s}");
+        if detail { for (z, row) in m.pixels.chunks(128).enumerate() { println!("  row {z} {}", row.iter().map(|b| format!("{b:02x}")).collect::<String>()); } }
     }
 }

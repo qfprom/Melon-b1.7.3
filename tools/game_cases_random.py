@@ -27,7 +27,9 @@ def script(r, hall, length):
     out += [f"block {r.randint(-5, 5)} {r.choice((0, 0, 0, 1))} {r.choice((-4, -3, -2, 2, 3, 4))} {id} {meta}" for id, meta in r.sample(BLOCKS, 18)]
     if r.random() < .5:
         x, z = r.randint(-3, 0), r.choice((-2, -1, 1, 2))
-        out += [f"fill {x} 0 {z} {x + r.randint(2, 6)} 0 {z} 66"]
+        end = x + r.randint(2, 6)
+        # Beta crashes when a rail without a floor appears beside another.
+        out += [f"fill {x} -1 {z} {end} -1 {z} 1", f"fill {x} 0 {z} {end} 0 {z} 66"]
     out += things(r, range(20))
     held = {}
     for n in range(length):

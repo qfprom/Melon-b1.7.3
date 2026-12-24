@@ -279,6 +279,7 @@ public class GameOracle {
             s.append(" pixels ").append(Integer.toHexString(Arrays.hashCode(m.f))).append(" marks ").append(m.i.size());
             for (Object o : m.i) { ax k = (ax) o; s.append(' ').append(k.a).append(' ').append(k.b).append(' ').append(k.c).append(' ').append(k.d); }
             out.println(s);
+            if (from <= count && count <= to) for (int z = 0; z < 128; z++) out.println("  row " + z + " " + HexFormat.of().formatHex(m.f, z * 128, z * 128 + 128));
         }
     }
 

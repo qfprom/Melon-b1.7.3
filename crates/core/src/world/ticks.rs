@@ -202,7 +202,7 @@ impl World {
     }
 
     fn wake_players(&mut self) {
-        let sleepers: Vec<i32> = self.entities.iter().filter(|e| e.is_player() && e.is_sleeping()).map(|e| e.id).collect();
+        let sleepers: Vec<i32> = self.players().filter(|e| e.is_sleeping()).map(|e| e.id).collect();
         for id in sleepers { self.with_entity(id, |e, world| e.wake_up(world)); }
         self.weather.clear();
     }

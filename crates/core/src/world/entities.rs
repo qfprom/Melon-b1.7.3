@@ -3,7 +3,7 @@
 use super::{tables, World};
 use crate::entity::objects::projectile::shot_by;
 use crate::block::pistons;
-use crate::entity::Entity;
+use crate::entity::{Entity, EntityKind, PlayerData};
 use crate::events::Event;
 use crate::physics::Aabb;
 use crate::tile_entity::TileEntity;
@@ -24,13 +24,16 @@ impl World {
         self.next_entity_id - 1
     }
 
-    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter).
+    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter, and the
+    /// chunk is made for them).
     /// An ID of 0 asks the world to pick one.
     pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
         let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
         if !e.is_player() && !self.has_chunk(cx, cz) { return -1; }
         if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
+        // A player brings his chunk with him. What lives there is in the list before he is.
+        if !self.remote && !self.has_chunk(cx, cz) { self.load_chunk(cx, cz); }
         self.departed.retain(|p| p.id != e.id);
         let id = e.id;
         self.enter_section(id, cx, layer(e.y), cz);
@@ -54,19 +57,29 @@ impl World {
     /// shot something that is still around.
     pub fn entity_or_departed(&self, id: i32) -> Option<&Entity> { self.entity(id).or_else(|| self.departed.iter().find(|e| e.id == id)) }
 
-    /// All players. A dead one counts until he respawns, also after his body has gone: Beta takes him off its
-    /// list of players only then.
+    /// Everyone who plays in this world, the dead included until they respawn.
     pub fn players(&self) -> impl Iterator<Item = &Entity> {
-        self.entities.iter().chain(self.departed.iter().filter(|e| e.dead)).filter(|e| e.is_player())
+        self.entities.iter().chain(&self.departed).filter(|e| matches!(&e.kind, EntityKind::Player(p) if !p.gone))
     }
 
-    /// Mark an entity for removal. It leaves the list at its next turn, as in Beta.
+    /// A player who is in the world, or whose dead body has left it.
+    pub fn player_or_departed_mut(&mut self, id: i32) -> Option<&mut PlayerData> {
+        let e = match self.index_of(id) {
+            Some(i) => &mut self.entities[i],
+            None => self.departed.iter_mut().find(|e| e.id == id)?,
+        };
+        match &mut e.kind { EntityKind::Player(p) => Some(p), _ => None }
+    }
+
+    /// Mark an entity for removal. It leaves the list at its next turn, as in Beta. A player stops counting as
+    /// one at once.
     pub fn remove_entity(&mut self, id: i32) {
-        let Some(e) = self.entity_mut(id) else { return; };
-        e.dead = true;
-        let (rider, vehicle) = (e.rider.take(), e.vehicle.take());
-        if let Some(r) = rider.and_then(|r| self.entity_mut(r)) { r.vehicle = None; }
-        if let Some(v) = vehicle.and_then(|v| self.entity_mut(v)) { v.rider = None; }
+        if let Some(r) = self.entity(id).and_then(|e| e.rider) { self.with_entity(r, |r, world| r.mount(world, None)); }
+        self.with_entity(id, |e, world| if e.vehicle.is_some() { e.mount(world, None) });
+        if let Some(e) = self.entities.iter_mut().chain(&mut self.departed).find(|e| e.id == id) {
+            e.dead = true;
+            if e.is_player() { e.player_mut().gone = true; }
+        }
     }
 
     /// Drop every entity that is marked dead, without ticking anything (used on respawn).
@@ -89,20 +102,33 @@ impl World {
 
     /// Run `f` with the entity lifted out of the world, so it can use both. A stand-in with the same
     /// ID, position and box stays behind. When something makes the stand-in get off its vehicle, or takes
-    /// away its rider, the entity follows as soon as it is back.
+    /// away its rider, the entity follows as soon as it is back. Nothing else that happens to a stand-in is
+    /// passed on, so whatever may reach everybody around goes through [`World::once_all_are_back`].
     pub fn with_entity<R>(&mut self, id: i32, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
         let i = self.index_of(id)?;
         let real = &self.entities[i];
+        if real.kind == EntityKind::None {
+            debug_assert!(false, "entity {id} is already lifted out of the world");
+            return None;
+        }
         let stand_in = Entity {
             id, x: real.x, y: real.y, z: real.z, width: real.width, height: real.height, y_offset: real.y_offset,
             aabb: real.aabb, rider: real.rider, vehicle: real.vehicle, ..Entity::default()
         };
         let seats = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
+        self.lifted += 1;
         let out = f(&mut e, self);
+        self.lifted -= 1;
         self.follow_stand_in(&mut e, seats);
         if let Some(i) = self.index_of(id) { self.entities[i] = e; }
+        while self.lifted == 0 && !self.afterwards.is_empty() { self.afterwards.remove(0)(self); }
         Some(out)
+    }
+
+    /// Run `f` when no entity is lifted out of the world any more, which may be now.
+    pub fn once_all_are_back(&mut self, f: impl FnOnce(&mut World) + Send + Sync + 'static) {
+        if self.lifted == 0 { f(self) } else { self.afterwards.push(Box::new(f)) }
     }
 
     /// Pass on what happened to the stand-in of a lifted entity since it had this `(rider, vehicle)`: it died,
@@ -257,11 +283,11 @@ impl World {
                 pistons::tick_moving(self, k);
             } else if let Some(mut tile) = self.tile_entities.lift(k) {
                 // Lifted out, so that swapping the block (a furnace going on or off) cannot spill what is inside.
-                let before = self.block_id(x, y, z);
-                tile.tick(self, x, y, z);
-                let after = self.block_id(x, y, z);
-                let furnace = |id| matches!(id, 61 | 62);
-                if before == after || furnace(before) && furnace(after) { self.tile_entities.put_back(k, tile); } else { self.tile_entities.finish(k); }
+                if tile.tick(self, x, y, z) {
+                    self.tile_entities.put_back_swapped(k, tile);
+                } else {
+                    self.tile_entities.put_back(k, tile);
+                }
             }
             if !self.tile_entities.end_turn(turn) { turn += 1; }
         }

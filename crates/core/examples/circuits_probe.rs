@@ -8,7 +8,7 @@ use melon_core::java_random::JavaRandom;
 use melon_core::lighting::LightKind;
 use melon_core::save::{chunk_from_record, chunk_to_record, ChunkRecord, LoadedChunk};
 use melon_core::tile_entity::TileEntity;
-use melon_core::world::{Chunk, ChunkBundle, World};
+use melon_core::world::{Chunk, ChunkBundle, NibbleArray, World};
 use melon_core::{BlockPos, Vec3d};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -186,7 +186,7 @@ impl Probe {
     fn place(&mut self, x: i32, y: i32, z: i32, id: u8, face: u8, yaw: f32) {
         let w = &mut self.world;
         if !redstone_replaceable(w.block_id(x, y, z)) || !block::can_place_on_face(w, x, y, z, id, face) { return; }
-        if w.block_id(x, y, z) == id || !w.set_block_notify(x, y, z, id, 0) { return; }
+        if w.block_id(x, y, z) == id || !w.set_block_id_notify(x, y, z, id) { return; }
         let mut placer = mob((x as f64 + 0.5, y as f64, z as f64 + 0.5));
         placer.yaw = yaw;
         block::on_placed_on_face(w, x, y, z, id, face);
@@ -235,10 +235,20 @@ impl Probe {
     fn light(&mut self) {
         self.full = true;
         let mut old: BTreeMap<(i32, i32), Chunk> = self.world.chunks.drain().collect();
-        for x in -12..12 { for z in -12..12 {
-            let mut chunk = old.remove(&(x, z)).unwrap_or_else(|| Chunk::new(x, z));
+        let mut add = |mut chunk: Chunk, needs_sky_light| {
             chunk.populated = true;
-            self.world.insert_loaded(ChunkBundle { chunk, entities: Vec::new(), tile_entities: Vec::new(), needs_sky_light: true });
+            self.world.insert_loaded(ChunkBundle { chunk, entities: Vec::new(), tile_entities: Vec::new(), needs_sky_light });
+        };
+        for x in -9..11 { for z in -9..11 {
+            if old.contains_key(&(x, z)) { continue; }
+            // Empty and bright, and there because random ticks reach nine chunks out.
+            let mut chunk = Chunk::new(x, z);
+            chunk.sky_light = NibbleArray::from_raw(vec![255; 16384]);
+            chunk.height_map.fill(0);
+            add(chunk, false);
+        } }
+        for x in -4..8 { for z in -4..8 {
+            if let Some(chunk) = old.remove(&(x, z)) { add(chunk, true); }
         } }
         self.world.finish_lighting();
         self.world.drain_events();
@@ -276,15 +286,14 @@ impl Probe {
             }
             "dig" => {
                 let meta = w.block_meta(x, y, z);
-                if w.set_block_notify(x, y, z, 0, 0) { block::on_broken(w, x, y, z, here, meta); }
+                if w.set_block_id_notify(x, y, z, 0) { block::on_broken(w, x, y, z, here, meta); }
             }
-            "put" => {
-                let store = w.tile_entity_mut(x, y, z).and_then(|t| t.storage_mut()).expect("a container");
-                store.set(n(4) as usize, Some(ItemStack::new(n(5) as i16, n(6) as i8, n(7) as i16)));
-            }
-            "spawner" => match w.tile_entity_mut(x, y, z) {
-                Some(TileEntity::MobSpawner(s)) => (s.mob, s.delay) = (p[4].into(), n(5)),
-                other => panic!("no spawner but {other:?}"),
+            "put" => if let Some(store) = w.tile_entity_mut(x, y, z).and_then(|t| t.storage_mut()) {
+                let slot = n(4) as usize;
+                if slot < store.len() { store.set(slot, Some(ItemStack::new(n(5) as i16, n(6) as i8, n(7) as i16))); }
+            },
+            "spawner" => if let Some(TileEntity::MobSpawner(s)) = w.tile_entity_mut(x, y, z) {
+                (s.mob, s.delay) = (p[4].into(), n(5));
             },
             "ray" => {
                 let hit = w.ray_trace(Vec3d::new(f(1), f(2), f(3)), Vec3d::new(f(4), f(5), f(6)), n(7) == 1, n(8) == 1);
@@ -292,16 +301,24 @@ impl Probe {
                 let _ = writeln!(out, "{{\"c\":\"{}\",\"t\":{},\"ray\":\"{text}\"}}", self.name, self.tick);
             }
             "display" => w.display_ticks(x, y, z),
+            "unload" if self.away.contains_key(&(x, y)) => {}
+            "load" if !self.away.contains_key(&(x, y)) => {}
             "unload" => {
+                let events = self.events();
+                self.log.extend(events);
+                let w = &mut self.world;
                 let record = chunk_to_record(w, &w.chunks[&(x, y)]);
                 w.unload_chunk(x, y);
                 self.away.insert((x, y), record);
             }
             "load" => {
                 let record = self.away.remove(&(x, y)).expect("an unloaded chunk");
+                let known = w.events.len();
                 w.insert_loaded(chunk_from_record(LoadedChunk { record, needs_sky_light: false, needs_block_light: false }));
+                w.events.truncate(known);
             }
             "full" => self.light(),
+            "remote" => w.remote = true,
             "btick" => block::update_tick(w, x, y, z, here),
             "ent" => {
                 self.put_entity(n(1), p[2], (f(3), f(4), f(5)));

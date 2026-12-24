@@ -81,8 +81,9 @@ pub fn use_bed(world: &mut World, user: &mut Entity, bed: BlockPos) {
         explode(world, at.x, at.y, at.z, 5.0, true);
     }
 }
+/// Blow up. The one who touched the block gets hurt like everyone else, so he must be back in the world first.
 pub fn explode(world: &mut World, x: f64, y: f64, z: f64, power: f32, fire: bool) {
-    crate::explosion::explode(world, None, x, y, z, power, fire);
+    world.once_all_are_back(move |world| { crate::explosion::explode(world, None, x, y, z, power, fire); });
 }
 
 // --- weather (agent 2) ---
@@ -95,18 +96,23 @@ pub fn rains_at(world: &World, p: BlockPos) -> bool { world.is_rained_on(p.x, p.
 
 const fn key(p: BlockPos) -> (i32, i32, i32) { (p.x, p.y, p.z) }
 
-/// Create the tile entity that belongs to block `id`.
+/// Create the tile entity that belongs to block `id`. On a joined client the block that was here before has not
+/// taken its own away. That one leaves the map but goes on ticking, as in Beta.
 pub fn add_tile_entity(world: &mut World, p: BlockPos, id: u8) {
-    if let Some(t) = TileEntity::for_block(id) { world.tile_entities.insert(key(p), t); }
+    if let Some(t) = TileEntity::for_block(id) { world.tile_entities.add(key(p), t, true); }
 }
-pub fn remove_tile_entity(world: &mut World, p: BlockPos) { world.tile_entities.remove(&key(p)); }
+pub fn remove_tile_entity(world: &mut World, p: BlockPos) {
+    let Some(gone) = world.tile_entities.remove(&key(p)) else { return };
+    if gone.storage().is_some() { using::store_gone(world, p, &gone); }
+}
 
-/// Take every stack out of the container at `p`, in slot order.
+/// Take every stack out of the container at `p`, in slot order. Stacks of count 0 stay behind, as in Beta, where
+/// a window that is open on a breaking container still shows them.
 pub fn take_contents(world: &mut World, p: BlockPos) -> Vec<ItemDrop> {
     let Some(store) = world.tile_entities.get_mut(&key(p)).and_then(|t| t.storage_mut()) else { return Vec::new() };
     (0..store.len()).filter_map(|slot| {
         let stack = store.get(slot)?;
-        store.set(slot, None);
+        store.set(slot, Some(ItemStack { count: 0, ..stack }));
         Some(ItemDrop { id: stack.id, count: stack.count, damage: stack.damage })
     }).collect()
 }

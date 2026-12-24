@@ -16,6 +16,8 @@ public class GameOracle {
     static Mc mc;
     static long seed, count;
     static int from, to;
+    /** Only the player and what is near him matters: see tools/hands_cases.py. */
+    static boolean hands;
 
     public static void main(String[] a) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false, "UTF-8");
@@ -46,10 +48,10 @@ public class GameOracle {
         dc me = mc == null ? null : mc.h;
         int x = me == null ? 0 : in.b(me.aM), y = me == null ? 0 : in.b(me.aW.b), z = me == null ? 0 : in.b(me.aO);
         switch (p[0]) {
-            // case <name> <seed>
+            // case <name> <seed> [hands]
             case "case" -> {
                 out.println(line);
-                seed = Long.parseLong(p[2]); count = 0;
+                seed = Long.parseLong(p[2]); count = 0; hands = p.length > 3;
                 Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
@@ -108,7 +110,17 @@ public class GameOracle {
             case "rain" -> { ei g = (ei) get(fd.class, w, "x"); g.b(true); g.f(i(p[1])); g.a(p[2].equals("1")); g.e(i(p[1])); }
             case "difficulty" -> mc.z.y = i(p[1]);
             case "health" -> me.Y = i(p[1]);
+            case "nether" -> {
+                reset(); me.Y = 0; mc.m(); me.Y = 20; w = mc.f; me.c(me.aM, 64, me.aO, me.aS, me.aT);
+                w.r = new Random(seed + 5); set(fd.class, w, "g", (int) seed); set(fd.class, w, "Q", 6000);
+                dump(true);
+            }
+            case "bolt" -> { reset(); w.a(new c(w, x + i(p[1]), y + i(p[2]), z + i(p[3]))); }
+            case "stock" -> ((lw) w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]))).a(i(p[4]), new iz(i(p[5]), i(p[6]), i(p[7])));
+            case "dog" -> { reset(); gi e = new gi(w); e.d(true); e.a(p[4]); e.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, 0f, 0f); w.b(e); }
+            case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
+            case "revive" -> { if (me.Y <= 0) run(new String[]{"respawn"}, "respawn"); }
             default -> throw new IllegalArgumentException(p[0]);
         }
     }
@@ -137,6 +149,7 @@ public class GameOracle {
         long s = seed * 31 + count;
         Det.reset(s);
         blockRandoms(s);
+        if (hands && mc.f != null) { mc.f.r = new Random(s); set(fd.class, mc.f, "g", (int) s); }
         if (mc.f != null) for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
     }
 
@@ -148,8 +161,8 @@ public class GameOracle {
         count++;
         reset();
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
-        // Beta ignores the mouse when the last tick was more than 200 ms ago, and this program is not that quick.
-        set(Minecraft.class, mc, "P", System.currentTimeMillis());
+        // Beta drops mouse events that come over 200 ms of real time after the last tick; a script has no real time.
+        set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
         mc.k();
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
         dump(count % 20 == 0 || count >= from && count <= to);
@@ -160,6 +173,7 @@ public class GameOracle {
     static void dump(boolean land) throws Exception {
         boolean detail = count >= from && count <= to;
         fd w = mc.f;
+        if (hands) { out.println("t " + count); player(); near(detail); return; }
         StringBuilder s = new StringBuilder("t ").append(count).append(" time ").append(w.t()).append(" rand ").append(rng(w.r));
         s.append(" cells ").append(get(fd.class, w, "g")).append(" cave ").append(get(fd.class, w, "Q")).append(" dark ").append(w.f);
         ei g = (ei) get(fd.class, w, "x");
@@ -213,6 +227,7 @@ public class GameOracle {
         s.append(" cursor ").append(stack(p.c.i()));
         s.append(" window ").append(p.e == p.d ? mc.r instanceof ue ? "own" : "-" : "open " + p.e.e.size());
         s.append(" swing ").append(p.j ? 1 : 0).append(' ').append(p.k);
+        s.append(" dips ").append(((Arm) mc.t.c).dips);
         s.append(" dig"); floats(s, (Float) get(os.class, mc.c, "f"), (Float) get(os.class, mc.c, "g"));
         s.append(" bed ").append(p.N() ? 1 : 0).append(' ').append(p.P()).append(" score ").append(p.g);
         s.append(" stats");
@@ -220,6 +235,29 @@ public class GameOracle {
         for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
         for (Map.Entry<Integer, Object> e : totals.entrySet()) if (e.getKey() < 1000 || e.getKey() > 1003) s.append(' ').append(e.getKey()).append(':').append(e.getValue());
         out.println(s);
+    }
+
+    static void near(boolean detail) throws Exception {
+        int X = in.b(mc.h.aM), Y = in.b(mc.h.aN), Z = in.b(mc.h.aO), number = 0;
+        Hash things = new Hash(), blocks = new Hash();
+        for (Object o : mc.f.b) {
+            sn e = (sn) o;
+            if (Math.abs(e.aM - X) > 8 || Math.abs(e.aN - Y) > 8 || Math.abs(e.aO - Z) > 8) continue;
+            String l = entity(e); things.text(l); number++;
+            if (detail) out.println("  " + l);
+        }
+        for (int x = X - 5; x <= X + 5; x++) for (int y = Y - 4; y <= Y + 4; y++) for (int z = Z - 5; z <= Z + 5; z++) {
+            int id = mc.f.a(x, y, z), meta = mc.f.e(x, y, z);
+            blocks.i(id * 16 + meta);
+            if (detail && id != 0) out.println("  block " + (x - X) + " " + (y - Y) + " " + (z - Z) + " " + id + " " + meta);
+        }
+        List<String> tiles = new ArrayList<>();
+        // A furnace that lights leaves a blank twin in the world's list, which nobody can reach.
+        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && mc.f.b(t.e, t.f, t.g) == t && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
+        Collections.sort(tiles);
+        Hash stores = new Hash();
+        for (String l : tiles) { stores.text(l); if (detail) out.println("  tile " + l); }
+        out.println("  near " + number + " " + things + " blocks " + blocks + " tiles " + tiles.size() + " " + stores);
     }
 
     static void land(boolean detail) throws Exception {
@@ -304,7 +342,11 @@ public class GameOracle {
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
     static class View extends px { View(Minecraft m) { super(m); } public void a() { } }
-    static class Arm extends ra { Arm() { super(null); } public void a() { } public void b() { } public void c() { } }
+    static class Arm extends ra {
+        int dips;
+        Arm() { super(null); }
+        public void a() { } public void b() { dips++; } public void c() { dips++; }
+    }
     static class Totals extends xi { Totals() { super(null, null); } public void b() { } public void c() { } public void d() { } }
     static class Control extends os {
         Control(Minecraft m) { super(m); }

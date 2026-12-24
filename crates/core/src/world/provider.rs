@@ -1,6 +1,6 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
-use super::{tables, tiles::java_map_order, Chunk, World};
+use super::{tables, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
 use crate::events::Event;
 use crate::item::MapData;
@@ -129,8 +129,7 @@ impl World {
         self.put_chunk(chunk);
         // Like Beta, drop what has lost its block.
         tile_entities.retain(|((x, y, z), _)| tables::has_tile_entity(self.block_id(*x, *y, *z)));
-        java_map_order(&mut tile_entities);
-        for (at, tile) in tile_entities { self.tile_entities.add(at, tile, true); }
+        self.tile_entities.put_chunk(at.0, at.1, tile_entities);
         for e in entities { self.spawn_entity(e); }
         self.events.push(Event::ChunkLoaded { cx: at.0, cz: at.1 });
         self.populate_around(at.0, at.1);

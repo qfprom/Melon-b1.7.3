@@ -8,7 +8,6 @@ pub mod colors;
 pub mod needle;
 pub mod nether;
 mod nether_caves;
-mod perlin;
 pub mod portal;
 pub mod sky;
 pub mod space;

@@ -194,7 +194,9 @@ fn mobility(id: u8) -> Mobility {
 }
 
 fn can_push(world: &World, p: Pos, id: u8, may_break: bool) -> bool {
-    if id == OBSIDIAN || info(id).has_tile_entity { return false; }
+    if id == OBSIDIAN { return false; }
+    // A furnace that is just going on or off has no tile entity for a moment, and moves.
+    if info(id).has_tile_entity && !world.tile_entities.just_taken(&p) { return false; }
     if is_piston(id) { return !is_extended(meta_at(world, p)); }
     match mobility(id) { Mobility::Moves => true, Mobility::Breaks => may_break, Mobility::Fixed => false }
 }
@@ -345,20 +347,22 @@ pub fn facing_for_placer(x: i32, y: i32, z: i32, player: (f64, f64, f64), y_offs
 
 // --- hooks ---
 
+// On a joined client pistons wait for the server, which sends their moves as block actions.
+
 pub fn on_placed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if is_piston(id) && !world.tile_entities.contains_key(&(x, y, z)) { check_power(world, x, y, z); }
+    if is_piston(id) && !world.remote && !world.tile_entities.contains_key(&(x, y, z)) { check_power(world, x, y, z); }
 }
 
 pub fn on_placed_by(world: &mut World, x: i32, y: i32, z: i32, id: u8, player: (f64, f64, f64), y_offset: f32, yaw: f32) {
     if !is_piston(id) { return; }
     let facing = facing_for_placer(x, y, z, player, y_offset, yaw);
     world.set_meta_notify(x, y, z, facing);
-    check_power(world, x, y, z);
+    if !world.remote { check_power(world, x, y, z); }
 }
 
 pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u8) {
     match id {
-        STICKY_PISTON | PISTON if !is_busy(id) => check_power(world, x, y, z),
+        STICKY_PISTON | PISTON => if !world.remote && !is_busy(id) { check_power(world, x, y, z); },
         PISTON_HEAD => {
             let base = step((x, y, z), facing(world.block_meta(x, y, z)), -1);
             let there = block_at(world, base);
@@ -393,7 +397,7 @@ pub fn on_removed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 
 /// Clicking a moving-block cell that lost its record removes it.
 pub fn on_activated(world: &mut World, x: i32, y: i32, z: i32, id: u8) -> bool {
-    if id != MOVING_BLOCK || world.tile_entities.contains_key(&(x, y, z)) { return false; }
+    if id != MOVING_BLOCK || world.remote || world.tile_entities.contains_key(&(x, y, z)) { return false; }
     clear(world, x, y, z);
     true
 }
@@ -457,6 +461,7 @@ mod tests {
         assert!(w.tile_entities.take_chunk(1, 0).is_empty());
         let bundle = w.unload_chunk(0, 0).unwrap();
         assert_eq!((bundle.tile_entities.len(), moving(&w).len()), (2, 0));
+        w.tick_tile_entities(); // Beta forgets them if they come back before the next pass
         w.insert_loaded(bundle);
         assert_eq!(moving(&w).len(), 2);
         for _ in 0..3 { w.tick_tile_entities(); }

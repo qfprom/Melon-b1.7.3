@@ -63,6 +63,8 @@ pub enum BlockCall {
 /// `(world, call, x, y, z, id)`
 pub type BlockHook = Arc<dyn Fn(&mut World, BlockCall, i32, i32, i32, u8) + Send + Sync>;
 
+type Afterwards = Box<dyn FnOnce(&mut World) + Send + Sync>;
+
 pub struct World {
     pub chunks: ChunkMap,
     /// The shared world random. Block ticks, spawning and weather all draw from it, in tick order.
@@ -113,6 +115,9 @@ pub struct World {
     pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
     next_chunk: u32,
+    /// How many entities are lifted out by [`World::with_entity`] just now, and what waits for their return.
+    lifted: u32,
+    afterwards: Vec<Afterwards>,
     /// Entity ID to position in `entities`. Only a hint: checked on use.
     entity_index: HashMap<i32, usize>,
     /// Entity ID to the chunk section that lists it.
@@ -154,7 +159,7 @@ impl World {
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0,
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
             entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
@@ -183,14 +188,15 @@ impl World {
         let mut world = Self::with_generator(self.seed, generator);
         world.seed_from_clock();
         (world.store, world.spawn, world.difficulty) = (store, self.spawn, self.difficulty);
-        world.next_entity_id = self.next_entity_id;
         world.dimension = dimension.id();
         world.follow_clock(self);
         world
     }
 
-    /// Take over time and weather from the dimension the player comes from. All dimensions share them.
+    /// Take over time, weather and the count of entities from the dimension the player comes from. All
+    /// dimensions share them.
     pub fn follow_clock(&mut self, from: &World) {
+        self.next_entity_id = self.next_entity_id.max(from.next_entity_id);
         self.time = from.time;
         self.weather = Weather::default();
         let (now, then) = (&mut self.weather, &from.weather);

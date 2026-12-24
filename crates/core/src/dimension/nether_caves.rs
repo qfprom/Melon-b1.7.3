@@ -60,9 +60,9 @@ impl Carver<'_> {
             count = 0;
         }
         for _ in 0..count {
-            let x = (ox * 16 + self.rand.next_i32_bound(16)) as f64;
+            let x = ox.wrapping_mul(16).wrapping_add(self.rand.next_i32_bound(16)) as f64;
             let y = self.rand.next_i32_bound(128) as f64;
-            let z = (oz * 16 + self.rand.next_i32_bound(16)) as f64;
+            let z = oz.wrapping_mul(16).wrapping_add(self.rand.next_i32_bound(16)) as f64;
             let mut branches = 1;
             if self.rand.next_i32_bound(4) == 0 {
                 let width = 1.0 + self.rand.next_f32() * 6.0;

@@ -71,6 +71,8 @@ pub struct Game {
     /// failed.
     left_behind: HashMap<Dimension, World>,
     workers: Option<ChunkWorkers>,
+    /// Called as the player leaves a dimension, with what happened there and was not picked up yet.
+    pub on_leave: Option<Box<dyn FnMut(Vec<Event>)>>,
 }
 
 impl Game {
@@ -147,7 +149,7 @@ impl Game {
         Self {
             world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
             input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::after_screen(),
-            source, left_behind: HashMap::new(), workers,
+            source, left_behind: HashMap::new(), workers, on_leave: None,
         }
     }
 
@@ -200,9 +202,12 @@ impl Game {
     }
 
     fn count_stats(&mut self) {
-        let id = self.player_id;
-        let p = match self.world.entities.iter_mut().chain(&mut self.world.departed).find(|e| e.id == id) { Some(p) => p, None => return };
-        for (id, n) in p.player_mut().stats.take() { self.unlocked.extend(self.stats.add(id, n)); }
+        // An earlier body still earns: its arrows may kill after the player has a new one.
+        for e in self.world.entities.iter_mut().chain(&mut self.world.departed).filter(|e| e.is_player()) {
+            let p = e.player_mut();
+            if !p.local { continue; }
+            for (id, n) in p.stats.take() { self.unlocked.extend(self.stats.add(id, n)); }
+        }
     }
 
     // --- between dimensions ---
@@ -215,6 +220,8 @@ impl Game {
         let Some(p) = self.player() else { return; };
         let (to, at) = destination(self.world.rules(), [p.x, p.y, p.z]);
         self.enter(to, at, watch);
+        // The dead are not led to a portal.
+        if !self.player().is_some_and(|p| p.is_alive()) { return; }
         // Beta seeds the random of each arrival from the clock.
         let seed = unseeded::new_seed();
         let feet = Teleporter::new(seed).arrive(&mut self.world.reactor(), at);
@@ -225,11 +232,14 @@ impl Game {
         }
     }
 
-    /// Swap the world for another dimension of it, and take the player along to `at`.
+    /// Swap the world for another dimension of it, and take the player along to `at`, dead or alive.
     fn enter(&mut self, to: Dimension, at: [f64; 3], watch: Watch) {
+        if let Some(hook) = &mut self.on_leave { hook(self.world.drain_events()); }
         let from = self.world.rules();
-        let Some(mut player) = self.world.forget_entity(self.player_id) else { return; };
-        (player.vehicle, player.rider) = (None, None);
+        self.world.remove_entity(self.player_id);
+        let Some(mut player) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
+        self.world.forget_entity(self.player_id);
+        (player.dead, player.player_mut().gone) = (false, false);
         // Chunks still being made belong to the dimension that is left.
         self.workers = None;
         let next = match self.left_behind.remove(&to) {
@@ -250,10 +260,12 @@ impl Game {
             self.left_behind.insert(from, left);
         }
         player.set_position(at[0], at[1], at[2]);
-        player.player_mut().dimension = to.id();
-        self.world.spawn_entity(player);
+        let p = player.player_mut();
+        // Keys held down on the way count again once they are pressed anew.
+        (p.dimension, p.controls) = (to.id(), Default::default());
         self.workers = start_workers(&self.world);
-        self.build_terrain(watch);
+        self.build_terrain((player.x, player.z), watch);
+        self.world.spawn_entity(player);
     }
 
     /// Bring a dead player back, beside the bed he last slept in, else at the world spawn. Dying where
@@ -261,36 +273,35 @@ impl Game {
     pub fn respawn(&mut self) { self.respawn_watched(&mut |_, _| {}); }
 
     pub fn respawn_watched(&mut self, watch: Watch) {
-        // The body leaves the world a second after death.
-        if let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) {
-            let body = self.world.departed.remove(i);
-            self.world.spawn_entity(body);
-        }
+        self.count_stats();
         let here = self.world.rules();
         let home = respawn_dimension(here);
         if home != here {
-            if let Some(p) = self.player() {
+            if let Some(p) = self.world.entity_or_departed(self.player_id) {
                 let (_, at) = destination(here, [p.x, p.y, p.z]);
                 self.enter(home, at, watch);
             }
         }
         // The bed is looked at first, which loads the chunks around it.
-        let bed = self.world.entity(self.player_id).and_then(|p| p.player().spawn);
+        let bed = self.world.entity_or_departed(self.player_id).and_then(|p| p.player().spawn);
         if let Some((x, _, z)) = bed { load_near(&mut self.world, x, z, 3); }
         self.world.repair_spawn();
         self.world.sweep_dead_entities();
-        self.world.forget_entity(self.player_id);
-        let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) else { return; };
-        let body = self.world.departed.remove(i);
+        // The body leaves the world by itself a second after death. Before that it stays for one more tick, as
+        // an entity of its own: whoever chased the player still looks at it.
+        self.world.remove_entity(self.player_id);
+        let Some(body) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
         let player = player::respawn(&mut self.world, &body);
-        self.world.spawn_entity(player);
-        self.build_terrain(watch);
+        let at = (player.x, player.z);
+        self.player_id = self.world.spawn_entity(player);
+        self.build_terrain(at, watch);
     }
 
-    /// Make the land around the player before he sees it.
-    fn build_terrain(&mut self, watch: Watch) {
+    /// Make the land around where the player will be before he sees it.
+    fn build_terrain(&mut self, (x, z): (f64, f64), watch: Watch) {
         watch(Stage::BuildingTerrain, None);
-        self.load_around_player(ENTRY_RADIUS, |done| watch(Stage::BuildingTerrain, Some(done)));
+        let centre = (x as i32 >> 4, z as i32 >> 4);
+        load_square(&mut self.world, &mut self.workers, centre, ENTRY_RADIUS, |done| watch(Stage::BuildingTerrain, Some(done)));
         watch(Stage::Simulating, None);
     }
 
@@ -539,6 +550,24 @@ mod tests {
     }
 
     #[test]
+    fn a_line_left_in_another_dimension_is_wound_in_before_the_next_cast() {
+        let mut game = looking_down();
+        let rod = ItemStack::new(346, 1, 0);
+        game.player_mut().unwrap().player_mut().inventory.set_selected(Some(rod));
+        let click = |game: &mut Game| {
+            game.act(Action::Press(Button::Right));
+            game.tick();
+            let p = game.player().unwrap().player();
+            (p.fishing_hook.is_some(), p.held().unwrap().damage)
+        };
+        assert_eq!(click(&mut game), (true, 0));
+        for _ in 0..20 { game.tick(); }
+        game.travel();
+        assert_eq!(click(&mut game), (false, 2)); // It lay on the ground, which costs two.
+        assert_eq!(click(&mut game), (true, 2));
+    }
+
+    #[test]
     fn holding_the_button_digs_and_the_drop_is_picked_up() {
         let mut game = looking_down();
         game.act(Action::Press(Button::Left));
@@ -695,15 +724,28 @@ mod tests {
     fn dying_in_the_nether_leads_home() {
         let mut game = Game::with_source(5, flat());
         let (mut stages, mut shares) = (Vec::new(), Vec::new());
+        let left = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = left.clone();
+        game.on_leave = Some(Box::new(move |events| seen.borrow_mut().extend(events)));
+        game.world.events.push(Event::BlockChanged { x: 1, y: 2, z: 3 });
         game.travel_watched(&mut |stage, done| match done { None => stages.push(stage), Some(done) => shares.push(done) });
+        assert_eq!(left.borrow().last(), Some(&Event::BlockChanged { x: 1, y: 2, z: 3 }));
         assert_eq!(stages, [Stage::SavingChunks, Stage::BuildingTerrain, Stage::Simulating]);
         assert_eq!((shares.len(), shares[0], shares[3], shares[288]), (289, 0.0, 0.01, 0.99));
         assert_eq!(game.world.rules(), Dimension::Nether);
-        let id = game.player_id;
-        game.player_mut().unwrap().dead = true;
-        game.respawn();
-        assert_eq!(game.world.rules(), Dimension::Overworld);
-        assert_eq!(game.player_id, id);
-        assert!(!game.player().unwrap().dead);
+        // At once, with the body still there, and after it is gone.
+        for wait in [0, 1, 19, 20, 21, 40] {
+            if game.world.rules() == Dimension::Overworld { game.travel(); }
+            let id = game.player_id;
+            game.world.with_entity(id, |p, w| p.hurt(w, None, 100));
+            for _ in 0..wait { game.tick(); }
+            game.respawn();
+            assert_eq!(game.world.rules(), Dimension::Overworld);
+            let p = game.player().unwrap();
+            assert_eq!((p.dead, p.living.health, p.player().dimension), (false, 20, 0), "{wait} ticks after death");
+            game.tick();
+            assert_eq!(game.world.players().count(), 1);
+            assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+        }
     }
 }

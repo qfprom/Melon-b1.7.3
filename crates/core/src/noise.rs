@@ -136,6 +136,13 @@ impl PerlinNoise {
     }
 }
 
+/// Where to sample: first point, number of points and distance between points for x, y and z.
+pub struct Grid {
+    pub origin: [f64; 3],
+    pub size: [usize; 3],
+    pub scale: [f64; 3],
+}
+
 /// Stack of gradient octaves. Octave `i` has frequency 2^-i and amplitude 2^i.
 #[derive(Debug, Clone)]
 pub struct OctaveNoise {
@@ -155,6 +162,14 @@ impl OctaveNoise {
             freq /= 2.0;
         }
         sum
+    }
+
+    /// The values on a grid, ordered x, then z, then y. A grid of height one ignores y.
+    pub fn sample(&self, grid: &Grid) -> Vec<f64> {
+        let ([x, y, z], [xs, ys, zs], [sx, sy, sz]) = (grid.origin, grid.size, grid.scale);
+        let mut out = vec![0.0; xs * ys * zs];
+        self.fill_3d(&mut out, x, y, z, xs as i32, ys as i32, zs as i32, sx, sy, sz);
+        out
     }
 
     /// Overwrites `out`, ordered x, then z, then y.

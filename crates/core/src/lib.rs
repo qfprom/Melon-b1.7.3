@@ -33,6 +33,7 @@ pub mod weather;
 pub mod nether;
 pub mod pistons;
 pub mod events;
+pub mod net;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

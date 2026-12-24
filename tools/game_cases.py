@@ -70,6 +70,9 @@ def cases():
     for mob in ("Zombie", "Skeleton", "Creeper"):
         yield lines(f"killed-by-{mob.lower()}", 20 + len(mob), "time 14000", "difficulty 2", *HALL, "give 0 4 10 0", "give 9 280 3 0", "health 4",
                     f"summon {mob} 4 0 1", f"summon {mob} -4 0 2", "tick 400", "respawn", "tick 60")
+    yield lines("posthumous", 30, "difficulty 0", *HALL, "give 0 261 1 0", "give 1 262 5 0", "summon Chicken 0 0 7", "summon Chicken 1 0 7", "summon Chicken -1 0 7",
+                "look 0 8", "tick 1", "press r",
+                "tick 1", "hurt 100", "tick 1", "respawn", "tick 40")
     yield lines("armour", 31, "time 14000", *HALL, "wear 0 301", "wear 1 300", "wear 2 299", "wear 3 298", "give 0 276 1 0",
                 "summon Zombie 3 0 0", "summon Spider -3 0 0", "look -90 10", "press l", "tick 6", "press l", "tick 6", "press l", "tick 200")
     yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")

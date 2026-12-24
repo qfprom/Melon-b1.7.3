@@ -26,6 +26,16 @@ def windows():
     yield lines("chest-cart-gone", SEED, "difficulty 0", *HALL, "block 0 0 2 66 0", "look 0 40", "give 5 342 1 0", "select 5", "tick 2", "press r", "tick 6",
                 "look 0 30", *filled, "click 54 0 1", "click 55 0 0", "click 8 1 0", "tick 2", "block 0 0 2 11 0",
                 *("click 0 1 0", "click 8 0 0", "tick 1") * 12, "tick 30")
+    for seed in range(8):
+        r = random.Random(seed)
+        block, slots, breaks = r.choice(((54, 90, "block 0 0 2 0 0"), (54, 90, "block 1 0 2 0 0"), (54, 63, "block 0 0 2 0 0"), (61, 39, "block 0 0 2 0 0"), (23, 45, "block 0 0 2 0 0")))
+        click = lambda: f"click {r.choice((-999, r.randrange(slots), r.randrange(slots), r.randrange(min(slots - 36, 12)), slots - 9 + r.randrange(9)))} {r.randrange(2)} {r.choice((0, 0, 1))}"
+        script = []
+        for _ in range(3):
+            script += [f"give {n} {r.choice((4, 4, 263, 264, 351, 267, 357, 86))} {r.choice((1, 3))} 0" for n in range(6)]
+            script += ["block 0 0 2 0 0", "block 1 0 2 0 0", f"block 0 0 2 {block} 0", f"block 1 0 2 {block if slots == 90 else 0} 0", "tick 2", "press r", "tick 2"]
+            script += [click() for _ in range(25)] + ["tick 1", breaks] + [click() for _ in range(10)] + ["tick 12"]
+        yield lines(f"broken-window-{seed}", SEED, "difficulty 0", *HALL, "look 0 30", *script)
 
 
 def hands():

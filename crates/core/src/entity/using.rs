@@ -118,6 +118,18 @@ pub fn click_window(world: &mut World, e: &mut Entity, slot: i32, button: u8, sh
     before
 }
 
+/// What the open window shows, in slot order: the furnace, the dispenser, the chest or the two halves of a large
+/// one. The cargo of a minecart comes as a chest. Includes what has left the world while the window was open, and
+/// is empty for the player's own inventory and the workbench.
+pub fn window_stores(world: &World, window: &Window) -> Vec<TileEntity> {
+    if let Screen::Cart(id) = window.at {
+        let cargo = match world.entity(id).map(|e| &e.kind) { Some(EntityKind::Minecart(c)) => &c.cargo[..], _ => &[] };
+        return vec![window.lost[0].clone().unwrap_or_else(|| TileEntity::Chest(chest_of(cargo)))];
+    }
+    places(window.at).iter().zip(&window.lost)
+        .filter_map(|(p, lost)| lost.as_ref().or_else(|| world.tile_entities.get(&(p.x, p.y, p.z))).cloned()).collect()
+}
+
 /// The blocks whose stores a window shows, in slot order.
 fn places(at: Screen) -> Vec<BlockPos> {
     match at {

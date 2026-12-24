@@ -38,6 +38,7 @@ impl Local {
         for (stat, amount) in std::mem::take(&mut game.stats).unsent {
             hands.count(stat, amount);
         }
+        game.steered = true;
         // Loading news is of no use before the first frame.
         game.world.events.clear();
         let dimension = game.world.dimension;

@@ -19,6 +19,13 @@ pub fn cast_hook(angler: &Entity) -> Entity {
     e
 }
 
+/// Client side: a hook the server knows about, thrown by nobody in particular.
+pub fn reported_hook(x: f64, y: f64, z: f64) -> Entity {
+    let mut e = new_entity(EntityKind::FishingHook(FishingHookData::default()), 0.25, 0.25);
+    e.set_position(x, y, z);
+    e
+}
+
 fn hook_mut(e: &mut Entity) -> &mut FishingHookData {
     match &mut e.kind { EntityKind::FishingHook(h) => h, _ => unreachable!("hook tick on another kind") }
 }

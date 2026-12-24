@@ -70,8 +70,11 @@ impl Digging {
     /// The button is held on a block for one more tick. `play` gets the tapping sound.
     pub fn hold(&mut self, s: &mut dyn Session, x: i32, y: i32, z: i32, face: i32, play: &mut dyn FnMut(Cue)) {
         let remote = s.is_remote();
-        if remote && !self.active {
-            return;
+        if remote {
+            if !self.active {
+                return;
+            }
+            s.report_slot();
         }
         if self.pause > 0 {
             self.pause -= 1;

@@ -52,6 +52,9 @@ pub struct Game {
     pub ticks: u64,
     /// What the player does. The next tick takes the events; held buttons stay until changed.
     pub input: Input,
+    // SWARM-STUB: for the client, whose shell has its own order of input.
+    /// The owner calls the player's actions itself, and `input` is not used.
+    pub steered: bool,
     /// Totals for the statistics screen, over all worlds. Whoever owns the file loads and saves them.
     pub stats: stats::Stats,
     /// Achievements reached since this list was last emptied.
@@ -132,7 +135,7 @@ impl Game {
         let workers = start_workers(&world);
         Self {
             world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
-            input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::default(),
+            input: Input::default(), steered: false, stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::default(),
             source, left_behind: HashMap::new(), workers,
         }
     }
@@ -163,7 +166,7 @@ impl Game {
     /// One game tick, 1/20 s.
     pub fn tick(&mut self) {
         self.ticks += 1;
-        input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input);
+        if !self.steered { input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input); }
         self.stream_chunks();
         if self.world.weather.flash > 0 { self.world.weather.flash -= 1; }
         self.world.update_entities();

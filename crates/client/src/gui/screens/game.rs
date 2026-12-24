@@ -47,7 +47,7 @@ impl Screen for Pause {
                 cx.act(Action::LeaveWorld);
                 cx.nav(Nav::Title);
             }
-            4 => cx.nav(Nav::Close),
+            4 => cx.nav(Nav::Resume),
             5 => cx.open(Achievements::default()),
             _ => cx.open(Statistics::default()),
         }

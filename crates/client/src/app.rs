@@ -406,9 +406,16 @@ impl App {
     /// The four lines about the world on the debug screen.
     fn debug_lines(&self) -> [String; 4] {
         let Some(s) = self.session.as_deref().filter(|_| self.show_debug) else { return Default::default() };
-        let [chunks, entities, particles] = self.parts.renderer.debug_lines(s);
-        let cache = if s.is_remote() { "MultiplayerChunkCache" } else { "ServerChunkCache" };
-        [chunks, entities, particles, format!("{cache}: {}", s.world().chunks.len())]
+        let [chunks, particles] = self.parts.renderer.debug_lines();
+        let (all, drawn) = (s.world().entities.len(), self.parts.models.drawn());
+        let loaded = s.world().chunks.len();
+        [
+            chunks,
+            format!("E: {drawn}/{all}. B: 0, I: {}", all as i64 - drawn as i64),
+            format!("{particles}. T: All: {all}"),
+            // Chunks too far away are dropped at once, so none ever wait for it.
+            if s.is_remote() { format!("MultiplayerChunkCache: {loaded}") } else { format!("ServerChunkCache: {loaded} Drop: 0") },
+        ]
     }
 
     /// Sleep so that the frame rate setting is respected. Beta only sleeps in the power saver mode.

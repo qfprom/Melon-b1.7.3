@@ -46,10 +46,15 @@ impl Hands {
     /// After anything the player did, and after every tick: pass on statistics, and open or close the
     /// screens that blocks, carts and signs asked for.
     pub fn follow(&mut self, world: &mut World, id: i32) {
+        self.follow_if(world, id, |_| true);
+    }
+
+    /// The same, with only the statistics that `counts` lets through.
+    pub fn follow_if(&mut self, world: &mut World, id: i32, counts: impl Fn(i32) -> bool) {
         let Some(e) = world.entity_mut(id) else { return };
         let p = e.player_mut();
         let (stats, sign, open) = (p.stats.take(), p.editing_sign.take(), p.window.as_ref().map(|w| w.at));
-        for (stat, amount) in stats {
+        for (stat, amount) in stats.into_iter().filter(|(stat, _)| counts(*stat)) {
             self.count(stat, amount);
         }
         if open != self.shown {

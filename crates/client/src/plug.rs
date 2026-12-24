@@ -152,6 +152,8 @@ pub trait Session {
     fn block_id(&self, x: i32, y: i32, z: i32) -> u8;
     /// Damage dealt to this block per tick; 1 or more breaks it at once.
     fn dig_speed(&self, x: i32, y: i32, z: i32) -> f32;
+    /// Digging goes on: a server has to know which slot is in the hand.
+    fn report_slot(&mut self) {}
     /// The player starts to hit a block: put out fire on that face, or tell the server.
     fn hit_block(&mut self, x: i32, y: i32, z: i32, face: i32);
     /// Run the block's own click action (doors, note blocks, buttons).
@@ -457,8 +459,8 @@ pub trait Renderer {
     /// Chunk meshes built since the last call, for the F3 text.
     fn take_chunk_updates(&mut self) -> u32;
 
-    /// The first three lines of the debug screen below the frame rate.
-    fn debug_lines(&self, _session: &dyn Session) -> [String; 3] {
+    /// "C: ..." about chunks and "P: ..." about particles, for the debug screen.
+    fn debug_lines(&self) -> [String; 2] {
         Default::default()
     }
 
@@ -493,6 +495,10 @@ pub trait EntityModels {
     fn picked_up(&mut self, item: &PickedUp, at: [f64; 3], world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas);
     /// The local player inside a screen. The canvas already stands where the feet belong.
     fn figure(&mut self, figure: &EntityView, frame: &WorldFrame, options: &Options, world: &dyn Surroundings, out: &mut Canvas);
+    /// How many entities the last frame showed, for the debug screen.
+    fn drawn(&self) -> usize {
+        0
+    }
     /// Textures made since the last call, such as the held map.
     fn take_textures(&mut self) -> Vec<(String, Image)>;
     /// The arm swings, or an item was used or replaced.

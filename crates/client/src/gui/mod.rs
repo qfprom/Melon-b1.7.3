@@ -98,6 +98,8 @@ pub enum Nav {
     Title,
     /// No screen.
     Close,
+    /// No screen, and take the mouse even when the player is dead and the death screen comes instead.
+    Resume,
 }
 
 enum Step {
@@ -212,7 +214,7 @@ pub trait Screen {
     /// `code` is an LWJGL key code. Escape closes by default.
     fn key(&mut self, cx: &mut Cx, _ch: char, code: i32) {
         if code == 1 {
-            cx.nav(Nav::Close);
+            cx.nav(Nav::Resume);
         }
     }
     fn tick(&mut self, _cx: &mut Cx) {}
@@ -402,6 +404,12 @@ impl Gui {
                 let n = self.res.splashes.len().max(1);
                 let splash = self.res.splashes.get(self.random.next_i32_bound(n as i32) as usize).cloned();
                 self.open(screens::Title::new(&splash.unwrap_or_else(|| "missingno".into())));
+            }
+            Nav::Resume => {
+                self.navigate(Nav::Close);
+                if self.view.in_world && self.view.player.health <= 0 {
+                    self.actions.push(Action::Closed);
+                }
             }
             Nav::Close if !self.view.in_world => self.navigate(Nav::Title),
             Nav::Close if self.view.player.health <= 0 => self.open(screens::Death::default()),

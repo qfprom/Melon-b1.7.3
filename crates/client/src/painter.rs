@@ -264,12 +264,11 @@ impl plug::Renderer for Painter {
         self.scene.chunks.take_updates()
     }
 
-    fn debug_lines(&self, s: &dyn Session) -> [String; 3] {
-        let (c, all) = (self.scene.chunks.counts(), s.world().entities.len());
+    fn debug_lines(&self) -> [String; 2] {
+        let c = self.scene.chunks.counts();
         [
             format!("C: {}/{}. F: {}, O: 0, E: {}", c.drawn, c.all, c.hidden, c.empty),
-            format!("P: {}. T: All: {all}", self.scene.particles.count()),
-            String::new(),
+            format!("P: {}", self.scene.particles.count()),
         ]
     }
 

@@ -1,8 +1,887 @@
-//! placeholder
+//! A server's world: a [`Session`] on the core's [`NetClient`].
+//!
+//! The server decides, and the core's world with its `remote` flag set mirrors it: entities glide to where
+//! they are reported, and everything the player does shows at once and is taken back when the server does
+//! not agree.
+
+use super::events::convert;
+use super::hands::{self, Hands};
+use super::local::map_view;
 use super::records::SharedRecords;
+use crate::entity_render::hand::MapView;
+use crate::gui::{Stack, Window};
+use crate::input::MoveInput;
+use crate::options::Options;
 use crate::plug::*;
-pub struct RemoteLoader;
-impl RemoteLoader { pub fn start(_: &str, _: u16, _: &str, _: SharedRecords) -> Self { Self } }
+use melon_core::block;
+use melon_core::entity::{living, mobs, objects, player, using, Entity, EntityKind};
+use melon_core::events::Event;
+use melon_core::explosion::{break_blocks, Explosion};
+use melon_core::item::{ItemStack, MapData};
+use melon_core::net::adapter::ClientWorld;
+use melon_core::net::client::{Body, ClientEvent, NetClient, News, RemoteEntity};
+use melon_core::net::entity::EntityKind as Report;
+use melon_core::net::region::Region;
+use melon_core::net::window::WindowKind;
+use melon_core::net::wire::{MetaValue, WireItem};
+use melon_core::packets::Packet;
+use melon_core::stats;
+use melon_core::tile_entity::TileEntity;
+use melon_core::world::World;
+use melon_core::BlockPos;
+use std::collections::HashMap;
+use std::net::ToSocketAddrs;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+type At = (i32, i32, i32);
+
+const TICK: Duration = Duration::from_millis(50);
+/// A server never says how hard it is. Beta assumes the worst.
+const DIFFICULTY: u8 = 3;
+/// Entities that wait for their chunk, tried per tick.
+const RETURNS_PER_TICK: usize = 10;
+const LIGHT_BATCHES_PER_TICK: usize = 20;
+const MAP: i16 = 358;
+
+/// Statistics that the client counts itself. The server reports the others.
+fn is_own_stat(id: i32) -> bool {
+    matches!(id, 1000..=1004 | 1100 | 2000..=2011) || id == stats::OPEN_INVENTORY
+}
+
+fn wire(stack: ItemStack) -> WireItem {
+    WireItem::new(stack.id, stack.count, stack.damage)
+}
+
+fn core(item: WireItem) -> ItemStack {
+    ItemStack::new(item.id, item.count, item.damage)
+}
+
+fn shown(item: Option<WireItem>) -> Option<Stack> {
+    hands::shown(item.map(core))
+}
+
+/// An empty world as the server will fill it.
+fn blank_world(seed: i64, dimension: i32) -> World {
+    let mut world = World::with_seed(seed);
+    (world.remote, world.difficulty) = (true, DIFFICULTY);
+    world.set_dimension(dimension);
+    world
+}
+
+/// The world as packets change it.
+struct Land<'a> {
+    world: &'a mut World,
+    /// Entities whose chunk is not there.
+    waiting: &'a mut Vec<Entity>,
+}
+
+impl Land<'_> {
+    fn chunk_changed(&mut self, cx: i32, cz: i32) {
+        self.world.events.push(Event::ChunkUnloaded { cx, cz });
+    }
+}
+
+/// Signs, chests and so on have data beside the block. Give it to a new one, and drop that of an old one.
+fn fix_tile(world: &mut World, (x, y, z): At) {
+    let wanted = TileEntity::for_block(world.block_id(x, y, z));
+    let kind = |t: &TileEntity| std::mem::discriminant(t);
+    if world.tile_entity(x, y, z).map(kind) == wanted.as_ref().map(kind) {
+        return;
+    }
+    match wanted {
+        Some(tile) => world.set_tile_entity(x, y, z, tile),
+        None => drop(world.remove_tile_entity(x, y, z)),
+    }
+}
+
+impl ClientWorld for Land<'_> {
+    fn prepare_chunk(&mut self, cx: i32, cz: i32, load: bool) {
+        if load {
+            return self.world.prepare_chunk(cx, cz, true);
+        }
+        let there = |e: &Entity| (e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) == (cx, cz);
+        let inside: Vec<_> = self.world.entities.iter().filter(|e| there(e) && !is_local(e)).map(|e| e.id).collect();
+        for id in inside {
+            self.waiting.extend(self.world.forget_entity(id));
+        }
+        let tiles: Vec<_> = self.world.tile_entities.keys().filter(|at| (at.0 >> 4, at.2 >> 4) == (cx, cz)).copied().collect();
+        for (x, y, z) in tiles {
+            self.world.remove_tile_entity(x, y, z);
+        }
+        self.world.prepare_chunk(cx, cz, false);
+        self.chunk_changed(cx, cz);
+    }
+
+    fn apply_region(&mut self, r: &Region, raw: &[u8]) {
+        self.world.apply_region(r, raw);
+        let (x1, y1, z1) = (r.x + r.size_x - 1, r.y + r.size_y - 1, r.z + r.size_z - 1);
+        for x in r.x..=x1 {
+            for z in r.z..=z1 {
+                for y in r.y..=y1 {
+                    fix_tile(self.world, (x, y, z));
+                }
+            }
+        }
+        self.world.events.push(Event::AreaDirty { x0: r.x, y0: r.y, z0: r.z, x1, y1, z1 });
+    }
+
+    fn set_block(&mut self, x: i32, y: i32, z: i32, block: u8, meta: u8) {
+        // What the block itself changes next to it is a guess of ours again, but this one is not.
+        if self.world.set_block_raw(x, y, z, block, meta) {
+            self.world.guesses.pop();
+            self.world.mark_block_changed(x, y, z);
+        }
+        fix_tile(self.world, (x, y, z));
+    }
+
+    fn block(&self, x: i32, y: i32, z: i32) -> (u8, u8) {
+        ClientWorld::block(self.world, x, y, z)
+    }
+
+    fn reset(&mut self, dimension: i8) {
+        *self.world = blank_world(self.world.seed, dimension.into());
+        self.waiting.clear();
+    }
+}
+
+fn is_local(e: &Entity) -> bool {
+    matches!(&e.kind, EntityKind::Player(p) if p.local)
+}
+
+pub struct Remote {
+    net: NetClient,
+    world: World,
+    hands: Hands,
+    username: String,
+    /// Spawn number of every entity that the world got from the server.
+    known: HashMap<i32, u32>,
+    waiting: Vec<Entity>,
+    /// A window's screen is open.
+    in_window: bool,
+    /// The player has a place in the world.
+    placed: bool,
+}
+
+impl Remote {
+    fn new(net: NetClient, username: &str, records: SharedRecords) -> Self {
+        Self {
+            net, world: blank_world(0, 0), hands: Hands::new(records), username: username.into(), known: HashMap::new(),
+            waiting: Vec::new(), in_window: false, placed: false,
+        }
+    }
+
+    fn id(&self) -> i32 {
+        self.net.entity_id
+    }
+
+    /// The local player, also for the moment between his death and his next life.
+    fn e(&self) -> Option<&Entity> {
+        self.world.entity_or_departed(self.id())
+    }
+
+    fn with_player<R>(&mut self, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
+        let id = self.id();
+        self.world.with_entity(id, f)
+    }
+
+    /// A new body at the default spawn point. The server moves it from there.
+    fn embody(&mut self) {
+        let id = self.id();
+        let old = self.world.forget_entity(id);
+        let mut e = player::new_player(&self.username);
+        e.id = id;
+        let p = e.player_mut();
+        p.local = true;
+        p.dimension = self.net.dimension.into();
+        if let Some(old) = old {
+            (p.controls, p.digging) = (old.player().controls, old.player().digging);
+        }
+        let (x, y, z) = self.net.spawn;
+        e.place(f64::from(x) + 0.5, f64::from(y) + 1.0, f64::from(z) + 0.5, 0.0, 0.0);
+        e.rise_clear(&self.world);
+        e.yaw = -180.0;
+        self.world.spawn_entity(e);
+    }
+
+    // --- one tick ---
+
+    /// Everything that Beta does in a tick with a server's world, in its order.
+    fn step(&mut self) {
+        if self.world.weather.flash > 0 {
+            self.world.weather.flash -= 1;
+        }
+        self.world.update_entities();
+        self.await_guesses();
+        self.recall();
+
+        self.world.time += 1;
+        self.world.refresh_sky_darkening();
+        self.talk();
+        self.world.time = self.net.time;
+        self.world.spawn = self.net.spawn;
+        self.await_guesses();
+
+        if let Some((x, y, z)) = self.e().map(|e| (e.x.floor() as i32, e.y.floor() as i32, e.z.floor() as i32)) {
+            self.world.display_ticks(x, y, z);
+        }
+        for _ in 0..LIGHT_BATCHES_PER_TICK {
+            if !self.world.update_lighting() {
+                break;
+            }
+        }
+        self.follow();
+    }
+
+    /// Entities that left the world by themselves, or whose chunk was not there, come back for as long as the
+    /// server has them.
+    fn recall(&mut self) {
+        let (net, known) = (&self.net, &self.known);
+        let left = std::mem::take(&mut self.world.left);
+        self.waiting.extend(left.into_iter().filter(|e| !is_local(e)));
+        self.waiting.retain(|e| net.entity(e.id).is_some_and(|r| known.get(&e.id) == Some(&r.serial)));
+        for e in std::mem::take(&mut self.waiting).into_iter().enumerate() {
+            let (i, e) = e;
+            let there = self.world.has_chunk(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) || e.is_player();
+            if i < RETURNS_PER_TICK && there {
+                self.world.spawn_entity(e);
+            } else {
+                self.waiting.push(e);
+            }
+        }
+    }
+
+    /// Report the player and take in the server's news.
+    fn talk(&mut self) {
+        let mut body = self.e().map_or_else(|| Body::standing(0.0, 0.0, 0.0), body);
+        let before = body;
+        if let Some(e) = self.world.entity(self.id()) {
+            self.net.select_slot(e.player().inventory.selected);
+        }
+        let events = self.net.tick(&mut Land { world: &mut self.world, waiting: &mut self.waiting }, &mut body);
+        self.meet();
+        for event in events {
+            self.hear(event, &body);
+        }
+        if body.motion != before.motion {
+            let id = self.id();
+            if let Some(e) = self.world.entity_mut(id) {
+                [e.motion_x, e.motion_y, e.motion_z] = body.motion;
+            }
+        }
+        self.part();
+        self.ride();
+        self.receive_inventory();
+    }
+
+    fn hear(&mut self, event: ClientEvent, body: &Body) {
+        let id = self.id();
+        let out = &mut self.hands.out;
+        match event {
+            ClientEvent::Joined { seed, .. } => {
+                self.world.seed = seed;
+                self.embody();
+                self.hands.count(stats::JOIN_MULTIPLAYER, 1);
+            }
+            ClientEvent::Placed { first } => {
+                if let Some(e) = self.world.entity_mut(id) {
+                    e.place_exactly(body.x, body.eyes, body.z, body.yaw, body.pitch);
+                    (e.motion_x, e.motion_y, e.motion_z) = (0.0, 0.0, 0.0);
+                }
+                if first && std::mem::replace(&mut self.placed, true) {
+                    out.push(WorldEvent::CloseScreen);
+                }
+            }
+            ClientEvent::Respawned { world_changed, .. } => {
+                if world_changed {
+                    self.known.clear();
+                    out.extend([WorldEvent::WorldChanged, WorldEvent::Open(Screen::Downloading)]);
+                } else {
+                    out.extend([WorldEvent::NewPlayer, WorldEvent::CloseScreen]);
+                }
+                self.in_window = false;
+                self.embody();
+            }
+            ClientEvent::Chat(text) => out.push(WorldEvent::Chat(text)),
+            ClientEvent::Health { before, now } => {
+                if let Some(e) = self.world.entity_mut(id) {
+                    set_health(e, before.is_none(), now);
+                }
+            }
+            ClientEvent::WindowOpened { kind, title } => {
+                self.in_window = true;
+                out.push(WorldEvent::Open(Screen::Container { kind: container(kind), title }));
+            }
+            ClientEvent::WindowClosed => {
+                self.in_window = false;
+                out.push(WorldEvent::CloseScreen);
+            }
+            // The state is already in the client, and `ride` follows it.
+            ClientEvent::Riding { .. } => {}
+            ClientEvent::Sleeping { bed } => {
+                self.with_player(|e, w| player::lie_down(e, w, bed));
+            }
+            ClientEvent::BedMissing => out.push(WorldEvent::Translated("tile.bed.notValid".into())),
+            ClientEvent::Rain(on) => {
+                let (weather, strength) = (&mut self.world.weather, if on { 1.0 } else { 0.0 });
+                weather.raining = on;
+                (weather.rain_strength, weather.prev_rain_strength) = (strength, strength);
+            }
+            ClientEvent::Sign { at: (x, y, z), lines } => {
+                if let Some(TileEntity::Sign(sign)) = self.world.tile_entity_mut(x, y, z) {
+                    sign.lines = lines;
+                }
+            }
+            ClientEvent::Effect(packet) => self.show(packet),
+            ClientEvent::Disconnected { reason, kicked } => out.push(WorldEvent::Disconnected { reason, kicked }),
+        }
+    }
+
+    /// Something that is only seen or heard.
+    fn show(&mut self, packet: Packet) {
+        let world = &mut self.world;
+        match packet {
+            Packet::Animation { entity_id, animation } => {
+                world.with_entity(entity_id, |e, w| match animation {
+                    1 if e.is_player() => player::swing_arm(e),
+                    2 if e.is_living() => living::flash(e),
+                    2 => objects::rock(e),
+                    3 if e.is_player() => player::wake_up(e, w, false, false),
+                    _ => {}
+                });
+            }
+            Packet::EntityStatus { entity_id, status } => {
+                world.with_entity(entity_id, |e, w| e.behavior().on_status(e, w, status));
+            }
+            Packet::UseBed { entity_id, x, y, z, .. } => {
+                world.with_entity(entity_id, |e, w| if e.is_player() {
+                    let _ = player::lie_down(e, w, (x, y.into(), z));
+                });
+            }
+            Packet::CollectItem { item_entity_id, collector_id } => {
+                let own = self.net.entity_id;
+                let by = if world.entity(collector_id).is_some() { collector_id } else { own };
+                let Some(e) = world.entity(item_entity_id).cloned() else { return };
+                let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
+                world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
+                world.events.push(Event::PickedUp {
+                    id: e.id, by, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch], kind: e.kind,
+                });
+            }
+            Packet::Explosion { x, y, z, radius, destroyed } => {
+                let center = [x, y, z].map(|v| v as i32);
+                let cell = |&(dx, dy, dz): &(i8, i8, i8)| {
+                    BlockPos::new(center[0] + i32::from(dx), center[1] + i32::from(dy), center[2] + i32::from(dz))
+                };
+                break_blocks(world, &Explosion { x, y, z, size: radius, cells: destroyed.iter().map(cell).collect() }, true);
+            }
+            Packet::SoundEffect { effect, x, y, z, data } => world.play_aux(effect, x, y.into(), z, data),
+            Packet::BlockAction { x, y, z, a, b } => world.block_action(x, y.into(), z, a.into(), b.into()),
+            Packet::Lightning { kind: 1, x, y, z, .. } => {
+                let [x, y, z] = [x, y, z].map(|v| f64::from(v) / 32.0);
+                world.strike_lightning(x, y, z);
+            }
+            Packet::MapData { item_id: MAP, map_id, data } => {
+                world.maps.maps.entry(map_id).or_insert_with(MapData::default).apply_packet(&data);
+            }
+            Packet::Statistic { statistic, amount } if !is_own_stat(statistic) => self.hands.count(statistic, amount.into()),
+            _ => {}
+        }
+    }
+
+    // --- entities ---
+
+    /// Bring in new entities, and pass on what the server said about the others.
+    fn meet(&mut self) {
+        let mut ids: Vec<_> = self.net.entities().map(|r| (r.serial, r.id)).collect();
+        ids.sort_unstable();
+        for (serial, id) in ids {
+            let Some(news) = self.net.take_news(id) else { continue };
+            let Some(r) = self.net.entity(id) else { continue };
+            if self.known.insert(id, serial) != Some(serial) {
+                self.world.forget_entity(id);
+                self.waiting.retain(|e| e.id != id);
+                let Some(mut e) = arrival(r) else { continue };
+                if let (EntityKind::Arrow(a), Report::Arrow { owner }) = (&mut e.kind, &r.kind) {
+                    a.shooter = Some(*owner).filter(|&o| o == self.net.entity_id || self.net.entity(o).is_some());
+                }
+                let chunk = (e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4);
+                if e.is_player() || self.world.has_chunk(chunk.0, chunk.1) {
+                    self.world.spawn_entity(e);
+                } else {
+                    self.waiting.push(e);
+                }
+            }
+            if let Some(e) = self.waiting.iter_mut().find(|e| e.id == id) {
+                inform(e, &self.world, r, news);
+            } else {
+                self.world.with_entity(id, |e, w| inform(e, w, r, news));
+            }
+        }
+    }
+
+    /// Let go of entities that the server took away.
+    fn part(&mut self) {
+        let net = &self.net;
+        let gone: Vec<_> = self.known.keys().filter(|&&id| net.entity(id).is_none()).copied().collect();
+        for id in gone {
+            self.known.remove(&id);
+            self.waiting.retain(|e| e.id != id);
+            self.world.remove_entity(id);
+        }
+    }
+
+    /// Put everyone into the vehicle where the server has them.
+    fn ride(&mut self) {
+        let riders: Vec<_> = self.net.entities().map(|r| (r.id, r.vehicle)).chain([(self.net.entity_id, self.net.vehicle)]).collect();
+        for (id, vehicle) in riders {
+            let Some(now) = self.world.entity(id).map(|e| e.vehicle) else { continue };
+            let there = vehicle.is_none_or(|v| self.world.entity(v).is_some_and(|v| !v.dead));
+            if now != vehicle && there {
+                self.world.with_entity(id, |e, w| e.mount(w, vehicle));
+            }
+        }
+    }
+
+    // --- items and blocks ---
+
+    /// The server's word on the inventory.
+    fn receive_inventory(&mut self) {
+        let items = *self.net.inventory();
+        let grown = self.net.take_grown();
+        let id = self.id();
+        let Some(e) = self.world.entity_mut(id) else { return };
+        let inventory = &mut e.player_mut().inventory;
+        let (main, armor) = items.split_at(inventory.slots.len());
+        for (i, item) in main.iter().enumerate() {
+            let item = item.map(core);
+            if grown.contains(&i) {
+                inventory.pop[i] = 5;
+            } else if inventory.slots[i] != item {
+                inventory.pop[i] = 0;
+            }
+            inventory.slots[i] = item;
+        }
+        for (slot, item) in inventory.armor.iter_mut().zip(armor) {
+            *slot = item.map(core);
+        }
+    }
+
+    /// What our own use of an item did to the inventory, until the server says otherwise.
+    fn send_inventory(&mut self) {
+        let Some(e) = self.world.entity(self.net.entity_id) else { return };
+        let inventory = &e.player().inventory;
+        let items = inventory.slots.iter().chain(&inventory.armor);
+        for (slot, item) in self.net.inventory_mut().iter_mut().zip(items) {
+            *slot = item.filter(|i| i.count > 0).map(wire);
+        }
+    }
+
+    /// Blocks that the client changed by itself turn back unless the server confirms them.
+    fn await_guesses(&mut self) {
+        for (at, before) in std::mem::take(&mut self.world.guesses) {
+            fix_tile(&mut self.world, at);
+            self.net.await_block(at, before);
+        }
+    }
+
+    /// After anything the player did.
+    fn follow(&mut self) {
+        self.await_guesses();
+        self.send_inventory();
+        let id = self.id();
+        self.hands.follow_if(&mut self.world, id, is_own_stat);
+    }
+
+    /// Tell the server about the slot in hand before using what is in it.
+    fn ready(&mut self) {
+        if let Some(slot) = self.world.entity(self.id()).map(|e| e.player().inventory.selected) {
+            self.net.select_slot(slot);
+        }
+    }
+}
+
+fn body(e: &Entity) -> Body {
+    Body {
+        x: e.x, feet: e.aabb.min_y, eyes: e.y, z: e.z, motion: [e.motion_x, e.motion_y, e.motion_z],
+        yaw: e.yaw, pitch: e.pitch, on_ground: e.on_ground, sneaking: e.is_sneaking(),
+    }
+}
+
+/// The server's word on the player's health. The first one after a new life just counts.
+fn set_health(e: &mut Entity, first: bool, now: i32) {
+    let lost = e.living.health - now;
+    if first {
+        e.living.health = now;
+    } else if lost <= 0 {
+        e.living.health = now;
+        if lost < 0 {
+            e.hurt_resist = 10;
+        }
+    } else {
+        e.living.last_damage = lost;
+        e.living.prev_health = e.living.health;
+        e.hurt_resist = 20;
+        e.living.health -= lost;
+        (e.living.hurt_time, e.living.max_hurt_time) = (10, 10);
+    }
+}
+
+fn container(kind: WindowKind) -> ContainerKind {
+    match kind {
+        WindowKind::Player => ContainerKind::Inventory,
+        WindowKind::Workbench => ContainerKind::Workbench,
+        WindowKind::Chest(rows) => ContainerKind::Chest(rows.into()),
+        WindowKind::Furnace => ContainerKind::Furnace,
+        WindowKind::Dispenser => ContainerKind::Dispenser,
+    }
+}
+
+/// An entity that the server just told us about.
+fn arrival(r: &RemoteEntity) -> Option<Entity> {
+    let [x, y, z] = r.reported.map(|v| f64::from(v) / 32.0);
+    let mut e = match &r.kind {
+        Report::Player { name } => {
+            let mut e = player::new_player(name);
+            // Beta keeps the position of other players at their feet.
+            (e.y_offset, e.step_height, e.no_clip, e.living.puppet) = (0.0, 0.0, true, true);
+            e.place_exactly(x, y, z, r.yaw, r.pitch);
+            e
+        }
+        Report::Mob(kind) => {
+            let mut e = mobs::new_by_network_id(*kind)?;
+            e.living.puppet = true;
+            e.place_exactly(x, y, z, r.yaw, r.pitch);
+            e
+        }
+        Report::Item(item) => objects::dropped_item(x, y, z, core(*item)),
+        Report::Minecart(kind) => objects::minecart(x, y, z, (*kind).into()),
+        Report::Boat => objects::boat(x, y, z),
+        Report::PrimedTnt => objects::primed_tnt(x, y, z),
+        Report::FallingBlock(block) => objects::falling_block(x, y, z, *block),
+        Report::Arrow { .. } => objects::arrow(x, y, z),
+        Report::Snowball => objects::thrown_snowball(x, y, z),
+        Report::Egg => objects::thrown_egg(x, y, z),
+        Report::Fireball { acceleration: [ax, ay, az], .. } => objects::fireball(x, y, z, melon_core::Vec3d::new(*ax, *ay, *az)),
+        Report::FishingHook => objects::reported_hook(x, y, z),
+        Report::Painting { title, x, y, z, direction } => {
+            objects::painting_with(objects::painting::art_by_name(title).unwrap_or(0), *x, *y, *z, *direction)
+        }
+    };
+    let is_object = !e.is_living() && !matches!(r.kind, Report::Painting { .. } | Report::Item(_));
+    if is_object {
+        (e.yaw, e.pitch) = (0.0, 0.0);
+    }
+    if matches!(r.kind, Report::Item(_)) {
+        [e.motion_x, e.motion_y, e.motion_z] = r.motion;
+    }
+    e.id = r.id;
+    Some(e)
+}
+
+/// Pass on what the server said about an entity since the last tick.
+fn inform(e: &mut Entity, world: &World, r: &RemoteEntity, news: News) {
+    if let Some([x, y, z]) = news.motion {
+        objects::motion_from_server(e, x, y, z);
+    }
+    if let Some(([x, y, z], look)) = news.place {
+        let (yaw, pitch) = look.unwrap_or((e.yaw, e.pitch));
+        if e.is_living() {
+            e.living.lerp = melon_core::entity::Lerp { steps: 3, x, y, z, yaw: yaw.into(), pitch: pitch.into() };
+        } else {
+            objects::move_from_server(e, world, x, y, z, yaw, pitch, 3);
+        }
+    }
+    if news.metadata {
+        r.metadata.iter().for_each(|(&index, value)| learn(e, index, value));
+    }
+    if news.equipment {
+        if let EntityKind::Player(p) = &mut e.kind {
+            let selected = p.inventory.selected;
+            p.inventory.slots[selected] = r.equipment[0].map(core);
+            for (slot, item) in p.inventory.armor.iter_mut().zip(&r.equipment[1..]) {
+                *slot = item.map(core);
+            }
+        }
+    }
+}
+
+/// One watched value of an entity.
+fn learn(e: &mut Entity, index: u8, value: &MetaValue) {
+    match (index, value, &mut e.kind) {
+        (0, MetaValue::Byte(b), _) => e.flags = *b as u8,
+        (16, MetaValue::Byte(b), EntityKind::Creeper(c)) => c.state = (*b).into(),
+        (17, MetaValue::Byte(b), EntityKind::Creeper(c)) => c.powered = *b == 1,
+        (16, MetaValue::Byte(b), EntityKind::Slime(s)) => s.size = (*b).into(),
+        (16, MetaValue::Byte(b), EntityKind::Ghast(g)) => g.charging = *b == 1,
+        (16, MetaValue::Byte(b), EntityKind::Pig(p)) => p.saddled = b & 1 != 0,
+        (16, MetaValue::Byte(b), EntityKind::Sheep(s)) => (s.color, s.sheared) = (*b as u8 & 15, b & 16 != 0),
+        (16, MetaValue::Byte(b), EntityKind::Wolf(w)) => (w.sitting, w.angry, w.tamed) = (b & 1 != 0, b & 2 != 0, b & 4 != 0),
+        (17, MetaValue::Text(name), EntityKind::Wolf(w)) => w.owner = name.clone(),
+        (18, MetaValue::Int(health), EntityKind::Wolf(w)) => w.shown_health = *health,
+        _ => {}
+    }
+}
+
+impl Session for Remote {
+    fn is_remote(&self) -> bool {
+        true
+    }
+    fn world(&self) -> &World {
+        &self.world
+    }
+    fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+    fn player(&self) -> PlayerView {
+        self.e().map_or_else(PlayerView::default, |e| hands::view(&self.world, e))
+    }
+    fn turn(&mut self, yaw: f32, pitch: f32) {
+        self.with_player(|e, _| e.turn(yaw, pitch));
+    }
+
+    fn tick(&mut self, input: MoveInput, options: &Options) {
+        block::set_fancy_leaves(options.fancy_graphics);
+        self.with_player(|e, _| e.player_mut().controls = hands::controls(input));
+        let charge = |s: &Self| s.e().map_or(0.0, |e| e.player().portal.charge);
+        let before = charge(self);
+        self.step();
+        if charge(self) > before {
+            self.hands.out.push(WorldEvent::CloseScreen);
+        }
+    }
+
+    fn drain_events(&mut self, out: &mut Vec<WorldEvent>) {
+        // The old world is gone when it changed, so that comes first.
+        let world: Vec<_> = self.world.drain_events().into_iter().filter_map(convert).collect();
+        if self.hands.out.contains(&WorldEvent::WorldChanged) {
+            out.append(&mut self.hands.out);
+            out.extend(world);
+        } else {
+            out.extend(world);
+            out.append(&mut self.hands.out);
+        }
+    }
+
+    fn pick(&self, partial: f32) -> Option<Pick> {
+        hands::pick(&self.world, self.id(), partial)
+    }
+    fn held(&self) -> Option<(i32, i32)> {
+        self.e()?.player().held().map(|s| (s.id.into(), s.count.into()))
+    }
+    fn swing(&mut self) {
+        hands::swing(&mut self.world, self.net.entity_id);
+        self.net.swing_arm();
+    }
+    fn attack(&mut self, entity: i32) {
+        self.ready();
+        self.net.attack(entity);
+        self.with_player(|e, w| player::attack(e, w, entity));
+        self.follow();
+    }
+    fn interact(&mut self, entity: i32) {
+        self.ready();
+        self.net.interact(entity);
+        self.with_player(|e, w| player::interact(e, w, entity));
+        self.follow();
+    }
+    fn use_on_block(&mut self, x: i32, y: i32, z: i32, face: i32) -> bool {
+        self.ready();
+        self.net.use_on_block((x, y, z), face as u8);
+        let used = using::use_block(&mut self.world, self.net.entity_id, (x, y, z), face as u8);
+        self.follow();
+        used
+    }
+    fn use_item(&mut self) -> bool {
+        self.ready();
+        self.net.use_item();
+        let id = self.id();
+        // Eating heals only when the server says so.
+        let health = |w: &World| w.entity(id).map(|e| (e.living.health, e.hurt_resist));
+        let before = health(&self.world);
+        let used = using::use_item(&mut self.world, id);
+        if let (Some(before), Some(e)) = (before, self.world.entity_mut(id)) {
+            (e.living.health, e.hurt_resist) = before;
+        }
+        self.follow();
+        used
+    }
+
+    fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
+        self.world.block_id(x, y, z)
+    }
+    fn dig_speed(&self, x: i32, y: i32, z: i32) -> f32 {
+        hands::dig_speed(&self.world, self.id(), self.block_id(x, y, z))
+    }
+    fn report_slot(&mut self) {
+        self.ready();
+        self.net.sync_slot();
+    }
+    fn hit_block(&mut self, x: i32, y: i32, z: i32, face: i32) {
+        self.net.dig_packet(0, (x, y, z), face as u8);
+    }
+    fn click_block(&mut self, x: i32, y: i32, z: i32) {
+        hands::click_block(&mut self.world, self.net.entity_id, (x, y, z));
+        self.follow();
+    }
+    fn break_block(&mut self, x: i32, y: i32, z: i32, face: i32, dug: bool) {
+        if dug {
+            self.net.dig_packet(2, (x, y, z), face as u8);
+        }
+        self.with_player(|e, w| player::break_block(e, w, (x, y, z)));
+        self.follow();
+    }
+
+    fn select_slot(&mut self, slot: i32) {
+        self.with_player(|e, _| e.player_mut().inventory.selected = slot as usize);
+    }
+    fn scroll_slot(&mut self, amount: i32) {
+        self.with_player(|e, _| e.player_mut().inventory.scroll(amount));
+    }
+    fn pick_block(&mut self, x: i32, y: i32, z: i32) {
+        let item = super::picked_item(self.block_id(x, y, z));
+        self.with_player(|e, _| e.player_mut().inventory.select_item(item));
+    }
+    fn drop_item(&mut self) {
+        self.net.drop_item();
+    }
+
+    fn respawn(&mut self) {
+        self.net.respawn();
+    }
+    fn chat(&mut self, text: &str) {
+        self.net.chat(text);
+    }
+
+    fn close(&mut self) {
+        self.net.disconnect();
+        self.hands.records.borrow_mut().save();
+    }
+
+    fn player_entity(&self) -> Option<&Entity> {
+        self.e()
+    }
+    fn window(&self) -> Window {
+        let window = self.net.window();
+        let mut slots: Vec<_> = window.slots.iter().map(|s| shown(*s)).collect();
+        if let Some(e) = self.e() {
+            let own = window.kind.own_slots();
+            for (i, stack) in slots.iter_mut().enumerate().skip(own) {
+                if let Some(stack) = stack {
+                    stack.pop = e.player().inventory.pop[(i - own + 9) % 36].into();
+                }
+            }
+        }
+        let [cook, burn, burn_max] = self.net.progress().map(i32::from);
+        Window { slots, cursor: shown(window.cursor), burn, burn_max, cook, ..Window::default() }
+    }
+    fn click_window(&mut self, slot: i32, button: i32, shift: bool) {
+        self.net.click(slot as i16, button as i8, shift);
+        self.receive_inventory();
+    }
+    fn close_window(&mut self) {
+        // The server's own close is answered already.
+        if std::mem::take(&mut self.in_window) {
+            self.net.close_window();
+            self.receive_inventory();
+        }
+    }
+    fn opened_inventory(&mut self) {
+        self.in_window = true;
+        self.hands.count(stats::OPEN_INVENTORY, 1);
+    }
+    fn finish_sign(&mut self, lines: [String; 4]) {
+        let Some(at) = self.hands.sign.take() else { return };
+        self.net.write_sign(at, lines.clone());
+        if let Some(TileEntity::Sign(sign)) = self.world.tile_entities.get_mut(&at) {
+            sign.lines = lines;
+        }
+    }
+    fn leave_bed(&mut self) {
+        self.net.leave_bed();
+    }
+    fn map(&self, stack: &ItemStack) -> Option<(MapView, &[u8])> {
+        self.world.maps.maps.get(&stack.damage).map(|m| map_view(stack.damage, m))
+    }
+    fn left_by_menu(&mut self) {
+        self.hands.count(stats::LEAVE_GAME, 1);
+    }
+    fn stats(&self) -> HashMap<i32, i32> {
+        self.hands.records.borrow().all()
+    }
+}
+
+// --- joining ---
+
+/// Connects on another thread, then logs in and waits for the player's place in the world.
+pub struct RemoteLoader {
+    dial: Receiver<Result<NetClient, String>>,
+    session: Option<Box<Remote>>,
+    username: String,
+    records: SharedRecords,
+    next_tick: Instant,
+}
+
+/// What Beta shows when the connection fails.
+fn dial(host: &str, port: u16, username: &str) -> Result<NetClient, String> {
+    let addresses: Vec<_> = (host, port).to_socket_addrs().map_err(|_| format!("Unknown host '{host}'"))?.collect();
+    NetClient::connect(&addresses[..], username).map_err(|e| match e.kind() {
+        std::io::ErrorKind::ConnectionRefused => "Connection refused: connect".into(),
+        std::io::ErrorKind::TimedOut => "Connection timed out: connect".into(),
+        _ => e.to_string(),
+    })
+}
+
+impl RemoteLoader {
+    pub fn start(host: &str, port: u16, username: &str, records: SharedRecords) -> Self {
+        let (tell, news) = channel();
+        let (host, name) = (host.to_owned(), username.to_owned());
+        std::thread::spawn(move || drop(tell.send(dial(&host, port, &name))));
+        Self { dial: news, session: None, username: username.into(), records, next_tick: Instant::now() }
+    }
+
+    fn failed(reason: String) -> LoadStep {
+        LoadStep::Failed { title: "connect.failed".into(), reason }
+    }
+}
+
 impl Loader for RemoteLoader {
-    fn poll(&mut self) -> LoadStep { LoadStep::Failed { title: "connect.failed".into(), reason: "not ready".into() } }
+    fn poll(&mut self) -> LoadStep {
+        let working = |joining| LoadStep::Working(Progress { percent: -1, joining: Some(joining), ..Progress::default() });
+        let Some(session) = &mut self.session else {
+            return match self.dial.try_recv() {
+                Ok(Ok(net)) => {
+                    self.session = Some(Box::new(Remote::new(net, &self.username, self.records.clone())));
+                    self.next_tick = Instant::now();
+                    working(Joining::LoggingIn(String::new()))
+                }
+                Ok(Err(reason)) => Self::failed(reason),
+                Err(TryRecvError::Empty) => working(Joining::Connecting),
+                Err(TryRecvError::Disconnected) => Self::failed("The connection thread stopped".into()),
+            };
+        };
+        while Instant::now() >= self.next_tick {
+            self.next_tick += TICK;
+            session.step();
+            let over = session.hands.out.iter().find_map(|e| match e {
+                WorldEvent::Disconnected { reason, kicked } => Some((reason.clone(), *kicked)),
+                _ => None,
+            });
+            if let Some((reason, kicked)) = over {
+                let title = if kicked { "disconnect.disconnected" } else { "disconnect.lost" };
+                return LoadStep::Failed { title: title.into(), reason };
+            }
+            if session.placed {
+                break;
+            }
+        }
+        match self.session.take() {
+            Some(session) if session.placed => LoadStep::Ready(session),
+            session => {
+                let joined = session.as_ref().is_some_and(|s| s.e().is_some());
+                self.session = session;
+                working(if joined { Joining::Downloading } else { Joining::LoggingIn(String::new()) })
+            }
+        }
+    }
 }

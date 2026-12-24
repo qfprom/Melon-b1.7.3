@@ -25,7 +25,7 @@ pub(crate) use behavior::strike;
 pub use behavior::behavior;
 pub use block_like::{falling_block, primed_tnt};
 pub use boat::boat;
-pub use hook::{cast_hook, reel_in, Reeled};
+pub use hook::{cast_hook, reel_in, reported_hook, Reeled};
 pub use item::dropped_item;
 pub use minecart::{minecart, CHEST_CART, EMPTY_CART, FURNACE_CART};
 pub use painting::{hang_painting, painting_with, Art, ARTS};
@@ -268,6 +268,16 @@ pub fn motion_from_server(e: &mut Entity, x: f64, y: f64, z: f64) {
     if let Some((_, motion, _)) = lerp_mut(e) { *motion = (x, y, z); }
     let flies = matches!(e.kind, EntityKind::Arrow(_) | EntityKind::Snowball(_) | EntityKind::Egg(_));
     if flies && e.prev_pitch == 0.0 && e.prev_yaw == 0.0 { projectile::face_motion(e); }
+}
+
+/// Client side: the server says a vehicle was hit.
+pub fn rock(e: &mut Entity) {
+    let (direction, since, damage) = match &mut e.kind {
+        EntityKind::Boat(b) => (&mut b.rocking_direction, &mut b.time_since_hit, &mut b.damage),
+        EntityKind::Minecart(c) => (&mut c.rocking_direction, &mut c.time_since_hit, &mut c.damage),
+        _ => return,
+    };
+    (*direction, *since, *damage) = (-*direction, 10, *damage * 11);
 }
 
 /// Make whoever sits in `vehicle` get up; they end up on top of it.

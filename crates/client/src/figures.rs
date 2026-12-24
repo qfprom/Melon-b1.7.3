@@ -40,6 +40,8 @@ pub struct Figures {
     textures: Vec<(String, Image)>,
     /// The mobs that turn inside spawners, by name.
     caged: HashMap<String, Option<Living>>,
+    /// Entities drawn in the last frame.
+    drawn: usize,
 }
 
 fn stack(s: ItemStack) -> Stack {
@@ -193,6 +195,7 @@ impl Figures {
             map: Vec::new(),
             textures: Vec::new(),
             caged: HashMap::new(),
+            drawn: 0,
         }
     }
 
@@ -373,11 +376,16 @@ fn caged(name: &str, world: &World) -> Option<Living> {
 }
 
 impl EntityModels for Figures {
+    fn drawn(&self) -> usize {
+        self.drawn
+    }
+
     fn draw(&mut self, stage: Stage, frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {
         let view = view(frame, options, sight.camera);
         match stage {
             Stage::Entities => {
                 let world = frame.session.world();
+                self.drawn = world.bolts.len();
                 for bolt in &world.bolts {
                     let at = Body { pos: Span::still([bolt.x, bolt.y, bolt.z]), ..Body::default() };
                     objects::lightning(c, &view, &at, bolt.shape);
@@ -389,6 +397,7 @@ impl EntityModels for Figures {
                         || (sight.sees)([b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z]);
                     let is_shown = Some(e.id) != viewer || frame.camera.third_person || frame.player.sleeping;
                     if in_range(e, sight.camera) && sees && is_shown && world.has_chunk(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) {
+                        self.drawn += 1;
                         self.entity(c, e, frame, &view, sight);
                     }
                 }

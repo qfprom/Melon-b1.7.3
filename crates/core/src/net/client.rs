@@ -56,10 +56,23 @@ impl Body {
     }
 }
 
+/// What the server said about an entity since the last [`NetClient::take_news`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct News {
+    /// Reported place, and where it looks unless the server left that out.
+    pub place: Option<([f64; 3], Option<(f32, f32)>)>,
+    pub motion: Option<[f64; 3]>,
+    pub metadata: bool,
+    pub equipment: bool,
+}
+
 /// An entity that the server told us about.
 #[derive(Debug, Clone)]
 pub struct RemoteEntity {
     pub id: i32,
+    /// Counts the spawns. The server may use an ID again.
+    pub serial: u32,
+    news: News,
     pub kind: EntityKind,
     /// Position in 1/32 block. Relative moves add to this one, never to `pos`.
     pub reported: [i32; 3],
@@ -86,7 +99,7 @@ impl RemoteEntity {
     fn new(id: i32, kind: EntityKind, reported: [i32; 3], yaw: f32, pitch: f32) -> Self {
         let pos = reported.map(|v| v as f64 / 32.0);
         Self {
-            id, kind, reported, pos, last_pos: pos, yaw, pitch, last_yaw: yaw, last_pitch: pitch, motion: [0.0; 3],
+            id, serial: 0, news: News { equipment: true, ..News::default() }, kind, reported, pos, last_pos: pos, yaw, pitch, last_yaw: yaw, last_pitch: pitch, motion: [0.0; 3],
             metadata: BTreeMap::new(), equipment: [None; 5], vehicle: None, target: pos, target_yaw: yaw,
             target_pitch: pitch, steps: 0,
         }
@@ -127,6 +140,7 @@ impl RemoteEntity {
     }
 
     fn learn(&mut self, metadata: Metadata) {
+        self.news.metadata = true;
         self.metadata.extend(metadata);
     }
 }
@@ -222,6 +236,9 @@ pub struct NetClient {
     /// Entity that the player rides.
     pub vehicle: Option<i32>,
     entities: HashMap<i32, RemoteEntity>,
+    spawned: u32,
+    /// Hotbar slots whose stack the server made larger.
+    grown: Vec<usize>,
     inventory: [Slot; INVENTORY_SIZE],
     cursor: Slot,
     held: usize,
@@ -265,6 +282,8 @@ impl NetClient {
             health: None,
             vehicle: None,
             entities: HashMap::new(),
+            spawned: 0,
+            grown: Vec::new(),
             inventory: [None; INVENTORY_SIZE],
             cursor: None,
             held: 0,
@@ -293,6 +312,16 @@ impl NetClient {
 
     pub fn entity(&self, id: i32) -> Option<&RemoteEntity> {
         self.entities.get(&id)
+    }
+
+    /// For an application that keeps its own copy of the entities.
+    pub fn take_news(&mut self, id: i32) -> Option<News> {
+        self.entities.get_mut(&id).map(|e| std::mem::take(&mut e.news))
+    }
+
+    /// Hotbar slots whose stack grew since the last call. They pop for a moment.
+    pub fn take_grown(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.grown)
     }
 
     /// Hotbar, the other 27 slots, then boots to helmet.
@@ -852,6 +881,11 @@ impl NetClient {
                 // Changes of the own window outside the hotbar only count while no other window covers it.
                 let hidden = window_id == 0 && self.open.is_some() && !(36..45).contains(&slot);
                 if let (false, Ok(slot)) = (hidden, usize::try_from(slot)) {
+                    if let (0, 36..=44, Some(new)) = (window_id, slot, item) {
+                        if self.inventory[slot - 36].is_none_or(|old| old.count < new.count) {
+                            self.grown.push(slot - 36);
+                        }
+                    }
                     self.receive_slots(window_id, slot, &[item]);
                 }
             }
@@ -903,7 +937,12 @@ impl NetClient {
     fn receive_entity(&mut self, packet: Packet, body: &mut Body) {
         const UNIT: f64 = 1.0 / 32.0;
         let degrees = |v: i8| (v as i32 * 360) as f32 / 256.0;
-        if let Some(entity) = spawned(&packet) {
+        if let Some(mut entity) = spawned(&packet) {
+            self.spawned += 1;
+            entity.serial = self.spawned;
+            if matches!(packet, Packet::SpawnObject { .. }) && entity.motion != [0.0; 3] {
+                entity.news.motion = Some(entity.motion);
+            }
             self.entities.insert(entity.id, entity);
             return;
         }
@@ -915,6 +954,7 @@ impl NetClient {
                     body.motion = motion;
                 } else if let Some(e) = self.entities.get_mut(&entity_id) {
                     e.motion = motion;
+                    e.news.motion = Some(motion);
                 }
             }
             Packet::DestroyEntity { entity_id } => self.forget(entity_id),
@@ -928,14 +968,19 @@ impl NetClient {
                 let Some(e) = self.entities.get_mut(&entity_id) else { return };
                 (0..3).for_each(|i| e.reported[i] = e.reported[i].wrapping_add(step[i] as i32));
                 // Without a look, a turn that is under way stops where it is.
-                let (yaw, pitch) = look.map_or((e.yaw, e.pitch), |(y, p)| (degrees(y), degrees(p)));
-                e.glide(e.reported.map(|v| v as f64 * UNIT), yaw, pitch);
+                let look = look.map(|(y, p)| (degrees(y), degrees(p)));
+                let (yaw, pitch) = look.unwrap_or((e.yaw, e.pitch));
+                let place = e.reported.map(|v| v as f64 * UNIT);
+                e.news.place = Some((place, look));
+                e.glide(place, yaw, pitch);
             }
             Packet::EntityTeleport { entity_id, x, y, z, yaw, pitch } => {
                 let Some(e) = self.entities.get_mut(&entity_id) else { return };
                 e.reported = [x, y, z];
                 let [x, y, z] = e.reported.map(|v| v as f64 * UNIT);
-                e.glide([x, y + 1.0 / 64.0, z], degrees(yaw), degrees(pitch));
+                let (place, yaw, pitch) = ([x, y + 1.0 / 64.0, z], degrees(yaw), degrees(pitch));
+                e.news.place = Some((place, Some((yaw, pitch))));
+                e.glide(place, yaw, pitch);
             }
             Packet::EntityMetadata { entity_id, metadata } => {
                 if let Some(e) = self.entities.get_mut(&entity_id) {
@@ -944,6 +989,7 @@ impl NetClient {
             }
             Packet::EntityEquipment { entity_id, slot, item_id, damage } => {
                 if let (Some(e), 0..=4) = (self.entities.get_mut(&entity_id), slot) {
+                    e.news.equipment = true;
                     e.equipment[slot as usize] = (item_id >= 0).then(|| WireItem::new(item_id, 1, damage));
                 }
             }

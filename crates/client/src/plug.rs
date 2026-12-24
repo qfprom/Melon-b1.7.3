@@ -133,7 +133,8 @@ pub trait Session {
     fn turn(&mut self, yaw: f32, pitch: f32);
 
     /// One world tick. `paused` never reaches here in single player.
-    fn tick(&mut self, input: MoveInput, options: &Options);
+    /// `show` is for loading screens, when the player changes dimension.
+    fn tick(&mut self, input: MoveInput, options: &Options, show: Show);
     /// Move everything that happened since the last call into `out`.
     fn drain_events(&mut self, out: &mut Vec<WorldEvent>);
 
@@ -169,11 +170,16 @@ pub trait Session {
     /// Select the slot holding the block under the crosshair.
     fn pick_block(&mut self, x: i32, y: i32, z: i32);
     fn drop_item(&mut self);
-    fn respawn(&mut self);
+    fn respawn(&mut self, show: Show);
     /// Chat text or a `/command`.
     fn chat(&mut self, text: &str);
     /// Save the world, or tell the server the player left.
-    fn close(&mut self);
+    fn close(&mut self, show: Show);
+    /// The pause menu asks this in every frame, with `first` in the one it opens in. Saves a little of the world.
+    /// False while there is more to save.
+    fn save_step(&mut self, _first: bool) -> bool {
+        true
+    }
 
     // What only the real sessions have. A scripted one can do without.
 
@@ -225,6 +231,9 @@ pub struct Progress {
     /// Joining a server: the GUI shows its own screens, which can cancel.
     pub joining: Option<Joining>,
 }
+
+/// Puts a loading screen up at once, for work that keeps the game waiting.
+pub type Show<'a> = &'a mut dyn FnMut(&Progress);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Joining {

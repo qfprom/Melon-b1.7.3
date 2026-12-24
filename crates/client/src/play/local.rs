@@ -9,7 +9,7 @@ use crate::input::MoveInput;
 use crate::options::Options;
 use crate::plug::*;
 use melon_core::entity::{player, using, Entity};
-use melon_core::game::Game;
+use melon_core::game::{Game, Stage};
 use melon_core::item::{ItemStack, MapData, MapMarker as Marker};
 use melon_core::save;
 use melon_core::stats;
@@ -18,8 +18,32 @@ use melon_core::world::World;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 
+const SIMULATING: &str = "Simulating world for a bit";
 /// Chunks loaded before play starts, in each direction.
 const START_RADIUS: i32 = 8;
+
+const NETHER: i32 = -1;
+const LEAVING: &str = "Leaving the Nether";
+const RESPAWNING: &str = "Respawning";
+
+/// Puts the core's stages on the loading screen. The second title takes over when the land of the first is ready
+/// and another wait begins.
+fn on_screen<'a>(titles: [&'a str; 2], show: Show<'a>) -> impl FnMut(Stage, Option<f32>) + 'a {
+    let mut ready = false;
+    let mut title = titles[0];
+    move |stage, done| {
+        if std::mem::replace(&mut ready, stage == Stage::Simulating) {
+            title = titles[1];
+        }
+        let text = match stage {
+            Stage::SavingChunks => "Saving chunks",
+            Stage::BuildingTerrain => "Building terrain",
+            Stage::Simulating => SIMULATING,
+        };
+        let percent = done.map_or(-1, |d| (d * 100.0).round() as i32);
+        show(&Progress { title: title.into(), stage: text.into(), percent, joining: None });
+    }
+}
 
 pub struct Local {
     game: Game,
@@ -64,11 +88,6 @@ impl Local {
             self.hands.out.push(WorldEvent::WorldChanged);
         }
     }
-
-    fn save(&mut self) {
-        self.game.save();
-        self.hands.records.borrow_mut().save();
-    }
 }
 
 pub fn map_view(number: i16, map: &MapData) -> (MapView, &[u8]) {
@@ -95,7 +114,7 @@ impl Session for Local {
         }
     }
 
-    fn tick(&mut self, input: MoveInput, options: &Options) {
+    fn tick(&mut self, input: MoveInput, options: &Options, show: Show) {
         self.game.world.difficulty = options.difficulty as u8;
         self.game.load_radius = super::load_radius(options);
         if let Some(e) = self.game.player_mut() {
@@ -103,7 +122,8 @@ impl Session for Local {
         }
         let charge = self.e().map_or(0.0, |e| e.player().portal.charge);
         self.hands.records.borrow_mut().swap(&mut self.game.stats);
-        self.game.tick();
+        let title = if self.dimension == NETHER { LEAVING } else { "Entering the Nether" };
+        self.game.tick_watched(&mut on_screen([title; 2], show));
         self.hands.records.borrow_mut().swap(&mut self.game.stats);
         let unlocked = std::mem::take(&mut self.game.unlocked);
         self.hands.out.extend(unlocked.iter().map(|a| WorldEvent::Achievement(records::number(a))));
@@ -192,9 +212,11 @@ impl Session for Local {
         self.game.world.with_entity(id, player::throw_held_item);
     }
 
-    fn respawn(&mut self) {
+    fn respawn(&mut self, show: Show) {
         let had_bed = self.e().is_some_and(|e| e.player().spawn.is_some());
-        self.game.respawn();
+        // Nobody respawns in the Nether, so that takes a journey first.
+        let first = if self.dimension == NETHER { LEAVING } else { RESPAWNING };
+        self.game.respawn_watched(&mut on_screen([first, RESPAWNING], show));
         if had_bed && self.e().is_some_and(|e| e.player().spawn.is_none()) {
             self.hands.out.push(WorldEvent::Translated("tile.bed.notValid".into()));
         }
@@ -202,11 +224,15 @@ impl Session for Local {
     }
     fn chat(&mut self, _text: &str) {}
 
-    fn close(&mut self) {
+    fn close(&mut self, show: Show) {
         if !std::mem::replace(&mut self.closed, true) {
             self.close_window();
-            self.save();
+            self.game.save_watched(&mut on_screen([""; 2], show));
+            self.hands.records.borrow_mut().save();
         }
+    }
+    fn save_step(&mut self, first: bool) -> bool {
+        self.game.save_step(first)
     }
 
     fn player_entity(&self) -> Option<&Entity> {
@@ -294,7 +320,7 @@ fn load(saves: &std::path::Path, folder: &str, name: &str, seed: i64, is_new: bo
     let mut game = Game::open_watched(saves, folder, name, seed, &mut |done| say(title, "Building terrain", (done * 100.0) as i32))?;
     // The land that is ready lies around the spawn point, and the player may be elsewhere.
     game.load_around_player(START_RADIUS, |_| {});
-    say(title, "Simulating world for a bit", -1);
+    say(title, SIMULATING, -1);
     Ok(game)
 }
 

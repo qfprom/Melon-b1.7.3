@@ -634,7 +634,7 @@ impl Session for Remote {
         self.with_player(|e, _| e.turn(yaw, pitch));
     }
 
-    fn tick(&mut self, input: MoveInput, _options: &Options) {
+    fn tick(&mut self, input: MoveInput, _options: &Options, _show: Show) {
         self.with_player(|e, _| e.player_mut().controls = hands::controls(input));
         let charge = |s: &Self| s.e().map_or(0.0, |e| e.player().portal.charge);
         let before = charge(self);
@@ -739,14 +739,14 @@ impl Session for Remote {
         self.net.drop_item();
     }
 
-    fn respawn(&mut self) {
+    fn respawn(&mut self, _show: Show) {
         self.net.respawn();
     }
     fn chat(&mut self, text: &str) {
         self.net.chat(text);
     }
 
-    fn close(&mut self) {
+    fn close(&mut self, _show: Show) {
         self.net.disconnect();
         self.hands.records.borrow_mut().save();
     }

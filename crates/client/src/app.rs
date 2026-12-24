@@ -100,6 +100,7 @@ pub struct App {
     last_click_tick: i32,
     last_tick_ms: i64,
     last_frame_ns: i64,
+    last_progress_ms: i64,
     screenshot_key_held: bool,
     screenshots: Vec<PathBuf>,
     fps_text: String,
@@ -151,6 +152,7 @@ impl App {
             last_click_tick: 0,
             last_tick_ms: now.wall_ms,
             last_frame_ns: now.mono_ns,
+            last_progress_ms: 0,
             screenshot_key_held: false,
             screenshots: Vec::new(),
             fps_text: String::new(),
@@ -407,6 +409,34 @@ impl App {
         self.parts.renderer.draw(&Frame { size, options: &self.options, world, gui: &layers }, self.parts.models.as_mut());
     }
 
+    /// Work that may keep the game waiting. What it reports goes on a loading screen at once.
+    fn with_waiting<R>(&mut self, call: impl FnOnce(&mut dyn Session, &Options, Show) -> R) -> Option<R> {
+        let mut session = self.session.take()?;
+        let options = self.options.clone();
+        let result = call(session.as_mut(), &options, &mut |p| self.show_progress(p));
+        self.session = Some(session);
+        Some(result)
+    }
+
+    /// A new stage shows at once, its progress only so often.
+    fn show_progress(&mut self, progress: &Progress) {
+        const PERIOD_MS: i64 = 20;
+        let now = (self.clock)().wall_ms;
+        let is_new = progress.percent < 0;
+        if !is_new && now - self.last_progress_ms < PERIOD_MS {
+            return;
+        }
+        self.last_progress_ms = if is_new { 0 } else { now };
+        let mut layers = Vec::new();
+        let frame = GuiFrame {
+            partial: 1.0, mouse: (0, 0), pressed: false, hide_hud: false, in_world: false, debug: None, dig_progress: 0.0,
+            loading: Some(progress),
+        };
+        self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));
+        let size = self.size();
+        self.parts.renderer.draw(&Frame { size, options: &self.options, world: None, gui: &layers }, self.parts.models.as_mut());
+    }
+
     /// The four lines about the world on the debug screen.
     fn debug_lines(&self) -> [String; 4] {
         let Some(s) = self.session.as_deref().filter(|_| self.show_debug) else { return Default::default() };
@@ -495,8 +525,8 @@ impl App {
 
     fn leave_world(&mut self) {
         self.loader = None;
-        if let Some(mut s) = self.session.take() {
-            s.close();
+        if self.with_waiting(|s, _, show| s.close(show)).is_some() {
+            self.session = None;
             self.parts.audio.play_record(None, [0.0; 3], 0.0);
             self.parts.renderer.world_changed();
             self.new_player();
@@ -592,8 +622,7 @@ impl App {
             GuiAction::Start(request) => self.start(request),
             GuiAction::LeaveWorld | GuiAction::CancelLoading => self.leave_world(),
             GuiAction::Respawn => {
-                if let Some(s) = &mut self.session {
-                    s.respawn();
+                if self.with_waiting(|s, _, show| s.respawn(show)).is_some() {
                     self.new_player();
                 }
             }
@@ -894,9 +923,12 @@ impl App {
         let mut events = Vec::new();
         self.parts.renderer.tick(self.session.as_deref(), &self.options, &mut events);
         self.handle_events(events);
-        if let Some(s) = &mut self.session {
+        if let Some(s) = &self.session {
             self.parts.models.tick(s.as_ref());
-            s.tick(self.move_keys.sample(), &self.options);
+        }
+        let input = self.move_keys.sample();
+        self.with_waiting(|s, options, show| s.tick(input, options, show));
+        if let Some(s) = &self.session {
             if s.player_entity().is_some() && !s.stats().contains_key(&ACHIEVEMENT_BASE) {
                 let now = (self.clock)().wall_ms;
                 self.parts.gui.inventory_hint(now);

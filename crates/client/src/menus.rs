@@ -22,6 +22,8 @@ pub struct Menus {
     saves: PathBuf,
     /// The interface was made without the final size and options.
     is_ready: bool,
+    /// The next frame is the first of the pause menu.
+    new_pause: bool,
 }
 
 fn to_gui(o: &Options) -> gui::Options {
@@ -93,7 +95,7 @@ fn player(session: &dyn Session) -> gui::Player {
 impl Menus {
     pub fn new(res: Resources, saves: PathBuf) -> Self {
         let view = View { logged_in: true, utc_offset: crate::screenshot::utc_offset(), ..View::default() };
-        Self { gui: gui::Gui::new(res, view, 854, 480, 0), saves, is_ready: false }
+        Self { gui: gui::Gui::new(res, view, 854, 480, 0), saves, is_ready: false, new_pause: true }
     }
 
     fn name(&self) -> &'static str {
@@ -287,6 +289,7 @@ impl plug::Gui for Menus {
 
     fn resize(&mut self, ctx: &mut GuiContext) {
         let (w, h) = ctx.size.window;
+        self.new_pause = true;
         self.run(ctx, |gui| gui.resize(w, h));
     }
 
@@ -346,6 +349,11 @@ impl plug::Gui for Menus {
             out.push(GuiLayer { layer: self.gui.loading_layer(&p.title, &p.stage, p.percent), span: Span::Visible });
             return;
         }
+        let is_paused = self.name() == "pause";
+        if is_paused {
+            self.gui.view.saving = ctx.session.as_deref_mut().is_some_and(|s| !s.save_step(self.new_pause));
+        }
+        self.new_pause = !is_paused;
         let ((mx, my), height) = (frame.mouse, ctx.size.window.1);
         let layers = self.run(ctx, |gui| {
             gui.set_mouse_down(0, frame.pressed);

@@ -65,7 +65,7 @@ impl Session for Scripted {
         PlayerView { health: s.health, sleeping: s.asleep, ..PlayerView::default() }
     }
     fn turn(&mut self, _: f32, _: f32) {}
-    fn tick(&mut self, m: MoveInput, _: &Options) {
+    fn tick(&mut self, m: MoveInput, _: &Options, _: Show) {
         self.add(format!("tick {} {} {} {}", bits(m.strafe), bits(m.forward), m.jump, m.sneak));
     }
     fn drain_events(&mut self, _: &mut Vec<WorldEvent>) {}
@@ -133,11 +133,11 @@ impl Session for Scripted {
     fn drop_item(&mut self) {
         self.add("drop".into());
     }
-    fn respawn(&mut self) {}
+    fn respawn(&mut self, _: Show) {}
     fn chat(&mut self, text: &str) {
         self.add(format!("chat {text}"));
     }
-    fn close(&mut self) {}
+    fn close(&mut self, _: Show) {}
 }
 
 struct Factory(Shared<Script>, Shared<Log>);

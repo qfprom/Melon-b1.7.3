@@ -91,20 +91,33 @@ impl World {
 
     /// Run `f` with the entity lifted out of the world, so it can use both. A stand-in with the same
     /// ID, position and box stays behind. When something makes the stand-in get off its vehicle, or takes
-    /// away its rider, the entity follows as soon as it is back.
+    /// away its rider, the entity follows as soon as it is back. Nothing else that happens to a stand-in is
+    /// passed on, so whatever may reach everybody around goes through [`World::once_all_are_back`].
     pub fn with_entity<R>(&mut self, id: i32, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
         let i = self.index_of(id)?;
         let real = &self.entities[i];
+        if real.kind == EntityKind::None {
+            debug_assert!(false, "entity {id} is already lifted out of the world");
+            return None;
+        }
         let stand_in = Entity {
             id, x: real.x, y: real.y, z: real.z, width: real.width, height: real.height, y_offset: real.y_offset,
             aabb: real.aabb, rider: real.rider, vehicle: real.vehicle, ..Entity::default()
         };
         let seats = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
+        self.lifted += 1;
         let out = f(&mut e, self);
+        self.lifted -= 1;
         self.follow_stand_in(&mut e, seats);
         if let Some(i) = self.index_of(id) { self.entities[i] = e; }
+        while self.lifted == 0 && !self.afterwards.is_empty() { self.afterwards.remove(0)(self); }
         Some(out)
+    }
+
+    /// Run `f` when no entity is lifted out of the world any more, which may be now.
+    pub fn once_all_are_back(&mut self, f: impl FnOnce(&mut World) + Send + Sync + 'static) {
+        if self.lifted == 0 { f(self) } else { self.afterwards.push(Box::new(f)) }
     }
 
     /// Pass on what happened to the stand-in of a lifted entity since it had this `(rider, vehicle)`: it died,

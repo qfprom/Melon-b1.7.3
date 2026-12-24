@@ -102,7 +102,8 @@ fn push_entities(world: &mut World, exploder: Option<&Entity>, center: Vec3d, ra
     let mut blame = exploder.map(Attacker::of);
     for id in world.entities_in_aabb(&area) {
         if exploder.is_some_and(|e| e.id == id) { continue; }
-        world.with_entity(id, |e, world| {
+        // Only what is blowing up itself is not at hand, and nothing can happen to it any more.
+        crate::entity::with_entity(world, id, |e, world| {
             let (dx, dy, dz) = (e.x - center.x, e.y - center.y, e.z - center.z);
             let far = sqrt_d(dx * dx + dy * dy + dz * dz) as f64;
             if far / r > 1.0 { return; }

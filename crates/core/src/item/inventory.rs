@@ -81,7 +81,7 @@ impl Inventory {
         self.pop[slot] = POP_TICKS;
     }
 
-    /// Pick up `stack`. What does not fit stays in it. Returns true when anything was stored.
+    /// Pick up `stack`. What does not fit stays in it. Returns true only when all of it was stored.
     pub fn add_stack(&mut self, stack: &mut ItemStack) -> bool {
         if stack.is_worn() {
             let Some(slot) = self.first_empty() else { return false };
@@ -90,11 +90,10 @@ impl Inventory {
             stack.count = 0;
             return true;
         }
-        let start = stack.count;
         loop {
             let before = stack.count;
             self.store_once(stack);
-            if stack.count <= 0 || stack.count >= before { return stack.count < start; }
+            if stack.count <= 0 || stack.count >= before { return stack.count < before; }
         }
     }
 

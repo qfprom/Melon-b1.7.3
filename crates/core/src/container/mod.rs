@@ -10,6 +10,7 @@ pub use storage::{capped, DoubleChest, NoStorage, Storage};
 use crate::crafting::craft;
 use crate::furnace::{Furnace, OUTPUT};
 use crate::item::{def, Inventory, ItemKind, ItemStack};
+use crate::stats::{self, StatId};
 
 /// Slot number the client sends for a click outside the window.
 pub const OUTSIDE: i32 = -999;
@@ -47,9 +48,9 @@ pub enum MadeIn { Grid, Furnace }
 pub trait ContainerHost {
     /// The player throws this stack into the world.
     fn drop_stack(&mut self, stack: ItemStack);
-    /// The player took a finished stack: count statistics, give achievements, number a new map.
-    /// After a shift-click the count is what did not fit, often 0.
-    fn took_result(&mut self, stack: &mut ItemStack, made_in: MadeIn);
+    fn add_stat(&mut self, stat: StatId, amount: i32);
+    /// A map was crafted here: register it and return its number.
+    fn new_map(&mut self) -> i16;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -226,12 +227,19 @@ impl Click<'_> {
         Some(taken)
     }
 
+    /// Statistics and achievements for a finished stack. After a shift-click its count is what did not fit, often 0.
+    fn took_result(&mut self, stack: &mut ItemStack, made_in: MadeIn) {
+        if let Some(stat) = stats::crafted(stack.id) { self.host.add_stat(stat, stack.count as i32); }
+        if def(stack.id).is_some_and(|d| d.kind == ItemKind::Map) { stack.damage = self.host.new_map(); }
+        if let Some(goal) = stats::achievement_for(stack.id, made_in) { self.host.add_stat(goal, 1); }
+    }
+
     /// Follow-up of taking items from a slot. Only the result slots do anything.
     fn picked_up(&mut self, slot: usize, stack: &mut ItemStack) {
         match self.window.slot_kind(slot) {
-            SlotKind::FurnaceResult => self.host.took_result(stack, MadeIn::Furnace),
+            SlotKind::FurnaceResult => self.took_result(stack, MadeIn::Furnace),
             SlotKind::CraftResult => {
-                self.host.took_result(stack, MadeIn::Grid);
+                self.took_result(stack, MadeIn::Grid);
                 for cell in &mut self.window.grid {
                     let Some(used) = cell else { continue };
                     let left_over = def(used.id).and_then(|d| d.container);

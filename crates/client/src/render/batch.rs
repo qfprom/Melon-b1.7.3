@@ -325,7 +325,12 @@ fn note(trouble: &Mutex<Option<String>>, error: String) {
 impl Renderer {
     /// Renders without any window; read the result with `read_image` or `save_png`.
     pub fn new_offscreen(width: u32, height: u32) -> Self {
-        Self::create(None, width, height).expect("offscreen renderer")
+        Self::try_offscreen(width, height).expect("offscreen renderer")
+    }
+
+    /// The same for a caller that can do without a graphics card.
+    pub fn try_offscreen(width: u32, height: u32) -> Result<Self, String> {
+        Self::create(None, width, height)
     }
 
     /// Renders into a winit window.

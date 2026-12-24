@@ -11,6 +11,7 @@ version = "0.1.0"
 edition = "2021"
 license = "UNLICENSED"
 authors = ["Melon b1.7.3 contributors"]
+repository = "https://github.com/qfprom/Melon-b1.7.3"
 
 [workspace.dependencies]
 melon-core = { path = "crates/core" }

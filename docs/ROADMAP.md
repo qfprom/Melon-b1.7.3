@@ -1,8 +1,24 @@
 # Roadmap
 
+## Now (2026-12-24)
+
+The chunks below were written for the first prototype, and the ticks are from it. The swarm has since rebuilt all of
+C1 to C18 in new code, so take what is ported from `SWARM_AUDIT.md` and `port_ledger.tsv`. No gate has been run on the new
+code. In this order:
+
+- [ ] The merged core is verified and on `main`.
+- [x] The server runs the real game core (`swarm/server-int` `9e85fe1`, merged). Two clients play on it, in
+  `crates/server/tests/client_session.rs` and `tools/test_server_session_parity.py`.
+- [ ] Whole games through mouse and keyboard are equal (`tools/test_live_parity.py`).
+- [ ] The clearly different scenes of the picture comparison are fixed (`tools/visual_parity.py`, merged).
+- [ ] The ranked gaps in section 2 of `SWARM_AUDIT.md` are closed.
+- [ ] Gates P1, P2 and P3, then P4.
+
+## Original plan (2026-12-16)
+
 One chunk = one coherent commit (more if large). **Done** = the automated check. **User** = what a person looks at.
 
-## P1 Playable
+### P1 Playable
 
 - [x] **C0 Setup.** Commit the new docs and `.claude/settings.json`. Add `[profile.dev.package."*"] opt-level = 3`
   and `[profile.dev.package.melon-core] opt-level = 2`.
@@ -27,7 +43,7 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
   Done: save, reload, blocks and inventory equal.
 - [ ] **GATE P1.** Full test suite, then user plays 10 minutes. Fix what blocks play before P2.
 
-## P2 Survival
+### P2 Survival
 
 - [x] **C7 Crafting** 2x2 and 3x3, Beta recipes. **C8 Tools and furnace** (mining speeds, durability, smelting).
   Done: `craft_*` tests, `tool_durability`, `timed_breaking_breaks_block`, `smelts_iron`.
@@ -37,7 +53,7 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
 - [ ] **C13 Menus** pause, options, key bindings, chat.
 - [ ] **GATE P2.** Full suite, then user plays a first night. This is the "mostly parity" core.
 
-## P3 Breadth
+### P3 Breadth
 
 - [ ] **C14** Remaining blocks, items, mobs. **C15** Redstone, pistons.
 - [ ] **C16 Server and multiplayer.** `melon-server` wraps `Game`; packets map to its commands and events.
@@ -45,7 +61,7 @@ One chunk = one coherent commit (more if large). **Done** = the automated check.
 - [ ] **C17** Weather, particles, audio. **C18** Nether.
 - [ ] **GATE P3.** Full suite, two clients on loopback.
 
-## P4 Parity passes
+### P4 Parity passes
 
 Each pass: measure, fix the biggest differences, record the rest. Order: worldgen populate, physics trajectories,
 saves against the original game, protocol against the original client and server, visuals (PIL numbers only).

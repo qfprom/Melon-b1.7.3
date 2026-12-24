@@ -31,8 +31,9 @@ impl EntityBase {
         Ok(Self {
             motion: [slow(double_at(motion, 0)?), slow(double_at(motion, 1)?), slow(double_at(motion, 2)?)],
             pos: [double_at(pos, 0)?, double_at(pos, 1)?, double_at(pos, 2)?],
-            yaw: float_at(rotation, 0)? % 360.0,
-            pitch: float_at(rotation, 1)? % 360.0,
+            // As saved, with every full turn in it. `Entity::place_exactly` starts drawing there, then wraps.
+            yaw: float_at(rotation, 0)?,
+            pitch: float_at(rotation, 1)?,
             fall_distance: c.float("FallDistance")?,
             fire: c.short("Fire")?,
             air: c.short("Air")?,

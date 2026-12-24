@@ -175,6 +175,9 @@ pub fn zoo(dir: &Path) {
     pool(22, 28, 0, 6, 63);
     put(&mut world, new_mob(EntityKind::Squid(SquidData::default())), 12.0, 62.0, -6.0);
     world.spawn_entity(boat(25.5, 64.0, 3.5));
+    // One on land for carol, where nobody pushes it. The block marks the chunk, or it would not be saved again.
+    world.set_block(-5, 64, 14, COBBLE, 0);
+    world.spawn_entity(boat(-2.5, 64.0, 12.5));
     // Rails. The first two take power from a lever.
     world.set_block(1, 64, 16, COBBLE, 0);
     world.set_block(19, 64, 16, COBBLE, 0);
@@ -207,6 +210,7 @@ pub fn zoo(dir: &Path) {
     player(&save, "alice", [8.5, 64.0, 8.5], &[
         (276, 1), (359, 1), (325, 1), (261, 1), (332, 16), (346, 1), (321, 2), (352, 1), (358, 1), (262, 32),
     ]);
+    player(&save, "carol", [-2.5, 64.0, 10.5], &[]);
     player(&save, "bob", [10.5, 64.0, 8.5], &[(326, 1), (344, 16), (4, 64)]);
 }
 

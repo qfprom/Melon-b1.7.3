@@ -84,7 +84,7 @@ compare what comes out: every block, every number, every random draw, every pixe
 
 <!--
 Where the numbers come from. Harness = tools/test_<name>_parity.py. Times are 2026-12-24, local.
-"Refresh" rows wait for the verification run of the merged core.
+"refresh" rows wait for the verification run of the merged core, which was on 122dd14 at 17:10.
 -->
 
 | Equal so far | Compared | Differences |
@@ -92,16 +92,16 @@ Where the numbers come from. Harness = tools/test_<name>_parity.py. Times are 20
 | Overworld land <!-- worldgen, run on swarm/worldgen 4a3e522, merged in 1722f83; PASS at a4a228c in docs/SWARM_AUDIT.md (315d17c). refresh: worldgen on the merged core --> | 3,848 cases | 0 |
 | Nether, portals, dimensions <!-- dimension, count from swarm/blocks cac96a7; PASS at af24d5a. refresh: count at the merged core --> | 10,097 cases | 0 |
 | Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, run on swarm/perf 55e379b. refresh: the four on the merged core --> | 2,423 setups | 0 |
-| Mobs <!-- mobs, run on swarm/blocks cac96a7. refresh: mobs at af24d5a --> | 514 cases | 0 |
+| Mobs <!-- mobs, run on swarm/blocks cac96a7. refresh: mobs on the merged core --> | 514 cases | 0 |
 | Clicks in chests, furnaces and other windows <!-- containers, 4,800 cases, at af24d5a --> | 106,811 clicks | 0 |
 | Save files, read and written both ways <!-- nbt_save, 10,901 checks on swarm/saves; PASS at af24d5a. refresh: count at the merged core --> | 10,901 checks | 0 |
 | Menus and HUD, as draw calls <!-- gui, run on swarm/client-int at about fa8365b. refresh: gui on the merged core --> | 1,250 cases | 0 |
 | World scenes, as draw calls <!-- scene, 1,170 frames, run on swarm/capture 62e884b. refresh: scene on the merged core --> | 320 scenes | 0 |
-| Whole games on the game core, every tick <!-- game, 2,578,256 lines, at 34ad5a8. refresh: game at af24d5a, which has more games --> | 24 games | 0 |
+| Whole games on the game core, every tick <!-- game, 2,578,256 lines, at 34ad5a8. refresh: game on the merged core, which has more games --> | 24 games | 0 |
 
 | Not equal yet | Compared | Differences |
 |---|---:|---:|
-| Games with quits and reloads, whole save folders <!-- session, at 52a426d. refresh: session at af24d5a --> | 32 games | 4 |
+| Games with quits and reloads, whole save folders <!-- session, at 52a426d. refresh: session on the merged core --> | 32 games | 4 |
 | Whole games through mouse and keyboard, with everything drawn <!-- live, swarm/live-harness, 16:32, before af24d5a. refresh: live on the merged core --> | 14 games | 9 |
 | Pictures, pixel by pixel <!-- tools/visual_parity.py on swarm/capture with the fog fix c160f7f, 16:17. refresh: a full run on the merged core --> | 190 pictures | 170 |
 

@@ -10,6 +10,7 @@ pub mod figures;
 pub mod gui;
 pub mod host;
 pub mod input;
+pub mod memory;
 pub mod menus;
 pub mod options;
 pub mod painter;

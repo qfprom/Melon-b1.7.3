@@ -1,5 +1,6 @@
 //! Connects the interface to the shell: keeps its view of the game current and carries out its actions.
 
+use crate::memory;
 use crate::gui::screens::*;
 use crate::gui::{self, graph, Resources, View};
 use crate::options::{Effect, Options};
@@ -351,7 +352,10 @@ impl plug::Gui for Menus {
             gui.view.hide_gui = frame.hide_hud;
             gui.view.show_debug = frame.debug.is_some();
             if let Some(d) = &frame.debug {
-                (gui.view.debug.fps, gui.view.debug.lines) = (d.fps.into(), d.lines.clone());
+                let debug = &mut gui.view.debug;
+                (debug.fps, debug.lines) = (d.fps.into(), d.lines.clone());
+                let memory = memory::read();
+                (debug.max_memory, debug.total_memory, debug.free_memory) = (memory.max, memory.total, memory.free);
             }
             let has_hud = frame.in_world && (!frame.hide_hud || gui.screen().is_some());
             let hud = has_hud.then(|| gui.hud_layer(frame.partial));

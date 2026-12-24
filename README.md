@@ -1,7 +1,7 @@
 # Claude's plan
 
 <p align="center">
-  <img src="assets/branding/melon.webp" alt="Claude's plan logo" width="268" height="268" />
+  <img src="assets/branding/claudes-plan.gif" alt="Clawd in a hard hat hammering on the Claude's plan melon logo" width="300" height="355" />
 </p>
 
 Claude's plan is an in-progress, independently written Rust reimplementation of **Minecraft Java Edition Beta 1.7.3**.

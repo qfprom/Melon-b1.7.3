@@ -53,6 +53,8 @@ pub struct World {
     /// Lightning bolts. They tick apart from `entities` and collide with nothing.
     pub weather_entities: Vec<Entity>,
     pub tile_entities: HashMap<(i32, i32, i32), TileEntity>,
+    /// Blocks pistons are moving. Ticks with the tile entities. SWARM-STUB (agent 2): keep this field.
+    pub moving_blocks: crate::block::pistons::MovingBlocks,
     pub events: Vec<Event>,
     /// True on a client joined to a server: no block callbacks, no ticks, the server decides.
     pub remote: bool,
@@ -84,7 +86,7 @@ impl World {
         Self {
             chunks: ChunkMap::default(), rand: JavaRandom::new(seed), seed, time: 0, spawn: (0, 64, 0),
             entities: Vec::new(), weather_entities: Vec::new(), tile_entities: HashMap::new(),
-            events: Vec::new(), remote: false, immediate_ticks: false, editing_blocks: false,
+            moving_blocks: Default::default(), events: Vec::new(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, sky_darkening: 0,
             ticks: BTreeMap::new(), tick_keys: HashSet::default(), tick_order: 0, next_entity_id: 1,
         }
@@ -138,11 +140,10 @@ impl World {
         let old = c.blocks[i];
         if old == id && c.data.get(lx, y as usize, lz) == meta { return false; }
         let _ = c.set_block_id(lx, y as usize, lz, id);
-        c.data.set(lx, y as usize, lz, meta);
-        if !self.remote {
-            if old != 0 { crate::block::on_removed(self, x, y, z, old); }
-            if id != 0 { crate::block::on_placed(self, x, y, z, id); }
-        }
+        // SWARM-STUB (agent 2): the old block's metadata must still be there while it is being removed.
+        if old != 0 && !self.remote { crate::block::on_removed(self, x, y, z, old); }
+        self.set_meta_raw(x, y, z, meta);
+        if id != 0 && !self.remote { crate::block::on_placed(self, x, y, z, id); }
         true
     }
 
@@ -197,6 +198,19 @@ impl World {
             let time = self.time + delay as i64;
             self.ticks.insert((time, self.tick_order), ScheduledTick { x, y, z, id, time });
             self.tick_order += 1;
+        }
+    }
+
+    /// SWARM-STUB (agent 2): run the block ticks that are due, at most 1000.
+    pub fn run_scheduled_ticks(&mut self) {
+        for _ in 0..self.ticks.len().min(1000) {
+            let Some((&key, &t)) = self.ticks.first_key_value() else { break };
+            if t.time > self.time { break; }
+            self.ticks.remove(&key);
+            self.tick_keys.remove(&(t.x, t.y, t.z, t.id));
+            if self.area_loaded(t.x - 8, t.y - 8, t.z - 8, t.x + 8, t.y + 8, t.z + 8) && self.block_id(t.x, t.y, t.z) == t.id && t.id != 0 {
+                crate::block::update_tick(self, t.x, t.y, t.z, t.id);
+            }
         }
     }
 

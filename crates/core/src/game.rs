@@ -186,10 +186,10 @@ impl Game {
         self.world_time += 1;
         self.tick_items();
         self.tick_furnaces();
-        {
-            let px=self.player.x.floor() as i32; let py=self.player.y.floor() as i32; let pz=self.player.z.floor() as i32;
-            crate::fluids::tick_fluids_around(&mut self.world, px,py,pz, 8, self.ticks);
-        }
+        // SWARM-STUB (agent 2): the real world tick replaces these three lines.
+        crate::block::pistons::tick_moving_blocks(&mut self.world);
+        self.world.time += 1;
+        self.world.run_scheduled_ticks();
         self.tick_mobs();
     }
 

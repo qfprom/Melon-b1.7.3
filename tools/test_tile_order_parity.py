@@ -126,6 +126,13 @@ def fixed():
                 c.add("tick", 5)
             c.add("unload", 0, 0).add("tick", 2).add("load", 0, 0).add("tick", 5).add("use", *lever)
             out.append(c.add("tick", 40))
+    # Unloaded and loaded again before the next pass: Beta then forgets the chunk's tile entities.
+    c = board("reload_at_once")
+    spawner(c, (10, 64, 10), "Pig", 30)
+    furnace(c, (12, 64, 10))
+    lever = pusher(c, (4, 64, 10))
+    c.add("set", 5, 64, 10, 1, 0).add("use", *lever).add("tick", 1).add("unload", 0, 0).add("load", 0, 0)
+    out.append(c.add("tick", 40).add("use", *lever).add("tick", 10))
     return out
 
 

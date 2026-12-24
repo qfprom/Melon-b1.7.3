@@ -103,4 +103,4 @@ def fuzz(rng, name):
 
 
 if __name__ == "__main__":
-    main("mixed", fixed, fuzz, 100)
+    main("mixed", fixed, fuzz, 100, batch=20)

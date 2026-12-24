@@ -459,6 +459,7 @@ mod tests {
         assert!(w.tile_entities.take_chunk(1, 0).is_empty());
         let bundle = w.unload_chunk(0, 0).unwrap();
         assert_eq!((bundle.tile_entities.len(), moving(&w).len()), (2, 0));
+        w.tick_tile_entities(); // Beta forgets them if they come back before the next pass
         w.insert_loaded(bundle);
         assert_eq!(moving(&w).len(), 2);
         for _ in 0..3 { w.tick_tile_entities(); }

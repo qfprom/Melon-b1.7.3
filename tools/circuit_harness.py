@@ -46,7 +46,7 @@ def run_oracle(text):
     if not os.path.exists(cached):
         lib.compile_oracles()
         r = subprocess.run(["java", "-Xss16m", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
-                           input=text, capture_output=True, text=True, timeout=300, check=True)
+                           input=text, capture_output=True, text=True, timeout=900, check=True)
         os.makedirs(lib.CACHE, exist_ok=True)
         lib._write_atomic(cached, r.stdout)
     with open(cached) as f:
@@ -133,8 +133,8 @@ def shrink(case):
     print("  -> " + failures([lines])[0][1])
 
 
-def main(title, fixed, fuzz, count):
-    """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case."""
+def main(title, fixed, fuzz, count, batch=100):
+    """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case. `batch` cases share one run."""
     p = argparse.ArgumentParser()
     p.add_argument("--cases", type=int, default=count)
     p.add_argument("--seed", type=int, default=1)
@@ -146,8 +146,8 @@ def main(title, fixed, fuzz, count):
         cases = [c for c in cases if c.name == a.only]
     assert cases and len({c.name for c in cases}) == len(cases)
     beta, ours, bad, ticks, cells, crashes = {}, {}, [], 0, 0, []
-    for i in range(0, len(cases), 100):
-        b, m = run_both(cases[i:i + 100])
+    for i in range(0, len(cases), batch):
+        b, m = run_both(cases[i:i + batch])
         beta.update(split(b))
         ours.update(split(m))
     for c in cases:

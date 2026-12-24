@@ -26,6 +26,8 @@ pub struct Menus {
     is_ready: bool,
     /// The next frame is the first of the pause menu.
     new_pause: bool,
+    /// What the debug screen says about memory.
+    pub memory: fn() -> memory::Memory,
 }
 
 fn to_gui(o: &Options) -> gui::Options {
@@ -98,7 +100,7 @@ impl Menus {
     /// `now` starts the randomness of the title screen.
     pub fn new(res: Resources, saves: PathBuf, now: i64) -> Self {
         let view = View { logged_in: true, utc_offset: crate::screenshot::utc_offset(), ..View::default() };
-        Self { gui: gui::Gui::new(res, view, 854, 480, now), saves, is_ready: false, new_pause: true }
+        Self { gui: gui::Gui::new(res, view, 854, 480, now), saves, is_ready: false, new_pause: true, memory: memory::read }
     }
 
     fn name(&self) -> &'static str {
@@ -363,6 +365,7 @@ impl plug::Gui for Menus {
         }
         self.new_pause = !is_paused;
         let ((mx, my), height) = (frame.mouse, ctx.size.window.1);
+        let memory = self.memory;
         let layers = self.run(ctx, |gui| {
             gui.set_mouse_down(0, frame.pressed);
             gui.view.hide_gui = frame.hide_hud;
@@ -370,7 +373,7 @@ impl plug::Gui for Menus {
             if let Some(d) = &frame.debug {
                 let debug = &mut gui.view.debug;
                 (debug.fps, debug.lines) = (d.fps.into(), d.lines.clone());
-                let memory = memory::read();
+                let memory = memory();
                 (debug.max_memory, debug.total_memory, debug.free_memory) = (memory.max, memory.total, memory.free);
             }
             let has_hud = frame.in_world && (!frame.hide_hud || gui.screen().is_some());

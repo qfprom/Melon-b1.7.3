@@ -75,6 +75,17 @@ public class Capture {
                 return mc.h == null ? s : s + " pos " + mc.h.aM + " " + mc.h.aN + " " + mc.h.aO + " view " + mc.h.aS + " " + mc.h.aT + " health " + mc.h.Y
                     + " time " + w.t() + " entities " + w.b.size() + " pick " + (mc.y == null ? "-" : mc.y.a == jg.a ? mc.y.b + "," + mc.y.c + "," + mc.y.d + ":" + w.a(mc.y.b, mc.y.c, mc.y.d) : "entity");
             }
+            case "entities" -> {
+                var all = new StringJoiner("|");
+                for (sn e : new ArrayList<sn>(w.b)) {
+                    Random r = (Random) get(sn.class, e, "bs");
+                    var out = new java.io.ByteArrayOutputStream(); new java.io.ObjectOutputStream(out).writeObject(r);
+                    long next = ((Random) new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(out.toByteArray())).readObject()).nextLong();
+                    String id = jc.b(e);
+                    all.add(String.format(Locale.ROOT, "%s %.4f %.4f %.4f %x", id == null ? "-" : id, e.aM, e.aN, e.aO, next));
+                }
+                return all.toString();
+            }
             // --- input ---
             case "pointer" -> HiddenMouse.move(i(p[1]), mc.e - 1 - i(p[2]));
             case "down" -> HiddenMouse.button(i(p[1]), true);
@@ -107,6 +118,13 @@ public class Capture {
                 for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) w.a(x * 16, 64, z * 16);
                 light();
             }
+            // The same land around the player in both games, so that distant mobs live and vanish alike.
+            case "land" -> {
+                int cx = (int) Math.floor(mc.h.aM) >> 4, cz = (int) Math.floor(mc.h.aO) >> 4, r = i(p[1]);
+                for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) w.c(x, z);
+                light();
+                startDice();
+            }
             case "id" -> { return w.a(i(p[1]), i(p[2]), i(p[3])) + " " + w.e(i(p[1]), i(p[2]), i(p[3])); }
             case "snow" -> { return snow(i(p[1])); }
             // Without neighbour updates, so that things stay as they are put.
@@ -138,14 +156,30 @@ public class Capture {
         // Particles of an earlier world leave no trace.
         CaptureRt.resetParticles(seed);
         set(dn.class, mc.j, "d", new Random(CaptureRt.particleSeed()));
-        // The world's own randomness starts from the clock. Ours starts like this.
-        mc.f.r = new Random(42);
+        startDice();
+    }
+
+    static void startDice() throws Exception {
+        // What the world and the player draw from starts from the clock. Ours starts like this.
+        reseedWorld(seed * 31 + CaptureRt.ticks);
+        set(fd.class, mc.f, "Q", 6000);
+        // Entities got theirs in the order the chunks were loaded, so each starts from its place instead.
+        for (sn e : new ArrayList<sn>(mc.f.b)) if (e != mc.h) set(sn.class, e, "bs", new Random(seed + (long) Math.floor(e.aM * 32) * 341873 + (long) Math.floor(e.aO * 32) * 132897));
+        set(sn.class, mc.h, "bs", new Random(seed + 77));
     }
 
     static void reseed() throws Exception {
         long s = seed * 31 + CaptureRt.ticks;
         CaptureRt.resetWorld(s);
         for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
+        if (mc != null && mc.f != null) reseedWorld(s);
+    }
+
+    /** The two games load different chunks at different times, which draws from the world as well. */
+    static void reseedWorld(long s) throws Exception {
+        mc.f.r = new Random(s);
+        set(fd.class, mc.f, "g", (int) s);
+        for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
     }
 
     static da screen(String name, String rest) {

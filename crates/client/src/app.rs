@@ -305,6 +305,12 @@ impl App {
         out += &format!("\"screen\":{screen},\"ticks\":{},\"paused\":{},", self.ticks, self.paused);
         let world = self.session.as_ref().map(|s| (s.world().time, s.world().entities.len())).unwrap_or_default();
         out += &format!("\"time\":{},\"entities\":{},", world.0, world.1);
+        if let (Some(_), Some(s)) = (&self.stepped, &self.session) {
+            let all = s.world().entities.iter().map(|e| {
+                format!("{} {:.4} {:.4} {:.4} {:x}", e.kind.save_name().unwrap_or("-"), e.x, e.y, e.z, e.rand.clone().next_long())
+            });
+            out += &format!("\"list\":{},", json_string(&all.collect::<Vec<_>>().join("|")));
+        }
         out += &format!("\"captured\":{},\"fps\":{},", self.captured, json_string(&self.fps_text));
         out += &format!("\"third_person\":{},\"hide_hud\":{},", self.camera.third_person, self.hide_hud);
         out += &format!("\"size\":[{},{}],", self.config.size.0, self.config.size.1);
@@ -400,9 +406,27 @@ impl App {
         for _ in 0..turn.ticks {
             if let Some(s) = &mut self.stepped {
                 s.advance();
+                if let Some(session) = &mut self.session {
+                    s.reseed_world(session.world_mut());
+                }
             }
         }
         self.still_frame(turn.ticks, turn.partial);
+    }
+
+    /// The same land around the player in both games, so that distant mobs live and vanish alike.
+    pub fn load_land(&mut self, radius: i32) -> Result<(), String> {
+        let (Some(stepped), Some(s)) = (&self.stepped, &mut self.session) else { return Err("no world".into()) };
+        let [x, _, z] = s.player().pos.map(|c| c.floor() as i32 >> 4);
+        let world = s.world_mut();
+        for cx in x - radius..=x + radius {
+            for cz in z - radius..=z + radius {
+                world.load_chunk(cx, cz);
+            }
+        }
+        while world.update_lighting() {}
+        stepped.enter(world);
+        Ok(())
     }
 
     /// The real client draws an unknown number of frames while chunks load. A script counts them.
@@ -656,6 +680,9 @@ impl App {
     fn enter_world(&mut self, session: Box<dyn Session>) {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.session = Some(session);
+        if let (Some(stepped), Some(s)) = (&self.stepped, &mut self.session) {
+            stepped.enter(s.world_mut());
+        }
         self.new_player();
         self.show_world();
         self.open_screen(None);

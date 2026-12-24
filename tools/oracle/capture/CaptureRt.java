@@ -25,6 +25,9 @@ public class CaptureRt {
     /** The same start as our `Animated::new` and `Particles::new`. */
     public static void resetScene(long s) {
         textures = new Random(s);
+        resetParticles(s);
+    }
+    public static void resetParticles(long s) {
         particles = new Random(s);
         particleState = PARTICLE_START;
         particleBase = s;

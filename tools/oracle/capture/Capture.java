@@ -145,6 +145,9 @@ public class Capture {
         mc.a((da) null);
         // The frame after loading would notice that the title no longer pauses the game.
         mc.o = false;
+        // Particles of an earlier world leave no trace.
+        CaptureRt.resetParticles(seed);
+        set(dn.class, mc.j, "d", new Random(CaptureRt.particleSeed()));
         // The world's own randomness starts from the clock. Ours starts like this.
         mc.f.r = new Random(42);
     }

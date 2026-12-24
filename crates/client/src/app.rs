@@ -915,6 +915,7 @@ impl App {
                 WorldEvent::AreaChanged { min, max } => self.parts.renderer.area_changed(min, max),
                 WorldEvent::Interface { name, pitch } => self.parts.audio.play_interface(&name, 1.0, pitch),
                 WorldEvent::WorldChanged => {
+                    self.parts.audio.play_record(None, [0.0; 3], 0.0);
                     self.parts.renderer.world_changed();
                     self.new_player();
                 }

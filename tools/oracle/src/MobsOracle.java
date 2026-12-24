@@ -85,6 +85,10 @@ public class MobsOracle {
             }
             case "ride" -> ent(p[1]).i(p[2].equals("-1") ? null : ent(p[2]));
             case "move" -> { sn e = ent(p[1]); e.c(d(p[2]), d(p[3]), d(p[4]), e.aS, e.aT); }
+            // remote: from now on this is the world of a client on a server
+            case "remote" -> { world.B = true; for (Object o : world.b) if (o instanceof ls && !(o instanceof gs)) ((ls) o).V = true; }
+            // status <mob> <n>: what a server's packet does
+            case "status" -> { ent(p[1]).a((byte) i(p[2])); dump(false); flush(); }
             case "bolt" -> { int q = world.q; world.q = 0; c b = new c(world, 0, 0, 0); world.q = q; ent(p[1]).a(b); flush(); }
             case "path" -> { // path <mob> x y z range
                 dh r = world.a(ent(p[1]), i(p[2]), i(p[3]), i(p[4]), (float) d(p[5])); path(r); }

@@ -159,6 +159,18 @@ impl Behavior for Wolf {
         ai::strike(e, world, target, damage);
     }
 
+    /// Taming that failed or worked, and shaking dry, are decided by the server and only shown here.
+    fn on_status(&self, e: &mut Entity, world: &mut World, status: i8) {
+        match status {
+            6 | 7 => show_mood(e, world, status == 7),
+            8 => {
+                let w = data!(e, Wolf);
+                (w.shaking, w.shake, w.prev_shake) = (true, 0.0, 0.0);
+            }
+            _ => living::on_status(e, world, status),
+        }
+    }
+
     fn interact(&self, e: &mut Entity, world: &mut World, player: &mut Entity) -> bool {
         let EntityKind::Player(p) = &player.kind else { return false };
         let name = p.name.clone();

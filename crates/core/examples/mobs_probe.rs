@@ -105,6 +105,16 @@ impl Probe {
                 let e = self.world.entity_mut(id).unwrap();
                 e.place(num(p[2]), num(p[3]), num(p[4]), e.yaw, e.pitch);
             }
+            "remote" => {
+                self.world.remote = true;
+                for e in &mut self.world.entities { e.living.puppet = e.kind.is_mob(); }
+            }
+            "status" => {
+                let id = self.ent(p[1]);
+                with_entity(&mut self.world, id, |e, w| e.behavior().on_status(e, w, int(p[2]) as i8));
+                self.dump(false);
+                self.flush();
+            }
             "bolt" => {
                 unseeded::new_random(); // the bolt's own source
                 let id = self.ent(p[1]);

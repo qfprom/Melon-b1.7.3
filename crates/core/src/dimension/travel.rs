@@ -108,7 +108,8 @@ pub struct Teleporter {
     rand: JavaRandom,
 }
 
-const SEARCH: i32 = 128;
+/// How many blocks each way a traveller looks for a portal.
+pub const SEARCH: i32 = 128;
 const BUILD: i32 = 16;
 
 fn centre(c: i32) -> f64 {
@@ -273,6 +274,8 @@ impl Teleporter {
                 let mut y = 127;
                 while y >= 0 {
                     if w.id(x, y, z) == AIR {
+                        // Beta's search for a small site (`turns` 2) does not stop at the bottom, and never
+                        // ends in a column that is open to the void.
                         while y > 0 && w.id(x, y - 1, z) == AIR {
                             y -= 1;
                         }

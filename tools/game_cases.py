@@ -1,6 +1,6 @@
 """Scripts for tools/test_game_parity.py: whole games, played the same way in the real client and in Melon.
 
-A script starts with `case <name> <seed>`, which makes a new world with that seed and enters it. Then:
+A script starts with `case <name> <seed> [name=<player>]`, which makes a new world with that seed and enters it. Then:
 
     tick <n>                      let the game run; the state is compared after every tick
     press l|r|m                   click the left, right or middle button in the next tick
@@ -10,11 +10,17 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     turn <dx> <dy>                move the mouse
     drop, inventory               the Q and E keys
     click <slot> <button> <shift> click in the open window
+    try-click <slot> <button> <shift>, try-respawn    the same, but only with a window open or when dead
     close                         close the window
+    write <line> <text>           type into the sign that is being edited
     respawn                       the button of the game over screen
     revive                        the same, if the player is dead
 
     look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>, hurt <n>
+    goto <x> <y> <z>              an absolute place
+    view <n>                      make all chunks up to n away, nearest first, as drawing them would
+    fancy 0|1                     the graphics option, 1 once a world is open
+    to <x> <z>                    the same without a height
     give <slot> <id> <count> <damage>, wear <0 boots..3 helmet> <id>
     block <dx> <dy> <dz> <id> <meta>, fill <dx> <dy> <dz> <dx> <dy> <dz> <id>
     summon <mob> <dx> <dy> <dz>, dog <dx> <dy> <dz> <owner>, bolt <dx> <dy> <dz>
@@ -24,6 +30,9 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
 
 Places are relative to the block the player's feet are in.
 """
+
+from game_cases_random import random_games
+from game_cases_things import things
 
 
 def lines(name, seed, *script):
@@ -76,17 +85,22 @@ def cases():
                 "press r", "tick 60")
     yield lines("bed-kills", 105, "difficulty 2", "nether", *HALL, "summon PigZombie 2 0 2", "give 3 4 7 0", "block 0 0 2 26 0", "block 0 0 3 26 8",
                 "look 0 40", "tick 5", "press r", "tick 40")
-    yield lines("tnt-underfoot", 106, "difficulty 0", *HALL, "health 200", "block 0 0 0 46 0", "tp 0 1 0", "look 0 90", "tick 5", "press l", "tick 120")
+    yield lines("tnt-underfoot", 106, "difficulty 0", *HALL, "health 200", "block 0 0 0 46 0", "tp 0 1 0", "look 0 90", "give 0 259 1 0", "tick 5",
+                "press l", "tick 120")
     yield lines("lightning", 108, "difficulty 2", *HALL, "health 200", "summon Pig 0 0 1", "summon Creeper 1 0 0", "bolt 0 0 0", "tick 60",
                 "bolt 0 0 0", "tick 2", "bolt 1 0 0", "tick 100")
-    yield lines("cactus", 110, "difficulty 0", *HALL, "block 0 -1 2 12 0", "block 0 0 2 81 0", "wear 2 299", "move f 1", "tick 120", "move f 0", "tick 20")
+    yield lines("cactus", 110, "difficulty 0", *HALL, "block 0 -1 2 12 0", "block 0 0 2 81 0", "wear 2 299", "look 0 0", "health 60", "move f 1", "tick 120", "move f 0", "tick 20")
     yield lines("own-arrow", 110, "difficulty 0", *HALL, "dog 2 0 0 Player", "give 0 261 1 0", "give 1 262 64 0", "look 0 -90", "health 200", "tick 3",
                 *["press r", "tick 7"] * 16, "tick 160")
-    yield lines("dispenser", 103, "difficulty 2", *HALL, "block 5 0 0 23 4", "block 5 1 0 23 4", "stock 5 0 0 0 262 9 0", "stock 5 1 0 3 344 9 0",
-                "health 60", *["block 6 0 0 76 5", "block 6 1 0 76 5", "tick 6", "block 6 0 0 0 0", "block 6 1 0 0 0", "tick 6"] * 9, "tick 40")
-    yield lines("burning", 105, "difficulty 2", *HALL, "block 1 0 1 10 0", "health 90", "tick 60", "block 0 0 0 8 0", "tick 60")
-    yield lines("cart-crash", 106, "difficulty 0", *HALL, "give 0 328 1 0", "block 0 0 2 66 0", "look 0 50", "tick 5", "press r", "tick 5", "look 0 40", "press r",
+    # A new world has a backlog of block ticks. The dispensers wait until it is worked off.
+    yield lines("dispenser", 103, "difficulty 2", *HALL, "block 0 0 -4 23 3", "block 0 1 -4 23 3", "stock 0 0 -4 0 262 9 0", "stock 0 1 -4 3 344 9 0",
+                "health 60", "tick 160", *["block 1 0 -4 76 5", "tick 6", "block 1 0 -4 0 0", "tick 6"] * 9, "tick 40")
+    yield lines("burning", 105, "difficulty 2", *HALL, "block 0 0 0 10 0", "health 90", "tick 30", "block 0 0 0 8 0", "tick 60")
+    yield lines("cart-crash", 106, "difficulty 0", *HALL, "give 0 328 1 0", "block 0 0 2 66 0", "look 0 32", "tick 5", "press r", "tick 5", "look 0 27", "press r",
                 "tick 10", "give 0 276 1 0", "look 0 80", "tick 2", *["press l", "tick 12"] * 3, "tick 30")
+    # Whose dog is it? One obeys and follows, the other belongs to someone else.
+    yield lines("dogs", "105 name=Steve", "difficulty 0", *HALL, "dog 0 0 2 Steve", "dog 2 0 0 Player", "tick 2", "look 0 40", "press r", "tick 20",
+                "look -90 40", "press r", "tick 20", "press l", "tick 3", "hurt 1", "summon Pig -1 0 0", "tick 2", "look 90 40", "press l", "tick 60")
     # A piston in front of a wall with a picture on it.
     for sticky in (29, 33):
         yield lines(f"painting-{sticky}", 108, "difficulty 0", *HALL, "fill 0 0 2 1 2 2 1", "give 0 321 3 0", "look 0 0", "tick 5", "press r", "tick 5",
@@ -103,6 +117,8 @@ def cases():
     yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")
     yield lines("explosion", 33, "difficulty 0", "block 2 0 0 46 0", "block 3 0 0 46 0", "block 2 1 0 51 0", "tick 200")
     yield lines("fluids", 34, "difficulty 0", *HALL, "block 2 0 0 8 0", "block -5 0 0 10 0", "tick 250")
+
+    yield from things(lines)
 
     # Things with sounds and smoke whose random numbers come from the world, and shapes shared by all blocks of a kind.
     toggle = ("press r", "tick 4", "press l", "tick 4", "press r", "tick 12")
@@ -126,3 +142,14 @@ def cases():
                 "select 1", "look -80 10", "press r", "tick 5", "look -20 10", "press r", "tick 5", "select 2", "look -5 10", "press r", "tick 8",
                 "look -90 30", "press r", "tick 8", "select 0", "look 25 30", "press r", "tick 5", "look 40 10", "press r", "tick 5",
                 "look -90 20", "move f 1", "tick 40", "move f 0", "move b 1", "tick 40")
+
+    yield from random_games(lines, HALL)
+
+def live_cases():
+    """Games only for tools/test_live_parity.py: screens and keys that the core alone knows nothing about. More words:
+
+        tap <key>        press and let go of a key, by its LWJGL number
+        button <number>  click a button of the open screen
+    """
+    yield lines("pause", 40, "difficulty 0", "move f 1", "tick 20", "tap 1", "tick 30", "button 4", "tick 10", "move f 0", "move f 1", "tick 20",
+                "hold l 1", "tick 5", "tap 1", "tick 5", "tap 1", "tick 20", "hold l 0", "tick 5")

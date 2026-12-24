@@ -21,6 +21,7 @@ fn main() {
             Some(&"furnace") => furnace(&p),
             Some(&"dispense") => dispense(&p),
             Some(&"map") => map(&p),
+            Some(&"mapnet") => map_packets(&p),
             _ => continue,
         };
         println!("{out}");
@@ -320,8 +321,35 @@ impl MapTerrain for Land {
     }
 }
 
+/// Map packets and drawn maps on a client: `p<id>.<bytes in hex>` or `d<id>`.
+fn map_packets(p: &[&str]) -> String {
+    let mut store = MapStore::default();
+    let java_hash = |values: &mut dyn Iterator<Item = i32>| values.fold(1i32, |h, v| h.wrapping_mul(31).wrapping_add(v));
+    list(p[2].split(',').map(|step| {
+        let mut shown = -1;
+        if let Some(packet) = step.strip_prefix('p') {
+            let (id, hex) = packet.split_once('.').expect("id.hex");
+            let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex")).collect();
+            store.received(num(id)).apply_packet(&bytes);
+        } else {
+            let mut item = ItemStack::new(358, 1, num(&step[1..]));
+            store.of(&mut item, (-37, 81), num(p[1]));
+            shown = item.damage;
+        }
+        let mut ids: Vec<i16> = store.maps.keys().copied().collect();
+        ids.sort_unstable();
+        let maps = list(ids.iter().map(|id| {
+            let m = &store.maps[id];
+            let markers = list(m.markers.iter().map(|k| format!("[{},{},{},{}]", k.kind, k.x, k.z, k.turn)));
+            let pixels = java_hash(&mut m.pixels.iter().map(|&v| v as i8 as i32));
+            format!("[{id},{},{},{},{},{markers},{pixels}]", m.center_x, m.center_z, m.scale, m.dimension)
+        }));
+        format!("[{shown},{maps}]")
+    }))
+}
+
 fn map(p: &[&str]) -> String {
-    let land = Land { seed: num(p[7]), dimension: num(p[6]) };
+    let mut land = Land { seed: num(p[7]), dimension: num(p[6]) };
     let mut item = ItemStack::new(358, 1, 7);
     let mut store = MapStore::default();
     match p[1] {
@@ -342,7 +370,9 @@ fn map(p: &[&str]) -> String {
             MapHolder { id, x: num(q[0]), z: num(q[1]), yaw: num(q[2]), dimension: num(q[3]) }
         };
         let carrier = |id: i32, _: &ItemStack| (states[id as usize][4] == "1" && states[id as usize][5] == "0").then(|| holder(id));
-        store.tick(&mut item, &holder(num(s[0])), s[1] == "1", (-37, 81), &land, carrier);
+        let who = holder(num(s[0]));
+        store.tick(&mut item, &who, (-37, 81), land.dimension, carrier);
+        if s[1] == "1" { store.explore(item.damage, &mut land, &who); }
         let m = &store.maps[&item.damage];
         let markers = list(m.markers.iter().map(|k| format!("[{},{},{},{}]", k.kind, k.x, k.z, k.turn)));
         let rows = list(m.unsent_rows().map(|(_, first, last)| {

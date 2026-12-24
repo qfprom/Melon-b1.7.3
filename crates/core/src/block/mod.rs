@@ -266,10 +266,11 @@ pub fn is_powered(world: &World, p: BlockPos) -> bool { (0..6).any(|side| power_
 
 // --- opacity ---
 
-static FANCY_LEAVES: AtomicBool = AtomicBool::new(true);
+static FANCY_LEAVES: AtomicBool = AtomicBool::new(false);
 
 /// Beta ties one rule to a graphics option: with fancy graphics leaves are see-through, so snow cannot lie
-/// on them and their faces are drawn. The game starts with fancy graphics on.
+/// on them and their faces are drawn. The option reaches the leaves only once the first world is
+/// shown, so the land around the spawn of the first world of a session is made as with fast graphics.
 pub fn set_fancy_leaves(fancy: bool) { FANCY_LEAVES.store(fancy, Ordering::Relaxed); }
 pub fn fancy_leaves() -> bool { FANCY_LEAVES.load(Ordering::Relaxed) }
 

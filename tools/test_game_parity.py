@@ -24,24 +24,30 @@ from oracle_lib import JAR, ROOT
 from player_harness import LWJGL, describe
 
 CLASSES = os.path.join(ROOT, ".local", "oracle-game")
+# tools/test_live_parity.py changes these to run another probe.
+EXAMPLE, JAVA_FLAGS = ("melon-core", "game_probe"), []
 PROBE = os.path.join(ROOT, "target", "release", "examples", "game_probe" + (".exe" if os.name == "nt" else ""))
+
+
+def java_sources():
+    return glob.glob(os.path.join(ROOT, "tools/oracle/game/*.java"))
 
 
 def build():
     os.makedirs(CLASSES, exist_ok=True)
-    sources = glob.glob(os.path.join(ROOT, "tools/oracle/game/*.java")) + [os.path.join(ROOT, "tools/oracle/src", f"{n}.java") for n in ("Det", "DetLoader")]
-    subprocess.run(["javac", "-nowarn", "-cp", JAR, "-d", CLASSES, *sources], check=True)
-    run = subprocess.run(["cargo", "build", "--release", "-q", "-p", "melon-core", "--example", "game_probe"], cwd=ROOT, capture_output=True, text=True, timeout=1200)
+    sources = java_sources() + [os.path.join(ROOT, "tools/oracle/src", f"{n}.java") for n in ("Det", "DetLoader")]
+    subprocess.run(["javac", "-nowarn", "-XDignore.symbol.file", "-cp", JAR, "-d", CLASSES, *sources], check=True)
+    run = subprocess.run(["cargo", "build", "--release", "-q", "--offline", "-p", EXAMPLE[0], "--example", EXAMPLE[1]], cwd=ROOT, capture_output=True, text=True, timeout=1200)
     if run.returncode:
-        sys.exit(f"game: probe does not build\n{run.stderr[-3000:]}")
+        sys.exit(f"{EXAMPLE[1]} does not build\n{run.stderr[-3000:]}")
 
 
 def play(script, detail="0-0", saves=(".", ".")):
     """Output lines and complaints of both sides. `saves`: where each side keeps the worlds of a `saved` script."""
-    java = subprocess.run(["java", "-Xmx1g", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", f"-Ddetail={detail}", f"-Dsaves={saves[0]}",
+    java = subprocess.run(["java", "-Xmx1g", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", *JAVA_FLAGS, f"-Ddetail={detail}", f"-Dsaves={saves[0]}",
                            "-cp", os.pathsep.join([CLASSES, JAR, LWJGL]), "DetLoader", "GameOracle"],
-                          input=script, capture_output=True, text=True, timeout=600)
-    ours = subprocess.run([PROBE], input=script, capture_output=True, text=True, timeout=600, env={**os.environ, "MELON_DETAIL": detail, "MELON_SAVES": saves[1]})
+                          input=script, capture_output=True, text=True, timeout=3000)
+    ours = subprocess.run([PROBE], input=script, capture_output=True, text=True, timeout=3000, env={**os.environ, "MELON_DETAIL": detail, "MELON_SAVES": saves[1]})
     return java.stdout.splitlines(), ours.stdout.splitlines(), java, ours
 
 

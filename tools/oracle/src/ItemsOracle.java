@@ -82,6 +82,7 @@ public class ItemsOracle {
                 case "furnace": furnace(p); break;
                 case "dispense": dispense(p); break;
                 case "map": map(p); break;
+                case "mapnet": mapPackets(p); break;
                 default: break;
             }
         }
@@ -301,6 +302,42 @@ public class ItemsOracle {
     }
 
     // ---- maps ----
+
+    /** mapnet dimension step,...  A step is "p<id>.<bytes in hex>" for a packet or "d<id>" for a held map being drawn. */
+    static void mapPackets(String[] p) throws Exception {
+        ItemsWorld w = ItemsWorld.create();
+        xa provider = xa.a(Integer.parseInt(p[1]));
+        provider.g = Integer.parseInt(p[1]);
+        set(w, fd.class, "t", provider);
+        StringBuilder out = new StringBuilder("[");
+        for (String step : p[2].split(",")) {
+            int shown = -1;
+            if (step.charAt(0) == 'p') {
+                int dot = step.indexOf('.');
+                byte[] bytes = new byte[(step.length() - dot - 1) / 2];
+                for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) Integer.parseInt(step.substring(dot + 1 + i * 2, dot + 3 + i * 2), 16);
+                wr.a(Short.parseShort(step.substring(1, dot)), w).a(bytes);
+            } else {
+                iz item = new iz(358, 1, Integer.parseInt(step.substring(1)));
+                gm.bb.a(item, w);
+                shown = item.i();
+            }
+            StringBuilder maps = new StringBuilder();
+            for (int id = 0; id < 400; id++) {
+                iu data = (iu) w.data.get("map_" + id);
+                if (data == null) continue;
+                StringBuilder markers = new StringBuilder();
+                for (Object o : data.i) {
+                    ax m = (ax) o;
+                    markers.append(markers.length() == 0 ? "" : ",").append("[" + m.a + "," + m.b + "," + m.c + "," + m.d + "]");
+                }
+                maps.append(maps.length() == 0 ? "" : ",").append("[" + id + "," + data.b + "," + data.c + "," + data.e + "," + data.d + ",["
+                    + markers + "]," + java.util.Arrays.hashCode(data.f) + "]");
+            }
+            out.append(out.length() == 1 ? "" : ",").append("[" + shown + ",[" + maps + "]]");
+        }
+        System.out.println(out.append("]"));
+    }
 
     /** map make|craft|have centerX centerZ scale mapDimension dimension landSeed players step,...
      *  A step is "holder:inHand:player states"; a state is "x/z/yaw/dimension/carries/dead", joined by "+". */

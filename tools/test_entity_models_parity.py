@@ -200,6 +200,11 @@ class Gen:
             c.rust["capepos"] = ",".join(map(str, prev + cur))
             c.span("bob", "h", "i", f(0, 0.1), f(0, 0.1))
             c.span("walked", "bi", "bj", f(0, 50), f(0, 50))
+        if chance(0.3):  # Another player is drawn first.
+            c.both(other=1, otherswing=f"{f(0, 0.8)},{f(0, 1)}", otherriding=int(chance(0.5)))
+            for slot in range(4):
+                if chance(0.5):
+                    c.both(**{f"other{slot}": "%d:0" % (298 + r.randrange(5) * 4 + 3 - slot)})
         return c
 
     # Objects.
@@ -301,6 +306,7 @@ class Gen:
         c = self.tile("sign")
         post = self.chance(0.5)
         c.both(id=63 if post else 68, meta=self.r.randrange(16) if post else self.r.choice([2, 3, 4, 5]), editing=self.r.choice([-1, -1, 0, 1, 2, 3]))
+        c.both(ana=1 if self.chance(0.3) else None)
         for i in range(4):
             c.both(**{f"line{i}": quote(self.r.choice(["", "Hello world", "a!b.c,d;e", "~[MMMMMMMMMMM]~", "\u00a7cred \u00a76gold", "\u00e9\u00fc\u00f1 \u00a7zodd"]))})
         return c
@@ -344,7 +350,7 @@ class Gen:
         if held == "358:0":
             r = self.r
             marks = ";".join(",".join(map(str, [r.randrange(4), r.randint(-128, 127), r.randint(-128, 127), r.randint(-8, 15)])) for _ in range(r.randrange(4)))
-            c.both(mapSeed=r.randrange(1 << 30), mapName="map_7", markers=marks or None)
+            c.both(mapSeed=r.randrange(1 << 30), mapName="map_7", markers=marks or None, ana=1 if r.random() < 0.4 else None)
         return c
 
     def overlay(self, which):
@@ -383,6 +389,9 @@ def cases(seed, rounds):
         out += [g.hand(held) for _ in range(rounds)]
     for which in ("fire", "water", "block"):
         out += [g.overlay(which) for _ in range(5)]
+    for c in out:
+        if g.chance(0.3):  # Drawn after a slime.
+            c.both(norm=1)
     return out
 
 

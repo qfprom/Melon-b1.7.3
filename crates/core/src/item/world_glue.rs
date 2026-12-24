@@ -104,6 +104,7 @@ impl MapTerrain for World {
     fn no_sky(&self) -> bool { !self.has_sky() }
     fn height(&self, x: i32, z: i32) -> i32 { World::height(self, x, z) }
     fn block(&self, x: i32, y: i32, z: i32) -> u8 { self.block_id(x, y, z) }
+    fn reach(&mut self, x: i32, z: i32) { World::reach(self, x, z); }
 }
 
 /// Blocks whose material stops movement.

@@ -1,15 +1,9 @@
 //! Draws the cases of `tools/test_entity_models_parity.py` and prints every vertex as JSON, one line per case.
 //! Input lines are `kind key=value ...`.
 
-#[path = "../src/entity_render/mod.rs"]
-#[allow(dead_code, unused_imports)]
-mod entity_render;
-#[path = "../src/render/mod.rs"]
-#[allow(dead_code, unused_imports)]
-mod render;
 
-use entity_render::{hand, item, living, objects, tiles, Canvas, Font, Span, Surroundings, View};
-use render::{batch::Blend, jar::Archive, Vertex};
+use melon_client::entity_render::{hand, item, living, objects, text, tiles, Canvas, Font, Span, Surroundings, View};
+use melon_client::render::{batch::Blend, jar::Archive, Vertex};
 use std::collections::HashMap;
 use std::io::BufRead;
 
@@ -117,6 +111,7 @@ fn mob(a: &Args) -> living::Mob {
             local: a.on("local"),
             y_offset: a.f("yoff"),
             armor: [0, 1, 2, 3].map(|i| a.stack(&format!("armor{i}"))),
+            armor_poses: Default::default(),
             sleeping: a.get("bedyaw").map(|_| living::Sleep { offset: a.vec3("lying").map(|v| v as f32), yaw: a.f("bedyaw") }),
             fishing: a.on("fishing"),
             cape: a.text("cape").map(|texture| living::Cape { texture, pos: a.path("capepos"), bob: a.span("bob"), walked: a.span("walked") }),
@@ -191,6 +186,7 @@ fn rocking(a: &Args) -> objects::Rocking {
 
 fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
     let mut c = Canvas::new();
+    c.normalize = a.on("norm");
     let mut extra = String::new();
     let view = View {
         partial: a.f("pt"),
@@ -203,7 +199,20 @@ fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
     };
     let (c_, v, w) = (&mut c, &view, &World);
     match kind {
-        "living" => living::draw(c_, v, w, font, &living(a)),
+        "living" => {
+            let e = living(a);
+            if let living::Mob::Player(p) = &e.mob {
+                // The armour models remember who was drawn before: another player, or this one in the last frame.
+                let mut before = e.clone();
+                if let (true, living::Mob::Player(other)) = (a.on("other"), &mut before.mob) {
+                    other.armor = [0, 1, 2, 3].map(|i| a.stack(&format!("other{i}")));
+                    (before.swing, before.riding) = (a.span("otherswing"), a.on("otherriding"));
+                }
+                debug_assert!(matches!(&before.mob, living::Mob::Player(o) if std::rc::Rc::ptr_eq(&o.armor_poses, &p.armor_poses)));
+                living::draw(&mut Canvas::new(), v, w, font, &before);
+            }
+            living::draw(c_, v, w, font, &e)
+        }
         "item" => {
             let e = objects::DroppedItem { body: body(a), stack: a.stack("stack").unwrap(), age: a.i("age"), phase: a.f("phase") };
             objects::dropped_item(c_, v, w, &e)
@@ -282,7 +291,7 @@ fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
             });
             if let Some(cells) = a.get("mapIn") {
                 let cells: Vec<u8> = cells.split(',').map(|n| n.parse().unwrap()).collect();
-                extra = format!(",\"mapOut\":{:?}", hand::map_pixels(&cells));
+                extra = format!(",\"mapOut\":{:?}", hand::map_pixels(&cells, a.get("ana").is_some()));
             }
             let h = hand::Hand {
                 item: a.stack("held"),
@@ -325,12 +334,13 @@ fn blend(b: Blend) -> &'static str {
 fn main() {
     let jar = Archive::open_default().expect("Beta jar not found");
     let chars = String::from_utf8(jar.read("font.txt").unwrap()).unwrap();
-    let font = Font::new(&jar.image(entity_render::text::FONT_SHEET).unwrap(), &chars);
+    let mut font = Font::new(&jar.image(text::FONT_SHEET).unwrap(), melon_client::gui::lang::allowed_chars(&chars));
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let mut parts = line.split(' ');
         let kind = parts.next().unwrap();
         let args = Args(parts.map(|p| p.split_once('=').unwrap()).map(|(k, v)| (k.into(), v.into())).collect());
+        font.set_anaglyph(args.get("ana").is_some());
         let (mut c, extra) = draw(kind, &args, &font);
         let (layers, lines) = c.take_layers();
         let on = |b: bool, yes: &'static str, no: &'static str| if b { yes } else { no };

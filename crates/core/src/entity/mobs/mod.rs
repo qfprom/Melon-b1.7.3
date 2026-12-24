@@ -79,6 +79,15 @@ pub fn new_mob(kind: EntityKind) -> Entity {
     e
 }
 
+/// A new mob by the number it has in packets.
+pub fn new_by_network_id(id: u8) -> Option<Entity> {
+    const NAMES: [&str; 14] = [
+        "Creeper", "Skeleton", "Spider", "Giant", "Zombie", "Slime", "Ghast", "PigZombie", "Pig", "Sheep", "Cow", "Chicken",
+        "Squid", "Wolf",
+    ];
+    NAMES.into_iter().filter_map(EntityKind::from_save_name).find(|k| k.type_id() == id).map(new_mob)
+}
+
 /// A new mob by its save name, such as "Zombie". "Mob" names a class that is only a base for others: nothing comes of it.
 pub fn new_by_name(name: &str) -> Option<Entity> {
     EntityKind::from_save_name(name).filter(|k| k.is_mob() && *k != EntityKind::Mob).map(new_mob)

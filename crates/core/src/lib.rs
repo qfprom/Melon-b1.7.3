@@ -16,7 +16,6 @@ pub mod math_helper;
 pub mod worldgen;
 pub mod caves;
 pub mod populate;
-pub mod gen_level;
 pub mod big_tree;
 pub mod game;
 pub mod physics;
@@ -39,6 +38,9 @@ pub mod item;
 pub mod input;
 pub mod container;
 pub mod stats;
+// SWARM-STUB: added by the client integrator, for saving after a crash.
+pub mod unwind;
+pub mod net;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

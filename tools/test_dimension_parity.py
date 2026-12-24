@@ -3,7 +3,8 @@
 Compares, byte for byte or bit for bit: Nether chunks before and after populate (with metadata, height map,
 scheduled ticks and the state of the world's generator), portal ignition and breaking, the teleporter's search
 and creation on fuzzed terrain, the client's own dimension switch, time in portal, compass and clock needles,
-portal block effects, bed explosions, colours, brightness tables and block classes. Sky terrain is compared before populate only.
+portal block effects, bed explosions, colours, brightness tables and block classes. Sky terrain is compared before populate here,
+and after it in test_worldgen_parity.py.
 
 Not covered: light. The oracle's light queue is not drained, so mushrooms always see light 0.
 

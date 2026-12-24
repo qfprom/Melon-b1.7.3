@@ -5,12 +5,17 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# Our own additions that Beta 1.7.3 does not have (docs/EXTRAS.md). Parity harnesses run without them.
+extras = []
+
 [dependencies]
 melon-core = { workspace = true }
-minifb = "0.27"
-wgpu = "0.20"
+wgpu = "30.0.2"
 winit = "0.29"
 pollster = "0.3"
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.17"
 flate2 = { workspace = true }
+cpal = "0.15"
+lewton = "0.10"

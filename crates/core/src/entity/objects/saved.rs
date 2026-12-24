@@ -106,3 +106,19 @@ pub fn from_record(record: &EntityRecord) -> Option<Entity> {
     (e.fall_distance, e.fire, e.air, e.on_ground) = (b.fall_distance, b.fire as i32, b.air as i32, b.on_ground);
     Some(e)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn falling_sand_from_a_save_is_not_the_size_of_a_block() {
+        let live = falling_block(0.5, 80.5, 0.5, 12);
+        assert_eq!((live.width, live.height, live.y_offset), (0.98, 0.98, 0.49));
+        let mut record = to_record(&live).unwrap();
+        record.base.motion = [0.0, -0.4, 0.0];
+        let e = from_record(&record).unwrap();
+        assert_eq!((e.width, e.height, e.y_offset, e.prevents_spawning), (0.6, 1.8, 0.0, false));
+        assert_eq!((e.aabb.min_y, e.motion_y), (80.5, -0.4));
+    }
+}

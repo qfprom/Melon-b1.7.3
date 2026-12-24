@@ -24,11 +24,12 @@ impl World {
         self.next_entity_id - 1
     }
 
-    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter).
+    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter, and the
+    /// chunk is made for them).
     /// An ID of 0 asks the world to pick one.
     pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
         let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
-        if !e.is_player() && !self.has_chunk(cx, cz) { return -1; }
+        if e.is_player() { self.load_chunk(cx, cz); } else if !self.has_chunk(cx, cz) { return -1; }
         if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
         self.departed.retain(|p| p.id != e.id);

@@ -294,6 +294,7 @@ impl Screen for EditSign {
         if cx.res.font.allows(ch) && line.chars().count() < 15 {
             line.push(ch);
         }
+        cx.act(Action::SignTyped(self.lines.clone()));
     }
 
     fn draw(&mut self, cx: &mut Cx, c: &mut Canvas, mx: i32, my: i32, _partial: f32) {

@@ -821,11 +821,13 @@ impl Session for Remote {
     fn opened_inventory(&mut self) {
         self.hands.count(stats::OPEN_INVENTORY, 1);
     }
+    fn type_sign(&mut self, lines: [String; 4]) {
+        self.hands.type_sign(&mut self.world, lines);
+    }
     fn finish_sign(&mut self, lines: [String; 4]) {
-        let Some(at) = self.hands.sign.take() else { return };
-        self.net.write_sign(at, lines.clone());
-        if let Some(TileEntity::Sign(sign)) = self.world.tile_entities.get_mut(&at) {
-            sign.lines = lines;
+        self.type_sign(lines.clone());
+        if let Some(at) = self.hands.sign.take() {
+            self.net.write_sign(at, lines);
         }
     }
     fn leave_bed(&mut self) {

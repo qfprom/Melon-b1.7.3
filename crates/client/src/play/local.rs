@@ -13,7 +13,6 @@ use melon_core::game::{Game, Stage};
 use melon_core::item::{ItemStack, MapData, MapMarker as Marker};
 use melon_core::save;
 use melon_core::stats;
-use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -252,11 +251,12 @@ impl Session for Local {
         let id = self.id();
         self.hands.open_inventory(&mut self.game.world, id);
     }
+    fn type_sign(&mut self, lines: [String; 4]) {
+        self.hands.type_sign(&mut self.game.world, lines);
+    }
     fn finish_sign(&mut self, lines: [String; 4]) {
+        self.type_sign(lines);
         let Some(at) = self.hands.sign.take() else { return };
-        if let Some(TileEntity::Sign(sign)) = self.game.world.tile_entities.get_mut(&at) {
-            sign.lines = lines;
-        }
         if let Some(chunk) = self.game.world.chunks.get_mut(&(at.0 >> 4, at.2 >> 4)) {
             chunk.modified = true;
         }

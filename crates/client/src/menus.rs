@@ -229,13 +229,14 @@ impl Menus {
                 }
                 ctx.actions.push(GuiAction::LeaveWorld);
             }
-            A::LeaveBed | A::ClickSlot { .. } | A::CloseWindow | A::OpenedInventory | A::SignDone(_) | A::SendSign(_) => {
+            A::LeaveBed | A::ClickSlot { .. } | A::CloseWindow | A::OpenedInventory | A::SignTyped(_) | A::SignDone(_) | A::SendSign(_) => {
                 let Some(s) = ctx.session.as_deref_mut() else { return };
                 match action {
                     A::LeaveBed => s.leave_bed(),
                     A::ClickSlot { slot, button, shift } => s.click_window(slot, button, shift),
                     A::CloseWindow => s.close_window(),
                     A::OpenedInventory => s.opened_inventory(),
+                    A::SignTyped(lines) => s.type_sign(lines),
                     // With a server the text goes out when the screen closes, however that happens.
                     A::SignDone(lines) if !s.is_remote() => s.finish_sign(lines),
                     A::SendSign(lines) => s.finish_sign(lines),

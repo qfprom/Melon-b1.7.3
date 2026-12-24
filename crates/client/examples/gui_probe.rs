@@ -257,7 +257,7 @@ fn token(a: &Action, p: &Params, kind: &str, g: &Gui) -> Option<String> {
         Action::SignDone(_) => "signdone".into(),
         Action::SendSign(_) => "packet:ui".into(),
         Action::Quit => "quit".into(),
-        Action::SaveOptions | Action::ReloadTextures | Action::RefreshPacks | Action::OpenedInventory => return None,
+        Action::SignTyped(_) | Action::SaveOptions | Action::ReloadTextures | Action::RefreshPacks | Action::OpenedInventory => return None,
         Action::NetTick | Action::CancelConnect => return None,
     })
 }

@@ -201,7 +201,9 @@ pub trait Session {
     fn close_window(&mut self) {}
     /// The player opened the inventory screen.
     fn opened_inventory(&mut self) {}
-    /// The text for the sign that asked for it.
+    /// The text so far of the sign that asked for it.
+    fn type_sign(&mut self, _lines: [String; 4]) {}
+    /// The sign that asked for a text is finished.
     fn finish_sign(&mut self, _lines: [String; 4]) {}
     fn leave_bed(&mut self) {}
     /// The player leaves through the pause menu, which counts as a game left.

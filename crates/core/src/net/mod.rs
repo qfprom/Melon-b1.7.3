@@ -9,4 +9,5 @@ pub mod entity;
 pub mod geom;
 mod inflate;
 pub mod region;
+pub mod window;
 pub mod wire;

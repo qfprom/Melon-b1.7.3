@@ -128,6 +128,11 @@ pub mod items {
         core(WireItem::new(id, 1, 0)).max_damage() as i16
     }
 
+    /// Items whose damage value names a kind, not wear.
+    pub fn has_kinds(id: i16) -> bool {
+        matches!(id, 6 | 17 | 18 | 35 | 44 | 263 | 351)
+    }
+
     /// Armor slot from 0, the helmet, to 3, the boots.
     pub fn armor_slot(id: i16) -> Option<usize> {
         match id {

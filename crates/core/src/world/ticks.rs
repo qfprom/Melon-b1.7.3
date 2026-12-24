@@ -101,7 +101,7 @@ impl World {
     fn run_random_ticks(&mut self) {
         let mut area = std::mem::take(&mut self.tick_area);
         area.clear();
-        for e in self.entities.iter().chain(self.departed.iter().filter(|e| e.dead)).filter(|e| e.is_player()) {
+        for e in self.players() {
             let (px, pz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
             for dx in -TICK_RADIUS..=TICK_RADIUS {
                 for dz in -TICK_RADIUS..=TICK_RADIUS { area.insert(px + dx, pz + dz); }
@@ -147,7 +147,7 @@ impl World {
         if self.sky_light(x, y, z) > 0 { return; }
         let (fx, fy, fz) = (x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5);
         let Some(near) = self.closest_player(fx, fy, fz, 8.0) else { return; };
-        if self.entity(near).is_some_and(|p| super::distance_sq(p, fx, fy, fz) > 4.0) {
+        if self.entity_or_departed(near).is_some_and(|p| super::distance_sq(p, fx, fy, fz) > 4.0) {
             let pitch = 0.8 + self.rand.next_f32() * 0.2;
             self.play_sound(fx, fy, fz, "ambient.cave.cave", 0.7, pitch);
             self.cave_sound_wait = self.rand.next_i32_bound(12_000) + 6_000;
@@ -197,12 +197,12 @@ impl World {
     }
 
     fn all_players_asleep(&self) -> bool {
-        let mut players = self.entities.iter().filter(|e| e.is_player()).peekable();
+        let mut players = self.players().peekable();
         !self.remote && players.peek().is_some() && players.all(|p| p.is_sleeping() && p.is_fully_asleep())
     }
 
     fn wake_players(&mut self) {
-        let sleepers: Vec<i32> = self.entities.iter().filter(|e| e.is_player() && e.is_sleeping()).map(|e| e.id).collect();
+        let sleepers: Vec<i32> = self.players().filter(|e| e.is_sleeping()).map(|e| e.id).collect();
         for id in sleepers { self.with_entity(id, |e, world| e.wake_up(world)); }
         self.weather.clear();
     }

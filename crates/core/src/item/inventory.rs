@@ -74,7 +74,7 @@ impl Inventory {
     fn store_once(&mut self, stack: &mut ItemStack) {
         let Some(slot) = self.first_with_room(stack).or_else(|| self.first_empty()) else { return };
         let target = self.slots[slot].get_or_insert(ItemStack { count: 0, ..*stack });
-        let moved = stack.count.min(target.max_stack() - target.count).min(SLOT_LIMIT - target.count);
+        let moved = (stack.count as i32).min(target.max_stack().min(SLOT_LIMIT) as i32 - target.count as i32) as i8;
         if moved == 0 { return; }
         stack.count -= moved;
         target.count += moved;
@@ -107,7 +107,7 @@ impl Inventory {
     pub fn consume(&mut self, id: i16) -> bool {
         let Some(slot) = self.first_with(id) else { return false };
         let stack = self.slots[slot].as_mut().unwrap();
-        stack.count -= 1;
+        stack.use_one();
         if stack.count <= 0 { self.slots[slot] = None; }
         true
     }
@@ -123,7 +123,7 @@ impl Inventory {
         for s in self.armor.iter().flatten() {
             if let Some(ItemKind::Armor { points: p, .. }) = def(s.id).map(|d| d.kind) {
                 points += p;
-                left += (s.max_damage() - s.damage) as i32;
+                left += s.max_damage() as i32 - s.damage as i32;
                 full += s.max_damage() as i32;
             }
         }

@@ -105,6 +105,8 @@ public class CaptureLoader extends ClassLoader {
                 case "java/lang/System.currentTimeMillis()J" -> b.invokestatic(RT, "millis", TO_LONG);
                 case "java/lang/System.nanoTime()J" -> b.invokestatic(RT, "nanos", TO_LONG);
                 case "java/util/Date.<init>()V" -> b.invokestatic(RT, "millis", TO_LONG).invokespecial(DATE, "<init>", TAKES_LONG);
+                // Java 8, which the game runs on, writes "7/15/26 8:00 AM". Newer versions add a comma and a special space.
+                case "java/text/SimpleDateFormat.<init>()V" -> b.ldc("M/d/yy h:mm a").invokespecial(ClassDesc.of("java.text.SimpleDateFormat"), "<init>", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 case "java/lang/Runtime.maxMemory()J" -> b.pop().invokestatic(RT, "maxMemory", TO_LONG);
                 case "java/lang/Runtime.totalMemory()J", "java/lang/Runtime.freeMemory()J" -> b.pop().invokestatic(RT, "noMemory", TO_LONG);
                 default -> {

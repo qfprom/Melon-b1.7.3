@@ -1,6 +1,7 @@
-use crate::nbt::{NamedTag, NbtTag};
+// SWARM-STUB: saves replaced the BTreeMap compounds with nbt::Compound here. Saving itself goes through
+// save::ChunkRecord; Chunk::to_nbt writes no entities, so it must not be used for world files.
+use crate::nbt::{Compound, NamedTag, NbtTag};
 use crate::{MelonError, Result};
-use std::collections::BTreeMap;
 
 pub const CHUNK_SIZE_X: usize = 16;
 pub const CHUNK_SIZE_Y: usize = 128;
@@ -492,7 +493,7 @@ impl Chunk {
     /// Serialize to Beta-style chunk NBT (root -> Level).
     /// This is a minimal schema for offline persistence tests; full Beta parity requires reference verification.
     pub fn to_nbt(&self, last_update: i64, terrain_populated: bool) -> NamedTag {
-        let mut level = BTreeMap::new();
+        let mut level = Compound::new();
         level.insert("xPos".into(), NbtTag::Int(self.x));
         level.insert("zPos".into(), NbtTag::Int(self.z));
         level.insert("LastUpdate".into(), NbtTag::Long(last_update));
@@ -505,7 +506,7 @@ impl Chunk {
         level.insert("TileEntities".into(), NbtTag::List { element_type: 10, items: Vec::new() });
         level.insert("TerrainPopulated".into(), NbtTag::Byte(if terrain_populated { 1 } else { 0 }));
 
-        let mut root = BTreeMap::new();
+        let mut root = Compound::new();
         root.insert("Level".into(), NbtTag::Compound(level));
         NamedTag::new("", NbtTag::Compound(root))
     }
@@ -534,14 +535,14 @@ impl Chunk {
     }
 }
 
-fn get_i32(map: &BTreeMap<String, NbtTag>, name: &str) -> Result<i32> {
+fn get_i32(map: &Compound, name: &str) -> Result<i32> {
     match map.get(name) {
         Some(NbtTag::Int(v)) => Ok(*v),
         _ => Err(MelonError::Parse(format!("missing/invalid NBT int: {name}"))),
     }
 }
 
-fn get_bytes(map: &BTreeMap<String, NbtTag>, name: &str) -> Result<Vec<u8>> {
+fn get_bytes(map: &Compound, name: &str) -> Result<Vec<u8>> {
     match map.get(name) {
         Some(NbtTag::ByteArray(v)) => Ok(v.clone()),
         _ => Err(MelonError::Parse(format!("missing/invalid NBT byte array: {name}"))),

@@ -12,6 +12,7 @@ use crate::Vec3d;
 pub mod block_like;
 pub mod boat;
 pub mod geom;
+mod glue;
 pub mod hook;
 pub mod item;
 pub mod minecart;
@@ -21,6 +22,7 @@ pub mod trig;
 
 pub use block_like::{falling_block, primed_tnt};
 pub use boat::boat;
+pub use glue::behavior;
 pub use hook::{cast_hook, reel_in, Reeled};
 pub use item::dropped_item;
 pub use minecart::{minecart, CHEST_CART, EMPTY_CART, FURNACE_CART};
@@ -240,7 +242,7 @@ fn submerged(e: &Entity, world: &World, slices: impl Fn(f64) -> f64) -> f64 {
     let mut part = 0.0;
     for i in 0..5 {
         let slice = crate::physics::Aabb::new(b.min_x, level(i), b.min_z, b.max_x, level(i + 1), b.max_z);
-        if super::in_water_level(world, &slice) { part += 1.0 / 5.0; }
+        if glue::in_water_level(world, &slice) { part += 1.0 / 5.0; }
     }
     part
 }

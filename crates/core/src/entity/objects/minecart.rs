@@ -2,7 +2,7 @@
 
 use super::geom::{atan2, grow, sqrt_f};
 use super::{centered, drop_item, dropped_item, follow_server};
-use crate::entity::{floor, is_full_cube, Entity, EntityKind, MinecartData};
+use crate::entity::{floor, is_normal_cube, Entity, EntityKind, MinecartData};
 use crate::item::ItemStack;
 use crate::world::World;
 use crate::Vec3d;
@@ -313,7 +313,7 @@ fn boost(e: &mut Entity, world: &World, track: &Track) {
         e.motion_z += e.motion_z / speed * 0.06;
         return;
     }
-    let wall = |dx: i32, dz: i32| is_full_cube(world, track.x + dx, track.y, track.z + dz);
+    let wall = |dx: i32, dz: i32| is_normal_cube(world, track.x + dx, track.y, track.z + dz);
     match track.shape {
         1 if wall(-1, 0) => e.motion_x = 0.02,
         1 if wall(1, 0) => e.motion_x = -0.02,

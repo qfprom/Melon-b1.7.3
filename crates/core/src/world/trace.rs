@@ -124,12 +124,19 @@ impl World {
         false
     }
 
-    /// Is there any liquid in the area?
-    pub fn has_liquid_in(&self, area: &Aabb) -> bool { self.any_block_in(area, |id, _, _, _| tables::is_liquid(id)) }
+    /// Is there any liquid in the area? Like Beta, this looks one cell further on sides that lie at
+    /// negative coordinates.
+    pub fn has_liquid_in(&self, area: &Aabb) -> bool {
+        let wide = |v: f64| if v < 0.0 { v - 1.0 } else { v };
+        let area = Aabb::new(wide(area.min_x), wide(area.min_y), wide(area.min_z), area.max_x, area.max_y, area.max_z);
+        self.any_block_in(&area, |id, _, _, _| tables::is_liquid(id))
+    }
 
-    /// Is there fire or lava in the area?
+    /// Is there fire or lava in the area? Never, if part of it is not loaded.
     pub fn is_burning_in(&self, area: &Aabb) -> bool {
-        self.any_block_in(area, |id, _, _, _| id == 51 || tables::is_lava(id))
+        self.area_loaded(floor(area.min_x), floor(area.min_y), floor(area.min_z),
+            floor(area.max_x + 1.0), floor(area.max_y + 1.0), floor(area.max_z + 1.0))
+            && self.any_block_in(area, |id, _, _, _| id == 51 || tables::is_lava(id))
     }
 
     /// Share of a box that `point` can see, 0 to 1. Explosions use it to weaken damage behind cover.

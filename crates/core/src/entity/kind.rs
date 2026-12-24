@@ -1,4 +1,3 @@
-// SWARM-STUB: copy of the file owned by agent 5 (player). On merge take theirs.
 //! What an entity is, plus the state only that kind has. Shared motion and health state lives in
 //! [`Entity`](super::Entity) and [`Living`](super::Living).
 //!
@@ -197,6 +196,8 @@ pub struct WolfData {
     pub sitting: bool, pub angry: bool, pub tamed: bool,
     pub begging: bool, pub beg: f32, pub prev_beg: f32,
     pub wet: bool, pub shaking: bool, pub shake: f32, pub prev_shake: f32,
+    /// Health as others see it, refreshed once per decision.
+    pub shown_health: i32,
 }
 
 impl EntityKind {

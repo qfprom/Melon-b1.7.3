@@ -280,8 +280,10 @@ pub(super) fn tick_thrown(e: &mut Entity, world: &mut World) {
     e.set_position(e.x, e.y, e.z);
 }
 
-fn hatch(_egg: &Entity, _world: &mut World) {
-    // SWARM-STUB: agent 6's chicken at the egg's position and yaw.
+fn hatch(egg: &Entity, world: &mut World) {
+    let mut chick = crate::entity::mobs::new_mob(EntityKind::Chicken(Default::default()));
+    chick.place(egg.x, egg.y, egg.z, egg.yaw, 0.0);
+    world.spawn_entity(chick);
 }
 
 pub(super) fn tick_fireball(e: &mut Entity, world: &mut World) {

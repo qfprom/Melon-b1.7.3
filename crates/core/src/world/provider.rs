@@ -1,7 +1,7 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
 use super::{tables, Chunk, World};
-use crate::entity::Entity;
+use crate::entity::{spawner::Habitat, Entity};
 use crate::events::Event;
 use crate::tile_entity::TileEntity;
 use std::collections::{HashMap, VecDeque};
@@ -32,6 +32,9 @@ pub trait Generator: Send + Sync {
     fn populate(&self, world: &mut World, cx: i32, cz: i32);
 
     fn climate(&self, x: i32, z: i32) -> Climate;
+
+    /// What lives in a chunk, by the biome of its corner.
+    fn habitat(&self, _cx: i32, _cz: i32) -> Habitat { Habitat::Common }
 
     /// May a new world start in this column? `top` is the first block with air above, from y 63 up.
     fn good_spawn(&self, top: u8) -> bool { const SAND: u8 = 12; top == SAND }
@@ -69,7 +72,7 @@ impl World {
 
     /// Add fresh terrain: give it first light, then populate whatever now has its neighbours.
     pub fn insert_generated(&mut self, mut chunk: Chunk) {
-        chunk.init_sky_light();
+        if self.has_sky { chunk.init_sky_light(); } else { chunk.rebuild_heights(); }
         for x in 0..16 {
             for z in 0..16 {
                 let h = chunk.height_map[(z << 4 | x) as usize] as i32;

@@ -76,7 +76,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
 
     let speed = (e.motion_x * e.motion_x + e.motion_z * e.motion_z).sqrt();
     if speed > 0.15 { wake(e, world, speed); }
-    if e.collided_h && speed > 0.15 {
+    if e.collided_horizontally && speed > 0.15 {
         e.set_dead(world);
         break_up(e, world);
     } else {

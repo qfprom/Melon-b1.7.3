@@ -1,4 +1,3 @@
-// SWARM-STUB: copy of the file owned by agent 5 (player). On merge take theirs.
 //! Stand-ins for the two unseeded random sources Beta's entities use: `new Random()` and `Math.random()`.
 //!
 //! They start from the clock. A harness calls [`reset`] so a run can be replayed.

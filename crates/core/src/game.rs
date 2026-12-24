@@ -138,13 +138,12 @@ impl Game {
 }
 
 /// A fresh player on the spawn point, moved up until nothing is in the way.
-// SWARM-STUB: agent 5 (player) builds the real player entity.
 pub fn spawn_player(world: &mut World) -> Entity {
     let (x, y, z) = world.spawn;
     for cx in (x >> 4) - 1..=(x >> 4) + 1 {
         for cz in (z >> 4) - 1..=(z >> 4) + 1 { world.load_chunk(cx, cz); }
     }
-    let mut player = Entity { kind: EntityKind::Player(Default::default()), width: 0.6, height: 1.8, y_offset: 1.62, ..Entity::default() };
+    let mut player = crate::entity::new_player("Player");
     let mut at = y as f64 + 1.0;
     loop {
         player.set_position(x as f64 + 0.5, at, z as f64 + 0.5);

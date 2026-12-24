@@ -100,6 +100,7 @@ pub struct World {
     pub(crate) light: LightQueue,
     ticks: TickQueue,
     tick_area: ChunkCoordSet,
+    pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
     /// Entity ID to position in `entities`. Only a hint: checked on use.
     entity_index: HashMap<i32, usize>,
@@ -139,7 +140,7 @@ impl World {
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), next_entity_id: 1,
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
             entity_index: HashMap::new(), entity_home: HashMap::new(), tile_order: Vec::new(),
         }
     }
@@ -264,19 +265,20 @@ impl World {
     /// Ask for this block to be drawn (and sent) again.
     pub fn mark_block_changed(&mut self, x: i32, y: i32, z: i32) { self.events.push(Event::BlockChanged { x, y, z }); }
 
-    /// Change metadata only, without any callback or notification.
-    pub fn set_meta_raw(&mut self, x: i32, y: i32, z: i32, meta: u8) {
-        if !in_bounds(x, y, z) { return; }
+    /// Change metadata only, without any callback or notification. Returns false if there is no such
+    /// cell.
+    pub fn set_meta_raw(&mut self, x: i32, y: i32, z: i32, meta: u8) -> bool {
+        if !in_bounds(x, y, z) { return false; }
         let (key, lx, lz) = split(x, z);
-        if let Some(c) = self.chunks.get_mut(&key) {
-            c.data.set(lx, y as usize, lz, meta);
-            c.modified = true;
-        }
+        let Some(c) = self.chunks.get_mut(&key) else { return false; };
+        c.data.set(lx, y as usize, lz, meta);
+        c.modified = true;
+        true
     }
 
     /// Change metadata and tell the neighbours. Blocks that look the same either way are not redrawn.
     pub fn set_meta_notify(&mut self, x: i32, y: i32, z: i32, meta: u8) {
-        self.set_meta_raw(x, y, z, meta);
+        if !self.set_meta_raw(x, y, z, meta) { return; }
         let id = self.block_id(x, y, z);
         if tables::meta_redraws(id) { self.mark_block_changed(x, y, z); }
         self.notify_neighbors(x, y, z, id);
@@ -293,7 +295,7 @@ impl World {
     pub fn notify_block(&mut self, x: i32, y: i32, z: i32, id: u8) {
         if self.editing_blocks || self.remote { return; }
         let here = self.block_id(x, y, z);
-        if here != 0 { crate::block::on_neighbor_change(self, x, y, z, here, id); }
+        if here != 0 { self.call_block(BlockCall::Neighbor(id), x, y, z, here); }
     }
 
     // --- light ---

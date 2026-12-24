@@ -59,7 +59,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
     if hook_mut(e).projectile.in_ground { return; }
     e.move_entity(world, e.motion_x, e.motion_y, e.motion_z);
     turn_to_motion(e);
-    let mut drag = if e.on_ground || e.collided_h { 0.5 } else { 0.92f32 };
+    let mut drag = if e.on_ground || e.collided_horizontally { 0.5 } else { 0.92f32 };
     let depth = submerged(e, world, |y| y + 0.125);
     if depth > 0.0 { wait_for_bite(e, world); }
     if hook_mut(e).ticks_catchable > 0 {

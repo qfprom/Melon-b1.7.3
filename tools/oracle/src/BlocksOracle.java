@@ -37,11 +37,17 @@ public class BlocksOracle {
     static class Chunks implements cl {
         final Map<Long, lm> loaded = new HashMap<>();
         fd world;
-        lm outside;
+        lm outside, blank;
         static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
-        public boolean a(int x, int z) { return x >= -R && x < R && z >= -R && z < R; }
+        boolean here(int x, int z) { return x >= -R && x < R && z >= -R && z < R; }
+        // On a joined client every chunk counts as loaded.
+        public boolean a(int x, int z) { return world.B || here(x, z); }
         public lm b(int x, int z) {
-            if (!a(x, z)) {
+            if (world != null && world.B && !here(x, z)) {
+                if (blank == null) blank = new li(world, new byte[32768], 0, 0);
+                return blank;
+            }
+            if (!here(x, z)) {
                 if (outside == null) outside = new lm(world, new byte[32768], 1 << 20, 1 << 20);
                 return outside;
             }

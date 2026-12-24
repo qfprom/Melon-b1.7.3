@@ -41,21 +41,44 @@ You need your own copy of Beta 1.7.3.
 
 All drawn by our game, nothing retouched ([where and how](assets/screenshots/README.md)). The textures belong to Mojang: the game reads
 them from the player's own copy of Beta, and they are not in this repository as files.
+The house was built for the pictures.
 
-<!-- Two pictures fit in a row. To add one, add a line. -->
 <p align="center">
-  <img src="assets/screenshots/waterfall.jpg" width="49%" alt="Two waterfalls run down a cliff into a bay with a cave" />
-  <img src="assets/screenshots/cave.jpg" width="49%" alt="Lava pools light up a dark cave with redstone ore in its walls" />
-  <img src="assets/screenshots/nether.jpg" width="49%" alt="The Nether: a sea of lava with lava falls, fires and glowstone" />
+  <img src="assets/screenshots/hud.jpg" width="100%" alt="What a player sees: a house in the valley, a diamond pickaxe in hand, hearts, armour and the hotbar" />
 </p>
+
+<!-- Two pictures to a row. A new one is one more <td>. -->
+<table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/waterfall.jpg" alt="Two waterfalls run down a cliff into a bay with a cave" /></td>
+    <td width="50%"><img src="assets/screenshots/snow.jpg" alt="Snow-covered hills with spruces, seen from above" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/mob.jpg" alt="A tamed wolf with a red collar in front of a wooden house, with a yellow sheep and a pig on the left" /></td>
+    <td width="50%"><img src="assets/screenshots/night.jpg" alt="The same house at night, lit by torches, with two zombies and a spider outside" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/sunset.jpg" alt="An orange sunset behind low hills, with sand and shallow water in front" /></td>
+    <td width="50%"><img src="assets/screenshots/forest.jpg" alt="A grassy ridge between tall trees" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/cave.jpg" alt="Lava pools and torches light up a cave with redstone ore in its walls" /></td>
+    <td width="50%"><img src="assets/screenshots/nether.jpg" alt="The Nether: a sea of lava with lava falls, fires and glowstone" /></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/inventory.jpg" alt="The inventory: a player in mixed armour, and planks being made into sticks" /></td>
+    <td width="50%"><img src="assets/screenshots/crafting.jpg" alt="A crafting table: diamonds and sticks make a diamond pickaxe" /></td>
+  </tr>
+</table>
 
 ## Same as Beta?
 
 That is the goal: the same seed gives the same land, the same clicks give the same result, and the same view gives the same
-picture.
+picture. Left is the real Beta 1.7.3, right is our game, which the code calls Melon.
 
 <p align="center">
-  <img src="assets/screenshots/side-by-side.jpg" alt="Left the real Beta 1.7.3, right our game: a desert coast, a snowy lake shore and an inventory. No difference to be seen." width="100%" />
+  <img src="assets/screenshots/side-by-side.jpg" alt="Left the real Beta 1.7.3, right our game: a desert coast and a snowy lake shore. They look the same." width="100%" />
+  <img src="assets/screenshots/side-by-side-inventory.jpg" alt="The same inventory in the real Beta 1.7.3 and in our game. They look the same." width="100%" />
 </p>
 
 So we do not ask the agents whether it is right. We feed the same inputs to the real Beta 1.7.3 jar and to our Rust, and

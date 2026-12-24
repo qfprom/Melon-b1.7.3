@@ -219,11 +219,13 @@ impl Game {
         }
     }
 
-    /// Swap the world for another dimension of it, and take the player along to `at`.
+    /// Swap the world for another dimension of it, and take the player along to `at`, dead or alive.
     fn enter(&mut self, to: Dimension, at: [f64; 3], watch: Watch) {
         let from = self.world.rules();
-        let Some(mut player) = self.world.forget_entity(self.player_id) else { return; };
-        (player.vehicle, player.rider) = (None, None);
+        self.world.remove_entity(self.player_id);
+        let Some(mut player) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
+        self.world.forget_entity(self.player_id);
+        (player.dead, player.player_mut().gone) = (false, false);
         // Chunks still being made belong to the dimension that is left.
         self.workers = None;
         let next = match self.left_behind.remove(&to) {
@@ -244,7 +246,9 @@ impl Game {
             self.left_behind.insert(from, left);
         }
         player.set_position(at[0], at[1], at[2]);
-        player.player_mut().dimension = to.id();
+        let p = player.player_mut();
+        // Keys held down on the way count again once they are pressed anew.
+        (p.dimension, p.controls) = (to.id(), Default::default());
         self.world.spawn_entity(player);
         self.workers = start_workers(&self.world);
         self.build_terrain(watch);
@@ -255,29 +259,26 @@ impl Game {
     pub fn respawn(&mut self) { self.respawn_watched(&mut |_, _| {}); }
 
     pub fn respawn_watched(&mut self, watch: Watch) {
-        // The body leaves the world a second after death.
-        if let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) {
-            let body = self.world.departed.remove(i);
-            self.world.spawn_entity(body);
-        }
+        self.count_stats();
         let here = self.world.rules();
         let home = respawn_dimension(here);
         if home != here {
-            if let Some(p) = self.player() {
+            if let Some(p) = self.world.entity_or_departed(self.player_id) {
                 let (_, at) = destination(here, [p.x, p.y, p.z]);
                 self.enter(home, at, watch);
             }
         }
         // The bed is looked at first, which loads the chunks around it.
-        let bed = self.world.entity(self.player_id).and_then(|p| p.player().spawn);
+        let bed = self.world.entity_or_departed(self.player_id).and_then(|p| p.player().spawn);
         if let Some((x, _, z)) = bed { load_near(&mut self.world, x, z, 3); }
         self.world.repair_spawn();
         self.world.sweep_dead_entities();
-        self.world.forget_entity(self.player_id);
-        let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) else { return; };
-        let body = self.world.departed.remove(i);
+        // The body leaves the world by itself a second after death. Before that it stays for one more tick, as
+        // an entity of its own: whoever chased the player still looks at it.
+        self.world.remove_entity(self.player_id);
+        let Some(body) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
         let player = player::respawn(&mut self.world, &body);
-        self.world.spawn_entity(player);
+        self.player_id = self.world.spawn_entity(player);
         self.build_terrain(watch);
     }
 
@@ -613,11 +614,19 @@ mod tests {
         assert_eq!(stages, [Stage::SavingChunks, Stage::BuildingTerrain, Stage::Simulating]);
         assert_eq!((shares.len(), shares[0], shares[3], shares[288]), (289, 0.0, 0.01, 0.99));
         assert_eq!(game.world.rules(), Dimension::Nether);
-        let id = game.player_id;
-        game.player_mut().unwrap().dead = true;
-        game.respawn();
-        assert_eq!(game.world.rules(), Dimension::Overworld);
-        assert_eq!(game.player_id, id);
-        assert!(!game.player().unwrap().dead);
+        // At once, with the body still there, and after it is gone.
+        for wait in [0, 1, 19, 20, 21, 40] {
+            if game.world.rules() == Dimension::Overworld { game.travel(); }
+            let id = game.player_id;
+            game.world.with_entity(id, |p, w| p.hurt(w, None, 100));
+            for _ in 0..wait { game.tick(); }
+            game.respawn();
+            assert_eq!(game.world.rules(), Dimension::Overworld);
+            let p = game.player().unwrap();
+            assert_eq!((p.dead, p.living.health, p.player().dimension), (false, 20, 0), "{wait} ticks after death");
+            game.tick();
+            assert_eq!(game.world.players().count(), 1);
+            assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+        }
     }
 }

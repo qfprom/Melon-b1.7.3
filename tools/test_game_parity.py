@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Harness: whole games. The real client's tick and ours, same seed, same script, compared after every tick.
 
-    python tools/test_game_parity.py [-v] [--seeds=N] [case name regex ...]
+    python tools/test_game_parity.py [-v] [--seeds=N] [--jobs=N] [case name regex ...]
 
 The oracle runs Beta's own Minecraft.k(): mouse, keyboard, windows, digging, the real terrain, world, mobs and
 player. Only drawing, sound and the hardware are left out. Compared as raw bits: time, weather, both world
@@ -67,11 +67,15 @@ def explain(script, tick, saves=(".", ".")):
         print(*(f"    {name:5} {l[:1200]}" for l in side[:12]), sep="\n")
 
 
+def cases():
+    return [*game_cases.cases(), *journey_cases.cases()]
+
+
 def other_worlds(script, more):
     """The script itself, then the same in `more` other worlds."""
     head, body = script.split("\n", 1)
-    kind, name, seed = head.split()
-    return [script] + [f"{kind} {name}+{n} {int(seed) + 1000003 * n}\n{body}" for n in range(1, more + 1)]
+    kind, name, seed, *rest = head.split()
+    return [script] + [" ".join([kind, f"{name}+{n}", str(int(seed) + 1000003 * n), *rest]) + f"\n{body}" for n in range(1, more + 1)]
 
 
 def options(scripts):
@@ -81,20 +85,22 @@ def options(scripts):
     return [w for s in scripts if not wanted or any(re.search(w, s.split()[1]) for w in wanted) for w in other_worlds(s, more)]
 
 
-def main():
+def main(name="game"):
     verbose = "-v" in sys.argv
-    scripts = options([*game_cases.cases(), *journey_cases.cases()])
+    scripts = options(cases())
     if not scripts:
-        sys.exit("game: no case matches")
+        sys.exit(f"{name}: no case matches")
     build()
+    jobs = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--jobs=")), 2)
     failed = total = 0
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(jobs) as pool:
         for script, (lines, problem, tick) in zip(scripts, pool.map(check, scripts)):
-            (failed, total) = (failed + bool(problem), total + lines)
+            failed += bool(problem)
+            total += lines
             print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""), flush=True)
             if verbose and tick is not None:
                 explain(script, tick)
-    print(f"game: {len(scripts) - failed}/{len(scripts)} games identical, {total} lines compared")
+    print(f"{name}: {len(scripts) - failed}/{len(scripts)} games identical, {total} lines compared")
     sys.exit(bool(failed))
 
 

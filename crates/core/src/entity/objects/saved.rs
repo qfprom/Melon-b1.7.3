@@ -1,6 +1,7 @@
 //! Objects to and from their save records.
 
-use super::{arrow, boat, dropped_item, falling_block, minecart, painting_with, primed_tnt, thrown_snowball};
+use super::item::still_item;
+use super::{arrow, boat, falling_block, minecart, painting_with, primed_tnt, thrown_snowball};
 use super::{CHEST_CART, FURNACE_CART};
 use crate::entity::{Entity, EntityKind, ProjectileData};
 use crate::item::ItemStack;
@@ -53,7 +54,7 @@ pub fn from_record(record: &EntityRecord) -> Option<Entity> {
     let stack = |r: &ItemRecord| ItemStack::new(r.id, r.count, r.damage);
     let mut e = match &record.data {
         EntityData::Item { health, age, stack: item } => {
-            let mut e = dropped_item(x, y, z, stack(item));
+            let mut e = still_item(x, y, z, stack(item));
             if let EntityKind::Item(i) = &mut e.kind { (i.health, i.age) = (*health as i32, *age as i32); }
             e
         }

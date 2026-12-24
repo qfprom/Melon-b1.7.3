@@ -240,7 +240,7 @@ impl ChunkStore for DimensionChunks {
         let Open { storage, level } = &mut *self.save.lock();
         world.write_level(level);
         // Between two dimensions the player is in neither world. The last saved one stays then.
-        let player = match (world.entities.iter().find(|e| e.is_player()), &level.player) {
+        let player = match (world.players().next(), &level.player) {
             (Some(p), old) => Some(player_to_record(p, self.dimension, old.as_ref())?),
             (None, Some(old)) => Some(PlayerRecord::from_nbt(old, is_known_item)?),
             (None, None) => None,

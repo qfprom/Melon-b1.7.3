@@ -1,6 +1,6 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
-use super::{tables, tiles::java_map_order, Chunk, World};
+use super::{tables, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
 use crate::events::Event;
 use crate::item::MapData;
@@ -94,6 +94,12 @@ impl World {
         }
     }
 
+    /// Add terrain that was made ahead of time, unless the chunk is here by now or in the save. Fresh terrain
+    /// must never take the place of either.
+    pub fn offer_generated(&mut self, chunk: Chunk) {
+        if !self.has_chunk(chunk.x, chunk.z) && !self.load_saved_chunk(chunk.x, chunk.z) { self.insert_generated(chunk); }
+    }
+
     /// Add fresh terrain: give it first light, then populate whatever now has its neighbours.
     pub fn insert_generated(&mut self, mut chunk: Chunk) {
         let Some(generator) = self.generator.clone() else { return self.insert_chunk(chunk); };
@@ -123,8 +129,7 @@ impl World {
         self.put_chunk(chunk);
         // Like Beta, drop what has lost its block.
         tile_entities.retain(|((x, y, z), _)| tables::has_tile_entity(self.block_id(*x, *y, *z)));
-        java_map_order(&mut tile_entities);
-        for (at, tile) in tile_entities { self.tile_entities.add(at, tile, true); }
+        self.tile_entities.put_chunk(at.0, at.1, tile_entities);
         for e in entities { self.spawn_entity(e); }
         self.events.push(Event::ChunkLoaded { cx: at.0, cz: at.1 });
         self.populate_around(at.0, at.1);
@@ -335,7 +340,8 @@ impl World {
 /// thread finishes first, because that order decides which chunk is populated when.
 pub struct ChunkWorkers {
     jobs: Option<mpsc::Sender<(i32, i32)>>,
-    done: mpsc::Receiver<Chunk>,
+    /// The error is where generating panicked.
+    done: mpsc::Receiver<std::result::Result<Chunk, (i32, i32)>>,
     waiting: VecDeque<(i32, i32)>,
     ready: HashMap<(i32, i32), Chunk>,
     threads: Vec<JoinHandle<()>>,
@@ -351,7 +357,8 @@ impl ChunkWorkers {
             std::thread::spawn(move || loop {
                 let job = take.lock().map(|jobs| jobs.recv());
                 let Ok(Ok((cx, cz))) = job else { break; };
-                if give.send(generator.generate(cx, cz)).is_err() { break; }
+                let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| generator.generate(cx, cz)));
+                if give.send(made.map_err(|_| (cx, cz))).is_err() { break; }
             })
         }).collect();
         Self { jobs: Some(jobs), done, waiting: VecDeque::new(), ready: HashMap::new(), threads }
@@ -365,11 +372,13 @@ impl ChunkWorkers {
         if self.jobs.as_ref().is_some_and(|j| j.send((cx, cz)).is_ok()) { self.waiting.push_back((cx, cz)); }
     }
 
-    /// The next chunk in request order, if it is finished. With `block`, wait for it.
+    /// The next chunk in request order, if it is finished. With `block`, wait for it. Panics if generating it did.
     pub fn next(&mut self, block: bool) -> Option<Chunk> {
         let first = *self.waiting.front()?;
         while !self.ready.contains_key(&first) {
-            let chunk = if block { self.done.recv().ok()? } else { self.done.try_recv().ok()? };
+            let made = if block { self.done.recv().ok()? } else { self.done.try_recv().ok()? };
+            // Waiting for a chunk that never comes would hang the game without a word.
+            let chunk = made.unwrap_or_else(|(cx, cz)| panic!("the generator failed at chunk {cx},{cz}"));
             self.ready.insert((chunk.x, chunk.z), chunk);
         }
         self.waiting.pop_front();

@@ -2,11 +2,11 @@
 through nights and storms, across the land, and quits at awkward moments. The commands are explained in game_cases.py.
 """
 from game_cases import HALL, lines
+from session_cases import PORTAL, QUIT, STEP, THROUGH
+from session_cases import lines as saved
 
-# A lit portal on the floor in front of the player, with a stone step up to it.
-PORTAL = ("fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0", "fill -1 0 2 2 0 2 1", "look 0 0")
-# Into the portal and through it, with the keys still down on arrival.
-INTO = ("move f 1", "move j 1", "tick 12", "move j 0", "tick 100")
+# Up the step and through the portal, with the keys still down on arrival.
+INTO = (*STEP, *THROUGH[:-1])
 # Out of the portal, far enough for it to work again, and back in.
 AGAIN = ("move f 0", "tick 5", "move b 1", "tick 8", "move b 0", "tick 20", "move f 1", "tick 130")
 
@@ -31,13 +31,6 @@ def cases():
     for n in range(80):
         flight += [f"tp 40 3 {n % 3 * 7}", "health 20", "tick 8"]
     yield lines("flight", 232, *flight, "tick 100")
-
-
-def saved(name, seed, *script):
-    return "\n".join([f"saved {name} {seed}", *script]) + "\n"
-
-
-QUIT = ("quit", "open")
 
 
 def sessions():

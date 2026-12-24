@@ -39,7 +39,7 @@ pub struct Figures {
     map: Vec<u8>,
     textures: Vec<(String, Image)>,
     /// The mobs that turn inside spawners, by name.
-    caged: HashMap<String, Option<Living>>,
+    caged: HashMap<String, Option<(Entity, Living)>>,
     /// Entities drawn in the last frame.
     drawn: usize,
 }
@@ -166,7 +166,7 @@ fn in_range(e: &Entity, eye: [f64; 3]) -> bool {
     let size = ((b.max_x - b.min_x) + (b.max_y - b.min_y) + (b.max_z - b.min_z)) / 3.0;
     let weight = match &e.kind {
         EntityKind::Player(p) if !p.local => 10.0,
-        EntityKind::Snowball(_) | EntityKind::Fireball(_) | EntityKind::FishingHook(_) => 4.0,
+        EntityKind::Snowball(_) | EntityKind::Egg(_) | EntityKind::Fireball(_) | EntityKind::FishingHook(_) => 4.0,
         _ => 1.0,
     };
     let reach = size * 64.0 * weight;
@@ -276,7 +276,12 @@ impl Figures {
                 }
                 TileEntity::MobSpawner(s) => {
                     let figure = self.caged.entry(s.mob.clone()).or_insert_with(|| caged(&s.mob, world));
-                    if let Some(figure) = figure {
+                    if let Some((e, figure)) = figure {
+                        // Beta puts the mob where the block is seen from the eye, which is somewhere near the middle
+                        // of the world, and only the eyes of a spider take their light from there.
+                        let [x, y, z]: [f64; 3] = std::array::from_fn(|i| f64::from(pos[i]) - view.camera[i]);
+                        e.place(x, y, z, 0.0, 0.0);
+                        figure.light = e.brightness(world);
                         tiles::spawner(c, view, pos, Span(s.prev_yaw, s.yaw), light, figure);
                     }
                 }
@@ -369,12 +374,12 @@ fn block_at_head(e: &Entity, world: &World) -> Option<i32> {
 }
 
 /// A fresh mob of this name, standing still.
-fn caged(name: &str, world: &World) -> Option<Living> {
+fn caged(name: &str, world: &World) -> Option<(Entity, Living)> {
     let mut e = mobs::new_by_name(name)?;
     (e.yaw, e.prev_yaw) = (0.0, 0.0);
     let mut living = creature(&e, world)?;
-    (living.body_yaw, living.light) = (Span::default(), 1.0);
-    Some(living)
+    living.body_yaw = Span::default();
+    Some((e, living))
 }
 
 impl EntityModels for Figures {

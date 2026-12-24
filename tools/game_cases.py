@@ -63,3 +63,23 @@ def cases():
     yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")
     yield lines("explosion", 33, "difficulty 0", "block 2 0 0 46 0", "block 3 0 0 46 0", "block 2 1 0 51 0", "tick 200")
     yield lines("fluids", 34, "difficulty 0", *HALL, "block 2 0 0 8 0", "block -5 0 0 10 0", "tick 250")
+
+    # Things with sounds and smoke whose random numbers come from the world, and shapes shared by all blocks of a kind.
+    toggle = ("press r", "tick 4", "press l", "tick 4", "press r", "tick 12")
+    yield lines("doors", 41, "difficulty 0", *HALL, "block 0 0 2 64 0", "block 0 1 2 64 8", "look 0 30", *toggle, "look 0 10", *toggle,
+                "move f 1", "tick 40", "move f 0", "block 3 0 2 71 1", "block 3 1 2 71 9",
+                *("block 4 0 2 76 5", "tick 10", "block 4 0 2 0 0", "tick 10") * 3)
+    yield lines("trapdoors", 42, "difficulty 0", *HALL, "block 0 1 3 1 0", "block 0 1 2 96 0", "look 0 14", *toggle, *toggle,
+                *("block 1 1 2 76 5", "tick 10", "block 1 1 2 0 0", "tick 10") * 2, "move f 1", "tick 30", "move f 0")
+    yield lines("fire-put-out", 43, "difficulty 0", *HALL, "block 0 -1 2 87 0", "look 0 39",
+                *("block 0 0 2 51 0", "tick 7", "press l", "tick 6") * 4, "block 2 -1 0 87 0", "block 2 0 0 51 0", "look -90 39", "tick 2",
+                "press l", "hold l 1", "tick 30", "hold l 0", "tick 5")
+    yield lines("dispenser", 44, "difficulty 0", *HALL, "block 0 0 3 23 0", "give 0 262 3 0", "give 1 4 2 0", "give 2 344 2 0", "look 0 20", "tick 3",
+                "press r", "tick 3", *(f"click {a} 0 0" for n in range(3) for a in (36 + n, n)), "close", "tick 5",
+                *("block 1 0 3 76 5", "tick 8", "block 1 0 3 0 0", "tick 6") * 9, "tick 40")
+    yield lines("ladders", 45, "difficulty 0", *HALL, "fill -1 0 3 1 5 3 1", *(f"block 0 {y} 2 65 2" for y in range(5)),
+                "fill 3 0 -1 3 4 0 1", *(f"block 2 {y} 0 65 4" for y in range(4)), "give 0 65 9 0", "give 1 4 9 0", "tick 5",
+                "look -90 0", "tick 3", "press r", "tick 5", "select 1", "look -90 10", "press r", "tick 5", "look -60 5", "press r", "tick 5",
+                "look 0 0", "press r", "tick 5", "move f 1", "tick 90", "move s 1", "tick 20", "move f 0", "tick 10", "move s 0", "tick 30",
+                "look 0 20", "press l", "hold l 1", "tick 40", "hold l 0", "select 0", "look 25 20", "press r", "tick 10", "look -25 10", "press r",
+                "tick 5", "look -90 20", "move f 1", "tick 60", "move f 0", "move b 1", "tick 40")

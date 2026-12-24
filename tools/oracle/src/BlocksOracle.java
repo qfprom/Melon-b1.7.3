@@ -98,6 +98,30 @@ public class BlocksOracle {
         }
     }
 
+    /** The client's renderer without a screen: it answers numbered effects by playing sounds and smoke. */
+    static class Painter extends n {
+        Painter() { super(null, null); }
+        static Painter of(fd world) throws Exception {
+            Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            f.setAccessible(true);
+            Painter made = (Painter) ((sun.misc.Unsafe) f.get(null)).allocateInstance(Painter.class);
+            Field w = n.class.getDeclaredField("k");
+            w.setAccessible(true);
+            w.set(made, world);
+            return made;
+        }
+        @Override public void a(int x, int y, int z) {}
+        @Override public void b(int a, int b, int c, int d, int e, int f) {}
+        @Override public void a(String s, double x, double y, double z, float v, float p) {}
+        @Override public void a(String s, double x, double y, double z, double a, double b, double c) { listener.a(s, x, y, z, a, b, c); }
+        @Override public void a(String s, int x, int y, int z) {}
+        @Override public void a(sn e) {}
+        @Override public void b(sn e) {}
+        @Override public void e() {}
+        @Override public void a(int x, int y, int z, ow t) {}
+        @Override public void a(gs p, int id, int x, int y, int z, int d) { if (id != 2001) super.a(p, id, x, y, z, d); }
+    }
+
     static class Player extends gs {
         String opened = "";
         Player(fd w) { super(w); }
@@ -300,6 +324,8 @@ public class BlocksOracle {
                 if (world.b(x, y, z) instanceof az) setRandom(world.b(x, y, z), az.class, Long.parseLong(p[4]));
                 return "ok";
             }
+            case "heard": world.a((pm) Painter.of(world)); return "ok";
+            case "effect": world.a((gs) null, a[4], x, y, z, a[5]); return delta();
             case "tile": return tile(world.b(x, y, z));
             case "tint": {
                 ClimateSpy spy = ((Dimension) world.t).spy;
@@ -389,6 +415,20 @@ public class BlocksOracle {
                 double d = 1 / 16.0;
                 vf h = b.a(world, x, y, z, bt.a(x + a[4] * d, y + a[5] * d, z + a[6] * d), bt.a(x + a[7] * d, y + a[8] * d, z + a[9] * d));
                 return h == null ? "miss" : h.e + " " + h.f.a + " " + h.f.b + " " + h.f.c;
+            }
+            case "outline": return b == null ? "air" : box(b.f(world, x, y, z));
+            case "collide": {
+                ArrayList<Object> l = new ArrayList<>();
+                if (b != null) b.a(world, x, y, z, eq.a(x - 2, y - 2, z - 2, x + 3, y + 3, z + 3), l);
+                String s = "all";
+                for (Object o : l) s += box((eq) o);
+                return s;
+            }
+            // ray x y z, from and to in sixteenths of a block from there, liquids, solid only
+            case "ray": {
+                double d = 1 / 16.0;
+                vf h = world.a(bt.a(x + a[4] * d, y + a[5] * d, z + a[6] * d), bt.a(x + a[7] * d, y + a[8] * d, z + a[9] * d), a[10] != 0, a[11] != 0);
+                return h == null ? "miss" : h.b + " " + h.c + " " + h.d + " " + h.e + " " + h.f.a + " " + h.f.b + " " + h.f.c;
             }
             case "portal": return uu.bf.a_(world, x, y, z) + delta();
             case "lit": return world.n(x, y, z) + " " + world.a(eb.a, x, y, z) + " " + world.a(eb.b, x, y, z);

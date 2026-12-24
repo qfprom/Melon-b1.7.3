@@ -115,6 +115,73 @@ def traces(c, rnd):
                 c("trace %d %d %d %s" % (x, y, z, " ".join(map(str, line))))
 
 
+def rays(c, rnd):
+    """Rays through a mix of blocks, as aiming (hits liquids or not) and as arrows (solid blocks only)."""
+    c.world()
+    whole = [i for i in IDS if i not in PISTONS and i != 77]
+    for n in range(260):
+        near = [0] * 8 + ([51, 81, 65, 78, 92, 9, 11] if n % 2 else whole)
+        x, y, z = c.spot()
+        for dx in range(-2, 3):
+            for dy in range(-1, 2):
+                for dz in range(-2, 3):
+                    block = rnd.choice(near)
+                    c("raw %d %d %d %d %d" % (x + dx, y + dy, z + dz, block, rnd.choice(list(metas(block)))))
+        for _ in range(20):
+            ends = [rnd.randint(-40, 56), rnd.randint(-20, 36), rnd.randint(-40, 56), rnd.randint(-40, 56), rnd.randint(-20, 36), rnd.randint(-40, 56)]
+            c("ray %d %d %d %s %d %d" % (x, y, z, " ".join(map(str, ends)), rnd.randrange(2), rnd.randrange(2)))
+
+
+def shared(c, rnd):
+    """Ladders of a kind share one box: the one the last collision or outline query was about."""
+    c.world()
+    spots = []
+    for m in [*range(16), 2, 3, 4, 5, 2, 3, 4, 5]:
+        x, y, z = c.spot()
+        c("raw %d %d %d 65 %d" % (x, y, z, m))
+        spots.append((x, y, z))
+    for n in range(3000):
+        at = "%d %d %d" % rnd.choice(spots)
+        ends = " ".join(str(rnd.randint(-12, 28)) for _ in range(6))
+        c(rnd.choice(["trace %s %s" % (at, ends), "trace %s %s" % (at, ends), "ray %s %s 0 0" % (at, ends), "ray %s %s 0 1" % (at, ends),
+                      "outline " + at, "collide " + at, "canplace %s 65 %d 0" % (at, rnd.randrange(6))]) if n >= 6 else "trace %s %s" % (at, ends))
+
+
+def heard(c, rnd):
+    """The client's renderer listens: its sounds and smoke draw from the world's random."""
+    c.world()
+    c("heard")
+    c("motion 1")
+    for kind in (1000, 1001, 1002, 1003, 1004, 1005, 2000):
+        for data in range(9) if kind == 2000 else (0, 2256, 2257) if kind == 1005 else range(4):
+            x, y, z = c.spot()
+            c("base")
+            c("seed %d" % rnd.getrandbits(40))
+            c("effect %d %d %d %d %d" % (x, y, z, kind, data))
+    for _ in range(60):
+        x, y, z = c.spot()
+        block, m = rnd.choice([(64, rnd.randrange(8)), (96, rnd.randrange(8)), (71, rnd.randrange(8)), (23, rnd.randint(2, 5))])
+        for q in ((x, y - 1, z), (x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1)):
+            c("raw %d %d %d 1 0" % q)
+        c("set %d %d %d %d 0" % (x, y, z, block))
+        c("meta %d %d %d %d" % (x, y, z, m))
+        if block in (64, 71):
+            c("raw %d %d %d %d %d" % (x, y + 1, z, block, m + 8))
+        if block == 23 and rnd.random() < 0.8:
+            c("slot %d %d %d 2 %d 9 0" % (x, y, z, rnd.choice([1, 262, 344, 332])))
+            c("privaterand %d %d %d %d" % (x, y, z, rnd.getrandbits(40)))
+        c("raw %d %d %d 76 5" % (x + 1, y, z))
+        c("base")
+        c("seed %d" % rnd.getrandbits(40))
+        if block == 23:
+            c("tick %d %d %d" % (x, y, z))
+        else:
+            c("use %d %d %d" % (x, y, z))
+            c("notify %d %d %d 76" % (x, y, z))
+            c("set %d %d %d 0 0" % (x + 1, y, z))
+            c("notify %d %d %d 76" % (x, y, z))
+
+
 def looks(c, rnd):
     c.world()
     whole = [i for i in range(1, 97) if i not in PISTONS]
@@ -341,6 +408,23 @@ def leaves(c, rnd):
             c("set %d %d %d 0 0" % tuple(v + o for v, o in zip((rnd.randint(-4, 4), rnd.randint(-4, 4), rnd.randint(-4, 4)), (0, 60, 0))))
         for _ in range(250):
             c("tick %d %d %d" % (rnd.randint(-r, r), 60 + rnd.randint(-r, r), rnd.randint(-r, r)))
+    # Next to missing chunks a leaf shares the fate of the leaf that was looked at before it.
+    for n in range(4):
+        c.world(n + 50)
+        spots = []
+        for k in range(60):
+            x, z = rnd.choice([-48, -46, -44, -20, 0, 30, 43, 45, 47]), rnd.randint(-48, 47)
+            spots.append((x, 60 + k % 3 * 12, z))
+            c("raw %d %d %d 18 %d" % (*spots[-1], 8 + rnd.randrange(3)))
+            if rnd.random() < 0.5:
+                c("raw %d %d %d 17 0" % (x, 61 + k % 3 * 12, z))
+        c("base")
+        for _ in range(150):
+            at = rnd.choice(spots)
+            c("tick %d %d %d" % at)
+            if rnd.random() < 0.3:
+                c("raw %d %d %d 18 9" % at)
+                c("base")
 
 
 def fires(c, rnd):
@@ -451,7 +535,7 @@ def trees(c, rnd):
 
 
 CATEGORIES = OrderedDict((f.__name__, f) for f in (
-    statics, textures, shapes, traces, looks, drops, placement, placing, neighbors, setting, using, contents, entities,
+    statics, textures, shapes, traces, rays, shared, heard, looks, drops, placement, placing, neighbors, setting, using, contents, entities,
     display, leaves, fires, raining, portals, falling, growing, trees))
 
 

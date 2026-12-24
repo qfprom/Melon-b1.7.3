@@ -11,6 +11,7 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     drop, inventory               the Q and E keys
     click <slot> <button> <shift> click in the open window
     close                         close the window
+    write <line> <text>           type into the sign that is being edited
     respawn                       the button of the game over screen
     revive                        the same, if the player is dead
 
@@ -24,6 +25,8 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
 
 Places are relative to the block the player's feet are in.
 """
+
+from game_cases_things import things
 
 
 def lines(name, seed, *script):
@@ -103,3 +106,5 @@ def cases():
     yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")
     yield lines("explosion", 33, "difficulty 0", "block 2 0 0 46 0", "block 3 0 0 46 0", "block 2 1 0 51 0", "tick 200")
     yield lines("fluids", 34, "difficulty 0", *HALL, "block 2 0 0 8 0", "block -5 0 0 10 0", "tick 250")
+
+    yield from things(lines)

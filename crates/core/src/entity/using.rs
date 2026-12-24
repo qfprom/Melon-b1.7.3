@@ -263,12 +263,15 @@ pub(super) fn update_maps(e: &mut Entity, world: &mut World) {
     let selected = e.player().inventory.selected;
     for slot in 0..e.player().inventory.slots.len() {
         let Some(mut stack) = e.player().inventory.slots[slot].filter(is_map) else { continue };
+        // A map without data gets its number before anyone asks who carries it.
+        maps.of(&mut stack, (world.spawn.0, world.spawn.2), world.dimension);
+        e.player_mut().inventory.slots[slot] = Some(stack);
         let player = &*e;
-        maps.tick(&mut stack, &me, slot == selected, (world.spawn.0, world.spawn.2), &*world, |id, map| {
+        maps.tick(&mut stack, &me, (world.spawn.0, world.spawn.2), world.dimension, |id, map| {
             let who = if id == player.id { Some(player) } else { world.entity(id) };
             who.filter(|w| w.is_player() && !w.dead && w.player().inventory.contains(map)).map(holder)
         });
-        e.player_mut().inventory.slots[slot] = Some(stack);
+        if slot == selected { maps.explore(stack.damage, world, &me); }
     }
     world.maps = maps;
     if world.maps.last_id != numbered { world.keep_map_number(); }

@@ -52,6 +52,7 @@ fn follow_server(e: &mut Entity, lerp: &mut Lerp) -> bool {
 /// A fresh entity of the given size with its own random.
 fn new_entity(kind: EntityKind, width: f32, height: f32) -> Entity {
     let mut e = Entity {
+        prevents_spawning: kind.prevents_spawning(),
         kind,
         width, height,
         rand: unseeded::new_random(),

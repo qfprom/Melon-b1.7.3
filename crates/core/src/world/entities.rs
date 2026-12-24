@@ -86,20 +86,24 @@ impl World {
             id, x: real.x, y: real.y, z: real.z, width: real.width, height: real.height, y_offset: real.y_offset,
             aabb: real.aabb, rider: real.rider, vehicle: real.vehicle, ..Entity::default()
         };
-        let (rider, vehicle) = (stand_in.rider, stand_in.vehicle);
+        let seats = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
         let out = f(&mut e, self);
-        if let Some(i) = self.index_of(id) {
-            let left = &self.entities[i];
-            e.dead |= left.dead;
-            if left.rider != rider && e.rider == rider { e.rider = left.rider; }
-            if left.vehicle != vehicle && e.vehicle == vehicle {
-                e.vehicle = left.vehicle;
-                e.set_position(left.x, left.y, left.z);
-            }
-            self.entities[i] = e;
-        }
+        self.follow_stand_in(&mut e, seats);
+        if let Some(i) = self.index_of(id) { self.entities[i] = e; }
         Some(out)
+    }
+
+    /// Pass on what happened to the stand-in of a lifted entity since it had this `(rider, vehicle)`: it died,
+    /// was thrown out of its vehicle, or lost its rider. Done by itself at the end of [`World::with_entity`].
+    pub fn follow_stand_in(&self, e: &mut Entity, (rider, vehicle): (Option<i32>, Option<i32>)) {
+        let Some(left) = self.entity(e.id) else { return };
+        e.dead |= left.dead;
+        if left.rider != rider && e.rider == rider { e.rider = left.rider; }
+        if left.vehicle != vehicle && e.vehicle == vehicle {
+            e.vehicle = left.vehicle;
+            e.set_position(left.x, left.y, left.z);
+        }
     }
 
     // --- where entities are ---

@@ -152,6 +152,8 @@ impl Behavior for Creeper {
         c.fuse += 1;
         if c.fuse >= FUSE {
             crate::explosion::explode(world, Some(e), e.x, e.y, e.z, if powered { 6.0 } else { 3.0 }, false);
+            // The blast may have wrecked the minecart it sat in.
+            world.follow_stand_in(e, (e.rider, e.vehicle));
             e.remove(world);
         }
         e.living.circling = true;

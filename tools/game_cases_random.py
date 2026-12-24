@@ -28,8 +28,8 @@ def script(r, hall, length):
     if r.random() < .5:
         x, z = r.randint(-3, 0), r.choice((-2, -1, 1, 2))
         end = x + r.randint(2, 6)
-        # Beta crashes when a rail without a floor appears beside another.
-        out += [f"fill {x} -1 {z} {end} -1 {z} 1", f"fill {x} 0 {z} {end} 0 {z} 66"]
+        # Beta crashes when a rail takes the place of some blocks, which no player can make happen.
+        out += [f"fill {x} -1 {z} {end} -1 {z} 1", f"fill {x} 0 {z} {end} 0 {z} 0", f"fill {x} 0 {z} {end} 0 {z} 66"]
     out += things(r, range(20))
     held = {}
     for n in range(length):

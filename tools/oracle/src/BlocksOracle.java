@@ -21,8 +21,17 @@ public class BlocksOracle {
 
     static final int R = 3; // chunks -R..R-1 exist
 
+    /** Remembers which column a block asked the climate of when it picked its tint. */
+    static class ClimateSpy extends xv {
+        String asked = "";
+        ClimateSpy(fd w) { super(w); }
+        @Override public kd[] a(int x, int z, int w, int d) { asked = "climate " + x + " " + z; return super.a(x, z, w, d); }
+    }
+
     static class Dimension extends rh {
+        ClimateSpy spy;
         @Override public boolean a(int x, int z) { return true; }
+        @Override protected void a() { b = spy = new ClimateSpy(a); }
     }
 
     static class Chunks implements cl {
@@ -99,6 +108,8 @@ public class BlocksOracle {
     static TestWorld world;
     static Listener listener;
     static OpenRandom rand;
+    static boolean showMotion;
+    static int held;
     static Map<Long, byte[]> seenBlocks, seenMeta;
 
     static Object field(Object o, Class<?> c, String name) throws Exception {
@@ -143,6 +154,7 @@ public class BlocksOracle {
 
     /** Everything that changed since the last call: blocks, random state, new entities, effects. */
     static String delta() throws Exception {
+        settle();
         StringBuilder s = new StringBuilder();
         for (int cx = -R; cx < R; cx++) for (int cz = -R; cz < R; cz++) {
             long k = Chunks.key(cx, cz);
@@ -170,15 +182,42 @@ public class BlocksOracle {
         return s.toString();
     }
 
+    static void setRandom(Object owner, Class<?> c, long seed) throws Exception {
+        for (Field f : c.getDeclaredFields()) {
+            if (f.getType() != Random.class) continue;
+            f.setAccessible(true);
+            f.set(owner, new Random(seed));
+        }
+    }
+
+    static String tile(ow t) {
+        if (t == null) return "none";
+        if (t instanceof tn) return "note " + ((tn) t).a + " " + ((tn) t).b;
+        if (t instanceof eg) return "record " + ((eg) t).a;
+        if (t instanceof lw) {
+            StringBuilder s = new StringBuilder("slots");
+            lw inv = (lw) t;
+            for (int i = 0; i < inv.a(); i++) { iz k = inv.f_(i); if (k != null) s.append(' ').append(i).append('=').append(k.c).append('x').append(k.a).append(':').append(k.i()); }
+            return s.toString();
+        }
+        return t instanceof yk ? "sign" : t instanceof cy ? "spawner" : t.getClass().getName();
+    }
+
+    static Player player() {
+        Player who = new Player(world);
+        if (held != 0) who.c.a[who.c.c] = new iz(held, 1, 0);
+        return who;
+    }
+
     static String describe(sn e) {
-        String at = e.aM + " " + e.aN + " " + e.aO;
+        String at = e.aM + " " + e.aN + " " + e.aO + (showMotion ? " v " + e.aP + " " + e.aQ + " " + e.aR : "");
         if (e instanceof hl) { iz i = ((hl) e).a; return "item " + i.c + "x" + i.a + ":" + i.i() + " " + at + " " + ((hl) e).c; }
         if (e instanceof ju) return "fall " + ((ju) e).a + " " + at;
         if (e instanceof qw) return "tnt " + ((qw) e).a + " " + at;
         return "entity " + e.getClass().getName() + " " + at;
     }
 
-    static String box(eq b, int x, int y, int z) {
+    static String box(eq b) {
         if (b == null) return "null";
         return "[" + b.a + " " + b.b + " " + b.c + " " + b.d + " " + b.e + " " + b.f + "]";
     }
@@ -227,16 +266,36 @@ public class BlocksOracle {
                 b.g();
                 StringBuilder s = new StringBuilder();
                 for (int f = 0; f < 6; f++) s.append(b.a(f, a[2])).append(' ');
-                return s.append('/').append(b.a(0)).append(' ').append(b.a(1)).append(' ').append(b.a(2)).append(' ')
-                        .append(b.a(3)).append(' ').append(b.a(4)).append(' ').append(b.a(5)).append(" #").append(b.b(a[2])).toString();
+                return s.append('#').append(b.b(a[2])).toString();
             }
             case "world": reset(Long.parseLong(p[1])); return "ok";
             case "raw": raw(x, y, z, a[4], a[5]); return "ok";
             case "fill":
                 for (int i = a[1]; i <= a[4]; i++) for (int j = a[2]; j <= a[5]; j++) for (int k = a[3]; k <= a[6]; k++) raw(i, j, k, a[7], a[8]);
                 return "ok";
+            case "base": delta(); return "ok";
             case "light": light(); delta(); return "ok";
-            case "seed": rand.setSeed(Long.parseLong(p[1])); return "ok";
+            case "seed": world.r = rand = new OpenRandom(Long.parseLong(p[1])); return "ok";
+            case "motion": showMotion = a[1] != 0; return "ok";
+            case "hold": held = a[1]; return "ok";
+            case "note": { tn t = (tn) world.b(x, y, z); t.a = (byte) a[4]; t.b = a[5] != 0; return "ok"; }
+            case "record": { eg t = (eg) world.b(x, y, z); t.a = a[4]; return "ok"; }
+            case "slot": ((lw) world.b(x, y, z)).a(a[4], new iz(a[5], a[6], a[7])); return "ok";
+            case "privaterand": {
+                // Chests, furnaces and dispensers spill with an unseeded generator of their own.
+                Object owner = b;
+                Class<?> c = b.getClass();
+                setRandom(owner, c, Long.parseLong(p[4]));
+                if (world.b(x, y, z) instanceof az) setRandom(world.b(x, y, z), az.class, Long.parseLong(p[4]));
+                return "ok";
+            }
+            case "tile": return tile(world.b(x, y, z));
+            case "tint": {
+                ClimateSpy spy = ((Dimension) world.t).spy;
+                spy.asked = "";
+                int c = b.b((xp) world, x, y, z);
+                return spy.asked.isEmpty() ? "" + c : spy.asked;
+            }
             case "time": { ei info = world.x(); info.a(Long.parseLong(p[1])); return "ok"; }
             case "set": return world.b(x, y, z, a[4], a[5]) + delta();
             case "meta": world.d(x, y, z, a[4]); return delta();
@@ -244,6 +303,13 @@ public class BlocksOracle {
             case "display": if (b == null) return "air"; b.b(world, x, y, z, rand); return delta();
             case "notify": if (b == null) return "air"; b.b(world, x, y, z, a[4]); return delta();
             case "dropid": uu.m[a[4]].a(world, x, y, z, a[5], Float.parseFloat(p[6])); return delta();
+            case "harvest": {
+                held = a[6];
+                Player who = player();
+                held = 0;
+                uu.m[a[4]].a(world, who, x, y, z, a[5]);
+                return delta();
+            }
             case "broken": { int m = world.e(x, y, z); if (b == null) return "air"; world.b(x, y, z, 0, 0); b.c(world, x, y, z, m); return delta(); }
             case "exploded": if (b == null) return "air"; b.d(world, x, y, z); return delta();
             case "canplace": return world.a(a[4], x, y, z, a[6] != 0, a[5]) + " " + uu.m[a[4]].a(world, x, y, z) + " " + uu.m[a[4]].a(world, x, y, z, a[5]);
@@ -252,26 +318,27 @@ public class BlocksOracle {
                 uu n = uu.m[a[4]];
                 if (!world.b(x, y, z, a[4], a[7])) return "no" + delta();
                 n.e(world, x, y, z, a[5]);
-                Player who = new Player(world);
+                Player who = player();
                 who.aS = Float.parseFloat(p[6]);
                 n.a(world, x, y, z, (ls) who);
                 return delta();
             }
             case "use": case "click": {
                 if (b == null) return "air";
-                Player who = new Player(world);
+                Player who = player();
                 who.Y = 10;
                 String r = "";
                 if (p[0].equals("use")) r += b.a(world, x, y, z, (gs) who); else b.b(world, x, y, z, (gs) who);
                 return r + " hp" + who.Y + who.opened + delta();
             }
-            case "walk": if (b == null) return "air"; b.b(world, x, y, z, (sn) new Player(world)); return delta();
+            case "walk": if (b == null) return "air"; b.b(world, x, y, z, (sn) player()); return delta();
             case "inside": {
                 if (b == null) return "air";
-                Player who = new Player(world);
+                Player who = player();
                 who.Y = 20;
                 who.aP = 0.3; who.aQ = -0.1; who.aR = -0.2;
                 b.a(world, x, y, z, (sn) who);
+                listener.out.setLength(0); // the cry of a hurt player is not the block's doing
                 return who.aP + " " + who.aQ + " " + who.aR + " hp" + who.Y + " web" + field(who, sn.class, "bc") + delta();
             }
             case "run": {
@@ -288,11 +355,12 @@ public class BlocksOracle {
             case "shape": {
                 if (b == null) return "air";
                 b.a(world, x, y, z, bt.a(x - 1, y - 1, z - 1), bt.a(x - 1, y - 1, z - 1));
-                String s = "sel" + box(b.f(world, x, y, z), x, y, z) + " one" + box(b.e(world, x, y, z), x, y, z) + " all";
+                String s = "sel" + box(b.f(world, x, y, z)) + " all";
                 ArrayList<Object> l = new ArrayList<>();
                 b.a(world, x, y, z, eq.a(x - 2, y - 2, z - 2, x + 3, y + 3, z + 3), l);
-                for (Object o : l) s += box((eq) o, x, y, z);
-                return s;
+                for (Object o : l) s += box((eq) o);
+                // Asked last: pistons answer with whatever box the previous question left behind.
+                return s + " one" + box(b.e(world, x, y, z));
             }
             case "look": {
                 StringBuilder s = new StringBuilder();
@@ -321,6 +389,7 @@ public class BlocksOracle {
         PrintStream out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false);
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         String line;
+        uu.L.a(true); // the client turns see-through leaves on with fancy graphics, its default
         for (int n = 1; (line = in.readLine()) != null; n++) {
             line = line.trim();
             if (line.isEmpty()) continue;
@@ -329,7 +398,7 @@ public class BlocksOracle {
             String r;
             try { r = run(line.split("\\s+")); }
             catch (Exception e) { r = "threw " + e; if (args.length > 0) e.printStackTrace(); }
-            if (!r.equals("ok")) out.println(n + "\t" + r);
+            if (!r.equals("ok")) out.println("[" + n + ",\"" + r + "\"]");
         }
         out.flush();
     }

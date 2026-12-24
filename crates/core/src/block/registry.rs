@@ -34,7 +34,7 @@ impl StepSound {
 #[derive(Debug, Clone, Copy)]
 pub struct BlockInfo {
     pub id: u8,
-    /// Translation key without the "tile." prefix.
+    /// Translation key without the "tile." prefix; empty for the two piston helper blocks.
     pub name: &'static str,
     pub material: Material,
     /// Mining hardness; negative means unbreakable.
@@ -138,9 +138,9 @@ static BLOCKS: [BlockInfo; BLOCK_COUNT] = [
     row(31, "tallgrass", M::Plant, 0.0, 0.0).opacity(0).not_opaque().not_cube().render(1).sound(S::Grass).random_ticks().burns(60, 100),
     row(32, "deadbush", M::Plant, 0.0, 0.0).opacity(0).not_opaque().not_cube().render(1).sound(S::Grass).random_ticks(),
     row(33, "pistonBase", M::Piston, 0.5, 0.5).opacity(0).not_opaque().not_cube().render(16).sends_changes(),
-    row(34, "pistonHead", M::Piston, 0.5, 0.5).opacity(0).not_opaque().not_cube().render(17).sends_changes(),
+    row(34, "", M::Piston, 0.5, 0.5).opacity(0).not_opaque().not_cube().render(17).sends_changes(),
     row(35, "cloth", M::Cloth, 0.8, 0.8).sound(S::Cloth).sends_changes().burns(30, 60),
-    row(36, "pistonMoving", M::Piston, -1.0, 0.0).opacity(0).not_opaque().not_cube().render(-1).tile_entity(),
+    row(36, "", M::Piston, -1.0, 0.0).opacity(0).not_opaque().not_cube().render(-1).tile_entity(),
     row(37, "flower", M::Plant, 0.0, 0.0).opacity(0).not_opaque().not_cube().render(1).sound(S::Grass).random_ticks(),
     row(38, "rose", M::Plant, 0.0, 0.0).opacity(0).not_opaque().not_cube().render(1).sound(S::Grass).random_ticks(),
     row(39, "mushroom", M::Plant, 0.0, 0.0).opacity(0).light(1).not_opaque().not_cube().render(1).sound(S::Grass).random_ticks(),

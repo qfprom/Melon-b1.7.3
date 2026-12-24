@@ -73,6 +73,14 @@ impl WorldSource for Source<'_> {
         Cell { id: chunk.blocks[i], meta: chunk.data.at(i), sky: chunk.sky_light.at(i), block: chunk.block_light.at(i) }
     }
 
+    fn column(&self, x: i32, z: i32, y0: i32, out: &mut [Cell]) {
+        let Some(chunk) = self.world.chunks.get(&(x >> 4, z >> 4)) else { return out.fill(Cell::default()) };
+        let from = ((x & 15) << 11 | (z & 15) << 7 | y0) as usize;
+        for (i, (c, id)) in (from..).zip(out.iter_mut().zip(&chunk.blocks[from..])) {
+            *c = Cell { id: *id, meta: chunk.data.at(i), sky: chunk.sky_light.at(i), block: chunk.block_light.at(i) };
+        }
+    }
+
     fn chunk_loaded(&self, cx: i32, cz: i32) -> bool {
         self.world.has_chunk(cx, cz)
     }
@@ -172,6 +180,11 @@ mod tests {
         let cell = w.cell(-3, 100, 5);
         assert_eq!((cell.id, cell.meta), (35, 14));
         assert_eq!(w.cell(-3, 120, 5).sky, 15);
+        let mut column = [Cell::default(); 40];
+        w.column(-3, 5, 88, &mut column);
+        assert!((88..).zip(column).all(|(y, c)| c == w.cell(-3, y, 5)));
+        w.column(3, 5, 0, &mut column);
+        assert_eq!(column, [Cell::default(); 40]);
         assert!(w.chunk_loaded(-1, 0) && !w.chunk_loaded(0, 0));
         assert_eq!(w.cell(3, 10, 5), Cell::default());
 

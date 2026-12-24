@@ -45,6 +45,10 @@ impl Climate {
 pub trait WorldSource {
     /// Block and stored light; `y` is within 0..128.
     fn cell(&self, x: i32, y: i32, z: i32) -> Cell;
+    /// Cells of one column, from `y0` up.
+    fn column(&self, x: i32, z: i32, y0: i32, out: &mut [Cell]) {
+        (y0..).zip(out).for_each(|(y, c)| *c = self.cell(x, y, z));
+    }
     fn chunk_loaded(&self, cx: i32, cz: i32) -> bool;
     /// The same as the rules of the game see it. In a server's world a chunk counts that has not come yet: it is
     /// air without light.

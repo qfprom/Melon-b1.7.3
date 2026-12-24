@@ -299,13 +299,13 @@ impl<C: Canvas> Scene<C> {
 
         let mesh = options.mesh();
         if !self.wait_for_chunks {
-            self.chunks.look(eye, &frustum, far);
+            self.chunks.look(eye, &frustum);
         }
         if side != Some(Eye::Red) {
             self.chunks.update(r, w, &self.maps, viewer.pos, far, mesh, self.wait_for_chunks);
         }
         if self.wait_for_chunks {
-            self.chunks.look(eye, &frustum, far);
+            self.chunks.look(eye, &frustum);
         }
         self.chunks.draw(r, 0, eye, &world_state());
 

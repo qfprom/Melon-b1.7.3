@@ -66,10 +66,11 @@ impl Behavior for Object {
     }
 }
 
-/// Hurt `e` in the name of entity `by`, or of nobody.
-pub(crate) fn strike(e: &mut Entity, world: &mut World, by: Option<i32>, damage: i32) -> bool {
+/// Hurt entity `target` in the name of entity `by`, or of nobody. True when the hit counted.
+pub(crate) fn strike(world: &mut World, target: i32, by: Option<i32>, damage: i32) -> bool {
+    // Looked up while everybody is in place: people do get hit by their own arrows.
     let by = by.and_then(|id| world.entity_or_departed(id)).map(Attacker::of);
-    e.hurt(world, by.as_ref(), damage)
+    world.with_entity(target, |e, world| e.hurt(world, by.as_ref(), damage)) == Some(true)
 }
 
 /// Is the box in water, counting how high each cell is filled?

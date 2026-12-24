@@ -51,7 +51,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
     let grace = hook_mut(e).projectile.ticks_in_air < 5;
     match scan(e, world, angler_id, grace, false) {
         Some(Hit::Entity(id)) => {
-            if world.with_entity(id, |other, world| strike(other, world, angler_id, 0)) == Some(true) { hook_mut(e).hooked = Some(id); }
+            if strike(world, id, angler_id, 0) { hook_mut(e).hooked = Some(id); }
         }
         // Which block it was is not remembered, so the hook stays put even if that block goes away.
         Some(Hit::Block(_)) => hook_mut(e).projectile.in_ground = true,

@@ -54,6 +54,12 @@ impl World {
     /// shot something that is still around.
     pub fn entity_or_departed(&self, id: i32) -> Option<&Entity> { self.entity(id).or_else(|| self.departed.iter().find(|e| e.id == id)) }
 
+    /// Everyone who plays here. As in Beta that includes the dead until they respawn, although their bodies
+    /// have left the world: the land around them stays alive.
+    pub fn players(&self) -> impl Iterator<Item = &Entity> {
+        self.entities.iter().chain(self.departed.iter().filter(|e| e.dead)).filter(|e| e.is_player())
+    }
+
     /// Mark an entity for removal. It leaves the list at its next turn, as in Beta.
     pub fn remove_entity(&mut self, id: i32) {
         let Some(e) = self.entity_mut(id) else { return; };
@@ -160,7 +166,7 @@ impl World {
     /// ID of the player nearest to a point, no further than `range` (negative: any distance).
     pub fn closest_player(&self, x: f64, y: f64, z: f64, range: f64) -> Option<i32> {
         let mut best: Option<(f64, i32)> = None;
-        for p in self.entities.iter().chain(self.departed.iter().filter(|e| e.dead)).filter(|e| e.is_player()) {
+        for p in self.players() {
             let d = distance_sq(p, x, y, z);
             if (range < 0.0 || d < range * range) && best.is_none_or(|(b, _)| d < b) { best = Some((d, p.id)); }
         }

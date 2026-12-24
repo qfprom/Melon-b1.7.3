@@ -19,6 +19,8 @@ from game_cases import lines
 from test_worldgen_parity import BIOME_AREAS
 
 VIEW = 4
+# The routes start high in the air. This much health survives the fall.
+STURDY = "health 5000"
 
 
 def walk(steps):
@@ -44,19 +46,21 @@ def fly(steps, dx, dz, view=VIEW):
 def routes():
     yield lines("spawn-walk", 42, "difficulty 0", *walk(15))
     yield lines("spawn-walk-fast", 1234, "difficulty 0", "fancy 0", *walk(15))
-    yield lines("spawn-fly", 7, "difficulty 0", "tp 0 60 0", *fly(200, 3, 1))
-    yield lines("no-view-fly", 99, "difficulty 0", "tp 0 60 0", *fly(200, 4, -3, 0))
-    yield lines("mobs-fly", 404, "difficulty 2", "tp 0 60 0", *fly(200, -3, 2))
+    yield lines("spawn-fly", 7, "difficulty 0", "tp 0 60 0", STURDY, *fly(200, 3, 1))
+    yield lines("no-view-fly", 99, "difficulty 0", "tp 0 60 0", STURDY, *fly(200, 4, -3, 0))
+    yield lines("mobs-fly", 404, "difficulty 2", "tp 0 60 0", STURDY, *fly(200, -3, 2))
+    # The land around a dead player goes on until he respawns.
+    yield lines("dead", 1337, "difficulty 0", "tp 0 60 0", f"view {VIEW}", "tick 160", "respawn", "tick 40")
     for biome, areas in BIOME_AREAS.items():
         name = biome.lower().replace(" ", "-")
         for (seed, cx, cz), kind in zip(areas, ("walk", "fly")):
-            there = [f"goto {cx * 16 + 8} 100 {cz * 16 + 8}", f"view {VIEW}"]
+            there = [f"goto {cx * 16 + 8} 100 {cz * 16 + 8}", STURDY, f"view {VIEW}"]
             moves = walk(10) if kind == "walk" else fly(120, 2, 3)
             yield lines(f"{name}-{kind}", seed, "difficulty 0", *there, *moves)
     # Snow lies on leaves only with fast graphics. The option can change on the way.
     for biome in ("Taiga", "Tundra"):
         seed, cx, cz = BIOME_AREAS[biome][1]
-        yield lines(f"{biome.lower()}-fast", seed, "difficulty 0", "fancy 0", f"goto {cx * 16 + 8} 100 {cz * 16 + 8}", f"view {VIEW}", *fly(100, 3, 2), "fancy 1", *fly(60, 2, 3))
+        yield lines(f"{biome.lower()}-fast", seed, "difficulty 0", "fancy 0", f"goto {cx * 16 + 8} 100 {cz * 16 + 8}", STURDY, f"view {VIEW}", *fly(100, 3, 2), "fancy 1", *fly(60, 2, 3))
 
 
 def main():
@@ -66,15 +70,15 @@ def main():
     if not scripts:
         sys.exit("worldgen-route: no route matches")
     game.build()
+    failed = compared = 0
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(game.check, scripts))
-    failed = 0
-    for script, (count, problem, tick) in zip(scripts, results):
-        failed += bool(problem)
-        print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {count:6} lines" + (f"  {problem}" if problem else ""))
-        if verbose and tick is not None:
-            game.explain(script, tick)
-    print(f"worldgen-route: {len(scripts) - failed}/{len(scripts)} routes identical, {sum(r[0] for r in results)} lines compared")
+        for script, (count, problem, tick) in zip(scripts, pool.map(game.check, scripts)):
+            failed += bool(problem)
+            compared += count
+            print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {count:6} lines" + (f"  {problem}" if problem else ""), flush=True)
+            if verbose and tick is not None:
+                game.explain(script, tick)
+    print(f"worldgen-route: {len(scripts) - failed}/{len(scripts)} routes identical, {compared} lines compared")
     sys.exit(bool(failed))
 
 

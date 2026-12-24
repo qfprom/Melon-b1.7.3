@@ -2,7 +2,7 @@
 //! modules own. Everything a block needs from them goes through a function here.
 use super::ids::*;
 use crate::big_tree;
-use crate::entity::{env, living, objects, player, using, Entity, EntityKind};
+use crate::entity::{env, living, objects, player, unseeded, using, Entity, EntityKind};
 use crate::item::ItemStack;
 use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
@@ -97,6 +97,8 @@ const fn key(p: BlockPos) -> (i32, i32, i32) { (p.x, p.y, p.z) }
 
 /// Create the tile entity that belongs to block `id`.
 pub fn add_tile_entity(world: &mut World, p: BlockPos, id: u8) {
+    // A dispenser gets a generator of its own, which takes one of the unseeded seeds.
+    if id == DISPENSER { unseeded::new_seed(); }
     if let Some(t) = TileEntity::for_block(id) { world.tile_entities.insert(key(p), t); }
 }
 pub fn remove_tile_entity(world: &mut World, p: BlockPos) { world.tile_entities.remove(&key(p)); }

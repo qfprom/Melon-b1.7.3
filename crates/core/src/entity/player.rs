@@ -17,6 +17,8 @@ const BED: u8 = 26;
 const FIRE: u8 = 51;
 /// Step from the foot of a bed to its head, by the low two metadata bits.
 const BED_DIRECTIONS: [(i32, i32); 4] = [(0, 1), (-1, 0), (0, -1), (1, 0)];
+const SADDLE: i16 = 329;
+
 /// Ticks in bed until the night is skipped.
 pub const FULL_SLEEP: i32 = 100;
 
@@ -453,7 +455,10 @@ pub fn attack(e: &mut Entity, world: &mut World, target: i32) {
     match p.held().and_then(|s| def(s.id)).map(|d| d.kind) {
         Some(ItemKind::Tool(..)) => wear_held_item(p, 2),
         Some(ItemKind::Sword(_)) => wear_held_item(p, 1),
-        Some(ItemKind::Saddle) => { with_entity(world, target, |t, _| use_on(t, e)); }
+        Some(ItemKind::Saddle) => {
+            with_entity(world, target, |t, _| use_on(t, e));
+            e.player_mut().stats.items_used.push((SADDLE, 1));
+        }
         _ => {}
     }
     if is_alive { mobs::rally_wolves(world, e, &victim, true); }

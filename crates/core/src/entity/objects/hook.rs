@@ -36,7 +36,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
             let (dx, dy, dz) = (e.x - p.x, e.y - p.y, e.z - p.z);
             dx * dx + dy * dy + dz * dz <= 1024.0
         };
-        if !angler.is_some_and(|p| !p.dead && p.behavior().held_item(p).is_some_and(|s| s.id == FISHING_ROD) && near(p)) { e.remove(world); return; }
+        if !angler.is_some_and(|p| p.is_alive() && p.behavior().held_item(p).is_some_and(|s| s.id == FISHING_ROD) && near(p)) { e.remove(world); return; }
         if let Some(id) = hook_mut(e).hooked {
             match world.entity(id).filter(|c| !c.dead) {
                 Some(c) => {

@@ -284,9 +284,11 @@ public class SceneOracle {
     static String frame(float partial, DataOutputStream out) throws Exception {
         GL11.reset();
         px.a = options.g; // the game sets it at the start of a frame, before terrain is built
+        terrain.a((ls) player, 0, partial); // moves the grid along, so that new sections can be built below
         // entities are left out for as long as this counts down
         field(n.class, "I", int.class).setInt(terrain, 1 << 30);
         for (int tries = 0; tries < 5000 && !terrain.a((ls) player, false); tries++) { }
+        GL11.reset();
         hands.clear();
         camera.a(partial, 0L);
         StringBuilder s = new StringBuilder("{\"clear\":[");

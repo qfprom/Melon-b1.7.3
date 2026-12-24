@@ -20,7 +20,7 @@ NOTHING = np.zeros((0, 9), dtype="<f4")
 # Script lines that get an answer.
 ANSWERED = ("frame", "tick", "texture", "upload")
 # Scenes per run, to bound memory.
-BATCH = 60
+BATCH = 20
 
 NAMES = ["smoke", "largesmoke", "bubble", "note", "portal", "explode", "flame", "lava", "footstep", "splash", "reddust", "snowballpoof",
          "slime", "snowshovel", "heart"]
@@ -143,6 +143,18 @@ def cases(seed, rounds):
         # finished terrain keeps its tints when the option changes; only what is built anew follows it
         for on in (1 - i % 2, i % 2):
             c.do("anaglyph", on).do("set", *c.block(), *c.r.choice([(2, 0), (18, 0), (31, 1)])).do("tick").frame()
+        # a section that left the view stays for up to 16 looks and decides which region is drawn first
+        c = case("turning", i)
+        c.scene(distance=3 if i % 3 else 2, bx=0, bz=0)
+        yaw, at = c.r.uniform(-180, 180), c.at
+        for step in range(24):
+            turned = yaw + c.r.choice([0, 7, 25, 90])
+            there = [at[0] + c.r.uniform(-2, 2), at[1], at[2] + c.r.uniform(-2, 2)]
+            c.do("view", "pos=" + ",".join(map(repr, at + there)), f"p.sn.aU={yaw}", f"p.sn.aS={turned}")
+            if step % 9 == 4:
+                c.do("set", *c.block(), *c.r.choice([(0, 0), (1, 0), (9, 0)]))
+            c.frame()
+            yaw, at = turned, there
         c = case("uploads", i)
         c.scene(ana=1 - i % 2)
         for name in ("terrain.png", "gui/items.png", "font/default.png", "misc/water.png", "environment/clouds.png"):
@@ -161,69 +173,11 @@ def split_state(state):
     return head, kind, [float(v) for v in values if v != "flat"] + ([-1.0] if "flat" in values else [])
 
 
-def off_screen(v, projection):
-    """Which triangles lie wholly behind one side of the view and so cannot touch a pixel."""
-    p = np.array(projection, dtype=np.float64).reshape(4, 4)
-    x, y, _, w = (np.c_[v[:, :3], np.ones(len(v))] @ p).T
-    out = np.zeros(len(v) // 3, dtype=bool)
-    for side in (x + w, w - x, y + w, w - y):
-        out |= (side.reshape(-1, 3) < 0).all(axis=1)
-    return out
-
-
 def errors(beta, ours):
     """How far each vertex is off, 1 being the most allowed."""
     far = POSITION * (1 + np.abs(beta[:, :3]).max(axis=1, keepdims=True))
     off = np.abs(beta - ours) / np.concatenate([np.repeat(far, 3, 1), np.full((len(beta), 2), TEXTURE), np.full((len(beta), 4), COLOR)], axis=1)
     return np.nan_to_num(off.max(axis=1), nan=np.inf)
-
-
-def drop_hidden(beta, ours, projection):
-    """Beta's terrain without the sections that ours leaves out, as long as they cannot be seen.
-
-    Beta looks at whether a visible section left the view only every 16th frame and until then keeps submitting it.
-    Ours has to be the same list in the same order; every triangle it lacks must be off screen.
-    """
-    beta, ours = beta.reshape(-1, 27), ours.reshape(-1, 27)
-    keep, hidden, at, done = [], None, 0, 0
-    while done < len(ours) and at < len(beta):
-        n = min(len(beta) - at, len(ours) - done)
-        bad = (errors(beta[at:at + n].reshape(-1, 9), ours[done:done + n].reshape(-1, 9)) > 1).reshape(-1, 3).any(axis=1)
-        same = int(np.argmax(bad)) if bad.any() else n
-        keep.append(beta[at:at + same])
-        at, done = at + same, done + same
-        if done == len(ours) or at == len(beta):
-            break
-        if hidden is None:
-            hidden = off_screen(beta.reshape(-1, 9), projection)
-        # go on where Beta has our next triangle, unless something visible comes first
-        near = np.flatnonzero(np.abs(beta[at:, :9] - ours[done, :9]).max(axis=1) < 1e-2)
-        skip = next((int(i) for i in near if (errors(beta[at + i].reshape(3, 9), ours[done].reshape(3, 9)) <= 1).all()), None)
-        if not skip or not hidden[at:at + skip].all():
-            keep.append(beta[at:])
-            return np.concatenate(keep).reshape(-1, 9)
-        at += skip
-    rest = beta[at:]
-    if len(rest) and off_screen(rest.reshape(-1, 9), projection).all():
-        rest = rest[:0]
-    return np.concatenate(keep + [rest]).reshape(-1, 9) if keep else rest.reshape(-1, 9)
-
-
-def match_terrain(beta, ours):
-    """Applies `drop_hidden` to every terrain draw of a frame, and drops Beta's draws of hidden sections only."""
-    out, clears, theirs = [], 0, iter(ours["draws"])
-    own = next(theirs, None)
-    for state, v in beta["draws"]:
-        clears += state == "clear"
-        if state.startswith("triangles tex=terrain.png"):
-            projection = beta["projection"][clears // 2 * 16:][:16]
-            if own and split_state(own[0])[:2] == split_state(state)[:2]:
-                v = drop_hidden(v, own[1], projection)
-            elif off_screen(v, projection).all():
-                continue
-        out.append((state, v))
-        own = next(theirs, None)
-    beta["draws"] = out
 
 
 def read_frames(answers, path):
@@ -257,7 +211,6 @@ def close(a, b, tolerance):
 
 
 def compare_frame(beta, ours):
-    match_terrain(beta, ours)
     for key, tolerance in (("clear", 2e-6), ("projection", 1e-5), ("hand", 1e-5), ("particles", None)):
         same = beta[key] == str(ours[key]) if tolerance is None else close(beta[key], ours[key], tolerance)
         if not same:

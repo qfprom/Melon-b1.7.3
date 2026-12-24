@@ -117,21 +117,27 @@ struct Section<M> {
     drawn: u64,
     /// Contains skylight, so it changes with the time of day.
     skylit: bool,
+    /// In view when last looked at, see `Chunks::look`.
+    seen: bool,
+    /// Known to hold nothing to draw.
+    empty: bool,
     meshes: [Option<M>; 2],
 }
 
 impl<M> Section<M> {
-    fn new() -> Self {
-        Self { version: 1, asked: 0, drawn: 0, skylit: false, meshes: [None, None] }
+    fn new(seen: bool) -> Self {
+        Self { version: 1, asked: 0, drawn: 0, skylit: false, seen, empty: false, meshes: [None, None] }
     }
 }
 
 pub struct Chunks<C: Canvas> {
     sections: HashMap<Corner, Section<C::Mesh>>,
-    /// Nearest first.
+    /// Nearest first. Sections equally far keep the order they had before.
     order: Vec<Corner>,
     /// Where the viewer was when the grid was last moved.
     center: Option<[f64; 3]>,
+    /// Views looked at so far, two per frame with the anaglyph option.
+    looks: usize,
     /// Render distance, fancy and smooth of the current meshes.
     settings: Option<(u8, bool, bool)>,
     sky_dimming: u8,
@@ -146,6 +152,7 @@ impl<C: Canvas> Default for Chunks<C> {
             sections: HashMap::new(),
             order: Vec::new(),
             center: None,
+            looks: 0,
             settings: None,
             sky_dimming: 0,
             colors: HashMap::new(),
@@ -159,18 +166,59 @@ fn distance2(corner: Corner, p: [f64; 3]) -> f64 {
     (0..3).map(|i| (p[i] - f64::from(corner[i] + SIZE / 2)).powi(2)).sum()
 }
 
+/// Stable sort in which differences below 1/1024 count as none. That is no proper order, which `sort_by` may
+/// answer with a panic.
+fn by_distance(mut list: Vec<(f64, Corner)>) -> Vec<(f64, Corner)> {
+    if list.len() < 2 {
+        return list;
+    }
+    let right = by_distance(list.split_off(list.len() / 2));
+    let mut out = Vec::with_capacity(list.len() + right.len());
+    let (mut left, mut right) = (by_distance(list).into_iter().peekable(), right.into_iter().peekable());
+    while let (Some(l), Some(r)) = (left.peek(), right.peek()) {
+        out.extend(if ((l.0 - r.0) * 1024.0) as i32 <= 0 { left.next() } else { right.next() });
+    }
+    out.extend(left);
+    out.extend(right);
+    out
+}
+
 /// Sections per side of the grid.
 fn grid_width(render_distance: u8) -> i32 {
     (64 << (3 - i32::from(render_distance))).min(400) / SIZE + 1
 }
 
 impl<C: Canvas> Chunks<C> {
-    /// Forgets every mesh, for a new world or changed settings.
+    /// Forgets every mesh, for a new world.
     pub fn clear(&mut self) {
+        self.reset();
+        self.center = None;
+    }
+
+    fn reset(&mut self) {
         self.sections.clear();
         self.order.clear();
-        self.center = None;
         self.colors.clear();
+    }
+
+    /// Notes which sections are in view. A section in view is looked at again only every 16th time, as in Beta, so
+    /// it is still drawn for a moment after it left. That matters: `draw` orders its regions by first section.
+    pub fn look(&mut self, eye: [f64; 3], frustum: &Frustum, render_distance: u8) {
+        const MARGIN: f64 = 6.0;
+        let width = grid_width(render_distance);
+        for (corner, s) in &mut self.sections {
+            // Beta's place of a section in its array: the grid wraps around as the viewer moves
+            let [x, y, z] = corner.map(|c| c / SIZE);
+            let place = (z.rem_euclid(width) * LAYERS + y) * width + x.rem_euclid(width);
+            if s.empty || s.seen && (place as usize + self.looks) % 16 != 0 {
+                continue;
+            }
+            s.seen = frustum.sees(std::array::from_fn(|i| {
+                let low = f64::from(corner[i % 3]) - eye[i % 3];
+                if i < 3 { low - MARGIN } else { low + f64::from(SIZE) + MARGIN }
+            }));
+        }
+        self.looks += 1;
     }
 
     /// Blocks between two corners changed. Their neighbours may look different too.
@@ -196,26 +244,36 @@ impl<C: Canvas> Chunks<C> {
     /// Moves the grid along when the viewer has gone more than four blocks.
     fn follow(&mut self, viewer: [f64; 3], width: i32) {
         let moved = self.center.is_none_or(|c| (0..3).map(|i| (viewer[i] - c[i]).powi(2)).sum::<f64>() > 16.0);
-        if !moved {
+        if moved {
+            self.center = Some(viewer);
+        } else if !self.order.is_empty() {
             return;
         }
-        self.center = Some(viewer);
         let half = width * SIZE / 2;
         let first = |v: f64| (floor(v) - 8 - half + SIZE - 1).div_euclid(SIZE);
         let (x0, z0) = (first(viewer[0]), first(viewer[2]));
+        if self.order.is_empty() {
+            let slots = (0..width).flat_map(|z| (0..LAYERS).flat_map(move |y| (0..width).map(move |x| [x, y, z])));
+            self.order = slots.map(|c| c.map(|v| v * SIZE)).collect();
+            // Beta starts with this grid at the origin and everything in view; what moves away from there loses the mark
+            self.sections = self.order.iter().map(|c| (*c, Section::new(true))).collect();
+        }
         let mut old = std::mem::take(&mut self.sections);
         for x in x0..x0 + width {
             for y in 0..LAYERS {
                 for z in z0..z0 + width {
                     let corner = [x * SIZE, y * SIZE, z * SIZE];
-                    let section = old.remove(&corner).unwrap_or_else(Section::new);
+                    let section = old.remove(&corner).unwrap_or_else(|| Section::new(false));
                     self.sections.insert(corner, section);
                 }
             }
         }
-        self.order = self.sections.keys().copied().collect();
-        // ties are broken by position so that every run draws in the same order
-        self.order.sort_by(|a, b| distance2(*a, viewer).total_cmp(&distance2(*b, viewer)).then(a.cmp(b)));
+        for c in &mut self.order {
+            c[0] = (x0 + (c[0] / SIZE - x0).rem_euclid(width)) * SIZE;
+            c[2] = (z0 + (c[2] / SIZE - z0).rem_euclid(width)) * SIZE;
+        }
+        let keyed = self.order.iter().map(|c| (distance2(*c, viewer), *c)).collect();
+        self.order = by_distance(keyed).into_iter().map(|(_, c)| c).collect();
         let reach = |c: i32, first: i32| c >= first - 1 && c <= first + width + 2;
         self.colors.retain(|&(cx, cz), _| reach(cx, x0) && reach(cz, z0));
     }
@@ -252,13 +310,16 @@ impl<C: Canvas> Chunks<C> {
         // the anaglyph option is left out: Beta keeps finished sections as they are and only new ones follow it
         let settings = (render_distance, options.fancy, options.smooth);
         if self.settings.replace(settings) != Some(settings) {
-            self.clear();
+            self.reset();
         }
         if w.sky_dimming() != self.sky_dimming {
             self.sky_dimming = w.sky_dimming();
             self.sections.values_mut().filter(|s| s.skylit).for_each(|s| s.version += 1);
         }
-        self.follow(viewer, grid_width(render_distance));
+        // a moved grid shows its new sections one frame later, unless the caller wants all of them now
+        if wait || self.order.is_empty() {
+            self.follow(viewer, grid_width(render_distance));
+        }
         while let Ok(built) = self.workers.done.try_recv() {
             self.workers.running -= 1;
             self.accept(r, built);
@@ -266,7 +327,11 @@ impl<C: Canvas> Chunks<C> {
         for i in 0..self.order.len() {
             let corner = self.order[i];
             let s = &self.sections[&corner];
-            if s.asked == s.version || !w.chunk_loaded(corner[0] >> 4, corner[2] >> 4) {
+            if s.asked == s.version {
+                continue;
+            }
+            if !w.chunk_loaded(corner[0] >> 4, corner[2] >> 4) {
+                self.sections.get_mut(&corner).expect("section in order list").empty = true;
                 continue;
             }
             let near = distance2(corner, viewer) <= NEAR;
@@ -293,6 +358,7 @@ impl<C: Canvas> Chunks<C> {
             self.workers.running -= 1;
             self.accept(r, built);
         }
+        self.follow(viewer, grid_width(render_distance));
     }
 
     fn accept(&mut self, r: &mut C, built: Built) {
@@ -301,25 +367,20 @@ impl<C: Canvas> Chunks<C> {
             return;
         }
         s.drawn = built.version;
+        s.empty = built.quads.iter().all(Vec::is_empty);
         s.meshes = built.quads.map(|q| (!q.is_empty()).then(|| r.store(&q)));
         self.updates += 1;
     }
 
     /// Draws one pass (0 solid, 1 translucent), nearest sections first within each 1024 block region.
-    pub fn draw(&self, r: &mut C, pass: usize, eye: [f64; 3], frustum: &Frustum, state: &State) {
+    pub fn draw(&self, r: &mut C, pass: usize, eye: [f64; 3], state: &State) {
         const REGION: i32 = 1024;
-        const MARGIN: f64 = 6.0;
         /// Hides the seams between sections.
         const GROW: f32 = 1.000001;
         let mut regions: Vec<([i32; 2], Vec<(Corner, &C::Mesh)>)> = Vec::new();
         for corner in &self.order {
-            let Some(mesh) = &self.sections[corner].meshes[pass] else { continue };
-            let low: [f64; 3] = std::array::from_fn(|i| f64::from(corner[i]) - eye[i]);
-            let size = f64::from(SIZE);
-            let bounds = std::array::from_fn(|i| if i < 3 { low[i] - MARGIN } else { low[i - 3] + size + MARGIN });
-            if !frustum.sees(bounds) {
-                continue;
-            }
+            let section = &self.sections[corner];
+            let Some(mesh) = section.meshes[pass].as_ref().filter(|_| section.seen) else { continue };
             let region = [corner[0].div_euclid(REGION), corner[2].div_euclid(REGION)];
             match regions.iter_mut().find(|(at, _)| *at == region) {
                 Some((_, list)) => list.push((*corner, mesh)),

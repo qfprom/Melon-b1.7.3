@@ -12,6 +12,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 import oracle_lib as lib
 
 STONE, LEVER, BUTTON = 1, 69, 77
+# A popped rail, and a piston and a furnace waking each other without end. See docs/KNOWN_DIFFERENCES.md.
+BETA_CRASHES = ("NullPointerException < pc.a < vo.<init>", "StackOverflowError")
 
 
 class Case:
@@ -78,6 +80,8 @@ def split(lines):
 def first_difference(beta, ours):
     """Index and description of the first line that differs, or None."""
     if beta and "crash" in beta[-1]:
+        if not beta[-1]["crash"].startswith(BETA_CRASHES):
+            return len(beta) - 1, f"the oracle failed in a way Beta is not known to: {beta[-1]['crash']}"
         # Beta itself died here, so there is nothing to compare with from this point on.
         beta = beta[:-1]
         ours = ours[:len(beta)]

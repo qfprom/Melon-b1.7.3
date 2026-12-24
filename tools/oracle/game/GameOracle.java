@@ -117,7 +117,8 @@ public class GameOracle {
     static void enter(String title) throws Exception {
         fd world = new fd(new hi(SAVES).a("w", false), "w", seed);
         mc.a(world, title, null);
-        uu.L.a(true); // See "case".
+        mc.a((da) null); // See "case" for these two.
+        uu.L.a(true);
         set(sn.class, mc.h, "bs", new Random(seed + 77));
         out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
         dump(true);

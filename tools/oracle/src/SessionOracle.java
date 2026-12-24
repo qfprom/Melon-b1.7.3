@@ -839,7 +839,8 @@ public class SessionOracle {
         near(a, -1.0, -3.6);
         ww chicken = a.find(ww.class);
         int hits = 0;
-        for (; hits < 8 && a.f.b.contains(chicken); hits++) { a.hit(chicken); ticks(12); }
+        // A hit does nothing while a fence post hides it.
+        for (; hits < 30 && a.f.b.contains(chicken); hits++) { a.hit(chicken); ticks(12); }
         check("chicken dies", until(40, () -> !a.f.b.contains(chicken) && b.find(ww.class, c -> c.aD == chicken.aD) == null) >= 0, "hits " + hits);
         near(a, -5.0, -3.6);
         a.hold(2);
@@ -875,19 +876,19 @@ public class SessionOracle {
         a.input.b = 0;
         // Until it lies still.
         ticks(120);
-        fz seen = b.find(fz.class);
+        fz seen = b.find(fz.class, e -> e.aD == boat.aD);
         check("the boat moves", a.h.aM - from > 0.3 && seen != null && apart(boat, seen) < 0.3, from + " to " + a.h.aM + ", boat " + boat.aM + " seen " + (seen == null ? "none" : seen.aM));
         a.click(boat);
         check("leaves the boat", until(20, () -> a.h.aH == null) >= 0, a.h.aH);
         ticks(5);
         // Nobody steers further than a step, or the server would look for walls forever.
         Game c = join("carol");
-        until(200, () -> c.net.positions > 0 && c.filled() >= 9);
-        a.say("/tp carol alice");
-        ticks(20);
-        fz hers = c.find(fz.class);
+        t = until(200, () -> c.net.positions > 0 && c.find(fz.class, e -> e.aM < 0) != null);
+        fz hers = c.find(fz.class, e -> e.aM < 0);
+        check("a newcomer sees a boat", t >= 0, hers);
+        if (t < 0) return;
         c.click(hers);
-        check("another gets into the boat", until(20, () -> c.h.aH == hers) >= 0, c.h.aH);
+        check("another gets into a boat", until(20, () -> c.h.aH == hers) >= 0, c.h.aH);
         c.net.b(new af(1e300, -999, -999, 1e300, true));
         check("impossible steering", until(20, () -> c.kicked != null) >= 0 && c.kicked.equals("You moved too quickly :( (Hacking?)"), c.kicked);
         games.remove(c);

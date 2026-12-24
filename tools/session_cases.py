@@ -54,6 +54,8 @@ def cases():
     yield lines("nether-edge", 4, "difficulty 0", "tp -267 0 12", *HALL, *PORTAL, *STEP, *THROUGH, "tick 45", "quit")
     yield lines("riding", 8, "difficulty 0", *HALL, "fill -6 0 2 6 0 2 66", "give 0 328 1 0", "look 0 50", "tick 3", "press r", "tick 5",
                 "select 1", "press r", "tick 20", *QUIT, "tick 30", "move f 1", "look 90 0", "tick 60", *QUIT, "tick 30", "quit")
+    # Yaw is saved with every turn in it. Drawing starts from there, while the player looks where he did.
+    yield lines("turned", 16, "difficulty 0", "tick 20", "turn 4300 100", "tick 5", *QUIT, "tick 5", "turn -9000 0", "tick 3", *QUIT, "tick 5", "quit")
     yield lines("containers", 9, "difficulty 0", *HALL, "block 0 0 2 54 0", "look 0 30", "give 0 4 20 0", "tick 45", *QUIT, "tick 5",
                 "press r", "tick 3", "click 36 0 0", "click 3 0 0", "tick 2", "close", "tick 45", *QUIT, "tick 5",
                 "block 0 0 2 25 0", "tick 45", *QUIT, "tick 5", "press r", "tick 5", "press r", "tick 45", *QUIT, "tick 5",

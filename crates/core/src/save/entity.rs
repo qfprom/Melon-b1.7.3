@@ -31,8 +31,8 @@ impl EntityBase {
         Ok(Self {
             motion: [slow(double_at(motion, 0)?), slow(double_at(motion, 1)?), slow(double_at(motion, 2)?)],
             pos: [double_at(pos, 0)?, double_at(pos, 1)?, double_at(pos, 2)?],
-            yaw: float_at(rotation, 0)?,
-            pitch: float_at(rotation, 1)?,
+            yaw: float_at(rotation, 0)? % 360.0,
+            pitch: float_at(rotation, 1)? % 360.0,
             fall_distance: c.float("FallDistance")?,
             fire: c.short("Fire")?,
             air: c.short("Air")?,
@@ -170,9 +170,10 @@ pub enum EntityData {
     Wolf { living: LivingRecord, angry: bool, sitting: bool, owner: String },
 }
 
-/// "Mob" and "Monster" are registered base classes. They never occur naturally.
-pub const PLAIN_MOBS: [&str; 10] =
-    ["Mob", "Monster", "Skeleton", "Spider", "Giant", "Zombie", "Ghast", "Cow", "Chicken", "Squid"];
+/// "Monster" is a registered base class and never occurs naturally. "Mob" is registered too, but the
+/// game cannot create one.
+pub const PLAIN_MOBS: [&str; 9] =
+    ["Monster", "Skeleton", "Spider", "Giant", "Zombie", "Ghast", "Cow", "Chicken", "Squid"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EntityRecord {

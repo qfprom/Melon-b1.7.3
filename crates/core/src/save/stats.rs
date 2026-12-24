@@ -97,10 +97,16 @@ impl StatsStorage {
 
     fn file(&self, suffix: &str) -> PathBuf { self.dir.join(format!("stats_{}{suffix}", self.user.to_lowercase())) }
 
-    /// Reads the first of the .dat, .tmp and .old files that exists. Nothing at all is read unless
-    /// the .dat file exists, and a damaged file gives no statistics, both as in the game.
-    pub fn load(&self, guid: impl Fn(i32) -> Option<String>) -> Option<StatList> {
-        let text = fs::read(self.file("_unsent.dat")).ok()?;
+    /// The saved statistics. A damaged file gives none, as in the game, which never falls back to
+    /// the .old or .tmp file here.
+    pub fn load(&self, guid: impl Fn(i32) -> Option<String>) -> Option<StatList> { self.read("_unsent.dat", guid) }
+
+    /// `stats_<user>.dat`, meant for statistics confirmed by a server that never went live. When it
+    /// exists the game shows its values added to those of `load`. The game never writes it.
+    pub fn load_synced(&self, guid: impl Fn(i32) -> Option<String>) -> Option<StatList> { self.read(".dat", guid) }
+
+    fn read(&self, suffix: &str, guid: impl Fn(i32) -> Option<String>) -> Option<StatList> {
+        let text = fs::read(self.file(suffix)).ok()?;
         match parse_stats(&String::from_utf8_lossy(&text).replace(['\r', '\n'], ""), guid) {
             Ok(Some(stats)) => return Some(stats),
             Ok(None) => crate::log_warn!("stats", "CHECKSUM MISMATCH"),
@@ -247,7 +253,7 @@ mod json {
     }
 }
 
-fn md5(input: &[u8]) -> [u8; 16] {
+pub fn md5(input: &[u8]) -> [u8; 16] {
     const SHIFTS: [[u32; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
     let mut message = input.to_vec();
     message.push(0x80);
@@ -297,5 +303,25 @@ mod tests {
         assert_eq!(parse_stats(&text.replace(":5}", ":6}"), guid).unwrap(), None);
         assert!(parse_stats("{", guid).is_err());
         assert_eq!(parse_stats(&render_stats("x", &[], guid), guid).unwrap(), Some(vec![]));
+    }
+
+    #[test]
+    fn files_rotate_move_and_take_the_lower_case_name() {
+        let game = std::env::temp_dir().join(format!("melon_stats_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&game);
+        fs::create_dir_all(&game).unwrap();
+        let guid = |id: i32| Some(format!("g{id}"));
+        fs::write(game.join("stats_Bob_unsent.dat"), render_stats("Bob", &[(1, 2)], guid)).unwrap();
+        let storage = StatsStorage::open(&game, "Bob").unwrap();
+        assert_eq!(storage.load(guid), Some(vec![(1, 2)]));
+        storage.save(&[(1, 3)], guid).unwrap();
+        storage.save(&[(1, 4)], guid).unwrap();
+        assert_eq!(storage.load(guid), Some(vec![(1, 4)]));
+        assert_eq!(storage.read("_unsent.old", guid), Some(vec![(1, 3)]));
+        assert_eq!(storage.load_synced(guid), None);
+        let mut names: Vec<_> = fs::read_dir(game.join("stats")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["stats_bob_unsent.dat", "stats_bob_unsent.old"]);
+        fs::remove_dir_all(&game).unwrap();
     }
 }

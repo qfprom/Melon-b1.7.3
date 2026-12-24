@@ -106,7 +106,9 @@ impl LoadedChunk {
         let block_light = part("BlockLight", BLOCKS / 2)?;
         let (needs_sky_light, needs_block_light) = (sky_light.is_none() || height_map.is_none(), block_light.is_none());
 
-        let (entities, other_entities) = split_known(level.list("Entities")?, EntityRecord::from_nbt)?;
+        let (mut entities, other_entities) = split_known(level.list("Entities")?, EntityRecord::from_nbt)?;
+        // Loading can move an entity (paintings snap to their wall), and then it changes section.
+        entities.sort_by_key(EntityRecord::chunk_section);
         let (tile_entities, other_tile_entities) = split_known(level.list("TileEntities")?, TileEntityRecord::from_nbt)?;
 
         let record = ChunkRecord {

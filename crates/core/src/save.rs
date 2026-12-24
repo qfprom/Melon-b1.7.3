@@ -24,7 +24,7 @@ pub use item::{is_known_item, read_slots, write_slots, ItemRecord};
 pub use level::{LevelRecord, WorldStorage, MCREGION_VERSION};
 pub use live::{chunk_from_record, chunk_to_record, load_player, load_world, load_world_meta, save_player, save_world, save_world_meta};
 pub use map::{MapRecord, MapStorage, MAP_SIZE};
-pub use stats::{parse_guid_map, parse_stats, render_stats, StatList, StatsStorage};
+pub use stats::{md5, parse_guid_map, parse_stats, render_stats, StatList, StatsStorage};
 pub use tile::{TileEntityData, TileEntityRecord, CHEST_SLOTS, DISPENSER_SLOTS, FURNACE_SLOTS};
 pub use worlds::{
     convert_world, delete_world, folder_for_name, is_old_format, list_worlds, old_chunk_path, open_world, parse_seed, rename_world,

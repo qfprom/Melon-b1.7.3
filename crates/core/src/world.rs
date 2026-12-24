@@ -1,3 +1,5 @@
+// SWARM-STUB: saves replaced the BTreeMap compounds with nbt::Compound here. Saving itself goes through
+// save::ChunkRecord; Chunk::to_nbt writes no entities, so it must not be used for world files.
 use crate::nbt::{Compound, NamedTag, NbtTag};
 use crate::{MelonError, Result};
 

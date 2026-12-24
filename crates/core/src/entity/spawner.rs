@@ -76,7 +76,7 @@ impl NaturalSpawner {
     pub fn run(&mut self, world: &mut World, hostile: bool, peaceful: bool, habitat: &dyn Fn(i32, i32) -> Habitat) -> i32 {
         if !hostile && !peaceful { return 0; }
         self.chunks.clear();
-        for p in world.entities.iter().filter(|e| e.is_player()) {
+        for p in world.players() {
             let (px, pz) = (floor(p.x / 16.0), floor(p.z / 16.0));
             for x in -REACH..=REACH { for z in -REACH..=REACH { self.chunks.insert(px + x, pz + z); } }
         }

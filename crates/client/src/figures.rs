@@ -14,7 +14,7 @@ use melon_core::block;
 use melon_core::entity::kind::EntityKind;
 use melon_core::entity::objects::minecart::{track_point, track_point_ahead};
 use melon_core::entity::{mobs, Entity, PlayerData};
-use melon_core::item::{def, ItemStack};
+use melon_core::item::ItemStack;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use melon_core::Vec3d;
@@ -34,7 +34,12 @@ pub struct Figures {
     font: Rc<Font>,
     /// The item in the hand on screen, which lags behind the selected one.
     held: Option<ItemStack>,
+    /// Slot that `held` lies in.
+    from: usize,
+    /// Slot the hand has settled on. It stays the old one when an equal item is taken over from another slot.
     slot: usize,
+    /// [`PlayerData::worn`] as of the last tick.
+    worn: i32,
     raised: Span<f32>,
     /// Colours of the map picture that is loaded.
     /// Pixels of the map in hand, and whether its picture is mixed for 3D glasses.
@@ -59,15 +64,6 @@ fn array(v: Vec3d) -> [f64; 3] {
 
 fn position(e: &Entity) -> Span<[f64; 3]> {
     Span(e.drawn_from, [e.x, e.y, e.z])
-}
-
-/// Same item object in Beta's eyes: use wears a tool down without swapping it.
-fn is_same(a: Option<ItemStack>, b: Option<ItemStack>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => a.id == b.id && (a.damage == b.damage || def(a.id).is_some_and(|d| d.max_damage > 0 && !d.subtypes)),
-        _ => false,
-    }
 }
 
 /// Direction of the bed a player lies in.
@@ -196,7 +192,9 @@ impl Figures {
         Self {
             font,
             held: None,
+            from: 0,
             slot: 0,
+            worn: 0,
             raised: Span::default(),
             map: (Vec::new(), false),
             textures: Vec::new(),
@@ -212,6 +210,11 @@ impl Figures {
         if let Mob::Player(p) = &mut living.mob {
             p.armor_poses = self.armor_poses.clone();
         }
+    }
+
+    /// The item in the hand on screen, and how far it is raised.
+    pub fn in_hand(&self) -> (Option<ItemStack>, Span<f32>) {
+        (self.held, self.raised)
     }
 
     fn entity(&self, c: &mut Canvas, e: &Entity, frame: &WorldFrame, view: &View, sight: &Sight) {
@@ -491,17 +494,27 @@ impl EntityModels for Figures {
 
     fn tick(&mut self, session: &dyn Session) {
         let Some(e) = session.player_entity() else { return };
-        let inventory = &e.player().inventory;
-        let now = inventory.selected_stack();
-        let is_same = self.slot == inventory.selected && is_same(self.held, now) || self.held.is_none() && now.is_none();
-        if is_same {
-            self.held = now;
+        let p = e.player();
+        let (now, selected) = (p.held(), p.inventory.selected);
+        // The wear of the thing in hand is no change of things. A new body starts to count at 0.
+        let wear = (p.worn - std::mem::replace(&mut self.worn, p.worn)).max(0);
+        if let (Some(held), Some(there)) = (&mut self.held, p.inventory.slots[self.from]) {
+            if there.id == held.id && i32::from(there.damage) == i32::from(held.damage) + wear {
+                held.damage = there.damage;
+            }
+        }
+        let is_equal = self.held.zip(now).is_some_and(|(a, b)| (a.id, a.damage) == (b.id, b.damage));
+        // An equal item in another slot is taken over at once, and only the next tick notices the other slot.
+        let is_taken_over = is_equal && self.from != selected;
+        let is_same = is_taken_over || is_equal && self.slot == selected || self.held.is_none() && now.is_none();
+        if is_equal {
+            (self.held, self.from) = (now, selected);
         }
         let target = if is_same { 1.0 } else { 0.0 };
         self.raised.0 = self.raised.1;
         self.raised.1 += (target - self.raised.1).clamp(-RAISE_STEP, RAISE_STEP);
         if self.raised.1 < 0.1 {
-            (self.held, self.slot) = (now, inventory.selected);
+            (self.held, self.from, self.slot) = (now, selected, selected);
         }
     }
 }

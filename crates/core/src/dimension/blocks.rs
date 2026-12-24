@@ -33,11 +33,6 @@ pub fn is_lava(id: u8) -> bool {
     matches!(id, FLOWING_LAVA | LAVA)
 }
 
-/// Liquid materials share one identity for both the flowing and the still block.
-pub fn same_liquid(a: u8, b: u8) -> bool {
-    (is_water(a) && is_water(b)) || (is_lava(a) && is_lava(b))
-}
-
 /// Plants, wires, rails, torches and similar: nothing collides with them and liquids wash them away.
 fn is_decoration(id: u8) -> bool {
     matches!(

@@ -19,6 +19,12 @@ pub(super) fn distance_sq(e: &Entity, x: f64, y: f64, z: f64) -> f64 {
 
 fn layer(y: f64) -> i32 { (y / 16.0).floor() as i32 }
 
+/// Whether an entity holds on to another: as its target, as what it looks at, or as who sent it off.
+fn knows(e: &Entity, id: i32) -> bool {
+    let ghast = match &e.kind { EntityKind::Ghast(g) => g.target, _ => None };
+    [e.living.target, e.living.look_target, ghast, shot_by(e)].contains(&Some(id))
+}
+
 impl World {
     pub fn take_entity_id(&mut self) -> i32 {
         self.next_entity_id += 1;
@@ -53,6 +59,11 @@ impl World {
         let home = ((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32);
         let id = self.spawn_entity(e);
         self.entity_home.entry(id).or_insert(home);
+    }
+
+    /// Will this entity do something in the next [`World::update_entities`]? A new one in a missing chunk will not.
+    pub fn has_turn(&self, id: i32) -> bool {
+        self.entity_home.contains_key(&id) && self.entity(id).is_some_and(|e| !e.dead)
     }
 
     fn index_of(&self, id: i32) -> Option<usize> {
@@ -108,7 +119,13 @@ impl World {
         self.events.push(Event::EntityRemoved { id });
         let still_flying = |id: i32| self.entities.iter().any(|p| shot_by(p) == Some(id));
         if e.is_player() && e.dead || still_flying(id) { self.departed.push(e.clone()); }
-        if shot_by(&e).is_some() { self.departed.retain(|d| d.is_player() && d.dead || still_flying(d.id)); }
+        if e.is_player() || shot_by(&e).is_some() {
+            self.departed.retain(|d| match &d.kind {
+                // The body of somebody who plays on in a new one goes once nothing asks for it any more.
+                EntityKind::Player(p) if d.dead => !p.gone || !p.stats.is_empty() || self.entities.iter().any(|e| knows(e, d.id)),
+                _ => still_flying(d.id),
+            });
+        }
         Some(e)
     }
 
@@ -160,7 +177,7 @@ impl World {
     // --- where entities are ---
 
     fn enter_section(&mut self, id: i32, cx: i32, layer: i32, cz: i32) {
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+        if let Some(c) = self.chunks.edit(&(cx, cz)) {
             let layer = layer.clamp(0, 7);
             c.sections[layer as usize].push(id);
             c.had_entities = true;
@@ -170,7 +187,7 @@ impl World {
 
     fn leave_section(&mut self, id: i32) {
         let Some((cx, layer, cz)) = self.entity_home.remove(&id) else { return; };
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+        if let Some(c) = self.chunks.edit(&(cx, cz)) {
             let list = &mut c.sections[layer as usize];
             if let Some(i) = list.iter().position(|&e| e == id) { list.remove(i); }
         }
@@ -216,11 +233,18 @@ impl World {
 
     // --- ticking ---
 
-    /// Tick lightning, all entities, then all tile entities.
-    pub fn update_entities(&mut self) {
+    fn index_entities(&mut self) { self.entity_index = self.entities.iter().enumerate().map(|(i, e)| (e.id, i)).collect(); }
+
+    /// Tick lightning, all entities, then all tile entities. A player on his way to another dimension
+    /// interrupts this: the result is his turn, and [`World::finish_round`] does what is left.
+    pub fn update_entities(&mut self) -> Option<usize> {
         self.tick_bolts();
-        self.entity_index = self.entities.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
-        let mut i = 0;
+        self.index_entities();
+        self.update_entities_from(0)
+    }
+
+    fn update_entities_from(&mut self, turn: usize) -> Option<usize> {
+        let mut i = turn;
         while i < self.entities.len() {
             let id = self.entities[i].id;
             if let Some(v) = self.entities[i].vehicle {
@@ -232,6 +256,8 @@ impl World {
             // What a connection's player rides moves when the client says so.
             let steered = self.entities[i].rider.and_then(|r| self.entity(r)).is_some_and(Entity::is_served);
             if !self.entities[i].dead && !steered { self.tick_entity(id, true); }
+            // The server itself sends its players to other dimensions.
+            if matches!(&self.entities[i].kind, EntityKind::Player(p) if p.wants_travel && p.served.is_none()) { return Some(i); }
             if self.entities[i].dead {
                 let gone = self.forget_entity(id);
                 if self.remote { self.left.extend(gone); }
@@ -241,6 +267,41 @@ impl World {
             }
         }
         self.tick_tile_entities();
+        None
+    }
+
+    /// Do what is left of [`World::update_entities`] after a player's journey. He is still on the list of this
+    /// dimension, but at his new place, which is what his fishing line looks at. Returns him as he is after that.
+    pub fn finish_round(&mut self, turn: usize, mut player: Entity) -> Entity {
+        let id = player.id;
+        player.player_mut().gone = true;
+        self.entities.insert(turn, player);
+        self.index_entities();
+        self.update_entities_from(turn + 1);
+        let at = self.entities.iter().position(|e| e.id == id).expect("nobody removes a player who has left");
+        let mut player = self.entities.remove(at);
+        self.index_entities();
+        player.player_mut().gone = false;
+        player
+    }
+
+    /// A player who leaves is moved to his destination first and filed there, while still in this dimension.
+    /// The chunk there, if any, counts as one with entities.
+    pub fn note_departure(&mut self, x: f64, z: f64) {
+        if let Some(c) = self.chunks.edit(&((x / 16.0).floor() as i32, (z / 16.0).floor() as i32)) { c.had_entities = true; }
+    }
+
+    /// The end of the turn of a player who has left for `new`. Beta files him here once more if his first step
+    /// there led into another section. Without a chunk at that place he belongs to none and loses a tick.
+    pub fn file_departed_player(&mut self, id: i32, new: &mut World) {
+        let Some(e) = new.entity(id) else { return };
+        let now = ((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32);
+        if new.entity_home.get(&id) == Some(&now) { return; }
+        new.leave_section(id);
+        if let Some(c) = self.chunks.edit(&(now.0, now.2)) {
+            c.had_entities = true;
+            new.enter_section(id, now.0, now.1, now.2);
+        }
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.
@@ -287,7 +348,7 @@ impl World {
 
     /// What a tile entity holds has changed, so its chunk must be saved. Its block may be the same as before.
     pub fn touch_tile_entity(&mut self, x: i32, y: i32, z: i32) {
-        if let Some(c) = self.chunks.get_mut(&(x >> 4, z >> 4)).filter(|_| (0..128).contains(&y)) { c.modified = true; }
+        if let Some(c) = self.chunks.edit(&(x >> 4, z >> 4)).filter(|_| (0..128).contains(&y)) { c.modified = true; }
     }
 
     /// Tick all tile entities, moving blocks included, in the order they were added.

@@ -8,7 +8,8 @@ struct Lattice {
     xo: f64,
     yo: f64,
     zo: f64,
-    perm: [usize; 512],
+    /// Bytes, so that a whole stack of octaves stays in the processor's nearest cache.
+    perm: [u8; 512],
 }
 
 impl Lattice {
@@ -16,9 +17,9 @@ impl Lattice {
         let xo = rand.next_f64() * 256.0;
         let yo = rand.next_f64() * 256.0;
         let zo = rand.next_f64() * 256.0;
-        let mut perm = [0usize; 512];
+        let mut perm = [0u8; 512];
         for (i, p) in perm.iter_mut().take(256).enumerate() {
-            *p = i;
+            *p = i as u8;
         }
         for i in 0..256 {
             let j = rand.next_i32_bound(256 - i as i32) as usize + i;
@@ -27,6 +28,9 @@ impl Lattice {
         }
         Self { xo, yo, zo, perm }
     }
+
+    #[inline(always)]
+    fn at(&self, i: usize) -> usize { self.perm[i & 511] as usize }
 }
 
 /// Splits a coordinate into its lattice cell (0..=255) and the fraction inside that cell.
@@ -46,18 +50,20 @@ fn lerp(t: f64, a: f64, b: f64) -> f64 {
     a + t * (b - a)
 }
 
+/// Dot product with one of 16 gradients. The hash is random, so it must not decide any jumps.
+#[inline(always)]
 fn grad(hash: usize, x: f64, y: f64, z: f64) -> f64 {
-    let h = hash & 15;
-    let u = if h < 8 { x } else { y };
-    let v = if h < 4 {
-        y
-    } else if h == 12 || h == 14 {
-        x
-    } else {
-        z
-    };
-    (if h & 1 == 0 { u } else { -u }) + (if h & 2 == 0 { v } else { -v })
+    const U: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1];
+    const V: [u8; 16] = [1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 0, 2, 0, 2];
+    let (h, axes) = (hash & 15, [x, y, z, 0.0]);
+    let sign = |v: f64, bit: usize| f64::from_bits(v.to_bits() ^ (bit as u64) << 63);
+    sign(axes[U[h] as usize & 3], h & 1) + sign(axes[V[h] as usize & 3], h >> 1 & 1)
 }
+
+/// What the samples of one layer share: cell, fraction, faded fraction, and whether the layer below lies in
+/// another cell.
+#[derive(Debug, Clone, Copy)]
+struct Layer { cell: usize, frac: f64, fade: f64, enters: bool }
 
 /// One octave of 3D gradient noise.
 #[derive(Debug, Clone)]
@@ -73,12 +79,12 @@ impl PerlinNoise {
     /// The four values along the y edges of a cell, already interpolated in x.
     /// Order: (y0,z0), (y1,z0), (y0,z1), (y1,z1).
     fn edges(&self, xi: usize, yi: usize, zi: usize, x: f64, y: f64, z: f64, u: f64) -> [f64; 4] {
-        let p = &self.lattice.perm;
-        let a = p[xi] + yi;
-        let b = p[xi + 1] + yi;
+        let p = |i| self.lattice.at(i);
+        let a = p(xi) + yi;
+        let b = p(xi + 1) + yi;
         let corner = |dy: usize, dz: usize| {
             let (fy, fz) = (y - dy as f64, z - dz as f64);
-            lerp(u, grad(p[p[a + dy] + zi + dz], x, fy, fz), grad(p[p[b + dy] + zi + dz], x - 1.0, fy, fz))
+            lerp(u, grad(p(p(a + dy) + zi + dz), x, fy, fz), grad(p(p(b + dy) + zi + dz), x - 1.0, fy, fz))
         };
         [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)]
     }
@@ -103,9 +109,23 @@ impl PerlinNoise {
     /// fraction of the first sample in that cell.
     #[allow(clippy::too_many_arguments)]
     pub fn fill_3d(&self, out: &mut [f64], x: f64, y: f64, z: f64, x_size: i32, y_size: i32, z_size: i32, x_scale: f64, y_scale: f64, z_scale: f64, amplitude: f64) {
+        self.add_to(out, [x, y, z], [x_size, y_size, z_size], [x_scale, y_scale, z_scale], amplitude, &mut Vec::new());
+    }
+
+    /// [`fill_3d`](Self::fill_3d) with a list to use over and over.
+    fn add_to(&self, out: &mut [f64], [x, y, z]: [f64; 3], [x_size, y_size, z_size]: [i32; 3], [x_scale, y_scale, z_scale]: [f64; 3], amplitude: f64, layers: &mut Vec<Layer>) {
         let inv = 1.0 / amplitude;
         let l = &self.lattice;
         let mut slots = out.iter_mut();
+        layers.clear();
+        if y_size > 1 {
+            // Every column has the same layers.
+            let mut last = usize::MAX;
+            layers.extend((0..y_size).map(|iy| {
+                let (cell, frac) = cell((y + iy as f64) * y_scale + l.yo);
+                Layer { cell, frac, fade: fade(frac), enters: std::mem::replace(&mut last, cell) != cell }
+            }));
+        }
         for ix in 0..x_size {
             let (xi, fx) = cell((x + ix as f64) * x_scale + l.xo);
             let u = fade(fx);
@@ -113,23 +133,18 @@ impl PerlinNoise {
                 let (zi, fz) = cell((z + iz as f64) * z_scale + l.zo);
                 let w = fade(fz);
                 if y_size == 1 {
-                    let a = l.perm[l.perm[xi]];
-                    let b = l.perm[l.perm[xi + 1]];
-                    let near = lerp(u, grad(l.perm[a + zi], fx, 0.0, fz), grad(l.perm[b + zi], fx - 1.0, 0.0, fz));
-                    let far = lerp(u, grad(l.perm[a + zi + 1], fx, 0.0, fz - 1.0), grad(l.perm[b + zi + 1], fx - 1.0, 0.0, fz - 1.0));
+                    let a = l.at(l.at(xi));
+                    let b = l.at(l.at(xi + 1));
+                    let near = lerp(u, grad(l.at(a + zi), fx, 0.0, fz), grad(l.at(b + zi), fx - 1.0, 0.0, fz));
+                    let far = lerp(u, grad(l.at(a + zi + 1), fx, 0.0, fz - 1.0), grad(l.at(b + zi + 1), fx - 1.0, 0.0, fz - 1.0));
                     *slots.next().unwrap() += lerp(w, near, far) * inv;
                     continue;
                 }
-                let mut last_cell = usize::MAX;
                 let mut e = [0.0; 4];
-                for iy in 0..y_size {
-                    let (yi, fy) = cell((y + iy as f64) * y_scale + l.yo);
-                    if yi != last_cell {
-                        last_cell = yi;
-                        e = self.edges(xi, yi, zi, fx, fy, fz, u);
-                    }
-                    let v = fade(fy);
-                    *slots.next().unwrap() += lerp(w, lerp(v, e[0], e[1]), lerp(v, e[2], e[3])) * inv;
+                for (layer, slot) in layers.iter().zip(&mut slots) {
+                    if layer.enters { e = self.edges(xi, layer.cell, zi, fx, layer.frac, fz, u); }
+                    let v = layer.fade;
+                    *slot += lerp(w, lerp(v, e[0], e[1]), lerp(v, e[2], e[3])) * inv;
                 }
             }
         }
@@ -169,8 +184,9 @@ impl OctaveNoise {
     pub fn fill_3d(&self, out: &mut [f64], x: f64, y: f64, z: f64, x_size: i32, y_size: i32, z_size: i32, x_scale: f64, y_scale: f64, z_scale: f64) {
         out.fill(0.0);
         let mut freq = 1.0;
+        let mut layers = Vec::new();
         for o in &self.octaves {
-            o.fill_3d(out, x, y, z, x_size, y_size, z_size, x_scale * freq, y_scale * freq, z_scale * freq, freq);
+            o.add_to(out, [x, y, z], [x_size, y_size, z_size], [x_scale * freq, y_scale * freq, z_scale * freq], freq, &mut layers);
             freq /= 2.0;
         }
     }
@@ -208,8 +224,8 @@ impl SimplexNoise {
     }
 
     fn sample(&self, x: f64, y: f64) -> f64 {
-        let skew = 0.5 * (3.0f64.sqrt() - 1.0);
-        let unskew = (3.0 - 3.0f64.sqrt()) / 6.0;
+        let root = 3.0f64.sqrt();
+        let (skew, unskew) = (0.5 * (root - 1.0), (3.0 - root) / 6.0);
         // Not a true floor: whole numbers at or below zero also step down.
         let floor = |v: f64| if v > 0.0 { v as i32 } else { (v as i32).wrapping_sub(1) };
         let s = (x + y) * skew;
@@ -219,7 +235,7 @@ impl SimplexNoise {
         let x0 = x - (i as f64 - t);
         let y0 = y - (j as f64 - t);
         let (di, dj) = if x0 > y0 { (1usize, 0usize) } else { (0, 1) };
-        let p = &self.lattice.perm;
+        let p = |i| self.lattice.at(i);
         let (i, j) = ((i & 255) as usize, (j & 255) as usize);
         let corner = |x: f64, y: f64, hash: usize| {
             let falloff = 0.5 - x * x - y * y;
@@ -230,9 +246,9 @@ impl SimplexNoise {
             let f2 = falloff * falloff;
             f2 * f2 * (gx * x + gy * y)
         };
-        let n0 = corner(x0, y0, p[i + p[j]]);
-        let n1 = corner(x0 - di as f64 + unskew, y0 - dj as f64 + unskew, p[i + di + p[j + dj]]);
-        let n2 = corner(x0 - 1.0 + 2.0 * unskew, y0 - 1.0 + 2.0 * unskew, p[i + 1 + p[j + 1]]);
+        let n0 = corner(x0, y0, p(i + p(j)));
+        let n1 = corner(x0 - di as f64 + unskew, y0 - dj as f64 + unskew, p(i + di + p(j + dj)));
+        let n2 = corner(x0 - 1.0 + 2.0 * unskew, y0 - 1.0 + 2.0 * unskew, p(i + 1 + p(j + 1)));
         70.0 * (n0 + n1 + n2)
     }
 

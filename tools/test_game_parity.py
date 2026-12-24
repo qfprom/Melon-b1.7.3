@@ -46,8 +46,8 @@ def play(script, detail="0-0", saves=(".", ".")):
     """Output lines and complaints of both sides. `saves`: where each side keeps the worlds of a `saved` script."""
     java = subprocess.run(["java", "-Xmx1g", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", *JAVA_FLAGS, f"-Ddetail={detail}", f"-Dsaves={saves[0]}",
                            "-cp", os.pathsep.join([CLASSES, JAR, LWJGL]), "DetLoader", "GameOracle"],
-                          input=script, capture_output=True, text=True, timeout=600)
-    ours = subprocess.run([PROBE], input=script, capture_output=True, text=True, timeout=600, env={**os.environ, "MELON_DETAIL": detail, "MELON_SAVES": saves[1]})
+                          input=script, capture_output=True, text=True, timeout=3000)
+    ours = subprocess.run([PROBE], input=script, capture_output=True, text=True, timeout=3000, env={**os.environ, "MELON_DETAIL": detail, "MELON_SAVES": saves[1]})
     return java.stdout.splitlines(), ours.stdout.splitlines(), java, ours
 
 

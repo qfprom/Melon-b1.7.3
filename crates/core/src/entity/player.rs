@@ -56,6 +56,8 @@ pub struct PlayerData {
     pub digging: Digging,
     /// Counts the clicks that make the hand sink and rise again. Drawing compares it with the value it saw last.
     pub hand_dips: u32,
+    /// Damage that use has added to stacks in hand. It tells a tool that wore down from another one in its place.
+    pub worn: i32,
 
     pub portal: PortalTimer,
     /// The portal journey is due. Whoever owns the worlds clears this and moves the player.
@@ -95,9 +97,18 @@ impl PlayerData {
     /// Apply an item rule to the stack in hand. What it counts goes to the statistics, and a stack it used up is gone.
     pub fn use_held<R>(&mut self, rule: impl FnOnce(&mut ItemStack, &mut dyn FnMut(StatId)) -> R) -> Option<R> {
         let mut held = self.held()?;
+        let before = held;
         let result = rule(&mut held, &mut |stat| self.stats.count(stat, 1));
         self.inventory.set_selected(Some(held));
+        self.note_wear(Some(before));
         Some(result)
+    }
+
+    /// Call after use changed the stack in hand, which was `before`.
+    pub(super) fn note_wear(&mut self, before: Option<ItemStack>) {
+        if let (Some(before), Some(now)) = (before, self.held()) {
+            if before.id == now.id { self.worn += i32::from(now.damage) - i32::from(before.damage); }
+        }
     }
 }
 
@@ -150,6 +161,7 @@ pub struct Stats {
 impl Stats {
     pub fn add(&mut self, stat: Stat, n: i32) { self.counts[stat as usize] += n; }
     pub fn get(&self, stat: Stat) -> i32 { self.counts[stat as usize] }
+    pub fn is_empty(&self) -> bool { *self == Self::default() }
     pub fn count(&mut self, id: StatId, n: i32) { self.others.push((id, n)); }
 
     /// Take everything counted since the last time, by its number in the save format.
@@ -180,10 +192,15 @@ pub struct PlayerBehavior;
 
 impl Behavior for PlayerBehavior {
     fn tick(&self, e: &mut Entity, world: &mut World) {
-        match &mut e.player_mut().served {
-            Some(served) => served.safe_ticks -= 1,
-            None => tick_all(e, world),
+        if let Some(served) = &mut e.player_mut().served {
+            served.safe_ticks -= 1;
+            return;
         }
+        lie_in_bed(e, world);
+        self.base_tick(e, world);
+        if e.player().local { meet_portal(e, world); }
+        // A journey starts here. The player does the rest of his tick where he arrives.
+        if !e.player().wants_travel { finish_tick(e, world); }
     }
 
     fn tick_ridden(&self, e: &mut Entity, world: &mut World) {
@@ -316,14 +333,8 @@ impl Behavior for PlayerBehavior {
 
 fn tick_all(e: &mut Entity, world: &mut World) {
     lie_in_bed(e, world);
-    living::tick(e, world);
-    if e.living.puppet { living::swing_limbs(e); }
-    using::check_window(e, world);
-    trail_cape(e);
-    let riding = e.vehicle.is_some();
-    let p = e.player_mut();
-    p.stats.add(Stat::TicksPlayed, 1);
-    if !riding { p.ride_start = None; }
+    e.behavior().base_tick(e, world);
+    finish_tick(e, world);
 }
 
 /// Make this the player of a connection, standing where it stands now.
@@ -358,8 +369,21 @@ fn bob(e: &mut Entity) {
     e.living.camera_pitch += (tilt - e.living.camera_pitch) * 0.8;
 }
 
-/// What the local player's keys and surroundings do before the common living update.
-fn steer(e: &mut Entity, world: &mut World) {
+/// The part of a player's tick that comes after a journey, if there is one.
+pub fn finish_tick(e: &mut Entity, world: &mut World) {
+    e.behavior().update(e, world);
+    living::turn_body(e);
+    if e.living.puppet { living::swing_limbs(e); }
+    using::check_window(e, world);
+    trail_cape(e);
+    let riding = e.vehicle.is_some();
+    let p = e.player_mut();
+    p.stats.add(Stat::TicksPlayed, 1);
+    if !riding { p.ride_start = None; }
+}
+
+/// Stand in a portal, or recover from it.
+fn meet_portal(e: &mut Entity, world: &mut World) {
     let mut step = e.player_mut().portal.tick();
     if world.remote && step.travel {
         // The server decides about the journey, so the fade just stays full.
@@ -375,7 +399,10 @@ fn steer(e: &mut Entity, world: &mut World) {
         portal_sound(e, world, "portal.travel");
         e.player_mut().wants_travel = true;
     }
+}
 
+/// What the local player's keys and surroundings do before the common living update.
+fn steer(e: &mut Entity, world: &mut World) {
     let p = e.player_mut();
     if p.controls.sneak && e.y_slide < 0.2 { e.y_slide = 0.2; }
     let side = e.width as f64 * 0.35;
@@ -418,8 +445,12 @@ fn trail_cape(e: &mut Entity) {
 }
 
 /// Java's `Math.round`.
-fn round(v: f64) -> i32 { (v + 0.5).floor() as i32 }
-fn round_cm(square: f64) -> i32 { ((sqrt_d(square) * 100.0) + 0.5).floor() as i32 }
+fn round(v: f64) -> i32 {
+    // Adding a half first would round the number just below a half up.
+    let whole = v.floor();
+    whole as i32 + (v - whole >= 0.5) as i32
+}
+fn round_cm(square: f64) -> i32 { round((sqrt_d(square) * 100.0) as f64) }
 
 fn count_travel(e: &mut Entity, world: &World, from: Vec3) {
     if e.vehicle.is_some() { return; }
@@ -655,7 +686,7 @@ pub fn dig_strength(e: &Entity, world: &World, id: u8) -> f32 {
 pub fn start_digging(e: &mut Entity, world: &mut World, (x, y, z): BlockAt, face: u8) {
     let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
     if world.block_id(x + dx, y + dy, z + dz) == FIRE {
-        world.events.push(Event::Aux { except: Some(e.id), kind: 1004, x: x + dx, y: y + dy, z: z + dz, data: 0 });
+        world.play_aux_except(e.id, crate::world::effects::FIRE_OUT, x + dx, y + dy, z + dz, 0);
         world.set_block_id_notify(x + dx, y + dy, z + dz, 0);
     }
     let id = world.block_id(x, y, z);
@@ -867,6 +898,11 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
 mod tests {
     use super::*;
     use crate::world::Chunk;
+
+    #[test]
+    fn rounds_like_java() {
+        assert_eq!([0.49999999999999994, 0.49999997f32 as f64, 0.5, 1.5, 2.4999999, -0.5, -0.6, 7.0].map(round), [0, 0, 1, 2, 2, 0, -1, 7]);
+    }
 
     fn stone_floor() -> World {
         let mut world = World::new();

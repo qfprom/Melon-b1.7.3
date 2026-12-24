@@ -1,12 +1,12 @@
 //! The world's own clock work: scheduled block ticks, random block ticks, and the tick order.
 
-use super::{tables, BlockCall, World};
+use super::{cell, tables, BlockCall, World};
 use crate::block;
 use crate::entity::{spawner, unseeded};
 use crate::events::Event;
 use crate::lighting::LightKind;
 use crate::weather::DAY_LENGTH;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 /// At most this many scheduled ticks run in one world tick.
 const SCHEDULED_PER_TICK: usize = 1000;
@@ -26,27 +26,25 @@ pub struct ScheduledTick { pub x: i32, pub y: i32, pub z: i32, pub id: u8, pub t
 /// once per cell.
 #[derive(Default)]
 pub struct TickQueue {
-    due: BTreeMap<(i64, u64), ScheduledTick>,
+    /// By due time. Blocks use few different delays, so there are few times, each with many ticks.
+    due: BTreeMap<i64, VecDeque<ScheduledTick>>,
     waiting: HashSet<(i32, i32, i32, u8), super::CoordBuild>,
-    next: u64,
 }
 
 impl TickQueue {
-    pub fn len(&self) -> usize { self.due.len() }
-    pub fn is_empty(&self) -> bool { self.due.is_empty() }
-    pub fn iter(&self) -> impl Iterator<Item = &ScheduledTick> { self.due.values() }
+    pub fn len(&self) -> usize { self.waiting.len() }
+    pub fn is_empty(&self) -> bool { self.waiting.is_empty() }
+    pub fn iter(&self) -> impl Iterator<Item = &ScheduledTick> { self.due.values().flatten() }
 
     fn push(&mut self, tick: ScheduledTick) {
-        if self.waiting.insert((tick.x, tick.y, tick.z, tick.id)) {
-            self.due.insert((tick.time, self.next), tick);
-            self.next += 1;
-        }
+        if self.waiting.insert((tick.x, tick.y, tick.z, tick.id)) { self.due.entry(tick.time).or_default().push_back(tick); }
     }
 
     fn pop(&mut self, now: Option<i64>) -> Option<ScheduledTick> {
-        let first = self.due.first_entry()?;
-        if now.is_some_and(|now| first.key().0 > now) { return None; }
-        let tick = first.remove();
+        let mut first = self.due.first_entry()?;
+        if now.is_some_and(|now| *first.key() > now) { return None; }
+        let tick = first.get_mut().pop_front()?;
+        if first.get().is_empty() { first.remove(); }
         self.waiting.remove(&(tick.x, tick.y, tick.z, tick.id));
         Some(tick)
     }
@@ -134,11 +132,25 @@ impl World {
             let r = self.next_cell();
             self.try_freeze(bx + (r & 15), bz + (r >> 8 & 15));
         }
-        for _ in 0..RANDOM_TICKS_PER_CHUNK {
-            let r = self.next_cell();
-            let (x, y, z) = (bx + (r & 15), r >> 16 & 127, bz + (r >> 8 & 15));
-            let id = self.block_id(x, y, z);
-            if tables::ticks_randomly(id) { self.call_block(BlockCall::Tick, x, y, z, id); }
+        let mut cells = [0i32; RANDOM_TICKS_PER_CHUNK];
+        cells.fill_with(|| self.next_cell());
+        // Most cells hold blocks that do not care, and most lie in layers without any block that does. Those are
+        // left out without a look at the blocks, which would have to come from slow memory.
+        let mut from = 0;
+        while let Some(chunk) = self.chunks.edit(&(cx, cz)) {
+            let layers = chunk.tick_layers();
+            let id = |r: i32| chunk.blocks[cell((r & 15) as usize, (r >> 16 & 127) as usize, (r >> 8 & 15) as usize)];
+            let (mut maybe, mut count) = ([0u8; RANDOM_TICKS_PER_CHUNK], 0);
+            for (n, r) in cells.iter().enumerate().skip(from) {
+                maybe[count] = n as u8;
+                count += (layers >> (r >> 18 & 31) & 1) as usize;
+            }
+            // A block tick may change blocks further on, so the rest is looked at again after each.
+            let Some(n) = maybe[..count].iter().map(|&n| n as usize).find(|&n| tables::ticks_randomly(id(cells[n]))) else { break; };
+            let r = cells[n];
+            let id = id(r);
+            self.call_block(BlockCall::Tick, bx + (r & 15), r >> 16 & 127, bz + (r >> 8 & 15), id);
+            from = n + 1;
         }
     }
 

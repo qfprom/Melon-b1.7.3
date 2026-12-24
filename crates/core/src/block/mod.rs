@@ -22,6 +22,7 @@ pub mod fluids;
 pub mod glue;
 pub mod ground;
 pub mod ids;
+mod last_bounds;
 pub mod leaves;
 pub mod material;
 pub mod misc;
@@ -226,7 +227,9 @@ pub fn can_player_place(world: &World, x: i32, y: i32, z: i32, id: u8, face: u8,
     use ids::*;
     let p = BlockPos::new(x, y, z);
     if id == 0 { return false; }
-    if !ignore_entities && shape::single_collision_box(world, p, id).is_some_and(|b| glue::entity_blocks(world, &b)) {
+    // Beta asks for the box even when it will not look at entities, and a ladder remembers being asked.
+    let space = shape::single_collision_box(world, p, id);
+    if !ignore_entities && space.is_some_and(|b| glue::entity_blocks(world, &b)) {
         return false;
     }
     matches!(world.id_at(p), AIR | WATER_FLOWING..=LAVA | FIRE | SNOW_LAYER) && can_place_on_face(world, x, y, z, id, face)
@@ -263,10 +266,11 @@ pub fn is_powered(world: &World, p: BlockPos) -> bool { (0..6).any(|side| power_
 
 // --- opacity ---
 
-static FANCY_LEAVES: AtomicBool = AtomicBool::new(true);
+static FANCY_LEAVES: AtomicBool = AtomicBool::new(false);
 
 /// Beta ties one rule to a graphics option: with fancy graphics leaves are see-through, so snow cannot lie
-/// on them and their faces are drawn. The game starts with fancy graphics on.
+/// on them and their faces are drawn. The option reaches the leaves only once the first world is
+/// shown, so the land around the spawn of the first world of a session is made as with fast graphics.
 pub fn set_fancy_leaves(fancy: bool) { FANCY_LEAVES.store(fancy, Ordering::Relaxed); }
 pub fn fancy_leaves() -> bool { FANCY_LEAVES.load(Ordering::Relaxed) }
 

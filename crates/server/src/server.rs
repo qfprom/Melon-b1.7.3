@@ -513,6 +513,11 @@ impl Server {
                         other => player.tell(other),
                     }
                 }
+                Event::SaveFailed { error } => log_error!("server", "Something was not saved: {error}"),
+                Event::SaveConflict => {
+                    log_error!("server", "Another program has opened the world. Nothing is saved from here on. Stopping.");
+                    self.stopping = true;
+                }
                 // Clients make sounds, particles and light themselves.
                 _ => {}
             }
@@ -795,7 +800,7 @@ impl Server {
             let center = (at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4);
             let mut workers = start_workers(world);
             load_square(world, &mut workers, center, PORTAL_SEARCH_CHUNKS, |_| {});
-            let feet = Teleporter::new(unseeded::new_seed()).arrive(&mut world.reactor(), at).unwrap_or(at);
+            let feet = Teleporter::new(unseeded::new_seed()).arrive(world, at).unwrap_or(at);
             e.player_mut().dimension = world.dimension;
             e.place_exactly(feet[0], feet[1], feet[2], e.yaw, 0.0);
             (e.motion_x, e.motion_y, e.motion_z) = (0.0, 0.0, 0.0);

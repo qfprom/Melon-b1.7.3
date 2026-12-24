@@ -70,6 +70,14 @@ fn blank_world(seed: i64, dimension: i32) -> World {
     world
 }
 
+/// Who reads the connection.
+enum Reader {
+    /// The screen that waits for the player's place in the world.
+    Screen,
+    /// The world, after its entities. `ticked` tells whether the player had his turn.
+    World { ticked: bool },
+}
+
 /// The world as packets change it.
 struct Land<'a> {
     world: &'a mut World,
@@ -256,22 +264,27 @@ impl Remote {
 
     /// Everything that Beta does in a tick with a server's world, in its order.
     fn step(&mut self) {
+        if self.net.is_waiting() {
+            // The screen comes before the world, and there may be no world yet.
+            self.talk(Reader::Screen);
+            if !self.net.has_world() {
+                return;
+            }
+        }
         if self.world.weather.flash > 0 {
             self.world.weather.flash -= 1;
         }
         for id in std::mem::take(&mut self.unloaded) {
             self.waiting.extend(self.world.forget_entity(id));
         }
+        let ticked = self.world.has_turn(self.id());
         self.world.update_entities();
         self.await_guesses();
         self.recall();
 
         self.world.time = self.world.time.wrapping_add(1);
         self.world.refresh_sky_darkening();
-        self.talk();
-        self.world.time = self.net.time;
-        self.world.spawn = self.net.spawn;
-        self.await_guesses();
+        self.talk(Reader::World { ticked });
 
         if let Some((x, y, z)) = self.e().map(|e| (e.x.floor() as i32, e.y.floor() as i32, e.z.floor() as i32)) {
             self.world.display_ticks(x, y, z);
@@ -297,13 +310,18 @@ impl Remote {
     }
 
     /// Report the player and take in the server's news.
-    fn talk(&mut self) {
-        let mut body = self.e().map_or_else(|| Body::standing(0.0, 0.0, 0.0), body);
+    fn talk(&mut self, reader: Reader) {
+        let body = self.e().map_or_else(|| Body::standing(0.0, 0.0, 0.0), body);
+        let mut body = Body { ticked: matches!(reader, Reader::World { ticked: true }), ..body };
         let before = body;
         if let Some(e) = self.world.entity(self.id()) {
             self.net.select_slot(e.player().inventory.selected);
         }
-        let events = self.net.tick(&mut Land { world: &mut self.world, unloaded: &mut self.unloaded }, &mut body);
+        let mut land = Land { world: &mut self.world, unloaded: &mut self.unloaded };
+        let events = match reader {
+            Reader::Screen => self.net.wait(&mut land, &mut body),
+            Reader::World { .. } => self.net.tick(&mut land, &mut body),
+        };
         self.meet();
         for event in events {
             self.hear(event, &body);
@@ -317,6 +335,9 @@ impl Remote {
         self.part();
         self.ride();
         self.receive_inventory();
+        self.world.time = self.net.time;
+        self.world.spawn = self.net.spawn;
+        self.await_guesses();
     }
 
     fn hear(&mut self, event: ClientEvent, body: &Body) {
@@ -554,7 +575,7 @@ impl Remote {
 fn body(e: &Entity) -> Body {
     Body {
         x: e.x, feet: e.aabb.min_y, eyes: e.y, z: e.z, motion: [e.motion_x, e.motion_y, e.motion_z],
-        yaw: e.yaw, pitch: e.pitch, on_ground: e.on_ground, sneaking: e.is_sneaking(),
+        yaw: e.yaw, pitch: e.pitch, on_ground: e.on_ground, sneaking: e.is_sneaking(), ticked: true,
     }
 }
 
@@ -969,9 +990,12 @@ impl Loader for RemoteLoader {
 mod tests {
     use super::super::records::Records;
     use super::*;
+    use melon_core::net::codec::StreamDecoder;
+    use melon_core::net::connection::PACKETS_PER_TICK;
     use melon_core::net::region::compress;
+    use melon_core::packets::Side;
     use std::cell::RefCell;
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::rc::Rc;
 
@@ -1004,6 +1028,31 @@ mod tests {
             self.server.write_all(&bytes).unwrap();
             std::thread::sleep(Duration::from_millis(50));
             self.client.step();
+        }
+
+        fn place(&mut self, x: f64, feet: f64, z: f64) {
+            let eyes = feet + 1.62;
+            self.play(vec![Packet::PlayerPositionLook { x, y: eyes, stance: feet, z, yaw: 0.0, pitch: 0.0, on_ground: false }]);
+        }
+
+        /// What the client sent since the last call.
+        fn told(&mut self) -> Vec<Packet> {
+            std::thread::sleep(Duration::from_millis(50));
+            self.server.set_nonblocking(true).unwrap();
+            let (mut decoder, mut part) = (StreamDecoder::new(Side::Client), [0; 4096]);
+            while let Ok(n @ 1..) = self.server.read(&mut part) {
+                decoder.feed(&part[..n]);
+            }
+            self.server.set_nonblocking(false).unwrap();
+            std::iter::from_fn(|| decoder.next_packet().unwrap()).collect()
+        }
+
+        /// One tick as the game runs it. Does it close the open screen?
+        fn closes_screen(&mut self) -> bool {
+            self.client.tick(MoveInput::default(), &Options::default(), &mut |_| {});
+            let mut out = Vec::new();
+            self.client.drain_events(&mut out);
+            out.contains(&WorldEvent::CloseScreen)
         }
 
         fn over(&self) -> bool {
@@ -1099,6 +1148,120 @@ mod tests {
             }
         }
         assert!(began.elapsed() < Duration::from_secs(60), "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn the_player_reports_his_fall_before_he_has_a_place() {
+        let mut t = Table::joined();
+        // His first turn is skipped, for he came into a chunk that is not there. That was in the tick of the login,
+        // whose packet came before the world's turn. In the second he hangs still.
+        assert!(!t.told().iter().any(|p| matches!(p, Packet::PlayerPosition { .. } | Packet::PlayerPositionLook { .. })));
+        t.client.step();
+        assert!(matches!(t.told()[..], [Packet::PlayerPositionLook { x: 8.5, y: 65.0, z: 8.5, .. }]));
+        for _ in 0..40 {
+            t.client.step();
+        }
+        let told = t.told();
+        assert_eq!(told.iter().filter(|p| matches!(p, Packet::KeepAlive {})).count(), 2);
+        let heights: Vec<f64> = told
+            .iter()
+            .filter_map(|p| match p {
+                Packet::PlayerPosition { y, stance, .. } | Packet::PlayerPositionLook { y, stance, .. } => {
+                    assert!((stance - y - 1.62).abs() < 1e-6);
+                    Some(*y)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(heights.len(), 40, "{told:?}");
+        assert!(heights.windows(2).all(|h| h[1] < h[0]), "{heights:?}");
+        // The answer to the first place, and no more signs of life from then on.
+        t.place(8.5, 70.0, 8.5);
+        assert!(t.told().iter().any(|p| matches!(p, Packet::PlayerPositionLook { x, y, .. } if *x == 8.5 && (y - 70.0).abs() < 1e-6)));
+        for _ in 0..40 {
+            t.client.step();
+        }
+        assert!(!t.told().contains(&Packet::KeepAlive {}));
+        // The dead say nothing once they are gone.
+        t.play(vec![Packet::UpdateHealth { health: 0 }]);
+        for _ in 0..30 {
+            t.client.step();
+        }
+        t.told();
+        for _ in 0..30 {
+            t.client.step();
+        }
+        assert_eq!(t.told(), vec![]);
+    }
+
+    #[test]
+    fn a_portal_closes_the_screen_in_every_tick() {
+        const PORTAL: u8 = 90;
+        let mut t = Table::joined();
+        t.play(vec![Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }, map(0, 0, 0, 15, 1), map(0, 16, 0, 15, PORTAL)]);
+        // A portal does nothing in the first second of a life, nor to someone who never left it.
+        t.place(8.5, 40.0, 8.5);
+        for _ in 0..25 {
+            t.place(8.5, 40.0, 8.5);
+        }
+        assert!(!t.closes_screen());
+        t.place(8.5, 16.0, 8.5);
+        t.closes_screen();
+        // Filling up takes 80 ticks. The server decides about the journey, and until then it goes on.
+        for tick in 0..120 {
+            assert!(t.closes_screen(), "tick {tick}");
+        }
+        assert_eq!(t.client.e().unwrap().player().portal.charge, 1.0);
+        t.place(8.5, 40.0, 8.5);
+        t.closes_screen();
+        assert!(!t.closes_screen());
+    }
+
+    #[test]
+    fn a_tick_takes_101_packets() {
+        let counts = |t: &mut Table| {
+            let before = t.client.hands.out.len();
+            t.play((0..450).map(|n| Packet::Chat { message: n.to_string() }).collect());
+            [(); 5].map(|()| {
+                let heard = t.client.hands.out[before..].iter().filter(|e| matches!(e, WorldEvent::Chat(_))).count();
+                t.client.step();
+                heard
+            })
+        };
+        // While the terrain is downloaded, the screen and the world both read.
+        let mut t = Table::joined();
+        assert_eq!((PACKETS_PER_TICK, counts(&mut t)), (101, [202, 404, 450, 450, 450]));
+        t.place(8.5, 70.0, 8.5);
+        assert_eq!(counts(&mut t), [101, 202, 303, 404, 450]);
+    }
+
+    #[test]
+    fn silence_ends_the_connection_sooner_while_waiting() {
+        let last = |t: &mut Table| (1..=1300).find(|_| {
+            t.client.step();
+            t.over()
+        });
+        // 1201 readings without a packet. The tick of the last packet had one of them already.
+        let mut t = Table::joined();
+        assert_eq!(last(&mut t), Some(600));
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        assert_eq!(last(&mut t), Some(1200));
+    }
+
+    #[test]
+    fn a_slow_loader_forgets_ticks_instead_of_catching_up() {
+        let Table { client, server: _server } = Table::joined();
+        let before = client.net.time;
+        let began = Instant::now();
+        let mut loader = RemoteLoader {
+            dial: channel().1, session: Some(Box::new(client)), username: "Player".into(),
+            records: Rc::new(RefCell::new(Records::in_memory())), next_tick: began - Duration::from_secs(5),
+        };
+        assert!(matches!(loader.poll(), LoadStep::Working(_)));
+        // The clock counts the ticks. 100 were due.
+        assert_eq!(loader.session.as_ref().unwrap().net.time - before, 10);
+        assert!(loader.next_tick >= began);
     }
 
     #[test]

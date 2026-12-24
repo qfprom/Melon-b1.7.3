@@ -196,7 +196,7 @@ impl Probe {
 
     fn put_entity(&mut self, n: i32, kind: &str, at: (f64, f64, f64)) {
         if let Some(id) = self.entities.remove(&n) {
-            self.world.remove_entity(id);
+            if kind == "body" { self.world.entity_mut(id).unwrap().dead = true; } else { self.world.remove_entity(id); }
             self.world.sweep_dead_entities();
         }
         let e = match kind {
@@ -345,6 +345,8 @@ impl Probe {
 fn redstone_replaceable(id: u8) -> bool { matches!(id, 0 | 8..=11 | 51 | 78) }
 
 fn main() {
+    // The oracle turns fancy graphics on, as the client does once a world is shown.
+    melon_core::block::set_fancy_leaves(true);
     let mut out = String::new();
     let mut probe = Probe::new("");
     for line in std::io::stdin().lock().lines() {

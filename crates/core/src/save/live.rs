@@ -10,9 +10,11 @@ use crate::item::{ItemStack, MapData};
 use crate::nbt::Compound;
 use crate::tile_entity::{Chest, Dispenser, MobSpawner, Piston, Sign, TileEntity};
 use crate::world::{Chunk, ChunkBundle, ChunkStore, NibbleArray, World};
-use crate::{MelonError, Result};
+use crate::Result;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What a saved chunk held that has no live form here. Travels with the chunk and is written back with it.
@@ -255,11 +257,39 @@ impl WorldSave {
     /// The chunks of one dimension, for [`World::store`].
     pub fn chunks(&self, dimension: Dimension) -> Box<dyn ChunkStore> {
         let maps = MapStorage::open(self.lock().storage.dir());
-        Box::new(DimensionChunks { save: self.clone(), dimension: dimension.id(), maps })
+        Box::new(DimensionChunks { save: self.clone(), dimension: dimension.id(), maps, packed: Packed::new() })
     }
 }
 
-struct DimensionChunks { save: WorldSave, dimension: i32, maps: MapStorage }
+struct DimensionChunks {
+    save: WorldSave,
+    dimension: i32,
+    maps: MapStorage,
+    /// Chunks about to be saved.
+    packed: Packed,
+}
+
+type Packed = HashMap<(i32, i32), Result<Vec<u8>>>;
+
+const PACKERS: usize = 8;
+
+/// Pack every record, on several threads when there are several.
+fn pack_all(records: &[((i32, i32), ChunkRecord)]) -> Packed {
+    let packers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(PACKERS).min(records.len());
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        while let Some((at, record)) = records.get(next.fetch_add(1, Ordering::Relaxed)) { done.push((*at, record.pack())); }
+        done
+    };
+    std::thread::scope(|s| {
+        // A thread that cannot be started leaves its share to the others.
+        let helpers: Vec<_> = (1..packers).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, work).ok()).collect();
+        let mut packed: Packed = work().into_iter().collect();
+        for h in helpers { packed.extend(h.join().expect("packing a chunk does not panic")); }
+        packed
+    })
+}
 
 impl ChunkStore for DimensionChunks {
     fn load(&mut self, cx: i32, cz: i32) -> Result<Option<ChunkBundle>> {
@@ -268,8 +298,19 @@ impl ChunkStore for DimensionChunks {
 
     fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()> {
         let Some(chunk) = world.chunks.get(&(cx, cz)) else { return Ok(()) };
+        let packed = self.packed.remove(&(cx, cz));
         let Open { storage, level, .. } = &mut *self.save.lock();
-        storage.save_chunk(self.dimension, &chunk_to_record(world, chunk), level)
+        match packed {
+            Some(zlib) => storage.save_packed(self.dimension, (cx, cz), &zlib?, level),
+            None => storage.save_chunk(self.dimension, &chunk_to_record(world, chunk), level),
+        }
+    }
+
+    /// Packing takes most of the time and concerns one chunk only, so threads share it. Writing stays in order.
+    fn prepare(&mut self, world: &World, chunks: &[(i32, i32)]) {
+        let loaded = chunks.iter().filter_map(|at| Some((*at, world.chunks.get(at)?)));
+        let records: Vec<_> = loaded.map(|(at, c)| (at, chunk_to_record(world, c))).collect();
+        self.packed = pack_all(&records);
     }
 
     fn save_level(&mut self, world: &World) -> Result<()> {
@@ -309,68 +350,11 @@ impl ChunkStore for DimensionChunks {
     }
 }
 
-// --- whole overworlds at once ---
-// SWARM-STUB: for the old server and client loops, which load a world in one go.
-
-fn open(dir: &Path) -> Result<WorldStorage> {
-    let folder = dir.file_name().and_then(|n| n.to_str()).ok_or_else(|| MelonError::Message(format!("bad world folder {}", dir.display())))?;
-    WorldStorage::open(dir.parent().unwrap_or(Path::new("")), folder, false)
-}
-
-pub fn save_world(world: &World, dir: &Path, seed: i64) -> Result<()> { save_world_meta(world, dir, seed, 0, 0, 64, 0) }
-
-/// Saves every loaded chunk and level.dat. The arguments win over what the world says.
-pub fn save_world_meta(world: &World, dir: &Path, seed: i64, time: i64, spawn_x: i32, spawn_y: i32, spawn_z: i32) -> Result<()> {
-    let mut storage = open(dir)?;
-    let mut level = storage.load_level().unwrap_or_else(|| LevelRecord::new(seed, dir.file_name().map_or("World".into(), |n| n.to_string_lossy())));
-    (level.seed, level.time, level.spawn) = (seed, time, [spawn_x, spawn_y, spawn_z]);
-    let mut chunks: Vec<&Chunk> = world.chunks.values().collect();
-    chunks.sort_by_key(|c| (c.x >> 5, c.z >> 5, c.z, c.x));
-    for chunk in chunks {
-        storage.save_chunk(0, &ChunkRecord { last_update: time, ..chunk_to_record(world, chunk) }, &mut level)?;
-    }
-    let player = level.player.as_ref().map(|tag| PlayerRecord::from_nbt(tag, is_known_item)).transpose()?;
-    storage.save_level(&mut level, player.as_ref())
-}
-
-pub fn load_world(dir: &Path) -> Result<(World, i64)> {
-    let (world, seed, ..) = load_world_meta(dir)?;
-    Ok((world, seed))
-}
-
-/// Loads every saved overworld chunk: world, seed, time and spawn point.
-pub fn load_world_meta(dir: &Path) -> Result<(World, i64, i64, i32, i32, i32)> {
-    let level = LevelRecord::read(dir).unwrap_or(LevelRecord { seed: 1, spawn: [0, 64, 0], ..Default::default() });
-    let mut world = World::with_seed(level.seed);
-    world.read_level(&level);
-    if let Ok(entries) = fs::read_dir(dir.join("region")) {
-        for entry in entries {
-            let path = entry?.path();
-            let Some((rx, rz)) = path.file_name().and_then(|n| n.to_str()).and_then(region_position) else { continue };
-            let region = crate::region::RegionFile::load(&path)?;
-            for (x, z) in (0..32).flat_map(|z| (0..32).map(move |x| (rx * 32 + x, rz * 32 + z))) {
-                let Some(data) = region.read_chunk((x & 31) as _, (z & 31) as _)? else { continue };
-                match LoadedChunk::from_bytes(data, x, z) {
-                    Ok(Some(chunk)) => world.insert_loaded(chunk_from_record(chunk)),
-                    Ok(None) => {}
-                    Err(e) => crate::log_warn!("save", "chunk {x},{z}: {e}"),
-                }
-            }
-        }
-    }
-    let [x, y, z] = level.spawn;
-    Ok((world, level.seed, level.time, x, y, z))
-}
-
-fn region_position(name: &str) -> Option<(i32, i32)> {
-    let (x, z) = name.strip_prefix("r.")?.strip_suffix(".mcr")?.split_once('.')?;
-    Some((x.parse().ok()?, z.parse().ok()?))
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::*;
     use super::*;
+    use std::fs;
     use crate::events::Event;
     use crate::region::RegionCache;
     use crate::game::Game;

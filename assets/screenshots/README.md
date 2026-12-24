@@ -1,6 +1,6 @@
 # Screenshots
 
-Real output of our own game, drawn without a window at 1920x1080 and saved as JPEG at full size. Nothing in the pictures was changed
+Real output of our own game, drawn without a window at 1920x1080 and saved as JPEG. Nothing in the pictures was changed
 afterwards, except that the comparisons are put together and labelled. The textures in them belong to Mojang: the
 repository has none, and the game reads them from the player's own copy of Beta 1.7.3.
 
@@ -16,7 +16,7 @@ typed into the seed field. A position is x, y (feet), z, then yaw and pitch.
 | `forest.jpg` | Old trees on a ridge | 2020898750 (`Claude`), -217.5 100 98.5, 270, 3 |
 | `beach.jpg` | A sandy shore with small islands | -823821473 (`valley`), 40.5 68 57.5, 350, 3 |
 | `night.jpg` | Zombies and a spider in front of a house. House, field, torches and mobs were put into the world for the picture | 1772835215 (`Glacier`), 39.2 66 44.2, 262, -5 |
-| `mob.jpg` | A tame wolf, with sheep and a saddled pig behind it. House and animals were put there for the picture | 1772835215 (`Glacier`), 41.7 66 43.9, 250, 16 |
+| `mob.jpg` | A tame wolf, with sheep and a pig behind it. House and animals were put there for the picture | 1772835215 (`Glacier`), 41.7 66 43.9, 250, 16 |
 | `cave.jpg` | Lava and redstone ore below the valley. The torches were added | 1772835215 (`Glacier`), 50.5 11 -97.5, 180, 3 |
 | `nether.jpg` | A lava sea in the Nether | 5, 3.5 45 36.5, 225, 4 |
 | `hud.jpg` | The same house by day, with the hotbar and a diamond pickaxe | 1772835215 (`Glacier`), 38.5 66 41.8, 268, 4 |

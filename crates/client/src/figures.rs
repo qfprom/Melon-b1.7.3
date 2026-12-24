@@ -43,6 +43,8 @@ pub struct Figures {
     /// The mobs that turn inside spawners, by name.
     caged: HashMap<String, Option<(Entity, Living)>>,
     armor_poses: Rc<Cell<ArmorPoses>>,
+    /// A slime has been drawn, see [`Canvas::normalize`].
+    normalize: bool,
     /// Entities drawn in the last frame.
     drawn: usize,
 }
@@ -200,6 +202,7 @@ impl Figures {
             textures: Vec::new(),
             caged: HashMap::new(),
             armor_poses: Rc::default(),
+            normalize: false,
             drawn: 0,
         }
     }
@@ -401,6 +404,7 @@ impl EntityModels for Figures {
     }
 
     fn draw(&mut self, stage: Stage, frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {
+        c.normalize = self.normalize;
         let view = view(frame, options, sight.camera);
         match stage {
             Stage::Entities => {
@@ -427,6 +431,7 @@ impl EntityModels for Figures {
             Stage::Hand => {}
             Stage::Overlays => self.overlays(c, frame),
         }
+        self.normalize = c.normalize;
     }
 
     fn picked_up(&mut self, item: &PickedUp, at: [f64; 3], frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {
@@ -452,6 +457,7 @@ impl EntityModels for Figures {
         let Some(e) = frame.session.player_entity() else { return };
         let Some(mut living) = creature(e, frame.session.world()) else { return };
         self.dress(&mut living);
+        c.normalize = self.normalize;
         living.pos = Span::still(living.pos.1);
         living.body_yaw = Span::still(figure.body_yaw);
         living.head_yaw = Span::still(figure.yaw);

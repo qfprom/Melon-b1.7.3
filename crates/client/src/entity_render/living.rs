@@ -337,6 +337,7 @@ impl Frame<'_> {
                 Some(posed(SPIDER))
             }
             Mob::Slime { .. } if i == 0 => {
+                c.normalize = true;
                 c.paint.blend = Blend::Alpha;
                 Some(posed(SLIME_SHELL))
             }

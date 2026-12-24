@@ -35,6 +35,9 @@ public class GL11 {
 
     static { reset(); }
 
+    /// Whether normals are normalised from the start, as after the first slime.
+    public static boolean normalize;
+
     public static void reset() {
         draws.clear();
         calledLists.clear();
@@ -44,6 +47,7 @@ public class GL11 {
         enabled.add(2929); // depth test
         enabled.add(2884); // cull
         enabled.add(3008); // alpha test
+        if (normalize) enabled.add(2977);
         modelView = identity();
         texMatrix = identity();
         matrixMode = 5888;
@@ -165,6 +169,10 @@ public class GL11 {
                 double[] n = hasNormal ? new double[]{v[9], v[10], v[11]} : normal;
                 double[] e = new double[3];
                 for (int r = 0; r < 3; r++) e[r] = (it[r * 3] * n[0] + it[r * 3 + 1] * n[1] + it[r * 3 + 2] * n[2]) * rescale;
+                if (enabled.contains(2977)) {
+                    double size = Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+                    if (size > 0) for (int r = 0; r < 3; r++) e[r] /= size;
+                }
                 double[] sum = {ambient[0], ambient[1], ambient[2]};
                 for (int l = 0; l < 2; l++) {
                     double[] p = lightPos[l];

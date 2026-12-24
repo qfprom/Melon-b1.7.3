@@ -389,6 +389,9 @@ def cases(seed, rounds):
         out += [g.hand(held) for _ in range(rounds)]
     for which in ("fire", "water", "block"):
         out += [g.overlay(which) for _ in range(5)]
+    for c in out:
+        if g.chance(0.3):  # Drawn after a slime.
+            c.both(norm=1)
     return out
 
 

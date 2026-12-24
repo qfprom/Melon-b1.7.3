@@ -30,7 +30,7 @@ pub mod fluids;
 pub mod mobs;
 pub mod redstone;
 pub mod weather;
-pub mod nether;
+pub mod dimension;
 pub mod pistons;
 pub mod events;
 

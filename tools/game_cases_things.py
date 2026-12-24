@@ -44,6 +44,8 @@ def things(lines):
                 "press r", "tick 2", "write 3 x", "close", "tick 2", "look -30 0", "press r", "tick 20", "close", "tick 2", "fill -6 0 3 6 5 3 0", "tick 40", "block 1 -1 2 0 0", "tick 20")
     yield lines("maps", 49, CALM, "give 0 358 1 0", "give 1 358 1 5", "tick 60", "move f 1", "tick 60", "turn 500 0", "tick 60", "select 1", "tick 60", "turn 800 0", "move f 0", "tp 200 40 100", "tick 40",
                 "select 0", "tick 40", "health 0", "tick 30", "respawn", "tick 20")
+    # Blocks right under the top of the world show as the bottom of the world.
+    yield lines("maps-of-the-top", 93, CALM, "give 0 358 1 0", "goto 0 100 0", "tick 1", "goto 0 126 0", "fill -20 1 -20 20 1 20 5", "goto 0 128 0", "tick 40")
     yield lines("compass-and-clock", 50, CALM, "give 0 345 1 0", "give 1 347 1 0", "give 9 347 1 0", "move f 1", "tick 40", "select 1", "time 11800", "tick 200", "press r", "tick 5")
 
     pond = ("fill -4 -3 2 4 -2 9 1", "fill -3 -2 3 3 -1 8 9", "tick 10")

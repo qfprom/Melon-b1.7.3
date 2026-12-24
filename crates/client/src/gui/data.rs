@@ -1,6 +1,7 @@
 //! Row types and lookups for the measured tables.
 
 use super::tables::{BLOCKS, ITEMS, KEY_NAMES};
+use crate::entity_render::item::opaque_shift;
 use std::sync::OnceLock;
 
 /// Lists hold one entry when every damage value agrees, else one per damage value 0..16.
@@ -42,7 +43,7 @@ fn pick<T: Copy>(list: &[T], damage: i32) -> T {
 
 impl Item {
     pub fn icon(&self, damage: i32) -> i32 {
-        pick(self.icons, damage)
+        pick(self.icons, damage) + opaque_shift(self.id)
     }
     pub fn color(&self, damage: i32) -> u32 {
         pick(self.colors, damage)
@@ -55,7 +56,7 @@ impl Item {
 
 impl Block {
     pub fn face_textures(&self, damage: i32) -> [i32; 6] {
-        pick(self.faces, damage)
+        pick(self.faces, damage).map(|t| t + opaque_shift(self.id))
     }
     pub fn color(&self, damage: i32) -> u32 {
         pick(self.colors, damage)

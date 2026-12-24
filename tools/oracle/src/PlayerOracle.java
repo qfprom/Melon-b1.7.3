@@ -97,7 +97,6 @@ public class PlayerOracle {
                 mc.c.a(x, y, z, f);
                 int n = 0;
                 while (n < i(p[5]) && world.a(x, y, z) != 0) { mc.c.c(); mc.c.c(x, y, z, f); n++; if (!quiet) out.println("dug " + hx((Float) priv(mc.c, os.class, "f"))); }
-                for (Object o : new ArrayList<Object>(world.b)) if (o instanceof hl) { world.b.remove(o); drop((sn) o); }
                 Det.reset(5); world.r = new Random(6);
                 events.clear();
                 out.println("broke " + n + " " + world.a(x, y, z)); dump();

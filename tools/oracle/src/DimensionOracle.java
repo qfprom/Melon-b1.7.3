@@ -132,6 +132,21 @@ public class DimensionOracle {
         }
     }
 
+    static final int[] THINGS = {54, 54, 81, 18, 17, 50, 12, 8, 39, 78, 64, 61};
+
+    /** Things that react to a portal being built through them. */
+    static void furnish(fd w, Random r) {
+        for (int i = 0; i < 120; i++) {
+            int x = r.nextInt(24) - 12, z = r.nextInt(24) - 12, y = r.nextInt(118) + 1, id = THINGS[r.nextInt(12)];
+            while (y > 1 && w.a(x, y - 1, z) == 0) y--;
+            if (w.a(x, y, z) != 0) continue;
+            if (id == 81) w.a(x, y - 1, z, 12, 0);
+            w.a(x, y, z, id, id == 50 ? 5 : 0);
+            if (id == 64) w.a(x, y + 1, z, 64, 8);
+            if (id == 54 || id == 61) { lw t = (lw) w.b(x, y, z); t.a(0, new iz(264, 7, 0)); t.a(2, new iz(4, 40, 0)); }
+        }
+    }
+
     static void frame(FuzzProvider p, Random r, int x, int y, int z, boolean alongX, int inner, int defects) {
         for (int i = -1; i <= 2; i++) for (int j = -1; j <= 3; j++) {
             boolean edge = i == -1 || i == 2 || j == -1 || j == 3;
@@ -234,6 +249,7 @@ public class DimensionOracle {
                 for (int k = 0; k < portals; k++)
                     frame(p, r, r.nextInt(40) - 20, 3 + r.nextInt(100), r.nextInt(40) - 20, r.nextBoolean(), 90, 0);
                 for (int x = -2; x <= 1; x++) for (int z = -2; z <= 1; z++) w.w().b(x, z);
+                furnish(w, r);
                 w.r.setSeed(7);
                 sn e = new hl(w);
                 double ex = r.nextDouble() * 12 - 6, ey = r.nextInt(128) + r.nextDouble(), ez = r.nextDouble() * 12 - 6;
@@ -243,8 +259,19 @@ public class DimensionOracle {
                 Random tr = new Random(r.nextInt());
                 field(ur.class, "a").set(t, tr);
                 t.a(w, e);
+                byte[] meta = new byte[64 * 64 * 128], heights = new byte[64 * 64];
+                int n = 0;
+                for (int x = -32; x < 32; x++) for (int z = -32; z < 32; z++) {
+                    heights[(x + 32) * 64 + z + 32] = (byte) w.d(x, z);
+                    for (int y = 0; y < 128; y++) meta[n++] = (byte) w.e(x, y, z);
+                }
+                TreeMap<Integer, Integer> spilled = new TreeMap<>();
+                for (Object o : w.b) if (o instanceof hl) spilled.merge(((hl) o).a.c, ((hl) o).a.a, Integer::sum);
+                StringBuilder items = new StringBuilder();
+                for (Map.Entry<Integer, Integer> k : spilled.entrySet()) items.append(items.length() > 0 ? "," : "").append("[").append(k.getKey()).append(",").append(k.getValue()).append("]");
                 return head + "\"pos\":[" + bits(e.aM) + "," + bits(e.aN - (double) e.bf) + "," + bits(e.aO) + "],\"yaw\":" + bits(e.aS)
-                    + ",\"box\":\"" + box(w, -32, 0, -32, 31, 127, 31) + "\",\"ticks\":" + ticks(w) + ",\"rand\":" + tr.nextInt() + "}";
+                    + ",\"box\":\"" + box(w, -32, 0, -32, 31, 127, 31) + "\",\"meta\":\"" + rle(meta) + "\",\"height\":\"" + rle(heights)
+                    + "\",\"items\":[" + items + "],\"ticks\":" + ticks(w) + ",\"rand\":" + tr.nextInt() + ",\"worldrand\":" + w.r.nextInt() + "}";
             }
             case "tables": {
                 StringBuilder s = new StringBuilder(head);

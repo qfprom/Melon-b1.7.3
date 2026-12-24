@@ -222,7 +222,7 @@ impl Game {
         self.enter(to, at, watch);
         // Beta seeds the random of each arrival from the clock.
         let seed = unseeded::new_seed();
-        let feet = Teleporter::new(seed).arrive(&mut self.world.reactor(), at);
+        let feet = Teleporter::new(seed).arrive(&mut self.world, at);
         if let (Some([x, y, z]), Some(p)) = (feet, self.world.entity_mut(self.player_id)) {
             let y = y + p.y_offset as f64;
             p.set_position(x, y, z);
@@ -430,7 +430,7 @@ impl Generator for Nether {
         if let Some(rand) = lock(&self.after).remove(&(cx, cz)) { *lock(&self.live).rand() = rand; }
     }
 
-    fn populate(&self, world: &mut World, cx: i32, cz: i32) { lock(&self.live).populate(&mut world.reactor(), cx, cz); }
+    fn populate(&self, world: &mut World, cx: i32, cz: i32) { lock(&self.live).populate(world, cx, cz); }
 
     fn lights_new_chunks(&self) -> bool { false }
 

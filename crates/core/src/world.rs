@@ -20,7 +20,6 @@ mod coord_set;
 pub mod effects;
 mod entities;
 mod provider;
-mod reactions;
 pub mod tables;
 mod ticks;
 mod tiles;

@@ -2,7 +2,7 @@
 
 use super::blocks::*;
 use super::nether_caves;
-use super::space::{mushroom_can_stay, EditSpace};
+use super::space::EditSpace;
 use crate::java_random::JavaRandom;
 use crate::noise::{Grid, OctaveNoise};
 
@@ -318,7 +318,7 @@ fn glowstone_cluster(w: &mut impl EditSpace, r: &mut JavaRandom, (x, y, z): (i32
 fn mushroom_patch(w: &mut impl EditSpace, r: &mut JavaRandom, at: (i32, i32, i32), id: u8) {
     for _ in 0..64 {
         let (x, y, z) = scatter(r, at);
-        if w.id(x, y, z) == AIR && mushroom_can_stay(w, x, y, z) {
+        if w.id(x, y, z) == AIR && w.can_stay(x, y, z, id) {
             w.set_quiet(x, y, z, id);
         }
     }

@@ -78,6 +78,10 @@ impl Snapshot {
         self.cells.iter().all(|c| c.id == 0)
     }
 
+    pub fn has_skylight(&self) -> bool {
+        self.cells.iter().any(|c| c.sky > 0)
+    }
+
     fn cell(&self, x: i32, y: i32, z: i32) -> Cell {
         let p = [x - self.min[0], y - self.min[1], z - self.min[2]];
         if (0..3).any(|i| p[i] < 0 || p[i] >= self.size[i]) {

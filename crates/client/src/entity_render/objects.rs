@@ -269,6 +269,7 @@ pub fn falling_block(c: &mut Canvas, view: &View, world: &dyn Surroundings, e: &
             c.translate(-0.5, -0.5, -0.5);
             for (face, (d, shade)) in SIDES.iter().enumerate() {
                 c.grey(shade * world.brightness(x + d[0], y + d[1], z + d[2]).max(own));
+                c.paint.color = quantize(c.paint.color);
                 c.quad(block_face(face, &look.bounds, look.tex[face]), [0.0; 3]);
             }
         });

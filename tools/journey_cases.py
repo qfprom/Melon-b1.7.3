@@ -28,9 +28,9 @@ def cases():
     yield lines("trek", 231, "difficulty 1", *trek)
     # 3,200 blocks through the air, faster than the land behind can settle.
     flight = ["difficulty 1", "tp 0 30 0"]
-    for n in range(80):
-        flight += [f"tp 40 3 {n % 3 * 7}", "health 20", "tick 8"]
-    yield lines("flight", 232, *flight, "tick 100")
+    for n in range(40):
+        flight += [f"tp 80 3 {n % 3 * 7}", "health 20", "tick 5"]
+    yield lines("flight", 232, *flight, "tick 20")
 
 
 def sessions():

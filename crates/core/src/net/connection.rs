@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
 
 /// Ticks without any received packet before the game gives up.
 pub const TIMEOUT_TICKS: u32 = 1200;
@@ -15,6 +16,9 @@ pub const LINGER_TICKS: u32 = 40;
 const DRAIN_READS: usize = 16;
 /// Estimated bytes in the send queue before the game gives up.
 pub const OVERFLOW_BYTES: usize = 1 << 20;
+/// The socket itself gives up after this long without a byte.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub const READ_TIMED_OUT: &str = "Read timed out";
 /// Packets handled per tick at most.
 pub const PACKETS_PER_TICK: usize = 101;
 
@@ -64,6 +68,7 @@ pub struct Connection {
     outgoing: Vec<u8>,
     sent: usize,
     silent_ticks: u32,
+    last_read: Instant,
     finishing: bool,
     /// Everything is written and our half of the socket is closed.
     said_all: bool,
@@ -87,6 +92,7 @@ impl Connection {
             outgoing: Vec::new(),
             sent: 0,
             silent_ticks: 0,
+            last_read: Instant::now(),
             finishing: false,
             said_all: false,
             closed: None,
@@ -158,11 +164,15 @@ impl Connection {
                     continue;
                 }
                 Ok(n) => {
+                    self.last_read = Instant::now();
                     self.decoder.feed(&chunk[..n]);
                     false
                 }
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    let silent = self.last_read.elapsed() >= READ_TIMEOUT;
+                    return if silent { Err(CloseReason::Error(READ_TIMED_OUT.into())) } else { Ok(()) };
+                }
                 Err(e) => return Err(CloseReason::Error(e.to_string())),
             };
             while let Some(packet) = self.decoder.next_packet().map_err(|e| CloseReason::Error(e.to_string()))? {

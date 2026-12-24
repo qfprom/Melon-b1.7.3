@@ -9,6 +9,7 @@ Commands, one per line (see MobsOracle.run for the authority):
   tick n / state / quiet 0|1                    run, dump, drop sounds and particles from the output
   hit mob damage attacker|-1 / use mob item count damage / ride a b|-1 / move mob x y z / bolt mob
   path mob x y z range / pathto a b range / canspawn mob
+  remote / status mob n                         the world of a client on a server, and its packets
   storm / spawn hostile peaceful rounds / ambush / spawner x y z Kind delay / clear / order / visit x z ...
   save mob / reload mob
 Entities are numbered in the order they appear.
@@ -113,6 +114,14 @@ def cases():
         add(f"squid-{i}", "player 9.5 20 1.5", "mob Squid 0.5 14 0.5 0", "tick 400", seed=i + 127, build=[f"fill -9 8 -9 9 18 9 {WATER} 0"])
         add(f"crowd-{i}", "player 9.5 20 1.5", *[f"mob {ALL[(i * 4 + k) % 10]} {k * 0.4} 20 {k * 0.3} {k * 40}" for k in range(8)], "tick 200", seed=i + 131)
         add(f"hard-{i}", "player 3.5 20 1.5", "mob Zombie 0.5 20 0.5 0", "tick 200", seed=i + 135, difficulty=i)
+
+    # What a server says about mobs: hurt, dead, and for wolves not tamed, tamed and shaking.
+    for i, kind in enumerate(ALL):
+        add(f"status-{kind}", "player 5.5 20 1.5", f"mob {kind} 0.5 20 0.5 30", "remote", "tick 3", "status 1 2", "tick 15", "status 1 6", "status 1 7", "tick 2",
+            "status 1 8", "tick 60", "status 1 3", "tick 25", seed=i + 221)
+    for i in range(4):
+        add(f"status-wolf-wet-{i}", "player 5.5 20 1.5", f"mob Wolf 0.5 20 0.5 30 tame=Steve health={5 * i + 3}", "remote", "tick 5", "move 1 6.5 20 0.5", "tick 5",
+            "status 1 8", "tick 9", "status 1 8", "tick 50", "status 1 7", "tick 4", seed=i + 241, build=[f"fill -1 19 -1 1 20 1 {WATER} 0"])
 
     # Paths over fuzzed terrain, without letting time pass.
     for i in range(80):

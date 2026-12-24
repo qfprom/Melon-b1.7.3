@@ -26,9 +26,7 @@ impl Records {
     pub fn open(game_dir: &Path, user: &str, guid_map: &str) -> Self {
         let guids = parse_guid_map(guid_map);
         let storage = StatsStorage::open(game_dir, user).ok();
-        let saved = storage.as_ref().and_then(|s| s.load(|id| guids.get(&id).cloned())).unwrap_or_default();
-        let mut stats = Stats::from_saved(saved);
-        stats.changed = false;
+        let stats = storage.as_ref().map(|s| s.load_all(|id| guids.get(&id).cloned())).unwrap_or_default();
         Self { stats, storage, guids }
     }
 
@@ -52,7 +50,7 @@ impl Records {
     }
 
     pub fn all(&self) -> HashMap<i32, i32> {
-        self.stats.unsent.iter().map(|(&id, &n)| (id, n)).collect()
+        self.stats.iter().collect()
     }
 
     pub fn save(&mut self) {

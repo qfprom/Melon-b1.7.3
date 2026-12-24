@@ -4,6 +4,7 @@
 //! GUIDs come from the jar's `achievement/map.txt`. Callers pass a lookup from stat id to GUID that
 //! returns `None` for an id that is no statistic, and "null" for a statistic without a GUID.
 
+use crate::stats::Stats;
 use crate::{MelonError, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -104,6 +105,14 @@ impl StatsStorage {
     /// `stats_<user>.dat`, meant for statistics confirmed by a server that never went live. When it
     /// exists the game shows its values added to those of `load`. The game never writes it.
     pub fn load_synced(&self, guid: impl Fn(i32) -> Option<String>) -> Option<StatList> { self.read(".dat", guid) }
+
+    /// Everything the game knows at its start.
+    pub fn load_all(&self, guid: impl Fn(i32) -> Option<String>) -> Stats {
+        let mut stats = Stats::from_saved(self.load(&guid).unwrap_or_default());
+        stats.add_synced(self.load_synced(&guid).unwrap_or_default());
+        stats.changed = false;
+        stats
+    }
 
     fn read(&self, suffix: &str, guid: impl Fn(i32) -> Option<String>) -> Option<StatList> {
         let text = fs::read(self.file(suffix)).ok()?;

@@ -143,6 +143,6 @@ Allowances in harnesses that compare numbers: block mesh 2e-6 for positions and 
 | Doors, dispensers and put out fires drew their sound pitch from the wrong random | `dc22bcc` |
 | Rays at a ladder, leaves at the edge of the loaded land | `df9d5b0`, `11327c4` |
 | Blocks set by using an item or growing a tree used the setter for ID and metadata | `4e3fa15` |
-| Rules that read a chunk which is not loaded did not make it first; the whole-game harness now fails on such a read (`World::missed_reads`) | `ffa88d3` |
+| Rules that read a chunk which is not loaded did not make it first; the whole-game harness now fails on such a read (`World::missed_reads`) | `1c9e425` |
 | A journey through a portal happened after the tick, not in the player's turn | `0e51af3`, `bd4639e` |
 | The Nether could freeze when a feature reached into land not made yet | `74a3892` |

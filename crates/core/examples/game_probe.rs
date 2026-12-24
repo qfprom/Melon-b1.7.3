@@ -92,7 +92,12 @@ impl Probe {
             "inventory" => game.act(Action::OpenInventory),
             "turn" => game.turn(d(p[1]) as f32, d(p[2]) as f32),
             "click" => { with_entity(&mut game.world, id, |e, w| using::click_window(w, e, i(p[1]), i(p[2]) as u8, p[3] == "1")); }
-            "close" => { with_entity(&mut game.world, id, |e, w| using::close_window(w, e)); }
+            "write" => {
+                let Some(at) = game.player().and_then(|e| e.player().editing_sign) else { panic!("no sign is being edited") };
+                if let Some(TileEntity::Sign(t)) = game.world.tile_entities.get_mut(&at) { t.lines[i(p[1]) as usize] = p[2].into(); }
+            }
+            "close" => {
+                if let Some(e) = game.player_mut() { e.player_mut().editing_sign = None; } with_entity(&mut game.world, id, |e, w| using::close_window(w, e)); }
             "look" => if let Some(e) = game.player_mut() { (e.yaw, e.pitch) = (d(p[1]) as f32, d(p[2]) as f32); },
             "tp" => if let Some(e) = game.player_mut() {
                 let (yaw, pitch) = (e.yaw, e.pitch);
@@ -153,7 +158,7 @@ impl Probe {
         };
         s += &note("due ", "due ", w.scheduled_ticks().iter().map(|t| format!("{} {} {} {} {}", t.x, t.y, t.z, t.id, t.time)).collect());
         write!(s, " chunks {}", w.chunks.len()).unwrap();
-        s += &note("entities ", "", w.entities.iter().map(entity).collect());
+        s += &note("entities ", "", w.entities.iter().map(|e| entity(w, e)).collect());
         let mut tiles: Vec<_> = w.tile_entities.iter().filter(|(_, t)| !matches!(t, TileEntity::Piston(_))).map(|(at, t)| tile(at, t)).collect();
         tiles.sort();
         s += &note("tiles ", "tile ", tiles);
@@ -187,7 +192,7 @@ impl Probe {
     }
 }
 
-fn entity(e: &Entity) -> String {
+fn entity(w: &World, e: &Entity) -> String {
     let name = if e.is_player() { "Player" } else { e.kind.save_name().unwrap_or("null") };
     let mut s = format!("e {name} at");
     for v in [e.x, e.y, e.z] { write!(s, " {:x}", v.to_bits()).unwrap(); }
@@ -196,8 +201,29 @@ fn entity(e: &Entity) -> String {
     write!(s, " view {:x} {:x} ground {} fire {} age {}", e.yaw.to_bits(), e.pitch.to_bits(), e.on_ground as i32, e.fire, e.ticks_existed).unwrap();
     if e.is_living() { write!(s, " health {} {} {}", e.living.health, e.living.hurt_time, e.living.death_time).unwrap(); }
     if let EntityKind::Item(t) = &e.kind { write!(s, " stack {} {} {}", stack(Some(t.stack)), t.age, t.pickup_delay).unwrap(); }
-    write!(s, " rng {:x}", e.rand.seed_state()).unwrap();
-    s
+    write!(s, " rng {:x} fall {:x} air {}", e.rand.seed_state(), e.fall_distance.to_bits(), e.air).unwrap();
+    let place = |id: Option<i32>| id.and_then(|id| w.entities.iter().position(|e| e.id == id)).map_or(-1, |n| n as i32);
+    write!(s, " on {} under {}", place(e.vehicle), place(e.rider)).unwrap();
+    s + &special(e)
+}
+
+/// What only this kind of entity has.
+fn special(e: &Entity) -> String {
+    match &e.kind {
+        EntityKind::Painting(p) => format!(" picture {} {} {} {} {}", p.x, p.y, p.z, p.direction, p.art),
+        EntityKind::Arrow(a) => format!(" stuck {} {} {}", a.in_ground as i32, a.shake, a.from_player as i32),
+        EntityKind::Pig(p) => format!(" is {}", p.saddled as i32),
+        EntityKind::Sheep(p) => format!(" is {}", p.color | (p.sheared as u8) << 4),
+        EntityKind::Wolf(p) => format!(" is {} owner {}.", p.sitting as i32 | (p.angry as i32) << 1 | (p.tamed as i32) << 2, p.owner),
+        EntityKind::Chicken(c) => format!(" egg {}", c.egg_timer),
+        EntityKind::Boat(b) => format!(" hit {} {} {}", b.damage, b.time_since_hit, b.rocking_direction),
+        EntityKind::Minecart(c) => {
+            let mut s = format!(" hit {} {} {} cart {} fuel {} {:x} {:x}", c.damage, c.time_since_hit, c.rocking_direction, c.cart_type, c.fuel, c.push_x.to_bits(), c.push_z.to_bits());
+            if c.cart_type == 1 { for slot in &c.cargo[..27] { write!(s, " {}", stack(*slot)).unwrap(); } }
+            s
+        }
+        _ => String::new(),
+    }
 }
 
 fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
@@ -206,6 +232,9 @@ fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
     match t {
         TileEntity::Furnace(f) => write!(s, " burn {} {} {}", f.burn, f.burn_total, f.cook).unwrap(),
         TileEntity::MobSpawner(m) => write!(s, " wait {}", m.delay).unwrap(),
+        TileEntity::Sign(t) => write!(s, " text {}", t.lines.join("|")).unwrap(),
+        TileEntity::Jukebox { record } => write!(s, " record {record}").unwrap(),
+        TileEntity::Note { note, powered } => write!(s, " note {note} {}", *powered as i32).unwrap(),
         _ => {}
     }
     s
@@ -226,4 +255,11 @@ fn player(game: &Game) {
     write!(s, " bed {} {} score {} stats", p.sleeping as i32, p.sleep_timer, p.score).unwrap();
     for (id, n) in game.stats.iter() { if !(1000..=1003).contains(&id) { write!(s, " {id}:{n}").unwrap(); } }
     println!("{s}");
+    for t in p.inventory.slots.iter().flatten().filter(|t| t.id == 358) {
+        let Some(m) = game.world.maps.maps.get(&t.damage) else { continue };
+        let pixels = m.pixels.iter().fold(1i32, |v, &b| v.wrapping_mul(31).wrapping_add(b as i8 as i32));
+        let mut s = format!("  map {} centre {} {} steps {} pixels {pixels:x} marks {}", t.damage, m.center_x, m.center_z, m.updates, m.markers.len());
+        for k in &m.markers { write!(s, " {} {} {} {}", k.kind, k.x, k.z, k.turn).unwrap(); }
+        println!("{s}");
+    }
 }

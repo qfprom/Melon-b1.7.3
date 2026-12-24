@@ -74,6 +74,8 @@ public class GameOracle {
             // Windows: click <slot> <button> <shift>, close
             case "click" -> { reset(); mc.c.a(me.e.f, i(p[1]), i(p[2]), p[3].equals("1"), me); }
             case "close" -> { reset(); me.r(); }
+            // The sign that is being edited: write <line> <text>
+            case "write" -> { for (int n = 0; n < i(p[1]); n++) ((yc) mc.r).a((char) 0, 208); for (char c : p[2].toCharArray()) ((yc) mc.r).a(c, 0); for (int n = 0; n < i(p[1]); n++) ((yc) mc.r).a((char) 0, 200); }
             // Changes from outside. Places are relative to the block the feet are in.
             case "look" -> { me.aS = (float) d(p[1]); me.aT = (float) d(p[2]); }
             case "tp" -> me.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, me.aS, me.aT);
@@ -108,6 +110,8 @@ public class GameOracle {
         count++;
         reset();
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
+        // Beta drops mouse events that come over 200 ms of real time after the last tick; a script has no real time.
+        set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
         mc.k();
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
         dump(count % 20 == 0 || count >= from && count <= to);
@@ -150,7 +154,25 @@ public class GameOracle {
         if (e instanceof ls l) s.append(" health ").append(l.Y).append(' ').append(l.aa).append(' ').append(l.ad);
         if (e instanceof hl t) s.append(" stack ").append(stack(t.a)).append(' ').append(t.b).append(' ').append(t.c);
         s.append(" rng ").append(rng((Random) get(sn.class, e, "bs")));
-        return s.toString();
+        s.append(" fall"); floats(s, (Float) get(sn.class, e, "bk")); s.append(" air ").append(e.bz);
+        s.append(" on ").append(mc.f.b.indexOf(e.aH)).append(" under ").append(mc.f.b.indexOf(e.aG));
+        return special(e, s).toString();
+    }
+
+    /** What only this kind of entity has. */
+    static StringBuilder special(sn e, StringBuilder s) throws Exception {
+        if (e instanceof qv t) s.append(" picture ").append(t.b).append(' ').append(t.c).append(' ').append(t.d).append(' ').append(t.a).append(' ').append(t.e.ordinal());
+        if (e instanceof sl t) s.append(" stuck ").append((Boolean) get(sl.class, t, "i") ? 1 : 0).append(' ').append(t.b).append(' ').append(t.a ? 1 : 0);
+        if (e instanceof wh || e instanceof dl || e instanceof gi) s.append(" is ").append(e.ad().a(16));
+        if (e instanceof gi w) s.append(" owner ").append(w.A()).append('.');
+        if (e instanceof ww c) s.append(" egg ").append(c.i);
+        if (e instanceof fz b) s.append(" hit ").append(b.a).append(' ').append(b.b).append(' ').append(b.c);
+        if (e instanceof yl c) {
+            s.append(" hit ").append(c.a).append(' ').append(c.b).append(' ').append(c.c).append(" cart ").append(c.d).append(" fuel ").append(c.e);
+            doubles(s, c.f, c.g);
+            if (c.d == 1) for (int n = 0; n < c.a(); n++) s.append(' ').append(stack(c.f_(n)));
+        }
+        return s;
     }
 
     static String tile(ow t) throws Exception {
@@ -158,6 +180,9 @@ public class GameOracle {
         if (t instanceof lw c) for (int n = 0; n < c.a(); n++) s.append(' ').append(stack(c.f_(n)));
         if (t instanceof sk f) s.append(" burn ").append(f.a).append(' ').append(f.b).append(' ').append(f.c);
         if (t instanceof cy m) s.append(" wait ").append(m.a);
+        if (t instanceof yk n) s.append(" text ").append(String.join("|", n.a));
+        if (t instanceof eg j) s.append(" record ").append(j.a);
+        if (t instanceof tn n) s.append(" note ").append(n.a).append(' ').append(n.b ? 1 : 0);
         return s.toString();
     }
 
@@ -177,6 +202,12 @@ public class GameOracle {
         for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
         for (Map.Entry<Integer, Object> e : totals.entrySet()) if (e.getKey() < 1000 || e.getKey() > 1003) s.append(' ').append(e.getKey()).append(':').append(e.getValue());
         out.println(s);
+        for (iz t : p.c.a) if (t != null && t.c == 358 && mc.f.a(iu.class, "map_" + t.i()) instanceof iu m) {
+            s = new StringBuilder("  map ").append(t.i()).append(" centre ").append(m.b).append(' ').append(m.c).append(" steps ").append(m.g);
+            s.append(" pixels ").append(Integer.toHexString(Arrays.hashCode(m.f))).append(" marks ").append(m.i.size());
+            for (Object o : m.i) { ax k = (ax) o; s.append(' ').append(k.a).append(' ').append(k.b).append(' ').append(k.c).append(' ').append(k.d); }
+            out.println(s);
+        }
     }
 
     static void land(boolean detail) throws Exception {

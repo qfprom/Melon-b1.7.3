@@ -177,7 +177,7 @@ public class Capture {
             var graph = Minecraft.class.getDeclaredMethod("a", long.class);
             graph.setAccessible(true);
             graph.invoke(mc, 0L);
-        }
+        } else set(Minecraft.class, mc, "M", CaptureRt.nanos());
         mc.u.a();
         mc.o = !mc.l() && mc.r != null && mc.r.c();
         int error = GL11.glGetError();
@@ -222,12 +222,13 @@ public class Capture {
             mc.t.a();
             mc.g.d();
         }
-        // The first frame places the sections around the camera.
+        // The first frame places the sections around the camera. The game then looks at a sixteenth of them per
+        // frame to see which are in view.
         frame();
         int rounds = 0;
         List<?> waiting = (List<?>) get(n.class, mc.g, "m");
         while (!waiting.isEmpty() && rounds++ < 100_000) { mc.g.a(mc.i, false); light(); }
-        frame();
+        for (int n = 0; n < 17; n++) frame();
         return waiting.size();
     }
 

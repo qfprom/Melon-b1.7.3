@@ -22,7 +22,7 @@ CLASSES = os.path.join(ROOT, ".local", "capture")
 LIBRARIES = os.path.normpath(os.path.join(JAR, "..", "..", "..", "..", ".."))
 OURS = os.path.join(ROOT, "target", "release", "melon-client.exe" if os.name == "nt" else "melon-client")
 SEED = 1
-EYES = 1.62
+EYES = 1.6200000047683716  # 1.62 as a 32-bit float, like the game's. With less, the feet are in the floor.
 CELL = 32
 ANSWER_TIME = 120  # seconds for one command
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -242,8 +242,21 @@ def fresh_home(home, options):
 SILENT, LOUD = {"music": 0.0, "sound": 0.0}, {"music": 1.0, "sound": 1.0}
 
 
+BROKEN = {}
+
+
 def build_world(name):
-    """Returns the folder of the world and the places it keeps for scenes."""
+    """Returns the folder of the world and the places it keeps for scenes. A world that fails is tried once."""
+    if name in BROKEN:
+        raise Failed(f"the world {name!r} could not be built: {BROKEN[name]}")
+    try:
+        return build_world_once(name)
+    except Failed as e:
+        BROKEN[name] = str(e)
+        raise
+
+
+def build_world_once(name):
     script = scenes.WORLDS[name]
     folder = os.path.join(WORK, "worlds", name)
     places_file, stamp = os.path.join(folder, "places.json"), digest(json.dumps(script))
@@ -312,8 +325,12 @@ def play(kind, group, wanted):
                 game.run(command)
             os.makedirs(os.path.dirname(picture), exist_ok=True)
             game.run(f"shot {picture}")
+            for command in scene.after:
+                game.run(command)
             if scene.world:
                 game.run("leave")
+                # Toasts and record titles last three seconds, and go on in the next world.
+                game.run("step 61 1")
                 shutil.rmtree(save, ignore_errors=True)
             result[scene.name] = None
         except (Failed, OSError, subprocess.SubprocessError) as e:

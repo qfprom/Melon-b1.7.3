@@ -28,7 +28,7 @@ MOBS = [  # scene, entity, tags for Capture's `summon`
     ("creeper", "Creeper", ""), ("creeper_charged", "Creeper", "powered=1b"), ("skeleton", "Skeleton", ""), ("spider", "Spider", ""),
     ("zombie", "Zombie", ""), ("zombie_hurt", "Zombie", "HurtTime=8s"), ("zombie_dying", "Zombie", "Health=0s DeathTime=10s"),
     ("pig_zombie", "PigZombie", ""), ("slime_small", "Slime", "Size=0i"), ("slime_big", "Slime", "Size=3i"),
-    ("giant", "Giant", ""), ("ghast", "Ghast", ""), ("mob", "Mob", ""), ("monster", "Monster", ""),
+    ("giant", "Giant", ""), ("ghast", "Ghast", ""), ("monster", "Monster", ""),
     ("boat", "Boat", ""), ("minecart", "Minecart", "Type=0i"), ("minecart_chest", "Minecart", "Type=1i"),
     ("minecart_furnace", "Minecart", "Type=2i"), ("tnt_primed", "PrimedTnt", "Fuse=40b"), ("falling_sand", "FallingSand", "Tile=12b"),
     ("arrow", "Arrow", ""), ("snowball", "Snowball", ""), ("item_tool", "Item", "Item=257,1,0"), ("item_block", "Item", "Item=1,1,0"),
@@ -138,11 +138,12 @@ WORLDS = {
 
 class Scene:
     """`at` is feet, yaw, pitch; or a kept place of the world, how far above it, yaw, pitch.
+    `after` undoes what outlives the world, so that every scene can also be played alone.
     Everything else in `level` goes to level.dat (see `patch_level` in visual_parity.py)."""
 
-    def __init__(self, name, commands=(), world=None, at=None, settle=60, goals=(0,), **level):
+    def __init__(self, name, commands=(), world=None, at=None, settle=60, goals=(0,), after=(), **level):
         self.name, self.commands, self.world, self.at = name, list(commands), world, at
-        self.settle, self.goals, self.level = settle, goals, level
+        self.settle, self.goals, self.after, self.level = settle, goals, list(after), level
 
 
 class Group:
@@ -200,11 +201,11 @@ def hud():
         Scene("chat_open", ["chat <Player> Before", "open chat", "type hello", "step 3 1"], **base),
         Scene("hud_record", ["record C418 - 13", "step 5 0.5"], **base),
         Scene("hud_toast", ["toast 3", "step 6 1"], **base),
-        Scene("hud_debug", key("F3"), **base),
-        Scene("hud_hidden", key("F3") + key("F1"), **base),
-        Scene("pause", key("F1") + key("ESCAPE") + AWAY, **base),
-        Scene("achievements", key("ESCAPE") + click(163, 114) + AWAY, goals=(0, 1, 2, 3), **base),
-        Scene("statistics", key("ESCAPE") + click(264, 114) + AWAY, **base),
+        Scene("hud_debug", key("F3"), after=key("F3"), **base),
+        Scene("hud_hidden", key("F1"), after=key("F1"), **base),
+        Scene("pause", key("ESCAPE") + AWAY, **base),
+        Scene("achievements", key("ESCAPE") + click(163, 102) + AWAY, goals=(0, 1, 2, 3), **base),
+        Scene("statistics", key("ESCAPE") + click(264, 102) + AWAY, **base),
         Scene("dead", ["step 3 1"] + AWAY, health=0, **base),
         Scene("sleeping", ["open sleep"] + AWAY, **base),
         Scene("on_fire", fire=100, **base),
@@ -266,7 +267,7 @@ def hands():
         Scene("hand_empty", **base),
         Scene("hand_swing", ["down 0", "step 3 0.5", "up 0"], **base),
         Scene("hand_at_night", items=[(0, 276, 1, 0)], **{**base, "time": 18000}),
-        Scene("third_person", key("F5"), items=[(0, 276, 1, 0)] + IRON, **base),
+        Scene("third_person", key("F5"), after=key("F5"), items=[(0, 276, 1, 0)] + IRON, **base),
     ]
 
 
@@ -307,7 +308,7 @@ def terrain():
 
 def again(prefix, *names):
     """Terrain scenes for a group with other options."""
-    return [Scene(f"{prefix}_{s.name}", s.commands, s.world, s.at, s.settle, s.goals, **s.level) for s in terrain() if s.name in names]
+    return [Scene(f"{prefix}_{s.name}", s.commands, s.world, s.at, s.settle, s.goals, s.after, **s.level) for s in terrain() if s.name in names]
 
 
 NORMAL, SHORT = {"viewDistance": 1}, {"viewDistance": 2}

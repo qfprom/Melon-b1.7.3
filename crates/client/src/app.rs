@@ -27,6 +27,8 @@ const TICKS_PER_SECOND: f32 = 20.0;
 const STALE_MOUSE_MS: i64 = 200;
 const PAUSE_WITHOUT_FOCUS_MS: i64 = 500;
 const GRAPH_LENGTH: usize = 512;
+/// The real client looks at a sixteenth of the chunk sections per frame to see which are in view.
+const SETTLING_FRAMES: usize = 18;
 
 /// The replaceable parts of the client.
 pub struct Parts {
@@ -396,7 +398,7 @@ impl App {
     }
 
     /// Bring the picture to rest without moving the world: load all land in sight, let the view adapt
-    /// to the light for `ticks` ticks, and draw two frames.
+    /// to the light for `ticks` ticks, and draw some frames.
     pub fn settle(&mut self, ticks: i32) {
         if let Some(s) = &mut self.session {
             s.load_all(&self.options);
@@ -409,8 +411,9 @@ impl App {
             }
         }
         let partial = self.stepped.as_ref().map_or(1.0, |s| s.partial);
-        self.still_frame(0, partial);
-        self.still_frame(0, partial);
+        for _ in 0..SETTLING_FRAMES {
+            self.still_frame(0, partial);
+        }
     }
 
     /// The last frame, without drawing another.

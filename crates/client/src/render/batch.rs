@@ -337,6 +337,7 @@ pub struct Renderer {
     textures: Vec<Texture>,
     texture_ids: HashMap<String, usize>,
     archives: Vec<Archive>,
+    generation: u32,
     // frame being recorded
     commands: Vec<Command>,
     uniform_data: Vec<u8>,
@@ -475,6 +476,7 @@ impl Renderer {
             textures: Vec::new(),
             texture_ids: HashMap::new(),
             archives: Archive::open_default().into_iter().collect(),
+            generation: 0,
             commands: Vec::new(),
             uniform_data: Vec::new(),
             stream_data: Vec::new(),
@@ -552,16 +554,23 @@ impl Renderer {
 
     // ---- textures ----
 
-    /// Uses a texture pack zip in front of the jar (`None` restores the default pack). Drops cached textures
-    /// that came from archives; textures registered with `set_texture` under other names stay.
+    /// Puts a texture pack in front of the jar (`None` for the jar alone) and reloads every loaded texture that
+    /// comes from a file. See `texture_pack::TexturePacks` for the list and selection.
     pub fn set_texture_pack(&mut self, pack: Option<Archive>) {
         self.archives = pack.into_iter().chain(Archive::open_default()).collect();
-        let names: Vec<String> = self.texture_ids.keys().filter(|n| self.load_image(n).is_some()).cloned().collect();
-        for n in names {
-            if let Some(img) = self.load_image(&n) {
-                self.set_texture(&n, &img);
+        self.generation += 1;
+        let names: Vec<String> = self.texture_ids.keys().cloned().collect();
+        for name in names {
+            if let Some(img) = self.load_image(&name) {
+                self.set_texture(&name, &img);
             }
         }
+    }
+
+    /// Changes whenever the texture pack does. Whoever caches decoded images (colour maps, animated tiles)
+    /// reloads them when this differs.
+    pub fn texture_generation(&self) -> u32 {
+        self.generation
     }
 
     fn load_image(&self, name: &str) -> Option<Image> {
@@ -650,7 +659,7 @@ impl Renderer {
         }
         let img = self.load_image(&key).unwrap_or_else(|| {
             eprintln!("missing texture: {name}");
-            Image { width: 1, height: 1, rgba: vec![255, 0, 255, 255] }
+            Image { width: 64, height: 64, rgba: vec![255; 64 * 64 * 4] }
         });
         self.set_texture(&key, &img);
         self.texture_ids[&key]

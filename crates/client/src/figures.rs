@@ -102,7 +102,8 @@ fn player(e: &Entity, p: &PlayerData, world: &World) -> Player {
 fn mob(e: &Entity, world: &World) -> Option<Mob> {
     Some(match &e.kind {
         EntityKind::Player(p) => Mob::Player(player(e, p, world)),
-        EntityKind::Mob => Mob::Generic,
+        // Beta draws whatever has no look of its own as a person.
+        EntityKind::Mob | EntityKind::Monster => Mob::Generic,
         EntityKind::Creeper(c) => Mob::Creeper { charged: c.powered, fuse: Span(c.prev_fuse, c.fuse) },
         EntityKind::Skeleton => Mob::Skeleton,
         EntityKind::Spider => Mob::Spider,
@@ -442,7 +443,11 @@ impl EntityModels for Figures {
     fn figure(&mut self, figure: &EntityView, frame: &WorldFrame, options: &Options, world: &dyn Surroundings, c: &mut Canvas) {
         let Some(e) = frame.session.player_entity() else { return };
         let Some(mut living) = creature(e, frame.session.world()) else { return };
+        // The shadow fades with the distance between the eye of this frame and where the player will be. The model
+        // itself stands at the origin.
+        let eye = living.pos.at(frame.partial);
         living.pos = Span::still(living.pos.1);
+        living.light = 1.0;
         living.body_yaw = Span::still(figure.body_yaw);
         living.head_yaw = Span::still(figure.yaw);
         living.pitch = Span::still(figure.pitch);
@@ -450,12 +455,16 @@ impl EntityModels for Figures {
             partial: 1.0,
             yaw: 180.0,
             pitch: 0.0,
-            camera: living.pos.1,
+            camera: eye,
             viewer: living.pos.1,
             shadows: options.fancy_graphics,
             third_person: frame.camera.third_person,
         };
+        let [x, y, z]: [f64; 3] = std::array::from_fn(|i| eye[i] - living.pos.1[i]);
+        c.push();
+        c.translate(x as f32, y as f32, z as f32);
         living::draw(c, &view, world, &self.font, &living);
+        c.pop();
     }
 
     fn take_textures(&mut self) -> Vec<(String, Image)> {

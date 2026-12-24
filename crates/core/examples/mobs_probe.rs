@@ -4,7 +4,7 @@
 use melon_core::entity::mobs::{new_by_name, read_extra, set_slime_size, write_extra};
 use melon_core::entity::pathfinding::{self, Path};
 use melon_core::entity::spawner::{ambush_sleepers, Habitat, NaturalSpawner, SpawnerBlock};
-use melon_core::entity::{env, living, tick_all, unseeded, with_entity, Attacker, Entity, EntityKind};
+use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::java_random::JavaRandom;
 use melon_core::lighting::{block_emission, opacity};
@@ -69,7 +69,8 @@ impl Probe {
                 self.spawner = NaturalSpawner::new();
             }
             "player" => {
-                let mut e = living::new_player(p.get(4).unwrap_or(&"Player"));
+                let mut e = new_player(p.get(4).unwrap_or(&"Player"));
+                e.living.health = 1_000_000;
                 e.place(num(p[1]), num(p[2]), num(p[3]), 0.0, 0.0);
                 self.world.spawn_entity(e);
             }
@@ -120,6 +121,19 @@ impl Probe {
                 let id = self.ent(p[1]);
                 let s = with_entity(&mut self.world, id, |e, w| { let ok = e.behavior().can_spawn(e, w); format!("canspawn {ok} {}", rng(&e.rand)) }).unwrap();
                 writeln!(self.out, "{s}").unwrap();
+            }
+            "math" => {
+                let mut r = JavaRandom::new(p[1].parse().unwrap());
+                let (mut angles, mut logs) = (0i64, 0i64);
+                let fold = |sum: i64, v: f64| sum.wrapping_mul(31).wrapping_add(v.to_bits() as i64);
+                for k in 0..int(p[2]) {
+                    let y = (r.next_f64() - 0.5) * (1 << r.next_i32_bound(30)) as f64;
+                    let x = (r.next_f64() - 0.5) * (1 << r.next_i32_bound(30)) as f64;
+                    let u = 1.0 - r.next_f64();
+                    angles = fold(angles, math_helper::atan2(y, x));
+                    logs = fold(logs, math_helper::ln(if k % 3 == 0 { 1.0 - u * 1e-6 } else { u }));
+                }
+                writeln!(self.out, "math {angles:x} {logs:x}").unwrap();
             }
             "biomes" => {
                 self.biomes = p[1..].iter().map(|b| if matches!(*b, "Forest" | "Taiga") { Habitat::Woods } else { Habitat::Common }).collect();
@@ -234,10 +248,10 @@ impl Probe {
         let (item, count, damage) = (int(p[2]), int(p[3]), int(p[4]));
         let s = with_entity(&mut self.world, player, |pl, w| {
             let EntityKind::Player(d) = &mut pl.kind else { unreachable!() };
-            d.held = (item != 0).then(|| env::stack(item, count, damage));
+            d.inventory.set_selected((item != 0).then(|| env::stack(item, count, damage)));
             let r = with_entity(w, mob, |m, w| m.behavior().interact(m, w, pl)).unwrap();
             let EntityKind::Player(d) = &pl.kind else { unreachable!() };
-            let left = d.held.as_ref().map_or("none".into(), |s| format!("{} {} {}", s.id, s.count, s.damage));
+            let left = d.held().map_or("none".into(), |s| format!("{} {} {}", s.id, s.count, s.damage));
             format!("use {r} {left}")
         }).unwrap();
         writeln!(self.out, "{s}").unwrap();
@@ -356,5 +370,38 @@ fn option(e: &mut Entity, kv: &str) {
         ("seed", _) => e.rand = JavaRandom::new(v.parse().unwrap()),
         ("ground", _) => e.on_ground = on,
         _ => panic!("option {kv}"),
+    }
+}
+
+/// SWARM-STUB: agent 2 owns the entity loop of a world tick.
+fn tick_all(world: &mut World) {
+    let mut i = 0;
+    while i < world.entities.len() {
+        let id = world.entities[i].id;
+        if let Some(v) = world.entities[i].vehicle {
+            if world.entity(v).is_some_and(|v| !v.dead && v.rider == Some(id)) { i += 1; continue; }
+            if let Some(v) = world.entity_mut(v) { v.rider = None; }
+            world.entities[i].vehicle = None;
+        }
+        if !world.entities[i].dead { tick_one(world, id, false); }
+        let i_now = world.entities.iter().position(|e| e.id == id).unwrap_or(i);
+        if world.entities[i_now].dead { world.entities.remove(i_now); world.events.push(Event::EntityRemoved { id }); i = i_now; } else { i = i_now + 1; }
+    }
+}
+
+fn tick_one(world: &mut World, id: i32, riding: bool) {
+    let Some(e) = world.entity(id) else { return };
+    let (x, z) = (math_helper::floor_d(e.x), math_helper::floor_d(e.z));
+    if !world.area_loaded(x - 32, 0, z - 32, x + 32, 127, z + 32) { return; }
+    with_entity(world, id, |e, w| {
+        (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch);
+        if riding { e.tick_ridden(w); } else { e.tick(w); }
+    });
+    let Some(rider) = world.entity(id).and_then(|e| e.rider) else { return };
+    if world.entity(rider).is_some_and(|r| !r.dead && r.vehicle == Some(id)) {
+        tick_one(world, rider, true);
+    } else {
+        if let Some(r) = world.entity_mut(rider) { r.vehicle = None; }
+        if let Some(e) = world.entity_mut(id) { e.rider = None; }
     }
 }

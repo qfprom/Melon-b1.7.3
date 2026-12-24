@@ -61,7 +61,7 @@ public class MobsOracle {
                 world.r = new Random(s + 1);
                 Field f = cq.class.getDeclaredField("b"); f.setAccessible(true); f.set(null, new HashSet<Object>());
             }
-            case "player" -> { player = new MobPlayer(world, p.length > 4 ? p[4] : "Player"); player.c(d(p[1]), d(p[2]), d(p[3]), 0f, 0f); world.b(player); }
+            case "player" -> { player = new MobPlayer(world, p.length > 4 ? p[4] : "Player"); player.Y = 1000000; player.c(d(p[1]), d(p[2]), d(p[3]), 0f, 0f); world.b(player); }
             // mob <Kind> x y z yaw [key=value ...]
             case "mob" -> {
                 sn e = jc.a(p[1], world);
@@ -79,7 +79,7 @@ public class MobsOracle {
                 player.c.a[0] = p[2].equals("0") ? null : new iz(i(p[2]), i(p[3]), i(p[4])); player.c.c = 0;
                 boolean r = ent(p[1]).a((gs) player);
                 iz s = player.c.a[0];
-                out.println("use " + r + " " + (s == null ? "none" : s.c + " " + s.a + " " + s.i())); flush();
+                out.println("use " + r + " " + (s == null || s.a <= 0 ? "none" : s.c + " " + s.a + " " + s.i())); flush();
             }
             case "ride" -> ent(p[1]).i(p[2].equals("-1") ? null : ent(p[2]));
             case "move" -> { sn e = ent(p[1]); e.c(d(p[2]), d(p[3]), d(p[4]), e.aS, e.aT); }
@@ -96,6 +96,15 @@ public class MobsOracle {
             case "spawner" -> { cy t = (cy) world.b(i(p[1]), i(p[2]), i(p[3])); t.a(p[4]); t.a = i(p[5]); }
             case "save" -> { nu n = new nu(); boolean r = ent(p[1]).c(n); out.println("save " + r + " " + nbt(n)); }
             case "reload" -> { nu n = new nu(); ent(p[1]).c(n); sn e = jc.a(n, world); world.b(e); }
+            // math <seed> <n>: fold n angles and logarithms into one number each
+            case "math" -> {
+                Random r = new Random(Long.parseLong(p[1])); long angles = 0, logs = 0;
+                for (int k = 0; k < i(p[2]); k++) {
+                    double y = (r.nextDouble() - 0.5) * (1 << r.nextInt(30)), x = (r.nextDouble() - 0.5) * (1 << r.nextInt(30)), u = 1 - r.nextDouble();
+                    angles = angles * 31 + Double.doubleToLongBits(Math.atan2(y, x)); logs = logs * 31 + Double.doubleToLongBits(StrictMath.log(k % 3 == 0 ? 1 - u * 1e-6 : u));
+                }
+                out.println("math " + Long.toHexString(angles) + " " + Long.toHexString(logs));
+            }
             case "biomes" -> { StringBuilder s = new StringBuilder("biomes"); for (int x = -12; x <= 12; x++) for (int z = -12; z <= 12; z++) s.append(' ').append(world.a().a(new yy(x, z)).n.replace(' ', '_')); out.println(s); }
             default -> throw new IllegalArgumentException(p[0]);
         }

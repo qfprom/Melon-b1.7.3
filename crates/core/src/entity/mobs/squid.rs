@@ -1,8 +1,9 @@
 //! Squid pump themselves through the water and flop about on land.
 
-use super::super::{any_block, grow, is_occupied, living, Behavior, Entity};
+use super::super::{any_block, is_occupied, is_water, living, wade, Behavior, Entity};
 use super::{data, peek};
-use crate::math_helper::{cos, sin, sqrt};
+use crate::math_helper::{atan2, cos, sin, sqrt_d as sqrt};
+use crate::physics::Aabb;
 use crate::world::World;
 
 const INK_SAC: i32 = 351;
@@ -13,6 +14,9 @@ pub(super) fn roll(e: &mut Entity) { data!(e, Squid).phase_speed = beat(e); }
 /// How fast the tentacles go through one stroke.
 fn beat(e: &mut Entity) -> f32 { 1.0 / (e.rand.next_f32() + 1.0) * 0.2 }
 
+/// Water this close below the middle still carries a squid.
+fn reach(e: &Entity) -> Aabb { e.aabb.expand(0.0, -0.6f32 as f64, 0.0) }
+
 pub struct Squid;
 impl Behavior for Squid {
     fn hurt_sound(&self) -> Option<&'static str> { None }
@@ -22,9 +26,12 @@ impl Behavior for Squid {
     fn breathes_water(&self) -> bool { true }
     fn can_spawn(&self, e: &mut Entity, world: &mut World) -> bool { !is_occupied(world, &e.aabb) }
     fn in_water(&self, e: &Entity, world: &World) -> bool {
-        any_block(world, &grow(&e.aabb, 0.0, -0.6f32 as f64, 0.0), |id, _, _| matches!(id, 8 | 9))
+        any_block(world, &reach(e), |id, _, _| is_water(id))
     }
-    fn travel(&self, e: &mut Entity, world: &mut World) { e.move_entity(world, e.motion_x, e.motion_y, e.motion_z) }
+    fn travel(&self, e: &mut Entity, world: &mut World) {
+        wade(world, &reach(e), e);
+        e.move_entity(world, e.motion_x, e.motion_y, e.motion_z);
+    }
     fn drop_loot(&self, e: &mut Entity, world: &mut World) {
         for _ in 0..e.rand.next_i32_bound(3) + 1 { e.drop_item(world, INK_SAC, 1, 0, 0.0); }
     }
@@ -76,9 +83,9 @@ impl Behavior for Squid {
             (e.motion_x, e.motion_y, e.motion_z) = ((s.swim_x * s.thrust) as f64, (s.swim_y * s.thrust) as f64, (s.swim_z * s.thrust) as f64);
         }
         let flat = sqrt(e.motion_x * e.motion_x + e.motion_z * e.motion_z) as f64;
-        e.living.body_yaw += (-(e.motion_x.atan2(e.motion_z) as f32) * 180.0 / PI - e.living.body_yaw) * 0.1;
+        e.living.body_yaw += (-(atan2(e.motion_x, e.motion_z) as f32) * 180.0 / PI - e.living.body_yaw) * 0.1;
         e.yaw = e.living.body_yaw;
         s.roll += PI * s.turn_speed * 1.5;
-        s.pitch += (-(flat.atan2(e.motion_y) as f32) * 180.0 / PI - s.pitch) * 0.1;
+        s.pitch += (-(atan2(flat, e.motion_y) as f32) * 180.0 / PI - s.pitch) * 0.1;
     }
 }

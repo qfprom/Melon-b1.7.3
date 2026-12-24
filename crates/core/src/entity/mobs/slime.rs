@@ -1,10 +1,10 @@
 //! Slimes hop about, hurt on touch and split when killed.
 
-use super::super::{closest_player, living, Attacker, Behavior, Entity, EntityKind};
+use super::super::{clear_line, closest_player, living, Attacker, Behavior, Entity, EntityKind};
 use super::hostile::voice;
 use super::{data, new_mob, peek};
 use crate::java_random::JavaRandom;
-use crate::math_helper::{cos, floor, sin};
+use crate::math_helper::{cos, floor_d as floor, sin};
 use crate::world::World;
 
 const SLIMEBALL: i32 = 341;
@@ -107,7 +107,7 @@ impl Behavior for Slime {
 
     fn touched_by_player(&self, e: &mut Entity, world: &mut World, player: &mut Entity) {
         let size = peek!(e, Slime).size;
-        if size > 1 && living::can_see(e, world, player) && (e.distance_to(player) as f64) < 0.6 * size as f64
+        if size > 1 && clear_line(world, e.eyes(), player.eyes()) && (e.distance_to(player) as f64) < 0.6 * size as f64
             && player.hurt(world, Some(&Attacker::of(e)), size) {
             living::say(e, world, "mob.slimeattack", 1.0, 1.0);
         }

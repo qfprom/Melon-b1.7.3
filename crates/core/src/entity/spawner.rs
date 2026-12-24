@@ -3,7 +3,7 @@
 use super::mobs::{self, new_by_name, new_mob, sheep_color};
 use super::{closest_player, is_normal_cube, living, pathfinding, Entity, EntityKind};
 use crate::events::Event;
-use crate::math_helper::floor;
+use crate::math_helper::floor_d as floor;
 use crate::physics::Aabb;
 use crate::world::coord_set::ChunkCoordSet;
 use crate::world::World;

@@ -1,4 +1,786 @@
-// SWARM-STUB: owned by agent 5 (player). Only what mobs ask of a player.
-use crate::items::ItemStack;
+//! The player: input, armour, hits given and taken, reach, digging, sleeping, dying and respawning.
+//!
+//! Beta has no hunger and no sprinting. Food heals at once ([`living::heal`]).
+use super::*;
+use crate::block;
+use crate::events::Event;
+use crate::item::{def, Inventory, ItemKind};
+use crate::math_helper::atan;
+
+/// Blocks can be used from this far away, entities from [`ENTITY_REACH`].
+pub const BLOCK_REACH: f64 = 4.0;
+pub const ENTITY_REACH: f64 = 3.0;
+const PI: f32 = std::f32::consts::PI;
+const BED: u8 = 26;
+const FIRE: u8 = 51;
+/// Step from the foot of a bed to its head, by the low two metadata bits.
+const BED_DIRECTIONS: [(i32, i32); 4] = [(0, 1), (-1, 0), (0, -1), (1, 0)];
+/// Ticks in bed until the night is skipped.
+const FULL_SLEEP: i32 = 100;
+
+pub type BlockAt = (i32, i32, i32);
+
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct PlayerData { pub name: String, pub held: Option<ItemStack>, pub sleeping: bool }
+pub struct PlayerData {
+    pub name: String,
+    pub inventory: Inventory,
+    /// This program's own player: moves by `controls`. Others are moved by the network.
+    pub local: bool,
+    pub controls: Controls,
+    pub score: i32,
+    /// 0 overworld, -1 Nether.
+    pub dimension: i32,
+    /// Fraction of a health point, in 25ths, that armour has not absorbed yet.
+    pub armor_remainder: i32,
+
+    pub sleeping: bool,
+    /// Counts up in bed to 100, then on to 110 while the screen clears after waking.
+    pub sleep_timer: i32,
+    pub bed: Option<BlockAt>,
+    /// Bed to respawn at.
+    pub spawn: Option<BlockAt>,
+    /// Shift of the lying body, for drawing.
+    pub bed_shift: (f32, f32),
+
+    pub swinging: bool,
+    pub swing_ticks: i32,
+    pub digging: Digging,
+
+    /// Touching a portal this tick.
+    pub in_portal: bool,
+    /// Ticks after arriving during which portals do nothing.
+    pub portal_cooldown: i32,
+    /// Fades in to 1 while standing in a portal. The journey starts at 1.
+    pub portal_time: f32, pub prev_portal_time: f32,
+    /// The portal journey is due. Whoever owns the worlds clears this and moves the player.
+    pub wants_travel: bool,
+
+    /// Strength of the walking bob.
+    pub bob: f32, pub prev_bob: f32,
+    /// Where the cape hangs, trailing behind.
+    pub cape: [f64; 3], pub prev_cape: [f64; 3],
+    pub fishing_hook: Option<i32>,
+    /// Where the current minecart ride began.
+    pub ride_start: Option<BlockAt>,
+    /// Progress for the statistics screen since the last time it was taken.
+    pub stats: Stats,
+}
+
+impl PlayerData {
+    pub fn held(&self) -> Option<ItemStack> { self.inventory.selected_stack() }
+}
+
+/// Keys the local player holds down.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Controls { pub forward: bool, pub back: bool, pub left: bool, pub right: bool, pub jump: bool, pub sneak: bool }
+
+impl Controls {
+    /// Wished movement as (left, forward).
+    pub fn movement(&self) -> (f32, f32) {
+        let axis = |plus: bool, minus: bool| {
+            let v = plus as i32 as f32 - minus as i32 as f32;
+            if self.sneak { (v as f64 * 0.3) as f32 } else { v }
+        };
+        (axis(self.left, self.right), axis(self.forward, self.back))
+    }
+}
+
+/// Things counted for the statistics screen. Distances are in centimetres, damage in half hearts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stat {
+    TicksPlayed, Walked, Swum, Fallen, Climbed, Flown, Dived, ByMinecart, ByBoat, ByPig, Jumps, ItemsDropped,
+    DamageDealt, DamageTaken, Deaths, MobKills, PlayerKills,
+    /// Achievements: a minecart ride of 1 km, and a monster killed.
+    LongRide, MonsterKill,
+}
+const STAT_COUNT: usize = Stat::MonsterKill as usize + 1;
+
+/// Pending statistics. Item and block counts are kept as (item ID, amount).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Stats {
+    counts: [i32; STAT_COUNT],
+    pub items_used: Vec<(i16, i32)>,
+    pub items_broken: Vec<(i16, i32)>,
+    pub blocks_mined: Vec<(u8, i32)>,
+}
+
+impl Stats {
+    pub fn add(&mut self, stat: Stat, n: i32) { self.counts[stat as usize] += n; }
+    pub fn get(&self, stat: Stat) -> i32 { self.counts[stat as usize] }
+}
+
+/// A new player at the origin. The caller places it, usually with [`respawn`] or from a save.
+pub fn new_player(name: &str) -> Entity {
+    let data = PlayerData { name: name.into(), portal_cooldown: 20, ..Default::default() };
+    let mut e = Entity::new(EntityKind::Player(Box::new(data)));
+    (e.yaw, e.pitch) = (0.0, 0.0);
+    e.fire_resistance = 20;
+    e
+}
+
+impl Entity {
+    /// Player state. Panics for anything else.
+    pub fn player(&self) -> &PlayerData { if let EntityKind::Player(p) = &self.kind { p } else { panic!("not a player") } }
+    pub fn player_mut(&mut self) -> &mut PlayerData { if let EntityKind::Player(p) = &mut self.kind { p } else { panic!("not a player") } }
+}
+
+pub struct PlayerBehavior;
+
+impl Behavior for PlayerBehavior {
+    fn tick(&self, e: &mut Entity, world: &mut World) {
+        lie_in_bed(e, world);
+        living::tick(e, world);
+        trail_cape(e);
+        let riding = e.vehicle.is_some();
+        let p = e.player_mut();
+        p.stats.add(Stat::TicksPlayed, 1);
+        if !riding { p.ride_start = None; }
+    }
+
+    fn tick_ridden(&self, e: &mut Entity, world: &mut World) {
+        let from = e.pos();
+        e.base_tick_ridden(world);
+        let p = e.player_mut();
+        p.prev_bob = std::mem::take(&mut p.bob);
+        count_ride(e, world, from);
+    }
+
+    fn update(&self, e: &mut Entity, world: &mut World) {
+        if e.player().local { steer(e, world); }
+        if world.difficulty == 0 && e.living.health < 20 && e.ticks_existed % 20 * 12 == 0 { living::heal(e, 1); }
+        e.player_mut().inventory.tick();
+        living::update(e, world);
+
+        let alive = e.living.health > 0;
+        let bob = if e.on_ground && alive { sqrt_d(e.motion_x * e.motion_x + e.motion_z * e.motion_z).min(0.1) } else { 0.0 };
+        let tilt = if e.on_ground || !alive { 0.0 } else { atan(-e.motion_y * 0.20000000298023224) as f32 * 15.0 };
+        let p = e.player_mut();
+        p.prev_bob = p.bob;
+        p.bob += (bob - p.bob) * 0.4;
+        e.living.camera_pitch += (tilt - e.living.camera_pitch) * 0.8;
+        if !alive { return; }
+        for id in world.entities_in_aabb(&e.aabb.expand(1.0, 0.0, 1.0)) {
+            if id == e.id { continue; }
+            with_entity(world, id, |o, w| if !o.dead { o.behavior().touched_by_player(o, w, e) });
+        }
+    }
+
+    fn act(&self, e: &mut Entity, _world: &mut World) {
+        let p = e.player_mut();
+        if p.swinging {
+            p.swing_ticks += 1;
+            if p.swing_ticks >= 8 { (p.swing_ticks, p.swinging) = (0, false); }
+        } else {
+            p.swing_ticks = 0;
+        }
+        let swing = p.swing_ticks as f32 / 8.0;
+        let wish = p.local.then(|| (p.controls.movement(), p.controls.jump));
+        e.living.swing = swing;
+        if let Some(((strafe, forward), jump)) = wish {
+            (e.living.strafe, e.living.forward, e.living.jumping) = (strafe, forward, jump);
+        }
+    }
+
+    fn is_frozen(&self, e: &Entity) -> bool { e.living.health <= 0 || e.player().sleeping }
+
+    fn travel(&self, e: &mut Entity, world: &mut World) {
+        let from = e.pos();
+        living::walk(e, world);
+        count_travel(e, world, from);
+    }
+
+    fn jump(&self, e: &mut Entity) {
+        living::jump(e);
+        e.player_mut().stats.add(Stat::Jumps, 1);
+    }
+
+    fn is_sneaking(&self, e: &Entity) -> bool {
+        let p = e.player();
+        if p.local { p.controls.sneak && !p.sleeping } else { e.flag(FLAG_SNEAKING) }
+    }
+
+    fn land(&self, e: &mut Entity, world: &mut World, distance: f32) {
+        if distance >= 2.0 { e.player_mut().stats.add(Stat::Fallen, round(distance as f64 * 100.0)); }
+        living::land(e, world, distance);
+    }
+
+    fn in_portal(&self, e: &mut Entity) {
+        let p = e.player_mut();
+        if p.portal_cooldown > 0 { p.portal_cooldown = 10; } else { p.in_portal = true; }
+    }
+
+    fn eye_height(&self, _e: &Entity) -> f32 { 0.12 }
+    fn riding_height(&self, e: &Entity) -> f64 { (e.y_offset - 0.5) as f64 }
+    fn is_inside_block(&self, e: &Entity, world: &World) -> bool { !e.player().sleeping && e.base_is_inside_block(world) }
+    fn held_item(&self, e: &Entity) -> Option<ItemStack> { e.player().held() }
+    fn despawns(&self, _e: &Entity) -> bool { false }
+
+    fn hurt(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>, mut damage: i32) -> bool {
+        e.living.idle_ticks = 0;
+        if e.living.health <= 0 { return false; }
+        if e.player().sleeping && !world.remote { wake_up(e, world, true, false); }
+        if by.is_some_and(|a| a.kind.is_monster() || matches!(a.kind, EntityKind::Arrow(_))) {
+            damage = match world.difficulty { 0 => 0, 1 => damage / 3 + 1, 3 => damage * 3 / 2, _ => damage };
+        }
+        if damage == 0 { return false; }
+        if let Some(a) = by {
+            let foe = match &a.kind { EntityKind::Arrow(_) => a.owner.as_deref().unwrap_or(a), _ => a };
+            if foe.kind.is_living() { mobs::rally_wolves(world, e, foe, false); }
+        }
+        e.player_mut().stats.add(Stat::DamageTaken, damage);
+        living::hurt(e, world, by, damage)
+    }
+
+    /// Each armour point takes 1/25 off. The fraction left over counts towards the next hit.
+    fn lose_health(&self, e: &mut Entity, amount: i32) {
+        let p = e.player_mut();
+        let total = amount * (25 - p.inventory.armor_value()) + p.armor_remainder;
+        for id in p.inventory.damage_armor(amount as i16) { p.stats.items_broken.push((id, 1)); }
+        p.armor_remainder = total % 25;
+        e.living.health -= total / 25;
+    }
+
+    fn die(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>) {
+        living::die(e, world, by);
+        e.set_size(0.2, 0.2);
+        e.set_position(e.x, e.y, e.z);
+        e.motion_y = 0.10000000149011612;
+        if e.player().name == "Notch" { throw_item(e, world, stack(260, 1, 0), true); }
+        for s in e.player_mut().inventory.take_all() { throw_item(e, world, s, true); }
+        (e.motion_x, e.motion_z) = (0.0, 0.0);
+        if by.is_some() {
+            let angle = (e.living.attacked_yaw + e.yaw) * PI / 180.0;
+            e.motion_x = (-cos(angle) * 0.1) as f64;
+            e.motion_z = (-sin(angle) * 0.1) as f64;
+        }
+        e.y_offset = 0.1;
+        e.player_mut().stats.add(Stat::Deaths, 1);
+    }
+}
+
+// --- ticking ---
+
+/// What the local player's keys and surroundings do before the common living update.
+fn steer(e: &mut Entity, world: &mut World) {
+    let at_start = e.player().portal_time == 0.0;
+    e.player_mut().prev_portal_time = e.player().portal_time;
+    if std::mem::take(&mut e.player_mut().in_portal) {
+        if !world.remote && e.vehicle.is_some() { e.mount(world, None); }
+        if at_start { portal_sound(e, world, "portal.trigger"); }
+        e.player_mut().portal_time += 0.0125;
+        if e.player().portal_time >= 1.0 {
+            e.player_mut().portal_time = 1.0;
+            if !world.remote {
+                portal_sound(e, world, "portal.travel");
+                let p = e.player_mut();
+                p.portal_cooldown = 10;
+                p.wants_travel = true;
+            }
+        }
+    } else {
+        let p = e.player_mut();
+        if p.portal_time > 0.0 { p.portal_time -= 0.05; }
+        if p.portal_time < 0.0 { p.portal_time = 0.0; }
+    }
+    let p = e.player_mut();
+    if p.portal_cooldown > 0 { p.portal_cooldown -= 1; }
+
+    if p.controls.sneak && e.y_slide < 0.2 { e.y_slide = 0.2; }
+    let side = e.width as f64 * 0.35;
+    for (dx, dz) in [(-side, side), (-side, -side), (side, -side), (side, side)] { squeeze_out(e, world, e.x + dx, e.aabb.min_y + 0.5, e.z + dz); }
+}
+
+/// These two play right at the ear in Beta. The position lets the sound code do that.
+fn portal_sound(e: &mut Entity, world: &mut World, name: &'static str) {
+    let pitch = e.rand.next_f32() * 0.4 + 0.8;
+    e.play_sound(world, name, 1.0, pitch);
+}
+
+/// Slide the player out of a wall that a point of the body is in.
+fn squeeze_out(e: &mut Entity, world: &World, x: f64, y: f64, z: f64) {
+    let (bx, by, bz) = (floor(x), floor(y), floor(z));
+    let is_shut = |dx: i32, dz: i32| (0..2).any(|up| is_normal_cube(world, bx + dx, by + up, bz + dz));
+    if !is_shut(0, 0) { return; }
+    let (fx, fz) = (x - bx as f64, z - bz as f64);
+    let mut best = ((0, 0), 9999.0);
+    for (way, far) in [((-1, 0), fx), ((1, 0), 1.0 - fx), ((0, -1), fz), ((0, 1), 1.0 - fz)] {
+        if far < best.1 && !is_shut(way.0, way.1) { best = (way, far); }
+    }
+    const SPEED: f64 = 0.10000000149011612;
+    match best.0 {
+        (0, 0) => {}
+        (way, 0) => e.motion_x = way as f64 * SPEED,
+        (_, way) => e.motion_z = way as f64 * SPEED,
+    }
+}
+
+fn trail_cape(e: &mut Entity) {
+    let at = [e.x, e.y, e.z];
+    let p = e.player_mut();
+    p.prev_cape = p.cape;
+    for ((cape, prev), at) in p.cape.iter_mut().zip(&mut p.prev_cape).zip(at) {
+        let gap = at - *cape;
+        if gap.abs() > 10.0 { (*cape, *prev) = (at, at); }
+        *cape += gap * 0.25;
+    }
+}
+
+/// Java's `Math.round`.
+fn round(v: f64) -> i32 { (v + 0.5).floor() as i32 }
+fn round_cm(square: f64) -> i32 { ((sqrt_d(square) * 100.0) + 0.5).floor() as i32 }
+
+fn count_travel(e: &mut Entity, world: &World, from: Vec3) {
+    if e.vehicle.is_some() { return; }
+    let (dx, dy, dz) = (e.x - from.x, e.y - from.y, e.z - from.z);
+    let flat = round_cm(dx * dx + dz * dz);
+    let (stat, cm) = if e.eyes_in_water(world) { (Stat::Dived, round_cm(dx * dx + dy * dy + dz * dz)) }
+        else if e.in_water { (Stat::Swum, flat) }
+        else if living::at_ladder(e, world) { (Stat::Climbed, if dy > 0.0 { round(dy * 100.0) } else { 0 }) }
+        else if e.on_ground { (Stat::Walked, flat) }
+        else { (Stat::Flown, if flat > 25 { flat } else { 0 }) };
+    if cm > 0 { e.player_mut().stats.add(stat, cm); }
+}
+
+fn count_ride(e: &mut Entity, world: &World, from: Vec3) {
+    let Some(vehicle) = e.vehicle.and_then(|v| world.entity(v)) else { return };
+    let (dx, dy, dz) = (e.x - from.x, e.y - from.y, e.z - from.z);
+    let cm = round_cm(dx * dx + dy * dy + dz * dz);
+    if cm <= 0 { return; }
+    let here = (floor(e.x), floor(e.y), floor(e.z));
+    match vehicle.kind {
+        EntityKind::Boat(_) => e.player_mut().stats.add(Stat::ByBoat, cm),
+        EntityKind::Pig(_) => e.player_mut().stats.add(Stat::ByPig, cm),
+        EntityKind::Minecart(_) => {
+            let p = e.player_mut();
+            p.stats.add(Stat::ByMinecart, cm);
+            let start = *p.ride_start.get_or_insert(here);
+            let d = [start.0 - here.0, start.1 - here.1, start.2 - here.2].map(|d| (d as f64) * d as f64);
+            if (d[0] + d[1] + d[2]).sqrt() >= 1000.0 { p.stats.add(Stat::LongRide, 1); }
+        }
+        _ => {}
+    }
+}
+
+// --- items ---
+
+/// Drop a stack in front of the player, or scatter it around as on death. Returns the item's ID.
+pub fn throw_item(e: &mut Entity, world: &mut World, stack: ItemStack, scatter: bool) -> i32 {
+    let y = e.y - 0.30000001192092896 + e.eye_height() as f64;
+    let mut item = Entity::new_item(e.x, y, e.z, stack);
+    if let EntityKind::Item(data) = &mut item.kind { data.pickup_delay = 40; }
+    if scatter {
+        let speed = e.rand.next_f32() * 0.5;
+        let angle = e.rand.next_f32() * PI * 2.0;
+        item.motion_x = (-sin(angle) * speed) as f64;
+        item.motion_y = 0.20000000298023224;
+        item.motion_z = (cos(angle) * speed) as f64;
+    } else {
+        let (yaw, pitch) = (e.yaw / 180.0 * PI, e.pitch / 180.0 * PI);
+        item.motion_x = (-sin(yaw) * cos(pitch) * 0.3) as f64;
+        item.motion_y = (-sin(pitch) * 0.3 + 0.1) as f64;
+        item.motion_z = (cos(yaw) * cos(pitch) * 0.3) as f64;
+        let angle = (e.rand.next_f32() * PI * 2.0) as f64;
+        let speed = (0.02 * e.rand.next_f32()) as f64;
+        item.motion_x += angle.cos() * speed;
+        item.motion_y += (e.spread() * 0.1) as f64;
+        item.motion_z += angle.sin() * speed;
+    }
+    e.player_mut().stats.add(Stat::ItemsDropped, 1);
+    world.spawn_entity(item)
+}
+
+/// The drop key: throw one item of the stack in hand.
+pub fn throw_held_item(e: &mut Entity, world: &mut World) {
+    let p = e.player_mut();
+    let Some(mut held) = p.held() else { return };
+    let one = held.split(1);
+    p.inventory.set_selected(Some(held));
+    throw_item(e, world, one, false);
+}
+
+fn wear_held_item(p: &mut PlayerData, amount: i16) {
+    let Some(mut held) = p.held() else { return };
+    if held.wear(amount) { p.stats.items_broken.push((held.id, 1)); }
+    p.stats.items_used.push((held.id, 1));
+    p.inventory.set_selected(Some(held));
+}
+
+/// Start the arm swing.
+pub fn swing_arm(e: &mut Entity) {
+    let p = e.player_mut();
+    (p.swing_ticks, p.swinging) = (-1, true);
+}
+
+// --- other entities ---
+
+/// Left click on an entity: hit it with the item in hand.
+pub fn attack(e: &mut Entity, world: &mut World, target: i32) {
+    let mut damage = e.player().inventory.attack_damage();
+    if damage <= 0 { return; }
+    if e.motion_y < 0.0 { damage += 1; }
+    let attacker = Attacker::of(e);
+    let Some(victim) = with_entity(world, target, |t, w| {
+        let was_alive = t.is_alive();
+        t.hurt(w, Some(&attacker), damage);
+        t.is_living().then(|| (Attacker::of(t), was_alive, t.is_alive()))
+    }).flatten() else { return };
+    let (victim, was_alive, is_alive) = victim;
+    let p = e.player_mut();
+    if was_alive && !is_alive {
+        p.stats.add(if matches!(victim.kind, EntityKind::Player(_)) { Stat::PlayerKills } else { Stat::MobKills }, 1);
+        if victim.kind.is_monster() { p.stats.add(Stat::MonsterKill, 1); }
+    }
+    match p.held().and_then(|s| def(s.id)).map(|d| d.kind) {
+        Some(ItemKind::Tool(..)) => wear_held_item(p, 2),
+        Some(ItemKind::Sword(_)) => wear_held_item(p, 1),
+        Some(ItemKind::Saddle) => { with_entity(world, target, |t, _| use_on(t, e)); }
+        _ => {}
+    }
+    if is_alive { mobs::rally_wolves(world, e, &victim, true); }
+    e.player_mut().stats.add(Stat::DamageDealt, damage);
+}
+
+/// Right click on an entity: ride, milk, open, tame. Otherwise use the item in hand on it.
+pub fn interact(e: &mut Entity, world: &mut World, target: i32) {
+    with_entity(world, target, |t, w| if !t.behavior().interact(t, w, e) { use_on(t, e) });
+}
+
+/// Items that work on an animal by themselves: saddles and dyes.
+fn use_on(target: &mut Entity, e: &mut Entity) {
+    let Some(mut held) = e.player().held() else { return };
+    match (def(held.id).map(|d| d.kind), &mut target.kind) {
+        (Some(ItemKind::Saddle), EntityKind::Pig(pig)) if !pig.saddled => pig.saddled = true,
+        (Some(ItemKind::Dye), EntityKind::Sheep(sheep)) => {
+            let color = !held.damage as u8 & 15;
+            if sheep.sheared || sheep.color == color { return; }
+            sheep.color = color;
+        }
+        _ => return,
+    }
+    held.count -= 1;
+    e.player_mut().inventory.set_selected(Some(held));
+}
+
+// --- aiming ---
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Target { Block(BlockHit), Entity(i32) }
+
+/// What the crosshair is on. `partial` is the fraction of the current tick that has passed.
+pub fn aim(e: &Entity, world: &World, partial: f32) -> Option<Target> {
+    let k = partial as f64;
+    let (eye, yaw, pitch) = if partial == 1.0 { (e.pos(), e.yaw, e.pitch) } else {
+        let between = |a: f64, b: f64| a + (b - a) * k;
+        (Vec3::new(between(e.prev_x, e.x), between(e.prev_y, e.y), between(e.prev_z, e.z)),
+            e.prev_yaw + (e.yaw - e.prev_yaw) * partial, e.prev_pitch + (e.pitch - e.prev_pitch) * partial)
+    };
+    let look = living::look(yaw, pitch);
+    let along = |far: f64| eye.add(look.x * far, look.y * far, look.z * far);
+    let hit = trace_blocks(world, eye, along(BLOCK_REACH), false);
+    let far = hit.map_or(BLOCK_REACH, |h| h.pos.distance(eye)).min(ENTITY_REACH);
+    let end = along(far);
+
+    let mut nearest: Option<(i32, f64)> = None;
+    let area = e.aabb.stretch(look.x * far, look.y * far, look.z * far).expand(1.0, 1.0, 1.0);
+    for id in world.entities_in_aabb(&area) {
+        let Some(o) = world.entity(id).filter(|o| o.id != e.id && o.behavior().is_target(o)) else { continue };
+        let margin = o.behavior().target_margin(o) as f64;
+        let body = o.aabb.expand(margin, margin, margin);
+        // A distance of 0 counts as "nothing found yet", as in Beta: a later entity can replace one we are inside of.
+        let closer = |d: f64| nearest.is_none_or(|(_, best)| d < best || best == 0.0);
+        if body.contains(eye) {
+            nearest = Some((id, 0.0));
+        } else if let Some((_, pos)) = body.ray_hit(eye, end) {
+            let d = eye.distance(pos);
+            if closer(d) { nearest = Some((id, d)); }
+        }
+    }
+    nearest.map(|(id, _)| Target::Entity(id)).or(hit.map(Target::Block))
+}
+
+// --- clicking and digging ---
+
+/// Paces the mouse buttons of the local player.
+///
+/// Per tick: [`Clicks::press`] or [`Clicks::release_miss`] as events arrive, then [`Clicks::tick`], then
+/// [`Clicks::repeats`] for each held button, then [`dig`] or [`stop_digging`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Clicks {
+    now: i32,
+    last: i32,
+    /// Ticks left during which left clicks do nothing, after hitting thin air.
+    miss: i32,
+}
+
+impl Clicks {
+    pub fn next_tick(&mut self) { self.now += 1; }
+    pub fn tick(&mut self) { if self.miss > 0 { self.miss -= 1; } }
+    /// A button went down.
+    pub fn press(&mut self) { self.last = self.now; }
+    /// Does a held button click again? Every 5 ticks.
+    pub fn repeats(&mut self) -> bool {
+        let again = self.now - self.last >= 5;
+        if again { self.last = self.now; }
+        again
+    }
+    pub fn can_hit(&self) -> bool { self.miss <= 0 }
+    /// The left button is up.
+    pub fn release(&mut self) { self.miss = 0; }
+}
+
+/// One left click at whatever is under the crosshair.
+pub fn left_click(e: &mut Entity, world: &mut World, clicks: &mut Clicks, target: Option<Target>) {
+    if !clicks.can_hit() { return; }
+    swing_arm(e);
+    match target {
+        None => clicks.miss = 10,
+        Some(Target::Entity(id)) => attack(e, world, id),
+        Some(Target::Block(hit)) => start_digging(e, world, (hit.x, hit.y, hit.z), hit.face),
+    }
+}
+
+/// Progress on the block being broken.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Digging {
+    pub at: Option<BlockAt>,
+    /// The block breaks at 1.
+    pub progress: f32, pub prev_progress: f32,
+    ticks: i32,
+    /// Ticks to wait after breaking a block.
+    rest: i32,
+}
+
+/// Share of a block's health one tick of digging takes off.
+pub fn dig_strength(e: &Entity, world: &World, id: u8) -> f32 {
+    let speed = crate::tools::effective_speed(&e.player().inventory, id, e.eyes_in_water(world), e.on_ground);
+    crate::tools::dig_strength(&e.player().inventory, id, speed)
+}
+
+/// Digging starts: put out a fire on the clicked face, ring note blocks, and break what breaks at once.
+pub fn start_digging(e: &mut Entity, world: &mut World, (x, y, z): BlockAt, face: u8) {
+    let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
+    if world.block_id(x + dx, y + dy, z + dz) == FIRE {
+        world.events.push(Event::Aux { except: Some(e.id), kind: 1004, x: x + dx, y: y + dy, z: z + dz, data: 0 });
+        world.set_block_notify(x + dx, y + dy, z + dz, 0, 0);
+    }
+    let id = world.block_id(x, y, z);
+    if id == 0 { return; }
+    if e.player().digging.progress == 0.0 { block::on_clicked(world, x, y, z, id, e); }
+    if dig_strength(e, world, id) >= 1.0 { break_block(e, world, (x, y, z)); }
+}
+
+/// One tick of holding the button on a block.
+pub fn dig(e: &mut Entity, world: &mut World, at: BlockAt) {
+    let d = &mut e.player_mut().digging;
+    d.prev_progress = d.progress;
+    if d.rest > 0 { d.rest -= 1; return; }
+    if d.at != Some(at) {
+        *d = Digging { at: Some(at), ..Digging::default() };
+        return;
+    }
+    let (x, y, z) = at;
+    let id = world.block_id(x, y, z);
+    if id == 0 { return; }
+    let strength = dig_strength(e, world, id);
+    let d = &mut e.player_mut().digging;
+    d.progress += strength;
+    if d.ticks % 4 == 0 {
+        let (name, volume, pitch) = step_sound(id);
+        world.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, name, (volume + 1.0) / 8.0, pitch * 0.5);
+    }
+    d.ticks += 1;
+    if d.progress >= 1.0 {
+        *d = Digging { at: Some(at), rest: 5, ..Digging::default() };
+        break_block(e, world, at);
+    }
+}
+
+pub fn stop_digging(e: &mut Entity) {
+    let d = &mut e.player_mut().digging;
+    (d.progress, d.prev_progress, d.rest) = (0.0, 0.0, 0);
+}
+
+/// Break a block: remove it, wear the tool and drop what the tool can harvest.
+pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> bool {
+    let (id, meta) = (world.block_id(x, y, z), world.block_meta(x, y, z));
+    world.play_aux(2001, x, y, z, id as i32 + meta as i32 * 256);
+    let broken = world.set_block_notify(x, y, z, 0, 0);
+    if broken && id != 0 { block::on_broken(world, x, y, z, id, meta); }
+    let p = e.player_mut();
+    let harvests = crate::tools::can_harvest_block(&p.inventory, id);
+    match p.held().and_then(|s| def(s.id)).map(|d| d.kind) {
+        Some(ItemKind::Tool(..)) => wear_held_item(p, 1),
+        Some(ItemKind::Sword(_)) => wear_held_item(p, 2),
+        Some(ItemKind::Shears) if matches!(id, 18 | 30) => wear_held_item(p, 1),
+        _ => {}
+    }
+    if broken && harvests {
+        e.player_mut().stats.blocks_mined.push((id, 1));
+        block::harvest(world, x, y, z, id, meta, e);
+    }
+    broken
+}
+
+// --- sleeping ---
+
+/// Answer to lying down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SleepResult { Ok, NotPossibleHere, NotPossibleNow, TooFarAway, OtherProblem }
+
+/// Right click on a bed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BedUse {
+    /// The click is used up; nothing else to do.
+    Done,
+    /// The bed is gone and blows up here with power 5 and fire (any world without a day).
+    Explodes(Vec3),
+}
+
+/// Right click on either half of a bed: the whole of the bed block's `on_activated`.
+pub fn use_bed(e: &mut Entity, world: &mut World, (mut x, y, mut z): BlockAt) -> BedUse {
+    if world.remote { return BedUse::Done; }
+    let mut meta = world.block_meta(x, y, z);
+    if meta & 8 == 0 {
+        let (dx, dz) = BED_DIRECTIONS[meta as usize & 3];
+        (x, z) = (x + dx, z + dz);
+        if world.block_id(x, y, z) != BED { return BedUse::Done; }
+        meta = world.block_meta(x, y, z);
+    }
+    if e.player().dimension == -1 {
+        world.set_block_notify(x, y, z, 0, 0);
+        let (dx, dz) = BED_DIRECTIONS[meta as usize & 3];
+        (x, z) = (x + dx, z + dz);
+        if world.block_id(x, y, z) == BED { world.set_block_notify(x, y, z, 0, 0); }
+        return BedUse::Explodes(Vec3::new((x as f32 + 0.5) as f64, (y as f32 + 0.5) as f64, (z as f32 + 0.5) as f64));
+    }
+    if meta & 4 != 0 {
+        let is_sleeper = |o: &Entity| matches!(&o.kind, EntityKind::Player(p) if p.sleeping && p.bed == Some((x, y, z)));
+        if world.entities.iter().any(is_sleeper) {
+            say_to_player(world, "tile.bed.occupied");
+            return BedUse::Done;
+        }
+        set_occupied(world, (x, y, z), false);
+    }
+    match lie_down(e, world, (x, y, z)) {
+        SleepResult::Ok => set_occupied(world, (x, y, z), true),
+        SleepResult::NotPossibleNow => say_to_player(world, "tile.bed.noSleep"),
+        _ => {}
+    }
+    BedUse::Done
+}
+
+fn say_to_player(world: &mut World, key: &str) { world.events.push(Event::Chat { text: key.into() }); }
+
+fn set_occupied(world: &mut World, (x, y, z): BlockAt, occupied: bool) {
+    let meta = world.block_meta(x, y, z);
+    world.set_meta_notify(x, y, z, if occupied { meta | 4 } else { meta & !4 });
+}
+
+/// Try to sleep in the bed whose head is at `bed`.
+pub fn lie_down(e: &mut Entity, world: &mut World, bed: BlockAt) -> SleepResult {
+    let (x, y, z) = bed;
+    if !world.remote {
+        if e.player().sleeping || !e.is_alive() { return SleepResult::OtherProblem; }
+        if e.player().dimension == -1 { return SleepResult::NotPossibleHere; }
+        if is_day(world) { return SleepResult::NotPossibleNow; }
+        if (e.x - x as f64).abs() > 3.0 || (e.y - y as f64).abs() > 2.0 || (e.z - z as f64).abs() > 3.0 { return SleepResult::TooFarAway; }
+    }
+    e.set_size(0.2, 0.2);
+    e.y_offset = 0.2;
+    let (mut px, mut pz) = (0.5, 0.5);
+    if world.is_loaded(x, y, z) {
+        let direction = world.block_meta(x, y, z) & 3;
+        match direction { 0 => pz = 0.9, 1 => px = 0.1, 2 => pz = 0.1, _ => px = 0.9 }
+        e.player_mut().bed_shift = [(0.0, -1.8), (1.8, 0.0), (0.0, 1.8), (-1.8, 0.0)][direction as usize];
+    }
+    e.set_position((x as f32 + px) as f64, (y as f32 + 0.9375) as f64, (z as f32 + pz) as f64);
+    (e.motion_x, e.motion_y, e.motion_z) = (0.0, 0.0, 0.0);
+    let p = e.player_mut();
+    (p.sleeping, p.sleep_timer, p.bed) = (true, 0, Some(bed));
+    SleepResult::Ok
+}
+
+/// Get out of bed. `at_once` skips the slow clearing of the screen; `set_spawn` makes this bed the spawn point.
+pub fn wake_up(e: &mut Entity, world: &mut World, at_once: bool, set_spawn: bool) {
+    e.set_size(0.6, 1.8);
+    e.y_offset = 1.62;
+    let bed = e.player().bed;
+    if let Some((x, y, z)) = bed.filter(|&(x, y, z)| world.block_id(x, y, z) == BED) {
+        set_occupied(world, (x, y, z), false);
+        let (x, y, z) = beside_bed(world, (x, y, z), 0).unwrap_or((x, y + 1, z));
+        e.set_position((x as f32 + 0.5) as f64, (y as f32 + e.y_offset + 0.1) as f64, (z as f32 + 0.5) as f64);
+    }
+    let p = e.player_mut();
+    p.sleeping = false;
+    p.sleep_timer = if at_once { 0 } else { FULL_SLEEP };
+    if set_spawn { p.spawn = bed; }
+}
+
+/// Count the time in bed. Get up when the bed is gone or the sun is up.
+fn lie_in_bed(e: &mut Entity, world: &mut World) {
+    let p = e.player_mut();
+    if p.sleeping {
+        p.sleep_timer = (p.sleep_timer + 1).min(FULL_SLEEP);
+        if world.remote { return; }
+        let has_bed = p.bed.is_some_and(|(x, y, z)| world.block_id(x, y, z) == BED);
+        if !has_bed { wake_up(e, world, true, false); } else if is_day(world) { wake_up(e, world, false, true); }
+    } else if p.sleep_timer > 0 {
+        p.sleep_timer += 1;
+        if p.sleep_timer >= 110 { p.sleep_timer = 0; }
+    }
+}
+
+/// A free place to stand next to a bed, given any half of it. Passes over the first `skip` places.
+pub fn beside_bed(world: &World, (x, y, z): BlockAt, skip: usize) -> Option<BlockAt> {
+    let (dx, dz) = BED_DIRECTIONS[world.block_meta(x, y, z) as usize & 3];
+    (0..2).flat_map(|half| {
+        let (cx, cz) = (x - dx * half, z - dz * half);
+        (cx - 1..=cx + 1).flat_map(move |x| (cz - 1..=cz + 1).map(move |z| (x, z)))
+    }).filter(|&(x, z)| is_normal_cube(world, x, y - 1, z) && world.is_air(x, y, z) && world.is_air(x, y + 1, z))
+        .nth(skip).map(|(x, z)| (x, y, z))
+}
+
+fn players(world: &World) -> impl Iterator<Item = &PlayerData> {
+    world.entities.iter().filter_map(|e| if let EntityKind::Player(p) = &e.kind { Some(&**p) } else { None })
+}
+
+/// Is everyone in bed long enough for the night to be skipped? For the world tick, which then tries the ambush
+/// and, when nothing comes, moves the time to morning and calls [`wake_everyone`].
+pub fn everyone_slept(world: &World) -> bool {
+    !world.remote && players(world).next().is_some() && players(world).all(|p| p.sleeping && p.sleep_timer >= FULL_SLEEP)
+}
+
+/// Morning: everyone gets up and will respawn at their bed.
+pub fn wake_everyone(world: &mut World) {
+    let sleepers: Vec<i32> = world.entities.iter().filter(|e| matches!(&e.kind, EntityKind::Player(p) if p.sleeping)).map(|e| e.id).collect();
+    for id in sleepers { with_entity(world, id, |e, w| wake_up(e, w, false, true)); }
+}
+
+/// The mob that crept up on a sleeper wakes it.
+pub fn wake_ambushed(e: &mut Entity, world: &mut World) { wake_up(e, world, true, false); }
+
+// --- respawning ---
+
+/// A fresh body for a player who died, or who enters a world for the first time (`old` without a spawn bed).
+/// Keeps the name, ID and dimension. Stands at the bed, or at the world spawn when there is none or it is blocked.
+pub fn respawn(world: &mut World, old: &Entity) -> Entity {
+    let was = old.player();
+    let bed = was.spawn;
+    let beside = bed.and_then(|b| (world.block_id(b.0, b.1, b.2) == BED).then(|| beside_bed(world, b, 0)).flatten());
+    if bed.is_some() && beside.is_none() { say_to_player(world, "tile.bed.notValid"); }
+
+    let mut e = new_player(&was.name);
+    e.id = old.id;
+    let p = e.player_mut();
+    (p.local, p.controls, p.dimension) = (was.local, was.controls, was.dimension);
+    p.stats = was.stats.clone();
+    let (x, y, z) = world.spawn;
+    e.place(x as f64 + 0.5, (y + 1) as f64, z as f64 + 0.5, 0.0, 0.0);
+    e.rise_clear(world);
+    if let Some((x, y, z)) = beside {
+        e.player_mut().spawn = bed;
+        e.place((x as f32 + 0.5) as f64, (y as f32 + 0.1) as f64, (z as f32 + 0.5) as f64, 0.0, 0.0);
+    }
+    e.yaw = -180.0;
+    e
+}

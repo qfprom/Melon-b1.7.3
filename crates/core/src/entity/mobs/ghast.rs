@@ -1,15 +1,15 @@
 //! Ghasts drift between random points and spit fireballs.
 
-use super::super::{closest_player, living, Behavior, Entity, EntityKind, FireballData, ProjectileData};
+use super::super::{closest_player, obstacles, living, Behavior, Entity, EntityKind, FireballData, ProjectileData};
 use super::hostile::voice;
 use super::{data, peek};
-use crate::math_helper::{cos, sin, sqrt};
+use crate::math_helper::{atan2, sqrt_d as sqrt};
 use crate::world::World;
 
 const GUNPOWDER: i32 = 289;
 const PI: f32 = std::f32::consts::PI;
 
-fn yaw_along(dx: f64, dz: f64) -> f32 { -(dx.atan2(dz) as f32) * 180.0 / PI }
+fn yaw_along(dx: f64, dz: f64) -> f32 { -(atan2(dx, dz) as f32) * 180.0 / PI }
 
 /// Could the whole body slide this far without touching a block?
 fn course_is_clear(e: &Entity, world: &World, to: (f64, f64, f64), distance: f64) -> bool {
@@ -18,7 +18,7 @@ fn course_is_clear(e: &Entity, world: &World, to: (f64, f64, f64), distance: f64
     let mut i = 1;
     while (i as f64) < distance {
         body = body.offset(step.0, step.1, step.2);
-        if !world.collision_boxes(&body).is_empty() { return false; }
+        if !obstacles(world, e, &body).is_empty() { return false; }
         i += 1;
     }
     true
@@ -34,11 +34,10 @@ fn fireball(e: &Entity, dx: f64, dy: f64, dz: f64) -> Entity {
     let len = sqrt(dx * dx + dy * dy + dz * dz) as f64;
     let projectile = ProjectileData { shooter: Some(e.id), ..Default::default() };
     f.kind = EntityKind::Fireball(FireballData { projectile, accel_x: dx / len * 0.1, accel_y: dy / len * 0.1, accel_z: dz / len * 0.1 });
-    let radians = PI / 180.0;
-    let flat = -cos(-e.pitch * radians);
-    f.x = e.x + (sin(-e.yaw * radians - PI) * flat) as f64 * 4.0;
+    let look = living::look(e.yaw, e.pitch);
+    f.x = e.x + look.x * 4.0;
     f.y = e.y + (e.height / 2.0) as f64 + 0.5;
-    f.z = e.z + (cos(-e.yaw * radians - PI) * flat) as f64 * 4.0;
+    f.z = e.z + look.z * 4.0;
     f
 }
 
@@ -128,7 +127,7 @@ impl Ghast {
         if let Some(t) = target {
             let (dx, dz) = (t.x - e.x, t.z - e.z);
             let dy = t.aabb.min_y + (t.height / 2.0) as f64 - (e.y + (e.height / 2.0) as f64);
-            let visible = living::can_see(e, world, t);
+            let visible = living::can_see(e, world, t.id);
             e.yaw = yaw_along(dx, dz);
             if visible {
                 charging = true;

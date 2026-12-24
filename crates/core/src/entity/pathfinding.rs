@@ -4,7 +4,7 @@
 //! shape of the binary heap, so the heap here mirrors the sift rules of Beta's own queue.
 
 use super::Entity;
-use crate::math_helper::floor;
+use crate::math_helper::floor_d as floor;
 use crate::world::World;
 use std::collections::HashMap;
 

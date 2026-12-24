@@ -4,7 +4,7 @@ use super::super::{closest_player, is_normal_cube, living, pathfinding, Attacker
 use super::animals::animal;
 use super::{ai, data, hands, peek};
 use crate::events::Event;
-use crate::math_helper::{floor, sin};
+use crate::math_helper::{floor_d as floor, sin};
 use crate::physics::Aabb;
 use crate::world::World;
 
@@ -26,7 +26,7 @@ fn wolves_near(world: &World, x: f64, y: f64, z: f64) -> Vec<i32> {
 }
 
 /// Set a player's idle wolves on `foe`. With `let_sit`, sitting wolves stay out of it.
-pub fn rally(world: &mut World, player: &Entity, foe: &Attacker, let_sit: bool) {
+pub fn rally(world: &mut World, player: &mut Entity, foe: &Attacker, let_sit: bool) {
     let EntityKind::Player(p) = &player.kind else { return };
     match &foe.kind {
         EntityKind::Creeper(_) | EntityKind::Ghast(_) | EntityKind::Player(_) => return,
@@ -55,7 +55,6 @@ impl Behavior for Wolf {
     fn loot(&self, _e: &Entity) -> i32 { -1 }
     fn despawns(&self, e: &Entity) -> bool { !peek!(e, Wolf).tamed }
     fn nod_speed(&self, e: &Entity) -> f32 { if peek!(e, Wolf).sitting { 20.0 } else { 40.0 } }
-    fn holds_position(&self, e: &Entity) -> bool { let w = peek!(e, Wolf); w.sitting || w.shaking }
 
     fn idle_sound(&self, e: &mut Entity) -> Option<&'static str> {
         let w = peek!(e, Wolf);
@@ -185,6 +184,9 @@ impl Behavior for Wolf {
         true
     }
 }
+
+/// Sitting wolves and those shaking themselves dry do not go anywhere.
+pub fn stays_put(e: &Entity) -> bool { matches!(&e.kind, EntityKind::Wolf(w) if w.sitting || w.shaking) }
 
 fn owner<'a>(e: &Entity, world: &'a World) -> Option<&'a Entity> {
     let name = &peek!(e, Wolf).owner;

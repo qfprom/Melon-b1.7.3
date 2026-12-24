@@ -3,7 +3,7 @@
 //! Each mob is a unit struct implementing [`Behavior`] with only its differences from the shared rules. State that
 //! belongs to one kind sits in its [`EntityKind`] variant.
 
-use super::{living, Behavior, Entity, EntityKind};
+use super::{Behavior, Entity, EntityKind};
 use crate::nbt::NbtTag;
 use std::collections::BTreeMap;
 
@@ -12,6 +12,7 @@ mod animals;
 mod ghast;
 mod hands;
 mod hostile;
+mod pending;
 mod slime;
 mod squid;
 mod wolf;
@@ -60,13 +61,7 @@ pub fn counts_as(kind: &EntityKind, what: &EntityKind) -> bool { matches!((kind,
 
 /// A new mob with everything a fresh one rolls for. Not yet placed or in the world.
 pub fn new_mob(kind: EntityKind) -> Entity {
-    let mut e = living::new_living(kind);
-    let size = e.kind.dimensions();
-    e.set_size(size.width, size.height);
-    e.set_position(0.0, 0.0, 0.0);
-    e.living.health = e.kind.start_health();
-    e.living.speed = e.kind.move_speed();
-    e.fire_immune = e.kind.immune_to_fire();
+    let mut e = Entity::new(kind);
     match &mut e.kind {
         EntityKind::Slime(_) => slime::roll(&mut e),
         EntityKind::Squid(_) => squid::roll(&mut e),

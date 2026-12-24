@@ -1,8 +1,8 @@
 //! Monsters that walk: zombie, skeleton, spider, creeper, giant and zombie pigman.
 
-use super::super::{closest_player, grow, living, Attacker, Behavior, Entity, EntityKind, ProjectileData};
+use super::super::{closest_player, living, Attacker, Behavior, Entity, EntityKind, ProjectileData};
 use super::{ai, data, peek};
-use crate::math_helper::{cos, sin, sqrt};
+use crate::math_helper::{atan2, cos, sin, sqrt_d as sqrt};
 use crate::world::World;
 
 /// The rules every monster starts from.
@@ -78,7 +78,7 @@ impl Behavior for Skeleton {
             world.spawn_entity(arrow);
             e.living.attack_time = 30;
         }
-        e.yaw = (dz.atan2(dx) * 180.0 / std::f32::consts::PI as f64) as f32 - 90.0;
+        e.yaw = (atan2(dz, dx) * 180.0 / std::f32::consts::PI as f64) as f32 - 90.0;
         e.living.circling = true;
     }
     fn drop_loot(&self, e: &mut Entity, world: &mut World) {
@@ -89,7 +89,6 @@ impl Behavior for Skeleton {
 /// SWARM-STUB: agent 7 owns arrows. An arrow leaving the hands of `shooter`, already aimed along its view.
 fn arrow_from(shooter: &Entity) -> Entity {
     let mut a = Entity::new(EntityKind::Arrow(ProjectileData { shooter: Some(shooter.id), ..Default::default() }));
-    a.set_size(0.5, 0.5);
     let turn = shooter.yaw / 180.0 * std::f32::consts::PI;
     let nod = shooter.pitch / 180.0 * std::f32::consts::PI;
     (a.yaw, a.pitch) = (shooter.yaw, shooter.pitch);
@@ -109,8 +108,8 @@ fn launch(a: &mut Entity, dx: f64, dy: f64, dz: f64, speed: f32, scatter: f32) {
     let (x, y, z) = (along(dx), along(dy), along(dz));
     (a.motion_x, a.motion_y, a.motion_z) = (x, y, z);
     let degrees = |v: f64| (v * 180.0 / std::f32::consts::PI as f64) as f32;
-    a.yaw = degrees(x.atan2(z));
-    a.pitch = degrees(y.atan2(sqrt(x * x + z * z) as f64));
+    a.yaw = degrees(atan2(x, z));
+    a.pitch = degrees(atan2(y, sqrt(x * x + z * z) as f64));
     (a.prev_yaw, a.prev_pitch) = (a.yaw, a.pitch);
 }
 
@@ -177,7 +176,7 @@ impl Behavior for Creeper {
         c.state = 1;
         c.fuse += 1;
         if c.fuse >= FUSE {
-            super::super::explode(world, e, if powered { 6.0 } else { 3.0 });
+            super::pending::explode(world, e, if powered { 6.0 } else { 3.0 });
             e.remove(world);
         }
         e.living.circling = true;
@@ -196,7 +195,7 @@ impl Behavior for Creeper {
     }
     fn loot(&self, _e: &Entity) -> i32 { GUNPOWDER }
     fn struck_by_lightning(&self, e: &mut Entity, world: &mut World) {
-        super::super::behavior::base_lightning(e, world);
+        super::super::base_lightning(e, world);
         data!(e, Creeper).powered = true;
     }
 }
@@ -231,7 +230,7 @@ impl Behavior for PigZombie {
     /// A player who hits one has them all to deal with.
     fn hurt(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>, damage: i32) -> bool {
         if let Some(a) = by.filter(|a| matches!(a.kind, EntityKind::Player(_))) {
-            for id in world.entities_in_aabb(&grow(&e.aabb, 32.0, 32.0, 32.0)) {
+            for id in world.entities_in_aabb(&e.aabb.expand(32.0, 32.0, 32.0)) {
                 let Some(o) = world.entity_mut(id).filter(|o| matches!(o.kind, EntityKind::PigZombie(_))) else { continue };
                 Self::enrage(o, a.id);
             }

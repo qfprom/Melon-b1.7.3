@@ -26,7 +26,6 @@ const LEATHER: i32 = 334;
 const MILK_BUCKET: i32 = 335;
 const EGG: i32 = 344;
 const SHEARS: i32 = 359;
-const SHEARS_USES: u16 = 238;
 
 pub struct Pig;
 impl Behavior for Pig {
@@ -34,7 +33,7 @@ impl Behavior for Pig {
     voice!(Some("mob.pig"), "mob.pig", "mob.pigdeath");
     fn interact(&self, e: &mut Entity, world: &mut World, player: &mut Entity) -> bool {
         if !peek!(e, Pig).saddled || world.remote || e.rider.is_some_and(|r| r != player.id) { return false; }
-        player.mount_on(e, world);
+        player.mount_held(world, e);
         true
     }
     fn loot(&self, e: &Entity) -> i32 { if e.fire > 0 { COOKED_PORK } else { RAW_PORK } }
@@ -72,7 +71,7 @@ impl Behavior for Sheep {
                 });
             }
         }
-        hands::wear(player, SHEARS_USES);
+        hands::wear(player);
         false
     }
 }

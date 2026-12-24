@@ -1,10 +1,9 @@
-// SWARM-STUB: copied from agent 5 (player), who owns it. On merge take agent 5's version.
 //! What an entity is, plus the state only that kind has. Shared motion and health state lives in
 //! [`Entity`](super::Entity) and [`Living`](super::Living).
 //!
 //! Entities refer to each other by ID (`World::entities` owns them), never by pointer.
 use super::player::PlayerData;
-use crate::items::ItemStack;
+use crate::item::ItemStack;
 
 /// Every Beta 1.7.3 entity. Names in `save_name` and numbers in `type_id` are the game's own.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -241,7 +240,7 @@ impl EntityKind {
     pub fn from_save_name(name: &str) -> Option<Self> {
         use EntityKind::*;
         Some(match name {
-            "Item" => Item(ItemData::new(super::env::stack(0, 0, 0))),
+            "Item" => Item(ItemData::new(ItemStack::new(0, 0, 0))),
             "Painting" => Painting(Default::default()), "Arrow" => Arrow(Default::default()),
             "Snowball" => Snowball(Default::default()), "PrimedTnt" => PrimedTnt(Default::default()),
             "FallingSand" => FallingSand(Default::default()), "Minecart" => Minecart(Default::default()),

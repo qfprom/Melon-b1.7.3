@@ -53,6 +53,9 @@ def cases():
     out = []
     add = lambda *a, **k: out.append(case(*a, **k))
 
+    # Angles and logarithms down to the last bit: all headings and all particle speeds rest on them.
+    add("math", *[f"math {s} 200000" for s in range(5)])
+
     # Alone on a plain, and chasing or ignoring a player.
     for i, kind in enumerate(ALL):
         add(f"idle-{kind}", f"player 40 20 0", f"mob {kind} 0.5 20 0.5 30", "tick 400", seed=i + 1)

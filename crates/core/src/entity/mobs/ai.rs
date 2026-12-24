@@ -1,18 +1,18 @@
 //! Decisions shared by creatures that walk, and the rules of the two big families: monsters and animals.
 
 use super::super::{brightness_at, closest_player, living, pathfinding, Attacker, Entity};
-use crate::math_helper::{cos, floor, sin, sqrt, wrap_degrees};
+use crate::math_helper::{atan2, cos, floor_d as floor, sin, sqrt_d as sqrt, wrap_degrees};
 use crate::world::World;
 
 const PI: f32 = std::f32::consts::PI;
 
 /// Heading of a horizontal direction, in degrees.
-fn heading(dx: f64, dz: f64) -> f32 { (dz.atan2(dx) * 180.0 / PI as f64) as f32 - 90.0 }
+fn heading(dx: f64, dz: f64) -> f32 { (atan2(dz, dx) * 180.0 / PI as f64) as f32 - 90.0 }
 
 /// Chase a target or wander, along a path. Without a path, stand around like any other creature.
 pub fn creature(e: &mut Entity, world: &mut World) {
     let b = e.behavior();
-    e.living.circling = b.holds_position(e);
+    e.living.circling = super::wolf::stays_put(e);
     match e.living.target.map(|t| (t, world.entity(t).filter(|t| t.is_alive()))) {
         None => {
             e.living.target = b.find_target(e, world);
@@ -21,7 +21,7 @@ pub fn creature(e: &mut Entity, world: &mut World) {
         Some((_, None)) => e.living.target = None,
         Some((id, Some(t))) => {
             let distance = t.distance_to(e);
-            if living::can_see(e, world, t) { b.attack(e, world, id, distance) } else { b.lost_sight(e, world, id, distance) }
+            if living::can_see(e, world, id) { b.attack(e, world, id, distance) } else { b.lost_sight(e, world, id, distance) }
         }
     }
 
@@ -119,7 +119,7 @@ pub fn catch_fire_in_daylight(e: &mut Entity, world: &World) {
 
 /// The nearest player within 16 blocks, if in sight.
 pub fn visible_player(e: &Entity, world: &World) -> Option<i32> {
-    closest_player(world, e.x, e.y, e.z, 16.0).filter(|p| living::can_see(e, world, p)).map(|p| p.id)
+    closest_player(world, e.x, e.y, e.z, 16.0).filter(|p| living::can_see(e, world, p.id)).map(|p| p.id)
 }
 
 /// Take the damage, then go after whoever dealt it.
@@ -160,7 +160,7 @@ pub fn monster_can_spawn(e: &mut Entity, world: &mut World) -> bool {
     let (x, y, z) = (floor(e.x), floor(e.aabb.min_y), floor(e.z));
     if world.sky_light(x, y, z) as i32 > e.rand.next_i32_bound(32) { return false; }
     let real = world.sky_darkening;
-    if super::super::thundering(world) { world.sky_darkening = 10; }
+    if super::pending::thundering(world) { world.sky_darkening = 10; }
     let light = world.light_value(x, y, z) as i32;
     world.sky_darkening = real;
     light <= e.rand.next_i32_bound(8) && creature_can_spawn(e, world)
@@ -172,11 +172,14 @@ pub fn dark_weight(world: &World, x: i32, y: i32, z: i32) -> f32 { 0.5 - brightn
 
 const GRASS: u8 = 2;
 
+/// Light of a block with the sun at full strength.
+fn full_light(world: &World, x: i32, y: i32, z: i32) -> u8 { world.sky_light(x, y, z).max(world.block_light(x, y, z)) }
+
 pub fn grass_weight(world: &World, x: i32, y: i32, z: i32) -> f32 {
     if world.block_id(x, y - 1, z) == GRASS { 10.0 } else { brightness_at(world, x, y, z) - 0.5 }
 }
 
 pub fn animal_can_spawn(e: &Entity, world: &World) -> bool {
     let (x, y, z) = (floor(e.x), floor(e.aabb.min_y), floor(e.z));
-    world.block_id(x, y - 1, z) == GRASS && super::super::full_light(world, x, y, z) > 8 && creature_can_spawn(e, world)
+    world.block_id(x, y - 1, z) == GRASS && full_light(world, x, y, z) > 8 && creature_can_spawn(e, world)
 }

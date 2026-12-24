@@ -1,7 +1,9 @@
-//! Probe for tools/test_worldgen_parity.py. Same input and output as tools/oracle/src/WorldgenOracle.java.
+//! Probe for tools/test_worldgen_parity.py. Same input and output as tools/oracle/src/WorldgenOracle.java,
+//! plus `game SEED CX CZ`: the chunk that the client and server get.
 
 use melon_core::gen_level::{GenLevel, GenTile};
 use melon_core::java_random::JavaRandom;
+use melon_core::noise::PerlinNoise;
 use melon_core::worldgen::OverworldGenerator;
 use std::io::BufRead;
 
@@ -44,7 +46,6 @@ fn stages(seed: i64, cx: i32, cz: i32) {
 
 fn world(seed: i64, drain: bool, order: &[(i32, i32)]) {
     let mut level = GenLevel::new(seed);
-    level.world_rand = JavaRandom::new(42);
     for &(cx, cz) in order {
         level.load_chunk(cx, cz);
         if drain {
@@ -83,6 +84,32 @@ fn world(seed: i64, drain: bool, order: &[(i32, i32)]) {
     }
 }
 
+fn noise(seed: i64, a: &[f64]) {
+    let (xs, ys, zs) = (a[3] as i32, a[4] as i32, a[5] as i32);
+    let mut out = vec![0.0; (xs * ys * zs) as usize];
+    PerlinNoise::new(&mut JavaRandom::new(seed)).fill_3d(&mut out, a[0], a[1], a[2], xs, ys, zs, a[6], a[7], a[8], a[9]);
+    println!("{{\"values\":\"{}\"}}", doubles(&out));
+}
+
+fn random(seed: i64, bound: i32, count: usize) {
+    let mut r = JavaRandom::new(seed);
+    let longs: Vec<_> = (0..count).map(|_| r.next_long().to_string()).collect();
+    let ints: Vec<_> = (0..count).map(|_| r.next_i32_bound(bound).to_string()).collect();
+    println!("{{\"longs\":\"{}\",\"ints\":\"{}\"}}", longs.join(" "), ints.join(" "));
+}
+
+fn game(seed: i64, cx: i32, cz: i32) {
+    let c = melon_core::game::Game::generate_chunk_static(seed, cx, cz);
+    println!(
+        "{{\"blocks\":\"{}\",\"meta\":\"{}\",\"heightmap\":\"{}\",\"sky\":\"{}\",\"light\":\"{}\"}}",
+        b64(&c.blocks),
+        b64(c.data.as_raw()),
+        b64(&c.height_map),
+        b64(c.sky_light.as_raw()),
+        b64(c.block_light.as_raw())
+    );
+}
+
 fn run() {
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
@@ -95,6 +122,9 @@ fn run() {
                 let order: Vec<_> = p[3..].iter().map(|c| c.split_once(',').unwrap()).map(|(x, z)| (int(x), int(z))).collect();
                 world(p[1].parse().unwrap(), p[2] == "1", &order);
             }
+            Some("noise") => noise(p[1].parse().unwrap(), &p[2..].iter().map(|v| v.parse().unwrap()).collect::<Vec<_>>()),
+            Some("random") => random(p[1].parse().unwrap(), int(p[2]), p[3].parse().unwrap()),
+            Some("game") => game(p[1].parse().unwrap(), int(p[2]), int(p[3])),
             Some(other) => panic!("unknown case kind {other}"),
         }
     }

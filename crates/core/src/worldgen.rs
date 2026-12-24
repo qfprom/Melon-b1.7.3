@@ -32,6 +32,8 @@ pub enum BetaBiome {
     /// Defined by Beta but never chosen by the climate table.
     IceDesert,
     Tundra,
+    /// The Sky dimension's only biome. The climate table never returns it.
+    Sky,
 }
 
 impl BetaBiome {
@@ -48,6 +50,7 @@ impl BetaBiome {
             Self::Plains => "Plains",
             Self::IceDesert => "Ice Desert",
             Self::Tundra => "Tundra",
+            Self::Sky => "Sky",
         }
     }
 

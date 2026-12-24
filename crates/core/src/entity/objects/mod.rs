@@ -25,7 +25,7 @@ pub use item::dropped_item;
 pub use minecart::{minecart, CHEST_CART, EMPTY_CART, FURNACE_CART};
 pub use painting::{hang_painting, painting_with, Art, ARTS};
 pub use projectile::{
-    arrow, fireball, shoot_arrow, shoot_egg, shoot_fireball, shoot_snowball, thrown_egg, thrown_snowball,
+    arrow, dispensed, fireball, shoot_arrow, shoot_egg, shoot_fireball, shoot_snowball, thrown_egg, thrown_snowball,
 };
 
 /// Take one step towards the place the server reported. Returns false when there was nothing left to do.
@@ -203,6 +203,24 @@ pub fn interact(e: &mut Entity, world: &World, player: i32, from: Vec3d, held: O
         },
         _ => Interaction::Pass,
     }
+}
+
+/// `rider` gets on `vehicle`, or off if it already sits there. Whoever sat there before falls out.
+pub fn ride(world: &mut World, rider: i32, vehicle: i32) {
+    let Some(r) = world.entity_mut(rider) else { return };
+    (r.ride_yaw, r.ride_pitch) = (0.0, 0.0);
+    let old = r.vehicle.take();
+    if let Some(v) = old.and_then(|v| world.entity_mut(v)) { v.rider = None; }
+    if old == Some(vehicle) {
+        let Some(v) = world.entity(vehicle) else { return };
+        let (x, y, z) = (v.x, v.aabb.min_y + v.height as f64, v.z);
+        if let Some(r) = world.entity_mut(rider) { r.place(x, y, z, r.yaw, r.pitch); }
+        return;
+    }
+    let Some(v) = world.entity_mut(vehicle) else { return };
+    let before = v.rider.replace(rider);
+    if let Some(b) = before.and_then(|b| world.entity_mut(b)) { b.vehicle = None; }
+    if let Some(r) = world.entity_mut(rider) { r.vehicle = Some(vehicle); }
 }
 
 /// Drop one stack where the entity is, as broken vehicles do.

@@ -49,12 +49,17 @@ pub fn detonate(world: &mut World, exploder: Option<i32>, x: f64, y: f64, z: f64
     push_entities(world, exploder, Vec3d::new(x, y, z), size * 2.0);
     if fire {
         for p in cells.iter().rev() {
-            let bare = world.block_id(p.x, p.y, p.z) == 0 && crate::blocks::is_opaque(world.block_id(p.x, p.y - 1, p.z));
+            let bare = world.block_id(p.x, p.y, p.z) == 0 && carries_fire(world.block_id(p.x, p.y - 1, p.z));
             if bare && fire_rand.next_i32_bound(3) == 0 { world.set_block_notify(p.x, p.y, p.z, FIRE, 0); }
         }
     }
     // Beta doubles the size for the entity check and leaves it doubled for the smoke.
     Explosion { x, y, z, size: size * 2.0, cells }
+}
+
+/// Beta asks a table here that was filled before leaves and double slabs knew what they are.
+fn carries_fire(id: u8) -> bool {
+    match id { 18 => true, 43 => false, _ => crate::block::is_opaque_cube(id) }
 }
 
 /// Follow a ray from the centre through each cell on the shell of a 16x16x16 cube.

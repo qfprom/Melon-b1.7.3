@@ -92,7 +92,7 @@ pub fn fits(e: &Entity, world: &World) -> bool {
             } else {
                 world.block_id(p.x, bottom + j, floor(e.z - half_w) + i)
             };
-            if !crate::entity::has_solid_material(id) { return false; }
+            if !crate::block::info(id).material.is_solid() { return false; }
         }
     }
     !world.entities_in_aabb(&e.aabb).into_iter()

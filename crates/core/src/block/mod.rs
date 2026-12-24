@@ -1,15 +1,47 @@
-// SWARM-STUB: owned by agent 3 (blocks). This holds agent 3's `Behavior` trait and dispatch, and just
-// enough of the other blocks for the circuit harnesses. On merge, take agent 3's version of this file.
-use crate::entity::{Entity, EntityKind};
+//! Every block of Beta 1.7.3: fixed properties, shapes, textures, drops and rules.
+//!
+//! [`info`] gives the fixed properties of an ID. What a block *does* is a [`Behavior`]; the free
+//! functions here look up the behaviour by ID and call it, and are what the rest of the game uses.
+//! Faces are numbered 0 down, 1 up, 2 north, 3 south, 4 west, 5 east.
+//!
+//! The circuit blocks (fluids, redstone, pistons, rails) implement [`Behavior`] in their own files.
+//! Their shapes, textures, drops and properties are here with everyone else's.
+use crate::entity::Entity;
+use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
-use crate::tile_entity::TileEntity;
 use crate::world::World;
 use crate::BlockPos;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+pub mod attached;
+pub mod containers;
+pub mod doors;
+pub mod drops;
+pub mod fire;
 pub mod fluids;
+pub mod glue;
+pub mod ground;
+pub mod ids;
+pub mod leaves;
+pub mod material;
+pub mod misc;
 pub mod pistons;
+pub mod plants;
+pub mod pos;
 pub mod rails;
 pub mod redstone;
+pub mod registry;
+pub mod shape;
+pub mod texture;
+
+pub use containers::dispense;
+pub use drops::{drop_items, drops, harvest, spawn_drop};
+pub use fire::prime_tnt;
+pub use glue::{ItemDrop, Screen};
+pub use material::{Material, Push};
+pub use registry::{info, BlockInfo, StepSound};
+pub use shape::{item_box, ray_hit, render_bounds, selection_box};
+pub use texture::{color_map_index, item_tint, should_draw_face, texture, texture_at, tint, Tint};
 
 /// The rules of one block or a family of blocks. Every method has the default Beta gives a plain cube.
 ///
@@ -53,68 +85,69 @@ pub trait Behavior: Sync {
     fn drop_items(&self, world: &mut World, p: BlockPos, id: u8, meta: u8, chance: f32) -> bool { false }
     /// Collision box that depends on more than metadata. `None` falls back to [`shape`].
     fn collision_override(&self, world: &World, p: BlockPos, id: u8) -> Option<Vec<Aabb>> { None }
+    /// Bounds relative to the block that depend on more than metadata (moving pistons).
+    fn bounds_override(&self, world: &World, p: BlockPos, id: u8) -> Option<Aabb> { None }
 }
-
 
 struct Plain;
 impl Behavior for Plain {}
 
+/// The behaviour of a block ID. Unknown IDs and plain cubes do nothing.
 pub fn behavior(id: u8) -> &'static dyn Behavior {
+    use ids::*;
     match id {
-        8..=11 => fluids::BEHAVIOR,
-        27 | 28 | 66 => rails::BEHAVIOR,
-        29 | 33 | 34 | 36 => pistons::BEHAVIOR,
-        55 | 69 | 70 | 72..=77 | 93 | 94 => redstone::BEHAVIOR,
-        23 | 25 | 46 | 64 | 71 | 96 => &Reacts,
-        50 => &Torch,
-        51 => &Fire,
+        WATER_FLOWING..=LAVA => fluids::BEHAVIOR,
+        POWERED_RAIL | DETECTOR_RAIL | RAIL => rails::BEHAVIOR,
+        STICKY_PISTON | PISTON | PISTON_HEAD | PISTON_MOVING => pistons::BEHAVIOR,
+        REDSTONE_WIRE | LEVER | STONE_PLATE | WOOD_PLATE | REDSTONE_ORE | REDSTONE_ORE_LIT | REDSTONE_TORCH_OFF
+        | REDSTONE_TORCH | BUTTON | REPEATER_OFF | REPEATER_ON => redstone::BEHAVIOR,
+
+        GRASS => &ground::Grass,
+        FARMLAND => &ground::Farmland,
+        SAND | GRAVEL => &ground::Falling,
+        SPONGE => &ground::Sponge,
+        SNOW_LAYER => &ground::SnowLayer,
+        SNOW_BLOCK => &ground::SnowBlock,
+        ICE => &ground::Ice,
+        SOUL_SAND => &ground::SoulSand,
+
+        SAPLING => &plants::Sapling,
+        TALL_GRASS | DANDELION | ROSE => &plants::Flower,
+        DEAD_BUSH => &plants::DeadBush,
+        BROWN_MUSHROOM | RED_MUSHROOM => &plants::Mushroom,
+        WHEAT => &plants::Wheat,
+        CACTUS => &plants::Cactus,
+        REEDS => &plants::Reeds,
+        LOG => &leaves::Log,
+        LEAVES => &leaves::Leaves,
+
+        TORCH => &attached::Torch,
+        LADDER => &attached::Ladder,
+        SIGN_POST | WALL_SIGN => &attached::Sign,
+        WOOD_DOOR | IRON_DOOR => &doors::Door,
+        TRAPDOOR => &doors::Trapdoor,
+
+        FIRE => &fire::Fire,
+        PORTAL => &fire::Portal,
+        TNT => &fire::Tnt,
+
+        CHEST => &containers::Chest,
+        FURNACE | FURNACE_LIT => &containers::Furnace,
+        DISPENSER => &containers::Dispenser,
+        SPAWNER => &containers::Spawner,
+        JUKEBOX => &containers::Jukebox,
+        NOTE_BLOCK => &containers::NoteBlock,
+        WORKBENCH => &containers::Workbench,
+
+        BED => &misc::Bed,
+        CAKE => &misc::Cake,
+        WEB => &misc::Web,
+        FENCE => &misc::Fence,
+        SLAB | DOUBLE_SLAB => &misc::Slab,
+        WOOD_STAIRS | STONE_STAIRS => &misc::Stairs,
+        PUMPKIN | JACK_O_LANTERN => &misc::Pumpkin,
+        LOCKED_CHEST => &misc::LockedChest,
         _ => &Plain,
-    }
-}
-
-/// Blocks of agent 3 as far as power moves them.
-struct Reacts;
-impl Behavior for Reacts {
-    fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, from: u8) { redstone::on_neighbor_change(w, p.x, p.y, p.z, id, from) }
-    fn update_tick(&self, w: &mut World, p: BlockPos, id: u8) { redstone::update_tick(w, p.x, p.y, p.z, id) }
-    fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) {
-        match id {
-            46 => redstone::on_tnt_placed(w, p.x, p.y, p.z),
-            25 => { w.tile_entities.insert((p.x, p.y, p.z), TileEntity::Note { note: 0, powered: false }); }
-            23 => {
-                let [n, s, west, e] = [(0, -1), (0, 1), (-1, 0), (1, 0)].map(|(dx, dz)| redstone::is_opaque_cube(w.block_id(p.x + dx, p.y, p.z + dz)));
-                let meta = if e && !west { 4 } else if west && !e { 5 } else if s && !n { 2 } else { 3 };
-                w.set_meta_notify(p.x, p.y, p.z, meta);
-            }
-            _ => {}
-        }
-    }
-    fn on_removed(&self, w: &mut World, p: BlockPos, _: u8) { w.tile_entities.remove(&(p.x, p.y, p.z)); }
-    fn on_block_action(&self, w: &mut World, p: BlockPos, id: u8, a: i32, b: i32) {
-        if id == 25 { redstone::on_note_action(w, p.x, p.y, p.z, a, b); }
-    }
-    fn on_activated(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) -> bool {
-        match id {
-            64 | 71 => redstone::use_door(w, p.x, p.y, p.z, id),
-            96 => { redstone::swing_trapdoor(w, p.x, p.y, p.z); true }
-            _ => false,
-        }
-    }
-}
-
-struct Torch;
-impl Behavior for Torch {
-    fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) { redstone::attach_torch(w, p.x, p.y, p.z, id) }
-    fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) { redstone::check_torch(w, p.x, p.y, p.z, id) }
-}
-
-struct Fire;
-impl Behavior for Fire {
-    fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) {
-        let fuel = |dx: i32, dy: i32, dz: i32| matches!(w.block_id(p.x + dx, p.y + dy, p.z + dz), 5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85);
-        let burns = [(1, 0, 0), (-1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)].iter().any(|d| fuel(d.0, d.1, d.2));
-        if burns || redstone::normal_at(w, p.x, p.y - 1, p.z) { w.schedule_tick(p.x, p.y, p.z, id, 40); }
-        else { redstone::clear(w, p.x, p.y, p.z); }
     }
 }
 
@@ -174,83 +207,72 @@ dispatch_read! {
     strong_power(side: u8);
 }
 
-
-pub fn ticks_randomly(_id: u8) -> bool { false }
-
-pub mod shape {
-    use super::*;
-
-    /// The one box a block collides with when asked for a single box, in world space.
-    pub fn single_collision_box(world: &World, p: BlockPos, id: u8) -> Option<Aabb> {
-        let (lo, hi) = match id {
-            0 | 8..=11 | 27 | 28 | 50 | 51 | 55 | 66 | 69 | 70 | 72 | 75..=77 | 93 | 94 => return None,
-            44 => ([0.0; 3], [1.0, 0.5, 1.0]),
-            85 => ([0.0; 3], [1.0, 1.5, 1.0]),
-            88 => ([0.0; 3], [1.0, 0.875, 1.0]),
-            96 => match world.block_meta(p.x, p.y, p.z) {
-                m if m & 4 == 0 => ([0.0; 3], [1.0, 0.1875, 1.0]),
-                m if m & 3 == 0 => ([0.0, 0.0, 0.8125], [1.0; 3]),
-                m if m & 3 == 1 => ([0.0; 3], [1.0, 1.0, 0.1875]),
-                m if m & 3 == 2 => ([0.8125, 0.0, 0.0], [1.0; 3]),
-                _ => ([0.0; 3], [0.1875, 1.0, 1.0]),
-            },
-            _ => ([0.0; 3], [1.0; 3]),
-        };
-        let (x, y, z) = (p.x as f64, p.y as f64, p.z as f64);
-        Some(Aabb::new(x + lo[0], y + lo[1], z + lo[2], x + hi[0], y + hi[1], z + hi[2]))
-    }
-}
+/// Does this block ask for random ticks?
+pub fn ticks_randomly(id: u8) -> bool { info(id).ticks_randomly }
+/// Beta render type of the block: 0 cube, 1 cross, 2 torch, 3 fire, 4 fluid, and so on; -1 for none.
+pub fn render_type(id: u8) -> i32 { info(id).render_type as i32 }
 
 /// Is there nothing here, or something a new block simply overwrites?
-pub fn is_replaceable(world: &World, p: BlockPos) -> bool { redstone::is_replaceable(world.block_id(p.x, p.y, p.z)) }
+pub fn is_replaceable(world: &World, p: BlockPos) -> bool { world.material_at(p).is_replaceable() }
+
+/// The full check for a player or falling block putting `id` at a position. `ignore_entities` skips the
+/// test for entities standing in the way.
+pub fn can_player_place(world: &World, x: i32, y: i32, z: i32, id: u8, face: u8, ignore_entities: bool) -> bool {
+    use ids::*;
+    let p = BlockPos::new(x, y, z);
+    if id == 0 { return false; }
+    if !ignore_entities && shape::single_collision_box(world, p, id).is_some_and(|b| glue::entity_blocks(world, &b)) {
+        return false;
+    }
+    matches!(world.id_at(p), AIR | WATER_FLOWING..=LAVA | FIRE | SNOW_LAYER) && can_place_on_face(world, x, y, z, id, face)
+}
 
 /// Append the world-space collision boxes of the block at (x,y,z) that touch `area`.
 pub fn collision_boxes(world: &World, x: i32, y: i32, z: i32, area: &Aabb, out: &mut Vec<Aabb>) {
-    let (p, id) = (BlockPos::new(x, y, z), world.block_id(x, y, z));
-    let boxes = behavior(id).collision_override(world, p, id)
-        .unwrap_or_else(|| shape::single_collision_box(world, p, id).into_iter().collect());
+    let p = BlockPos::new(x, y, z);
+    let id = world.id_at(p);
+    let boxes = behavior(id).collision_override(world, p, id).unwrap_or_else(|| shape::collision(world, p, id));
     out.extend(boxes.into_iter().filter(|b| b.intersects(area)));
 }
 
-/// World-space outline box used by the crosshair and by ray tracing.
-pub fn selection_box(_world: &World, x: i32, y: i32, z: i32) -> Aabb {
-    let (x, y, z) = (x as f64, y as f64, z as f64);
-    Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0)
+// --- power ---
+
+/// Does the block at `p` power the neighbour it touches with `side`, directly or through a solid cube?
+pub fn power_from(world: &World, p: BlockPos, side: u8) -> bool {
+    if world.solid_cube_at(p) { return is_strongly_powered(world, p); }
+    let id = world.id_at(p);
+    id != 0 && behavior(id).weak_power(world, p, id, side)
 }
 
-/// Drop what breaking the block gives, each item with the given chance.
-pub fn drop_items(world: &mut World, x: i32, y: i32, z: i32, id: u8, meta: u8, chance: f32) {
-    if behavior(id).drop_items(world, BlockPos::new(x, y, z), id, meta, chance) { return; }
-    let (item, damage) = match id {
-        46 | 78 | 20 | 51 => return,
-        1 => (4, 0),
-        6 => (6, meta as i16 & 3),
-        32 => (-1, 0),
-        55 => (331, 0),
-        64 | 71 if meta & 8 != 0 => (0, 0),
-        64 => (324, 0),
-        71 => (330, 0),
-        75 => (76, 0),
-        93 | 94 => (356, 0),
-        35 | 17 => (id as i16, meta as i16),
-        _ => (id as i16, 0),
-    };
-    if world.rand.next_f32() > chance || item <= 0 { return; }
-    let mut at = |v: i32| v as f64 + ((world.rand.next_f32() * 0.7) as f64 + (1.0f32 - 0.7) as f64 * 0.5);
-    let (px, py, pz) = (at(x), at(y), at(z));
-    let mut e = Entity { width: 0.25, height: 0.25, y_offset: 0.125, kind: EntityKind::Item { id: item, count: 1, damage }, ..Entity::default() };
-    e.set_position(px, py, pz);
-    world.spawn_entity(e);
+/// Is any neighbour powering `p` strongly (enough to pass through a solid cube at `p`)?
+pub fn is_strongly_powered(world: &World, p: BlockPos) -> bool {
+    (0..6).any(|side| {
+        let n = p.side(side);
+        let id = world.id_at(n);
+        id != 0 && behavior(id).strong_power(world, n, id, side)
+    })
 }
 
-/// A dispenser fires. Empty ones only click.
-pub fn dispense(world: &mut World, x: i32, y: i32, z: i32) { world.play_aux(1001, x, y, z, 0); }
+/// Is `p` receiving power from any side, directly or through a solid cube?
+pub fn is_powered(world: &World, p: BlockPos) -> bool { (0..6).any(|side| power_from(world, p.side(side), side)) }
 
-/// TNT turns into its burning entity. The caller removes the block.
-pub fn prime_tnt(world: &mut World, x: i32, y: i32, z: i32) {
-    let mut e = Entity { width: 0.98, height: 0.98, y_offset: 0.49, kind: EntityKind::PrimedTnt { fuse: 80 }, ..Entity::default() };
-    let (px, py, pz) = ((x as f32 + 0.5) as f64, (y as f32 + 0.5) as f64, (z as f32 + 0.5) as f64);
-    e.set_position(px, py, pz);
-    world.spawn_entity(e);
-    world.play_sound(px, py - 0.49f32 as f64, pz, "random.fuse", 1.0, 1.0);
+// --- opacity ---
+
+static FANCY_LEAVES: AtomicBool = AtomicBool::new(true);
+
+/// Beta ties one rule to a graphics option: with fancy graphics leaves are see-through, so snow cannot lie
+/// on them and their faces are drawn. The game starts with fancy graphics on.
+pub fn set_fancy_leaves(fancy: bool) { FANCY_LEAVES.store(fancy, Ordering::Relaxed); }
+pub fn fancy_leaves() -> bool { FANCY_LEAVES.load(Ordering::Relaxed) }
+
+/// Does the block fill its cell completely with something you cannot see through?
+pub fn is_opaque_cube(id: u8) -> bool {
+    match id {
+        ids::LEAVES => !fancy_leaves(),
+        ids::DOUBLE_SLAB => true,
+        _ => info(id).opaque,
+    }
 }
+
+/// Used by callers that need the number of items without a world, for example statistics.
+pub fn drop_count(id: u8, meta: u8, rand: &mut JavaRandom) -> i32 { drops::count(id, meta, rand) }

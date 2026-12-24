@@ -160,10 +160,31 @@ impl Entity {
         self.motion_z += z;
     }
 
+    /// `other` bumped into this: both are pushed apart.
+    pub fn collide_with(&mut self, world: &World, other: &mut Entity) {
+        if self.is_minecart() { objects::minecart::collide(self, world, other); return; }
+        if other.rider == Some(self.id) || other.vehicle == Some(self.id) { return; }
+        let (dx, dz) = (other.x - self.x, other.z - self.z);
+        let far = dx.abs().max(dz.abs());
+        if far < 0.01f32 as f64 { return; }
+        let far = sqrt_f(far) as f64;
+        let near = (1.0 / far).min(1.0);
+        let push = |d: f64| d / far * near * 0.05f32 as f64 * (1.0 - self.push_resistance) as f64;
+        let (px, pz) = (push(dx), push(dz));
+        self.push(-px, 0.0, -pz);
+        other.push(px, 0.0, pz);
+    }
+
+    /// Blocks may not be placed inside this entity.
+    pub fn blocks_building(&self) -> bool { self.kind.prevents_spawning() }
+    pub fn is_sleeping(&self) -> bool { false }
+    pub fn is_fully_asleep(&self) -> bool { false }
+    pub fn wake_up(&mut self, _world: &mut World) {}
+
     // --- base behaviour ---
 
     pub fn is_wet(&self, world: &World) -> bool {
-        self.in_water || is_rained_on(world, floor(self.x), floor(self.y), floor(self.z))
+        self.in_water || world.is_rained_on(floor(self.x), floor(self.y), floor(self.z))
     }
 
     /// Start-of-tick housekeeping: water entry, fire, lava, the void.
@@ -370,7 +391,7 @@ fn slide(b: Aabb, walls: &[Aabb], want: (f64, f64, f64)) -> (Aabb, (f64, f64, f6
 
 pub fn is_full_cube(world: &World, x: i32, y: i32, z: i32) -> bool {
     let id = world.block_id(x, y, z);
-    crate::blocks::is_opaque(id) || id == 79
+    crate::block::info(id).solid_cube()
 }
 
 fn cells(b: &Aabb) -> impl Iterator<Item = (i32, i32, i32)> {
@@ -415,9 +436,12 @@ fn push_by_water(world: &World, b: &Aabb, e: &mut Entity) -> bool {
     wet
 }
 
-fn is_rained_on(_world: &World, _x: i32, _y: i32, _z: i32) -> bool { false }
 
-/// Is the block made of something that counts as a wall (paintings hang on it)?
-pub fn has_solid_material(id: u8) -> bool {
-    !matches!(id, 0 | 6 | 8..=11 | 27 | 28 | 31 | 32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 66 | 69 | 75..=78 | 83 | 90 | 93 | 94)
+pub mod spawner {
+    // SWARM-STUB: owned by agent 6 (mobs).
+    use crate::world::World;
+    pub fn spawn_tick(_world: &mut World, _hostile: bool, _peaceful: bool) {}
+    pub fn disturb_sleepers(_world: &mut World) -> bool { false }
 }
+
+pub fn struck_by_lightning(world: &mut World, id: i32) { world.with_entity(id, |e, world| e.struck_by_lightning(world)); }

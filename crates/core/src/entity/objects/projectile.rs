@@ -316,3 +316,15 @@ pub(super) fn deflect(e: &mut Entity, world: &World, attacker: Option<i32>) -> b
     }
     true
 }
+
+/// Arrow, egg or snowball (by item ID) shot by a dispenser towards (`dx`, `dz`).
+pub fn dispensed(item: i16, x: f64, y: f64, z: f64, dx: i32, dz: i32) -> Entity {
+    let mut e = match item {
+        262 => arrow(x, y, z),
+        344 => thrown_egg(x, y, z),
+        _ => thrown_snowball(x, y, z),
+    };
+    if let EntityKind::Arrow(p) = &mut e.kind { p.from_player = true; }
+    throw(&mut e, Vec3d::new(dx as f64, 0.1f32 as f64, dz as f64), 1.1, 6.0);
+    e
+}

@@ -1,5 +1,6 @@
 //! The fishing hook.
 
+use super::geom::sqrt_f;
 use super::projectile::{launch, lodged, scan, turn_to_motion, Hit};
 use super::{dropped_item, follow_server, new_entity, submerged};
 use crate::entity::{floor, Entity, EntityKind, FishingHookData, ProjectileData};
@@ -79,7 +80,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
 /// One tick in the water: 1 chance in 500 for a bite, 1 in 300 when rain falls on the spot.
 fn wait_for_bite(e: &mut Entity, world: &mut World) {
     if hook_mut(e).ticks_catchable > 0 { hook_mut(e).ticks_catchable -= 1; return; }
-    let odds = if world.is_raining_at(floor(e.x), floor(e.y) + 1, floor(e.z)) { 300 } else { 500 };
+    let odds = if world.is_rained_on(floor(e.x), floor(e.y) + 1, floor(e.z)) { 300 } else { 500 };
     if e.rand.next_i32_bound(odds) != 0 { return; }
     hook_mut(e).ticks_catchable = e.rand.next_i32_bound(30) + 10;
     e.motion_y -= 0.2f32 as f64;
@@ -97,16 +98,17 @@ pub struct Reeled {
     pub fish: bool,
 }
 
-/// Pull the hook back to `angler`: drags a hooked entity along, or throws the biting fish.
+/// Pull the hook back in: drags a hooked entity along, or throws the biting fish to the player.
 /// The caller forgets the player's hook.
-pub fn reel_in(e: &mut Entity, world: &mut World, angler: &Entity) -> Reeled {
-    let h = hook_mut(e);
-    let (caught, bite, grounded) = (h.hooked, h.ticks_catchable > 0, h.projectile.in_ground);
-    let (dx, dy, dz) = (angler.x - e.x, angler.y - e.y, angler.z - e.z);
-    let far = super::geom::sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
-    let pull = (dx * 0.1, dy * 0.1 + super::geom::sqrt_f(far) as f64 * 0.08, dz * 0.1);
+pub fn reel_in(e: &mut Entity, world: &mut World) -> Reeled {
     let mut out = Reeled { wear: 0, fish: false };
-    if let Some(id) = caught {
+    let h = hook_mut(e);
+    let (hooked, bite, grounded) = (h.hooked, h.ticks_catchable > 0, h.projectile.in_ground);
+    let Some(angler) = h.projectile.shooter.and_then(|id| world.entity(id)) else { e.set_dead(world); return out };
+    let (dx, dy, dz) = (angler.x - e.x, angler.y - e.y, angler.z - e.z);
+    let far = sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
+    let pull = (dx * 0.1, dy * 0.1 + sqrt_f(far) as f64 * 0.08, dz * 0.1);
+    if let Some(id) = hooked {
         if let Some(c) = world.entity_mut(id) { c.push(pull.0, pull.1, pull.2); }
         out.wear = 3;
     } else if bite {

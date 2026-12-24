@@ -1,4 +1,4 @@
-//! World for tools/test_session_parity.py.
+//! World for tools/test_session_parity.py and tests/client_session.rs.
 //!
 //! `make DIR`: a flat save with the blocks and players that the session needs.
 //! `hash DIR`: a hash of the block and metadata arrays of every saved chunk around the origin.
@@ -43,7 +43,7 @@ fn player(dir: &Path, name: &str, pos: [f64; 3], items: &[(usize, Slot)]) {
     adapter::save_player(dir, name, &record).expect("player");
 }
 
-fn make(dir: &Path) {
+pub fn make(dir: &Path) {
     let mut level = adapter::load_level(dir, 1);
     level.spawn = (0, 64, 0);
     level.time = 1000;

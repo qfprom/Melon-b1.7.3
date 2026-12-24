@@ -95,6 +95,10 @@ public class SessionOracle {
         @Override public void a(mv p) { bars.add(p.b); super.a(p); }
         final List<Integer> gone = new ArrayList<>();
         @Override public void a(rv p) { gone.add(p.a); super.a(p); }
+        /** Last reported yaw by entity ID. The shown one lags: a plain move stops the turn that is under way. */
+        final Map<Integer, Float> yaws = new HashMap<>();
+        @Override public void a(uh p) { if (p.g) yaws.put(p.a, p.e * 360 / 256f); super.a(p); }
+        @Override public void a(rg p) { yaws.put(p.a, p.e * 360 / 256f); super.a(p); }
         @Override public void a(yr p) { game.kicked = p.a; super.a(p); }
         @Override public void a(String key, Object[] args) {
             if (game.kicked == null) game.kicked = key + (args != null && args.length > 0 ? " " + args[0] : "");
@@ -316,7 +320,7 @@ public class SessionOracle {
         sn moved = b.other(a);
         double error = Math.abs(moved.aM - a.h.aM) + Math.abs(moved.aW.b - a.h.aW.b) + Math.abs(moved.aO - a.h.aO);
         check("movement is accepted", a.net.positions == positions && a.h.aM > 11, a.place() + " corrections " + (a.net.positions - positions));
-        check("tracker follows", error < 0.12 && Math.abs(moved.aS - 37) < 15, "error " + error + " yaw " + moved.aS + " at " + moved.aM + " " + moved.aW.b + " " + moved.aO + " real " + a.place());
+        check("tracker follows", error < 0.12 && Math.abs(b.net.yaws.get(a.h.aD) - a.h.aS) < 12.7, "error " + error + " yaw " + b.net.yaws.get(a.h.aD) + " shown " + moved.aS + " at " + moved.aM + " " + moved.aW.b + " " + moved.aO + " real " + a.place());
         check("sneaking shows", (moved.ad().a(0) & 2) != 0, moved.ad().a(0));
         check("held item shows", ((xz) moved).c.b() != null && ((xz) moved).c.b().c == 277, show(((xz) moved).c.b()));
         a.input.e = false;
@@ -389,7 +393,7 @@ public class SessionOracle {
         b.use(11, 63, 7, 1);
         b.use(11, 64, 7, 1);
         ticks(10);
-        check("slabs join", a.block(11, 64, 7) == 43 && a.block(11, 65, 7) == 0, a.block(11, 64, 7));
+        check("slabs join", a.block(11, 64, 7) == 43 && a.block(11, 65, 7) == 0, a.block(11, 64, 7) + " own view " + b.block(11, 64, 7) + " " + b.block(11, 65, 7) + " bob " + b.place() + " alice " + a.place() + " slot " + b.h.c.c + " has " + show(b.h.c.b()));
 
         // A sign.
         a.hold(2);

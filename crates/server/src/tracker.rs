@@ -193,12 +193,19 @@ impl Tracker {
         }
     }
 
-    /// Forget an entity and take it away from its viewers. A player also stops seeing the others.
+    /// Forget an entity and take it away from its viewers. A player also loses sight of the others.
+    ///
+    /// The player is told about that. The game's client handles a second spawn under a living ID badly: the older
+    /// entity waits in a queue and comes back as a ghost once the newer one is destroyed.
     pub fn remove(&mut self, id: i32, out: &mut Outbox) {
         if let Some(tracked) = self.entities.remove(&id) {
             out.extend(tracked.viewers.iter().map(|viewer| (*viewer, Packet::DestroyEntity { entity_id: id })));
         }
-        self.entities.values_mut().for_each(|t| { t.viewers.remove(&id); });
+        for (other, tracked) in &mut self.entities {
+            if tracked.viewers.remove(&id) {
+                out.push((id, Packet::DestroyEntity { entity_id: *other }));
+            }
+        }
     }
 
     /// Send to everyone who sees the entity.

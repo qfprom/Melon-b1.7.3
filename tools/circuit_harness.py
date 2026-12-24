@@ -135,7 +135,14 @@ def shrink(case, batch):
                 # Where the game breaks down there is nothing left to learn, so do not go looking for that.
                 found.append(None if not b or "crash" in b[-1] else first_difference(b, ours.get(c.name, [])))
         return found
-    lines, why = case.lines, failures([case.lines])[0]
+    kept = os.path.join(lib.ROOT, ".local", f"shrink-{case.name}-{hashlib.sha256(case.script().encode()).hexdigest()[:8]}.txt")
+    lines = case.lines
+    if os.path.exists(kept):  # go on where a run that was cut short left off
+        with open(kept) as f:
+            smaller = f.read().split("\n\n")
+        if failures([smaller])[0]:
+            lines = smaller
+    why = failures([lines])[0]
     found = re.match(r"tick (\d+):", why[1]) if why else None
     if found:
         early = until(lines, int(found[1]))
@@ -145,7 +152,9 @@ def shrink(case, batch):
     keep = ("box", "full", "nether", "origin")
     without = lambda gone: [l for k, l in enumerate(lines) if k not in gone or l.startswith(keep)]
     while True:
-        print(f"  {case.name}: down to {len(lines)} lines", flush=True)
+        print(f"  {case.name}: down to {len(lines)} lines, kept in {kept}", flush=True)
+        with open(kept, "w") as f:
+            f.write("\n\n".join(lines))
         spans = [range(i, i + size) for i in range(1, len(lines), size)]
         spans = [s for s in spans if len(without(s)) < len(lines)]
         dropped = [s for s, f in zip(spans, failures([without(s) for s in spans])) if f]

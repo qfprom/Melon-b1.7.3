@@ -384,7 +384,7 @@ impl NetClient {
         }
         if matches!(self.stage, Stage::Loading | Stage::Playing) {
             self.entities.values_mut().for_each(RemoteEntity::tick);
-            self.time += 1;
+            self.time = self.time.wrapping_add(1);
         }
         self.conn.pump();
         for packet in self.conn.tick() {
@@ -857,7 +857,7 @@ impl NetClient {
             Packet::MapChunk { x, y, z, x_size_minus1, y_size_minus1, z_size_minus1, compressed_data } => {
                 let [sx, sy, sz] = [x_size_minus1, y_size_minus1, z_size_minus1].map(|v| v as i32 + 1);
                 let region = Region { x, y: y as i32, z, size_x: sx, size_y: sy, size_z: sz };
-                self.confirm((x, y as i32, z), (x + sx - 1, y as i32 + sy - 1, z + sz - 1));
+                self.confirm((x, y as i32, z), (x.wrapping_add(sx - 1), y as i32 + sy - 1, z.wrapping_add(sz - 1)));
                 match region::decompress(&compressed_data, region.raw_len()) {
                     Ok(raw) => world.apply_region(&region, &raw),
                     Err(e) => self.end(format!("disconnect.genericReason: {e}"), false),
@@ -866,7 +866,7 @@ impl NetClient {
             Packet::MultiBlockChange { chunk_x, chunk_z, records } => {
                 for r in records {
                     let (x, y, z) = r.position();
-                    let at = (chunk_x * 16 + x, y, chunk_z * 16 + z);
+                    let at = (chunk_x.wrapping_mul(16).wrapping_add(x), y, chunk_z.wrapping_mul(16).wrapping_add(z));
                     self.confirm(at, at);
                     world.set_block(at.0, at.1, at.2, r.block, r.meta);
                 }

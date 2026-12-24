@@ -20,7 +20,7 @@ use melon_core::item::ItemStack;
 use melon_core::net::adapter::ClientWorld;
 use melon_core::net::client::{Body, ClientEvent, NetClient, News, RemoteEntity};
 use melon_core::net::entity::EntityKind as Report;
-use melon_core::net::region::Region;
+use melon_core::net::region::{Region, WORLD_HEIGHT};
 use melon_core::net::window::WindowKind;
 use melon_core::net::wire::{MetaValue, WireItem};
 use melon_core::packets::Packet;
@@ -100,6 +100,22 @@ fn fix_tile(world: &mut World, (x, y, z): At) {
     }
 }
 
+/// The same for a box of blocks in one chunk, both corners included.
+fn fix_tiles(world: &mut World, (cx, cz): (i32, i32), low: At, high: At) {
+    let inside = |&(x, y, z): &At| {
+        (low.0..=high.0).contains(&x) && (low.1..=high.1).contains(&y) && (low.2..=high.2).contains(&z)
+    };
+    let mut places: Vec<At> = world.tile_entities.in_chunk(cx, cz).into_iter().map(|(at, _)| at).filter(inside).collect();
+    let has_tile: [bool; 256] = std::array::from_fn(|id| TileEntity::for_block(id as u8).is_some());
+    let Some(chunk) = world.get_chunk(cx, cz) else { return };
+    // Blocks are stored by x, then z, then y.
+    let cells = chunk.blocks.iter().enumerate().filter(|(_, &id)| has_tile[id as usize]);
+    places.extend(cells.map(|(i, _)| (cx * 16 + (i >> 11) as i32, i as i32 & 127, cz * 16 + (i >> 7 & 15) as i32)).filter(inside));
+    for at in places {
+        fix_tile(world, at);
+    }
+}
+
 impl ClientWorld for Land<'_> {
     fn prepare_chunk(&mut self, cx: i32, cz: i32, load: bool) {
         if load {
@@ -114,15 +130,21 @@ impl ClientWorld for Land<'_> {
 
     fn apply_region(&mut self, r: &Region, raw: &[u8]) {
         self.world.apply_region(r, raw);
-        let (x1, y1, z1) = (r.x + r.size_x - 1, r.y + r.size_y - 1, r.z + r.size_z - 1);
-        for x in r.x..=x1 {
-            for z in r.z..=z1 {
-                for y in r.y..=y1 {
-                    fix_tile(self.world, (x, y, z));
-                }
-            }
+        let (y0, y1) = (r.y.max(0), (r.y + r.size_y).min(WORLD_HEIGHT) - 1);
+        if y0 > y1 {
+            return;
         }
-        self.world.events.push(Event::AreaDirty { x0: r.x, y0: r.y, z0: r.z, x1, y1, z1 });
+        // Only what is there: a server may name any place at all.
+        for (cx, cz) in r.chunks() {
+            if !self.world.has_chunk(cx, cz) {
+                continue;
+            }
+            let (x, z) = (cx * 16, cz * 16);
+            let (x0, z0) = (r.x.max(x), r.z.max(z));
+            let (x1, z1) = (r.x.saturating_add(r.size_x - 1).min(x + 15), r.z.saturating_add(r.size_z - 1).min(z + 15));
+            fix_tiles(self.world, (cx, cz), (x0, y0, z0), (x1, y1, z1));
+            self.world.events.push(Event::AreaDirty { x0, y0, z0, x1, y1, z1 });
+        }
     }
 
     fn set_block(&mut self, x: i32, y: i32, z: i32, block: u8, meta: u8) {
@@ -244,7 +266,7 @@ impl Remote {
         self.await_guesses();
         self.recall();
 
-        self.world.time += 1;
+        self.world.time = self.world.time.wrapping_add(1);
         self.world.refresh_sky_darkening();
         self.talk();
         self.world.time = self.net.time;

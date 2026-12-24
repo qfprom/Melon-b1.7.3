@@ -1,0 +1,679 @@
+class	role	owner	target	status	harness
+a	Packet 7 UseEntity	network	crates/core/src/packets.rs	missing	-
+b	achievement map file reader	items	crates/core/src/stats.rs	missing	-
+c	EntityLightningBolt	objects	crates/core/src/entity/objects/	missing	-
+d	PathPoint	mobs	crates/core/src/entity/pathfinding.rs	missing	-
+e	BlockChest (54)	blocks	crates/core/src/block/mod.rs	missing	-
+f	bundled Argo JSON library	unowned	-	n/a	-
+g	BiomeGenTaiga	worldgen	crates/core/src/worldgen.rs	partial	worldgen
+h	BlockPistonExtension (34)	circuits	crates/core/src/block/pistons.rs	missing	-
+i	texture pack base	unowned	-	missing	-
+j	bundled Argo JSON library	unowned	-	n/a	-
+k	WorldGenForest, birch	worldgen	crates/core/src/populate.rs	partial	worldgen
+l	BlockOreStorage (41, 42, 57)	blocks	crates/core/src/block/mod.rs	partial	-
+m	RenderCreeper	models	crates/client/src/entity_render/	missing	-
+n	RenderGlobal: chunks, sky, stars, sun, moon, clouds, selection box, break overlay	render	crates/client/src/render/	partial	-
+o	ModelWolf	models	crates/client/src/entity_render/	missing	-
+p	NBTTagShort	saves	crates/core/src/nbt.rs	partial	nbt_save
+q	Minecraft subclass for the applet	app	-	n/a	-
+r	crash report canvas	unowned	-	n/a	-
+s	Packet 5 PlayerInventory	network	crates/core/src/packets.rs	missing	-
+t	BiomeGenHell	worldgen	crates/core/src/worldgen.rs	missing	-
+u	RenderHelper, item and entity lighting setup	render	crates/client/src/render/	missing	-
+v	RenderBiped	models	crates/client/src/entity_render/	missing	-
+w	view frustum extraction	render	-	n/a	-
+x	out of memory screen	gui	crates/client/src/gui/	missing	-
+y	bundled Argo JSON library	unowned	-	n/a	-
+z	RecipesArmor	items	crates/core/src/crafting.rs	partial	recipes
+aa	ContainerPlayer	items	crates/core/src/container/	missing	-
+ab	GuiSmallButton	gui	crates/client/src/gui/	missing	-
+ac	BlockSnowBlock (80)	blocks	crates/core/src/block/mod.rs	partial	-
+ad	bundled Argo JSON library: selector exception base	unowned	-	n/a	-
+ae	EntityNoteFX	unowned	-	missing	-
+af	Packet 11 PlayerPosition	network	crates/core/src/packets.rs	partial	-
+ag	TileEntityMobSpawnerRenderer	unowned	-	missing	-
+ah	BlockTNT (46)	blocks	crates/core/src/block/mod.rs	missing	-
+ai	Packet 131 MapData	network	crates/core/src/packets.rs	missing	-
+aj	StepSound variant: sand	blocks	crates/core/src/block/mod.rs	missing	-
+ak	BlockPortal (90)	dimensions	crates/core/src/dimension/	partial	-
+al	StepSound variant: glass	blocks	crates/core/src/block/mod.rs	missing	-
+am	NoiseGeneratorPerlin	worldgen	crates/core/src/noise.rs	partial	-
+an	bundled Argo JSON library: JSON parser	unowned	-	n/a	-
+ao	bundled Argo JSON library: failed path lookup exception	unowned	-	n/a	-
+ap	WorldGenTallGrass	worldgen	crates/core/src/populate.rs	partial	worldgen
+aq	Material variant: plants, circuits, snow	blocks	crates/core/src/block/mod.rs	missing	-
+ar	EntityWaterMob	mobs	crates/core/src/entity/mobs/	missing	-
+as	CompressedStreamTools	saves	crates/core/src/nbt.rs	partial	nbt_save
+at	bundled Argo JSON library: JSON node type enum	unowned	-	n/a	-
+au	ItemPickaxe	items	crates/core/src/tools.rs	partial	mining
+av	TextureCompassFX	render	crates/client/src/render/	missing	-
+aw	TextureFX base	render	crates/client/src/render/	missing	-
+ax	map marker	unowned	-	missing	-
+ay	WorldProviderSky, unused in normal play	dimensions	crates/core/src/dimension/	missing	-
+az	TileEntityDispenser	items	crates/core/src/tile_entity/	missing	-
+ba	bundled Argo JSON library: node selector step base	unowned	-	n/a	-
+bb	RenderItem, dropped and GUI items	models	crates/client/src/entity_render/	missing	-
+bc	ItemBucket	items	crates/core/src/item/	missing	-
+bd	isometric preview canvas	unowned	-	n/a	-
+be	WorldGenFlowers	worldgen	crates/core/src/populate.rs	partial	worldgen
+bf	IChunkLoader	saves	-	n/a	-
+bg	EntityAnimal	mobs	crates/core/src/entity/mobs/	missing	-
+bh	SoundPoolEntry	app	crates/client/src/audio.rs	missing	-
+bi	ItemCloth	items	crates/core/src/item/	missing	-
+bj	SpawnListEntry	mobs	crates/core/src/entity/spawner.rs	missing	-
+bk	BlockLeaves, decay (18)	blocks	crates/core/src/block/mod.rs	missing	-
+bl	ItemShears	items	crates/core/src/tools.rs	partial	mining
+bm	ContainerFurnace	items	crates/core/src/container/	missing	-
+bn	distance formatter	items	crates/core/src/stats.rs	missing	-
+bo	time formatter	items	crates/core/src/stats.rs	missing	-
+bp	EntityGhast	mobs	crates/core/src/entity/mobs/	missing	-
+bq	number formatter	items	crates/core/src/stats.rs	missing	-
+br	ChunkCoordinates	world	crates/core/src/world.rs	missing	-
+bs	BlockRedstoneOre (73, 74)	blocks	crates/core/src/block/mod.rs	partial	-
+bt	Vec3D	player	crates/core/src/physics.rs	missing	-
+bu	EnumToolMaterial	items	crates/core/src/tools.rs	partial	item_table,mining
+bv	BlockPressurePlate (70, 72)	circuits	crates/core/src/block/redstone.rs	missing	-
+bw	Render base	models	crates/client/src/entity_render/	missing	-
+bx	EntityCow	mobs	crates/core/src/entity/mobs/	partial	-
+by	EntitySnowball	objects	crates/core/src/entity/objects/	missing	-
+bz	ItemSoup	items	crates/core/src/item/	partial	-
+ca	Packet 70 Bed, game state	network	crates/core/src/packets.rs	missing	-
+cb	crash report panel	unowned	-	n/a	-
+cc	simplex noise generator	worldgen	crates/core/src/noise.rs	partial	-
+cd	ContainerChest	items	crates/core/src/container/	missing	-
+ce	two-line error message screen	gui	crates/client/src/gui/	missing	-
+cf	EntityFireball	objects	crates/core/src/entity/objects/	missing	-
+cg	TextureLavaFX	render	crates/client/src/render/	missing	-
+ch	GuiGameOver	gui	crates/client/src/gui/	missing	-
+ci	item stats slot	gui	crates/client/src/gui/	missing	-
+cj	StatsSyncher, dead stats server	unowned	-	n/a	-
+ck	ItemBlock	items	crates/core/src/item/	partial	-
+cl	IChunkProvider	world	-	n/a	-
+cm	old chunk folder filter	saves	crates/core/src/save.rs	missing	-
+cn	EntitySpider	mobs	crates/core/src/entity/mobs/	missing	-
+co	GuiOptions	gui	crates/client/src/gui/	missing	-
+cp	map item base	unowned	-	missing	-
+cq	SpawnerAnimals, natural spawning	mobs	crates/core/src/entity/spawner.rs	missing	-
+cr	EntityBubbleFX	unowned	-	missing	-
+cs	ItemFishingRod	items	crates/core/src/item/	missing	-
+ct	StepSound	blocks	crates/core/src/block/mod.rs	missing	-
+cu	MouseFilter, smooth camera	app	crates/client/src/input.rs	missing	-
+cv	RenderBlocks, all block shapes	render	crates/client/src/render/	partial	-
+cw	EnumStatus, sleep result	player	crates/core/src/entity/player.rs	missing	-
+cx	GL capability check	render	-	n/a	-
+cy	TileEntityMobSpawner	items	crates/core/src/tile_entity/	missing	-
+cz	ThreadDownloadResources, dead S3 host	app	-	n/a	-
+da	GuiScreen	gui	crates/client/src/gui/	missing	-
+db	BlockRedstoneTorch (75, 76)	circuits	crates/core/src/block/redstone.rs	partial	-
+dc	EntityPlayerSP	player	crates/core/src/entity/player.rs	partial	-
+dd	BlockMobSpawner (52)	blocks	crates/core/src/block/mod.rs	missing	-
+de	texture pack list slot	gui	crates/client/src/gui/	missing	-
+df	NoiseGenerator base	worldgen	-	n/a	-
+dg	RenderSnowball, also egg	models	crates/client/src/entity_render/	missing	-
+dh	PathEntity	mobs	crates/core/src/entity/pathfinding.rs	missing	-
+di	Packet 22 Collect	network	crates/core/src/packets.rs	missing	-
+dj	WorldGenLakes	worldgen	crates/core/src/populate.rs	partial	worldgen
+dk	WorldRenderer, 16x16x16 section	render	crates/client/src/render/	partial	-
+dl	EntitySheep	mobs	crates/core/src/entity/mobs/	partial	-
+dm	ItemSnowball	items	crates/core/src/item/	missing	-
+dn	EffectRenderer, particle manager	unowned	-	missing	-
+do	StatCollector, text lookup	unowned	-	missing	-
+dp	BlockLadder (65)	blocks	crates/core/src/block/mod.rs	missing	-
+dq	ItemTool	items	crates/core/src/tools.rs	partial	mining
+dr	clipping planes	render	-	n/a	-
+ds	RenderPlayer, armour and cape	models	crates/client/src/entity_render/	missing	-
+dt	IRecipe	items	-	n/a	-
+du	menu particle overlay	gui	crates/client/src/gui/	missing	-
+dv	GuiStats	gui	crates/client/src/gui/	missing	-
+dw	Container	items	crates/core/src/container/	missing	-
+dx	MapColor	unowned	-	missing	-
+dy	RenderPainting	models	crates/client/src/entity_render/	missing	-
+dz	old chunk file entry	saves	crates/core/src/save.rs	missing	-
+ea	sheep wool model	models	crates/client/src/entity_render/	missing	-
+eb	EnumSkyBlock	world	crates/core/src/lighting.rs	partial	-
+ec	ICrafting, container listener	items	crates/core/src/container/	missing	-
+ed	bundled Argo JSON library	unowned	-	n/a	-
+ee	BlockCloth (35)	blocks	crates/core/src/block/mod.rs	partial	-
+ef	Packet 51 MapChunk	network	crates/core/src/packets.rs	partial	-
+eg	TileEntityRecordPlayer	items	crates/core/src/tile_entity/	missing	-
+eh	ModelPig	models	crates/client/src/entity_render/	missing	-
+ei	WorldInfo, level.dat fields	world	crates/core/src/world.rs	partial	-
+ej	ModelZombie	models	crates/client/src/entity_render/	missing	-
+ek	downloaded skin image	unowned	-	n/a	-
+el	bundled Argo JSON library	unowned	-	n/a	-
+em	EntityPickupFX	unowned	-	missing	-
+en	ItemSlab	items	crates/core/src/item/	missing	-
+eo	BlockStone (1)	blocks	crates/core/src/block/mod.rs	partial	-
+ep	AchievementList	items	crates/core/src/stats.rs	missing	-
+eq	AxisAlignedBB	player	crates/core/src/physics.rs	partial	-
+er	WorldGenDungeons	worldgen	crates/core/src/populate.rs	partial	worldgen
+es	RenderSquid	models	crates/client/src/entity_render/	missing	-
+et	bundled Argo JSON library	unowned	-	n/a	-
+eu	Packet 8 UpdateHealth	network	crates/core/src/packets.rs	ported	protocol
+ev	Packet 13 PlayerLookMove	network	crates/core/src/packets.rs	partial	-
+ew	ChunkCache, region snapshot	world	crates/core/src/world.rs	missing	-
+ex	GuiConnectFailed	gui	crates/client/src/gui/	missing	-
+ey	FurnaceRecipes	items	crates/core/src/furnace.rs	ported	smelting
+ez	ModelBoat	models	crates/client/src/entity_render/	missing	-
+fa	Packet 71 Weather, lightning	network	crates/core/src/packets.rs	missing	-
+fb	BlockObsidian (49)	blocks	crates/core/src/block/mod.rs	partial	-
+fc	BlockPumpkin (86, 91)	blocks	crates/core/src/block/mod.rs	missing	-
+fd	World	world	crates/core/src/world.rs	partial	-
+fe	RenderBoat	models	crates/client/src/entity_render/	missing	-
+ff	IMob marker	mobs	-	n/a	-
+fg	EntityLavaFX	unowned	-	missing	-
+fh	ModelBiped	models	crates/client/src/entity_render/	missing	-
+fi	BlockWorkbench (58)	blocks	crates/core/src/block/mod.rs	partial	-
+fj	GuiCreateWorld	gui	crates/client/src/gui/	missing	-
+fk	BlockGlass (20)	blocks	crates/core/src/block/mod.rs	partial	-
+fl	WorldGenMinable	worldgen	crates/core/src/populate.rs	partial	worldgen
+fm	SaveHandler	saves	crates/core/src/save.rs	partial	-
+fn	Packet 61 DoorChange, world effect	network	crates/core/src/packets.rs	missing	-
+fo	BlockJukeBox (84)	blocks	crates/core/src/block/mod.rs	missing	-
+fp	ChatAllowedCharacters	gui	crates/client/src/gui/	missing	-
+fq	options enum switch table	app	-	n/a	-
+fr	EntitySkeleton	mobs	crates/core/src/entity/mobs/	missing	-
+fs	BiomeGenDesert (also savanna, plains, ice desert)	worldgen	crates/core/src/worldgen.rs	missing	-
+ft	GuiTexturePacks	gui	crates/client/src/gui/	missing	-
+fu	GuiMainMenu	gui	crates/client/src/gui/	partial	-
+fv	MapGenBase	worldgen	crates/core/src/caves.rs	partial	worldgen
+fw	Pathfinder	mobs	crates/core/src/entity/pathfinding.rs	missing	-
+fx	WorldGenCactus	worldgen	crates/core/src/populate.rs	partial	worldgen
+fy	crash report logo canvas	unowned	-	n/a	-
+fz	EntityBoat	objects	crates/core/src/entity/objects/	missing	-
+ga	block stats slot	gui	crates/client/src/gui/	missing	-
+gb	EntityCreeper	mobs	crates/core/src/entity/mobs/	missing	-
+gc	GuiChat	gui	crates/client/src/gui/	missing	-
+gd	nether glowstone generator, first variant	dimensions	crates/core/src/dimension/	missing	-
+ge	GL allocation helper	render	-	n/a	-
+gf	item stats sorter	gui	crates/client/src/gui/	missing	-
+gg	GuiDownloadTerrain	gui	crates/client/src/gui/	missing	-
+gh	GuiSleepMP	gui	crates/client/src/gui/	missing	-
+gi	EntityWolf	mobs	crates/core/src/entity/mobs/	missing	-
+gj	Packet 28 EntityVelocity	network	crates/core/src/packets.rs	missing	-
+gk	BlockSand, falling (12)	blocks	crates/core/src/block/mod.rs	missing	-
+gl	EntityFootStepFX	unowned	-	missing	-
+gm	Item base and registry	items	crates/core/src/items.rs	partial	item_table
+gn	RenderFallingSand	models	crates/client/src/entity_render/	missing	-
+go	ItemLog	items	crates/core/src/item/	missing	-
+gp	Slot	items	crates/core/src/container/	missing	-
+gq	GuiDispenser	gui	crates/client/src/gui/	missing	-
+gr	Session	app	-	n/a	-
+gs	EntityPlayer	player	crates/core/src/entity/player.rs	partial	-
+gt	stat text formatter interface	items	crates/core/src/stats.rs	missing	-
+gu	bundled Argo JSON library	unowned	-	n/a	-
+gv	RenderLiving	models	crates/client/src/entity_render/	missing	-
+gw	empty marker class	network	-	n/a	-
+gx	Packet 15 Place	network	crates/core/src/packets.rs	partial	-
+gy	EntityExplodeFX	unowned	-	missing	-
+gz	EntityMob	mobs	crates/core/src/entity/mobs/	missing	-
+ha	RecipesTools	items	crates/core/src/crafting.rs	partial	recipes
+hb	BlockBookshelf (47)	blocks	crates/core/src/block/mod.rs	partial	-
+hc	MapStorage, data folder and id counters	unowned	-	missing	-
+hd	WorldChunkManagerHell	dimensions	crates/core/src/dimension/	missing	-
+he	BlockSapling (6)	blocks	crates/core/src/block/mod.rs	missing	-
+hf	MD5 checksum for the stats file	items	crates/core/src/stats.rs	missing	-
+hg	Packet 4 UpdateTime	network	crates/core/src/packets.rs	ported	protocol
+hh	ModelCow	models	crates/client/src/entity_render/	missing	-
+hi	McRegion format and converter	saves	crates/core/src/save.rs	missing	-
+hj	ScreenShotHelper	unowned	-	missing	-
+hk	CraftingManager	items	crates/core/src/crafting.rs	partial	recipes
+hl	EntityItem	objects	crates/core/src/entity/objects/	partial	-
+hm	WorldSavedData	unowned	-	missing	-
+hn	NBTTagByteArray	saves	crates/core/src/nbt.rs	partial	-
+ho	Packet 16 BlockItemSwitch	network	crates/core/src/packets.rs	partial	-
+hp	GuiChest	gui	crates/client/src/gui/	missing	-
+hq	Packet 103 SetSlot	network	crates/core/src/packets.rs	missing	-
+hr	SoundPool	app	crates/client/src/audio.rs	missing	-
+hs	TexturePortalFX	render	crates/client/src/render/	missing	-
+ht	EnumOptions	app	crates/client/src/options.rs	missing	-
+hu	ItemDoor	items	crates/core/src/item/	missing	-
+hv	inventory change listener	items	crates/core/src/container/	missing	-
+hw	water colour map	render	crates/client/src/render/	missing	-
+hx	bundled Argo JSON library	unowned	-	n/a	-
+hy	TileEntityPistonRenderer	unowned	-	missing	-
+hz	RegionFile chunk buffer	saves	crates/core/src/region.rs	partial	-
+ia	grass colour map	render	crates/client/src/render/	missing	-
+ib	PositionTextureVertex	models	crates/client/src/entity_render/	missing	-
+ic	empty marker class	unowned	-	n/a	-
+id	GuiContainer	gui	crates/client/src/gui/	missing	-
+ie	ItemRedstone	items	crates/core/src/item/	missing	-
+if	TextureLavaFlowFX	render	crates/client/src/render/	missing	-
+ig	Packet 10 Flying	network	crates/core/src/packets.rs	partial	-
+ih	WorldGenBigTree	worldgen	crates/core/src/big_tree.rs	partial	worldgen
+ii	EntityCreature	mobs	crates/core/src/entity/mobs/	missing	-
+ij	NBTBase	saves	crates/core/src/nbt.rs	partial	nbt_save
+ik	TexturePackList	unowned	-	missing	-
+il	ModelCreeper	models	crates/client/src/entity_render/	missing	-
+im	EntityReddustFX	unowned	-	missing	-
+in	MathHelper	player	crates/core/src/math_helper.rs	partial	physics
+io	CodecMus	app	crates/client/src/audio.rs	missing	-
+ip	RenderChicken	models	crates/client/src/entity_render/	missing	-
+iq	EnumArt, painting sizes	objects	crates/core/src/entity/objects/	missing	-
+ir	WorldGenReed	worldgen	crates/core/src/populate.rs	partial	worldgen
+is	ShapedRecipes	items	crates/core/src/crafting.rs	partial	recipes
+it	ContainerWorkbench	items	crates/core/src/container/	missing	-
+iu	MapData	unowned	-	missing	-
+iv	stats list slot base	gui	crates/client/src/gui/	missing	-
+iw	Packet 100 OpenWindow	network	crates/core/src/packets.rs	missing	-
+ix	InventoryPlayer	items	crates/core/src/container/	partial	-
+iy	MapItemRenderer	unowned	-	missing	-
+iz	ItemStack	items	crates/core/src/items.rs	partial	item_table
+ja	bundled Argo JSON library	unowned	-	n/a	-
+jb	BlockDeadBush (32)	blocks	crates/core/src/block/mod.rs	missing	-
+jc	EntityList, ids and factory	player	crates/core/src/entity/mod.rs	missing	-
+jd	ChunkProviderSky, unused in normal play	dimensions	crates/core/src/dimension/	missing	-
+je	TileEntitySpecialRenderer base	unowned	-	missing	-
+jf	Packet 38 EntityStatus	network	crates/core/src/packets.rs	missing	-
+jg	EnumMovingObjectType	player	crates/core/src/physics.rs	partial	-
+jh	foliage colour map	render	crates/client/src/render/	missing	-
+ji	RenderEngine, texture loading	render	crates/client/src/render/	partial	-
+jj	direction offset tables (bed, repeater)	blocks	crates/core/src/block/mod.rs	missing	-
+jk	GuiRenameWorld	gui	crates/client/src/gui/	missing	-
+jl	StatList	items	crates/core/src/stats.rs	missing	-
+jm	Packet 24 MobSpawn	network	crates/core/src/packets.rs	missing	-
+jn	EnumOS	app	-	n/a	-
+jo	section distance sorter	render	crates/client/src/render/	missing	-
+jp	breakable/transparent block base	blocks	crates/core/src/block/mod.rs	missing	-
+jq	BlockPistonBase (29, 33)	circuits	crates/core/src/block/pistons.rs	partial	-
+jr	BlockSnow layer (78)	blocks	crates/core/src/block/mod.rs	partial	-
+js	TileEntityChest	items	crates/core/src/tile_entity/	missing	-
+jt	bundled Argo JSON library	unowned	-	n/a	-
+ju	EntityFallingSand	objects	crates/core/src/entity/objects/	missing	-
+jv	Packet 14 BlockDig	network	crates/core/src/packets.rs	partial	-
+jw	BlockFence (85)	blocks	crates/core/src/block/mod.rs	missing	-
+jx	IntHashMap	network	-	n/a	-
+jy	crafting-block recipes: chest, furnace, workbench, sandstone	items	crates/core/src/crafting.rs	partial	recipes
+jz	Packet 17 Sleep	network	crates/core/src/packets.rs	missing	-
+ka	bundled Argo JSON library	unowned	-	n/a	-
+kb	Packet 104 WindowItems	network	crates/core/src/packets.rs	missing	-
+kc	EntityHeartFX	unowned	-	missing	-
+kd	BiomeGenBase and biome table	worldgen	crates/core/src/worldgen.rs	partial	worldgen
+ke	GuiButton	gui	crates/client/src/gui/	partial	-
+kf	bundled Argo JSON library	unowned	-	n/a	-
+kg	sleeper thread for the Windows timer	app	-	n/a	-
+kh	stat text formatter that fills in the inventory key	items	crates/core/src/stats.rs	missing	-
+ki	Packet base and registry	network	crates/core/src/packets.rs	partial	protocol
+kj	window close listener	app	-	n/a	-
+kk	bundled Argo JSON library	unowned	-	n/a	-
+kl	RenderFireball	models	crates/client/src/entity_render/	missing	-
+km	ItemDye	items	crates/core/src/item/	missing	-
+kn	isometric preview OS switch table	unowned	-	n/a	-
+ko	ModelBase	models	crates/client/src/entity_render/	missing	-
+kp	ThreadCheckHasPaid	app	-	n/a	-
+kq	Minecraft subclass for the standalone frame	app	-	n/a	-
+kr	bundled Argo JSON library	unowned	-	n/a	-
+ks	BlockLockedChest (95)	blocks	crates/core/src/block/mod.rs	missing	-
+kt	WorldGenDeadBush	worldgen	crates/core/src/populate.rs	partial	worldgen
+ku	TextureWatchFX	render	crates/client/src/render/	missing	-
+kv	GameSettings	app	crates/client/src/options.rs	partial	-
+kw	menu particle	gui	crates/client/src/gui/	missing	-
+kx	chunk provider backing the client world	world	crates/core/src/world.rs	partial	-
+ky	recipe sort comparator	items	crates/core/src/crafting.rs	partial	recipes
+kz	bundled Argo JSON library	unowned	-	n/a	-
+la	ItemHoe	items	crates/core/src/item/	missing	-
+lb	bundled Argo JSON library	unowned	-	n/a	-
+lc	ModelSkeleton	models	crates/client/src/entity_render/	missing	-
+ld	McRegionChunkLoader	saves	crates/core/src/save.rs	partial	-
+le	BlockDoor (64, 71)	blocks	crates/core/src/block/mod.rs	missing	-
+lf	path open set heap	mobs	crates/core/src/entity/pathfinding.rs	missing	-
+lg	GuiSlot, scrolling list	gui	crates/client/src/gui/	missing	-
+lh	NBTTagEnd	saves	crates/core/src/nbt.rs	partial	nbt_save
+li	EmptyChunk	world	crates/core/src/world.rs	missing	-
+lj	bundled Argo JSON library	unowned	-	n/a	-
+lk	EnumCreatureType	mobs	crates/core/src/entity/spawner.rs	missing	-
+ll	TileEntityRenderer dispatcher	unowned	-	missing	-
+lm	Chunk	world	crates/core/src/world.rs	partial	worldgen
+ln	Material base	blocks	crates/core/src/block/mod.rs	missing	-
+lo	ModelGhast	models	crates/client/src/entity_render/	missing	-
+lp	ItemBed	items	crates/core/src/item/	missing	-
+lq	GuiMultiplayer	gui	crates/client/src/gui/	missing	-
+lr	MovementInputFromOptions	app	crates/client/src/input.rs	partial	-
+ls	EntityLiving	player	crates/core/src/entity/living.rs	partial	-
+lt	bundled Argo JSON library	unowned	-	n/a	-
+lu	Material variant: air, fire	blocks	crates/core/src/block/mod.rs	missing	-
+lv	ItemReed, items that place a block	items	crates/core/src/item/	missing	-
+lw	IInventory	items	-	n/a	-
+lx	EntityFish, fishing hook	objects	crates/core/src/entity/objects/	missing	-
+ly	BlockGlowStone (89)	blocks	crates/core/src/block/mod.rs	partial	-
+lz	Packet 0 KeepAlive	network	crates/core/src/packets.rs	ported	protocol
+ma	WatchableObject	player	crates/core/src/entity/mod.rs	missing	-
+mb	default entity box renderer	models	crates/client/src/entity_render/	missing	-
+mc	RenderArrow	models	crates/client/src/entity_render/	missing	-
+md	section render priority sorter	render	crates/client/src/render/	missing	-
+me	RenderPig	models	crates/client/src/entity_render/	missing	-
+mf	Packet 20 NamedEntitySpawn	network	crates/core/src/packets.rs	missing	-
+mg	world list slot	gui	crates/client/src/gui/	missing	-
+mh	UnexpectedThrowable, crash record	unowned	-	n/a	-
+mi	NBTTagFloat	saves	crates/core/src/nbt.rs	partial	nbt_save
+mj	RenderSlime	models	crates/client/src/entity_render/	missing	-
+mk	LoadingScreenRenderer	gui	crates/client/src/gui/	missing	-
+ml	bundled Argo JSON library	unowned	-	n/a	-
+mm	WorldClient	network	crates/core/src/net/	missing	-
+mn	Packet 101 CloseWindow	network	crates/core/src/packets.rs	missing	-
+mo	ItemEgg	items	crates/core/src/item/	missing	-
+mp	Packet 2 Handshake	network	crates/core/src/packets.rs	ported	protocol
+mq	InventoryCrafting	items	crates/core/src/container/	missing	-
+mr	ItemSapling	items	crates/core/src/item/	missing	-
+ms	WorldGenClay	worldgen	crates/core/src/populate.rs	partial	worldgen
+mt	BlockOre (14-16, 21, 56)	blocks	crates/core/src/block/mod.rs	partial	-
+mu	EntitySnowShovelFX	unowned	-	missing	-
+mv	Packet 105 UpdateProgressbar	network	crates/core/src/packets.rs	missing	-
+mw	sheep body model	models	crates/client/src/entity_render/	missing	-
+mx	McRegion save handler	saves	crates/core/src/save.rs	partial	-
+my	bundled Argo JSON library	unowned	-	n/a	-
+mz	bundled Argo JSON library	unowned	-	n/a	-
+na	bundled Argo JSON library	unowned	-	n/a	-
+nb	NetClientHandler	network	crates/core/src/net/	partial	-
+nc	bundled Argo JSON library	unowned	-	n/a	-
+nd	Packet 21 PickupSpawn	network	crates/core/src/packets.rs	missing	-
+ne	BlockGravel (13)	blocks	crates/core/src/block/mod.rs	missing	-
+nf	image post-processor interface	unowned	-	n/a	-
+ng	RecipesDyes	items	crates/core/src/crafting.rs	partial	recipes
+nh	StringTranslate, language files	unowned	-	missing	-
+ni	BlockCrops (59)	blocks	crates/core/src/block/mod.rs	partial	-
+nj	GuiVideoSettings	gui	crates/client/src/gui/	missing	-
+nk	BlockIce (79)	blocks	crates/core/src/block/mod.rs	missing	-
+nl	ISaveFormat	saves	-	n/a	-
+nm	Packet 18 Animation	network	crates/core/src/packets.rs	missing	-
+nn	ModelQuadruped	models	crates/client/src/entity_render/	missing	-
+no	ModelSlime	models	crates/client/src/entity_render/	missing	-
+np	obfuscated music input stream	app	crates/client/src/audio.rs	missing	-
+nq	ModelMinecart	models	crates/client/src/entity_render/	missing	-
+nr	leaves shared base	blocks	crates/core/src/block/mod.rs	missing	-
+ns	Packet 39 AttachEntity	network	crates/core/src/packets.rs	missing	-
+nt	EntityGiantZombie	mobs	crates/core/src/entity/mobs/	missing	-
+nu	NBTTagCompound	saves	crates/core/src/nbt.rs	partial	nbt_save
+nv	per-packet traffic counter	network	-	n/a	-
+nw	Tessellator	render	crates/client/src/render/	partial	-
+nx	BlockStationary (9, 11)	circuits	crates/core/src/block/fluids.rs	partial	-
+ny	Achievement	items	crates/core/src/stats.rs	missing	-
+nz	Packet 1 Login	network	crates/core/src/packets.rs	partial	-
+oa	BlockSoulSand (88)	blocks	crates/core/src/block/mod.rs	missing	-
+ob	PlayerController base	player	crates/core/src/entity/player.rs	partial	-
+oc	bundled Argo JSON library	unowned	-	n/a	-
+od	RecipesFood	items	crates/core/src/crafting.rs	partial	recipes
+oe	bundled Argo JSON library	unowned	-	n/a	-
+of	Packet 200 Statistic	network	crates/core/src/packets.rs	missing	-
+og	InventoryLargeChest	items	crates/core/src/container/	missing	-
+oh	TextureWaterFX	render	crates/client/src/render/	missing	-
+oi	BlockButton (77)	circuits	crates/core/src/block/redstone.rs	missing	-
+oj	Packet 106 Transaction	network	crates/core/src/packets.rs	missing	-
+ok	chunk provider that loads or generates	world	crates/core/src/world.rs	missing	-
+ol	bundled Argo JSON library	unowned	-	n/a	-
+om	BlockFlowing (8, 10)	circuits	crates/core/src/block/fluids.rs	partial	-
+on	RenderTNTPrimed	models	crates/client/src/entity_render/	missing	-
+oo	GuiCrafting	gui	crates/client/src/gui/	missing	-
+op	EntityPortalFX	unowned	-	missing	-
+oq	BlockTrapDoor (96)	blocks	crates/core/src/block/mod.rs	missing	-
+or	BlockCactus (81)	blocks	crates/core/src/block/mod.rs	missing	-
+os	PlayerControllerSP	player	crates/core/src/entity/player.rs	partial	-
+ot	BlockDirt (3)	blocks	crates/core/src/block/mod.rs	partial	-
+ou	Material variant: portal	blocks	crates/core/src/block/mod.rs	missing	-
+ov	GuiFurnace	gui	crates/client/src/gui/	missing	-
+ow	TileEntity base and registry	items	crates/core/src/tile_entity/	missing	-
+ox	Packet 9 Respawn	network	crates/core/src/packets.rs	ported	protocol
+oy	bundled Argo JSON library	unowned	-	n/a	-
+oz	GuiIngameMenu	gui	crates/client/src/gui/	partial	-
+pa	default texture pack	unowned	-	missing	-
+pb	EntitySlimeFX, item break particle	unowned	-	missing	-
+pc	BlockRail (27, 66)	circuits	crates/core/src/block/rails.rs	missing	-
+pd	isometric preview EnumOS	unowned	-	n/a	-
+pe	Packet 3 Chat	network	crates/core/src/packets.rs	ported	protocol
+pf	NetworkManager	network	crates/core/src/net/	partial	-
+pg	WorldGenerator base	worldgen	-	n/a	-
+ph	BlockDetectorRail (28)	circuits	crates/core/src/block/rails.rs	missing	-
+pi	RenderLightningBolt	models	crates/client/src/entity_render/	missing	-
+pj	PlayerControllerTest, unused creative controller	player	-	n/a	-
+pk	MapGenCavesHell	dimensions	crates/core/src/dimension/	missing	-
+pl	RenderFish	models	crates/client/src/entity_render/	missing	-
+pm	IWorldAccess, world listener	world	crates/core/src/world.rs	missing	-
+pn	bundled Argo JSON library	unowned	-	n/a	-
+po	TileEntitySignRenderer	unowned	-	missing	-
+pp	NBTTagInt	saves	crates/core/src/nbt.rs	partial	nbt_save
+pq	RenderGhast	models	crates/client/src/entity_render/	missing	-
+pr	block stats sorter	gui	crates/client/src/gui/	missing	-
+ps	ModelRenderer, box parts	models	crates/client/src/entity_render/	missing	-
+pt	BlockNote (25)	blocks	crates/core/src/block/mod.rs	missing	-
+pu	bundled Argo JSON library	unowned	-	n/a	-
+pv	armour slot	items	crates/core/src/container/	missing	-
+pw	WorldGenTaiga, first variant	worldgen	crates/core/src/populate.rs	partial	worldgen
+px	EntityRenderer: camera, fog, hand, weather, light update	render	crates/client/src/render/	partial	-
+py	Timer	app	crates/client/src/app.rs	partial	-
+pz	Packet 33 RelEntityMoveLook	network	crates/core/src/packets.rs	missing	-
+qa	bundled Argo JSON library	unowned	-	n/a	-
+qb	KeyBinding	app	crates/client/src/options.rs	missing	-
+qc	nether lava generator	dimensions	crates/core/src/dimension/	missing	-
+qd	ItemSword	items	crates/core/src/tools.rs	partial	-
+qe	bundled Argo JSON library	unowned	-	n/a	-
+qf	bundled Argo JSON library	unowned	-	n/a	-
+qg	bundled Argo JSON library	unowned	-	n/a	-
+qh	GuiConflictWarning	gui	crates/client/src/gui/	missing	-
+qi	bundled Argo JSON library	unowned	-	n/a	-
+qj	RegionFile	saves	crates/core/src/region.rs	partial	-
+qk	ItemCookie	items	crates/core/src/item/	partial	-
+ql	Packet 27 Position	network	crates/core/src/packets.rs	missing	-
+qm	EntityDiggingFX	unowned	-	missing	-
+qn	ChunkProviderHell	dimensions	crates/core/src/dimension/	missing	-
+qo	InventoryBasic	items	crates/core/src/container/	missing	-
+qp	NBTTagDouble	saves	crates/core/src/nbt.rs	partial	nbt_save
+qq	ScaledResolution	gui	crates/client/src/gui/	missing	-
+qr	ItemPiston	items	crates/core/src/item/	missing	-
+qs	Packet 102 WindowClick	network	crates/core/src/packets.rs	missing	-
+qt	GuiYesNo	gui	crates/client/src/gui/	missing	-
+qu	EntityFlameFX	unowned	-	missing	-
+qv	EntityPainting	objects	crates/core/src/entity/objects/	missing	-
+qw	EntityTNTPrimed	objects	crates/core/src/entity/objects/	missing	-
+qx	Explosion	objects	crates/core/src/explosion.rs	missing	-
+qy	NextTickListEntry	world	crates/core/src/world.rs	missing	-
+qz	ItemBow	items	crates/core/src/item/	missing	-
+ra	ItemRenderer, held item and first-person overlays	models	crates/client/src/entity_render/	missing	-
+rb	BiomeGenForest	worldgen	crates/core/src/worldgen.rs	partial	worldgen
+rc	Packet 6 SpawnPosition	network	crates/core/src/packets.rs	ported	protocol
+rd	BlockSandStone (24)	blocks	crates/core/src/block/mod.rs	partial	-
+re	isometric preview image buffer	unowned	-	n/a	-
+rf	SignModel	unowned	-	missing	-
+rg	Packet 34 EntityTeleport	network	crates/core/src/packets.rs	missing	-
+rh	WorldProviderSurface	dimensions	crates/core/src/dimension/	missing	-
+ri	BlockReed (83)	blocks	crates/core/src/block/mod.rs	missing	-
+rj	RegionFileCache	saves	crates/core/src/region.rs	missing	-
+rk	ItemSeeds	items	crates/core/src/item/	missing	-
+rl	ItemMinecart	items	crates/core/src/item/	missing	-
+rm	Packet 60 Explosion	network	crates/core/src/packets.rs	missing	-
+rn	BlockWeb (30)	blocks	crates/core/src/block/mod.rs	partial	-
+ro	GuiTextField	gui	crates/client/src/gui/	missing	-
+rp	BlockFluid base	circuits	crates/core/src/block/fluids.rs	partial	-
+rq	GuiSelectWorld	gui	crates/client/src/gui/	missing	-
+rr	skin image post-processor	unowned	-	n/a	-
+rs	old chunk file name filter	saves	crates/core/src/save.rs	missing	-
+rt	EnumMobType, pressure plate triggers	blocks	crates/core/src/block/mod.rs	missing	-
+ru	BlockTallGrass (31)	blocks	crates/core/src/block/mod.rs	missing	-
+rv	Packet 29 DestroyEntity	network	crates/core/src/packets.rs	missing	-
+rw	BlockContainer base	blocks	crates/core/src/block/mod.rs	missing	-
+rx	ItemCoal	items	crates/core/src/item/	missing	-
+ry	BiomeGenSky	worldgen	crates/core/src/worldgen.rs	missing	-
+rz	BlockClay (82)	blocks	crates/core/src/block/mod.rs	partial	-
+sa	ItemSaddle	items	crates/core/src/item/	missing	-
+sb	Packet 32 EntityLook	network	crates/core/src/packets.rs	missing	-
+sc	ModelSpider	models	crates/client/src/entity_render/	missing	-
+sd	TextureFlamesFX	render	crates/client/src/render/	missing	-
+se	Packet 50 PreChunk	network	crates/core/src/packets.rs	partial	-
+sf	nether glowstone generator, second variant	dimensions	crates/core/src/dimension/	missing	-
+sg	MaterialLiquid: water, lava	blocks	crates/core/src/block/mod.rs	missing	-
+sh	ContainerDispenser	items	crates/core/src/container/	missing	-
+si	per-player map update state	unowned	-	missing	-
+sj	FontRenderer	gui	crates/client/src/gui/	partial	-
+sk	TileEntityFurnace	items	crates/core/src/tile_entity/	partial	-
+sl	EntityArrow	objects	crates/core/src/entity/objects/	missing	-
+sm	BlockRedstoneWire (55)	circuits	crates/core/src/block/redstone.rs	partial	-
+sn	Entity base	player	crates/core/src/entity/mod.rs	partial	-
+so	Packet 23 VehicleSpawn	network	crates/core/src/packets.rs	missing	-
+sp	NBTTagList	saves	crates/core/src/nbt.rs	partial	-
+sq	MapGenCaves	worldgen	crates/core/src/caves.rs	partial	worldgen
+sr	frustum culler	render	-	n/a	-
+ss	BlockStairs (53, 67)	blocks	crates/core/src/block/mod.rs	missing	-
+st	MetadataChunkBlock, queued light update	world	crates/core/src/lighting.rs	missing	-
+su	general stats slot	gui	crates/client/src/gui/	missing	-
+sv	Packet 31 RelEntityMove	network	crates/core/src/packets.rs	missing	-
+sw	chat line	gui	crates/client/src/gui/	missing	-
+sx	bundled Argo JSON library	unowned	-	n/a	-
+sy	EntitySplashFX	unowned	-	missing	-
+sz	NBTTagLong	saves	crates/core/src/nbt.rs	partial	nbt_save
+ta	ItemAxe	items	crates/core/src/tools.rs	partial	mining
+tb	RenderMinecart	models	crates/client/src/entity_render/	missing	-
+tc	BlockFurnace (61, 62)	blocks	crates/core/src/block/mod.rs	partial	-
+td	ModelChicken	models	crates/client/src/entity_render/	missing	-
+te	bundled Argo JSON library	unowned	-	n/a	-
+tf	BiomeGenSwamp	worldgen	crates/core/src/worldgen.rs	missing	-
+tg	WorldRenderList	render	-	n/a	-
+th	RenderManager	models	crates/client/src/entity_render/	missing	-
+ti	NetHandler	network	crates/core/src/net/	missing	-
+tj	image download thread	unowned	-	n/a	-
+tk	EntityClientPlayerMP	network	crates/core/src/net/	missing	-
+tl	BlockMushroom (39, 40)	blocks	crates/core/src/block/mod.rs	missing	-
+tm	pending block change record	network	crates/core/src/net/	missing	-
+tn	TileEntityNote	items	crates/core/src/tile_entity/	missing	-
+to	old-format chunk loader	saves	crates/core/src/save.rs	missing	-
+tp	RecipesIngots	items	crates/core/src/crafting.rs	partial	recipes
+tq	old save format, world list	saves	crates/core/src/save.rs	missing	-
+tr	ItemRecord	items	crates/core/src/item/	missing	-
+ts	Packet 19 EntityAction	network	crates/core/src/packets.rs	missing	-
+tt	ShapelessRecipes	items	crates/core/src/crafting.rs	partial	recipes
+tu	OS switch table	app	-	n/a	-
+tv	Packet 53 BlockChange	network	crates/core/src/packets.rs	partial	-
+tw	StatCrafting	items	crates/core/src/stats.rs	missing	-
+tx	isometric preview thread	unowned	-	n/a	-
+ty	bundled Argo JSON library	unowned	-	n/a	-
+tz	TexturedQuad	models	crates/client/src/entity_render/	missing	-
+ua	bundled Argo JSON library	unowned	-	n/a	-
+ub	Gui drawing base	gui	crates/client/src/gui/	partial	-
+uc	bundled Argo JSON library	unowned	-	n/a	-
+ud	DataWatcher	player	crates/core/src/entity/mod.rs	missing	-
+ue	GuiInventory	gui	crates/client/src/gui/	missing	-
+uf	NoiseGeneratorOctaves	worldgen	crates/core/src/noise.rs	partial	-
+ug	simplex octave noise	worldgen	crates/core/src/noise.rs	partial	-
+uh	Packet 30 Entity	network	crates/core/src/packets.rs	missing	-
+ui	Packet 130 UpdateSign	network	crates/core/src/packets.rs	missing	-
+uj	BlockSign (63, 68)	blocks	crates/core/src/block/mod.rs	missing	-
+uk	TileEntityPiston	items	crates/core/src/tile_entity/	missing	-
+ul	NBTTagByte	saves	crates/core/src/nbt.rs	partial	nbt_save
+um	BlockCake (92)	blocks	crates/core/src/block/mod.rs	missing	-
+un	isometric preview renderer	unowned	-	n/a	-
+uo	MovementInput	app	crates/client/src/input.rs	partial	-
+up	GuiControls	gui	crates/client/src/gui/	missing	-
+uq	GuiIngame, HUD	gui	crates/client/src/gui/	missing	-
+ur	Teleporter, portal search and creation	dimensions	crates/core/src/dimension/	missing	-
+us	MinecraftException, session lock failure	saves	crates/core/src/save.rs	missing	-
+ut	BlockPistonMoving (36)	circuits	crates/core/src/block/pistons.rs	missing	-
+uu	Block base class and registry	blocks	crates/core/src/block/mod.rs	partial	block_table,lighting,mining
+uv	ChunkProviderClient	network	crates/core/src/net/	missing	-
+uw	EntitySlime	mobs	crates/core/src/entity/mobs/	missing	-
+ux	Packet 40 EntityMetadata	network	crates/core/src/packets.rs	missing	-
+uy	ItemLeaves	items	crates/core/src/item/	missing	-
+uz	EntityZombie	mobs	crates/core/src/entity/mobs/	partial	-
+va	RenderCow	models	crates/client/src/entity_render/	missing	-
+vb	world list entry	saves	crates/core/src/save.rs	missing	-
+vc	ItemSign	items	crates/core/src/item/	missing	-
+vd	ItemBoat	items	crates/core/src/item/	missing	-
+ve	BlockBed (26)	blocks	crates/core/src/block/mod.rs	partial	-
+vf	MovingObjectPosition, ray hit	player	crates/core/src/physics.rs	partial	-
+vg	BlockLog (17)	blocks	crates/core/src/block/mod.rs	partial	-
+vh	Packet 12 PlayerLook	network	crates/core/src/packets.rs	partial	-
+vi	stored block id cleanup table	world	crates/core/src/world.rs	missing	-
+vj	stats upload thread	unowned	-	n/a	-
+vk	stats download thread	unowned	-	n/a	-
+vl	BlockFarmland (60)	blocks	crates/core/src/block/mod.rs	missing	-
+vm	BlockTorch (50)	blocks	crates/core/src/block/mod.rs	missing	-
+vn	bundled Argo JSON library	unowned	-	n/a	-
+vo	rail connection logic	circuits	crates/core/src/block/rails.rs	missing	-
+vp	zip texture pack	unowned	-	missing	-
+vq	furnace output slot	items	crates/core/src/container/	missing	-
+vr	StatBase	items	crates/core/src/stats.rs	missing	-
+vs	TextureWaterFlowFX	render	crates/client/src/render/	missing	-
+vt	Packet 25 EntityPainting	network	crates/core/src/packets.rs	missing	-
+vu	GuiAchievement, toast	gui	crates/client/src/gui/	missing	-
+vv	EntityEgg	objects	crates/core/src/entity/objects/	missing	-
+vw	Packet 54 PlayNoteBlock	network	crates/core/src/packets.rs	missing	-
+vx	GuiConnecting	gui	crates/client/src/gui/	missing	-
+vy	MouseHelper	app	crates/client/src/input.rs	partial	-
+vz	GuiSlider	gui	crates/client/src/gui/	missing	-
+wa	ItemArmor	items	crates/core/src/item/	missing	-
+wb	BlockFlower (37, 38)	blocks	crates/core/src/block/mod.rs	missing	-
+wc	ItemSpade	items	crates/core/src/tools.rs	partial	mining
+wd	WorldProviderHell	dimensions	crates/core/src/dimension/	missing	-
+we	RenderWolf	models	crates/client/src/entity_render/	missing	-
+wf	ChunkPosition	world	crates/core/src/world.rs	missing	-
+wg	bundled Argo JSON library	unowned	-	n/a	-
+wh	EntityPig	mobs	crates/core/src/entity/mobs/	partial	-
+wi	NibbleArray	world	crates/core/src/world.rs	partial	worldgen
+wj	piston facing and offset tables	circuits	crates/core/src/block/pistons.rs	missing	-
+wk	stat value formatter interface	items	crates/core/src/stats.rs	missing	-
+wl	InventoryCraftResult	items	crates/core/src/container/	missing	-
+wm	IntHashMap entry	network	-	n/a	-
+wn	ModelSquid	models	crates/client/src/entity_render/	missing	-
+wo	BlockRedstoneRepeater (93, 94)	circuits	crates/core/src/block/redstone.rs	missing	-
+wp	BlockGrass (2)	blocks	crates/core/src/block/mod.rs	partial	-
+wq	EntityFlying	mobs	crates/core/src/entity/mobs/	missing	-
+wr	ItemMap	unowned	-	missing	-
+ws	WorldGenTaiga, second variant	worldgen	crates/core/src/populate.rs	partial	worldgen
+wt	ISaveHandler	saves	-	n/a	-
+wu	Packet 52 MultiBlockChange	network	crates/core/src/packets.rs	partial	-
+wv	crash report filler canvas	unowned	-	n/a	-
+ww	EntityChicken	mobs	crates/core/src/entity/mobs/	partial	-
+wx	WorldGenPumpkin	worldgen	crates/core/src/populate.rs	partial	worldgen
+wy	save handler for remote worlds	network	crates/core/src/net/	missing	-
+wz	server connect thread	network	crates/core/src/net/	missing	-
+xa	WorldProvider base	dimensions	crates/core/src/dimension/	missing	-
+xb	NBTTagString	saves	crates/core/src/nbt.rs	partial	nbt_save
+xc	RecipesWeapons	items	crates/core/src/crafting.rs	partial	recipes
+xd	EntityRainFX	unowned	-	missing	-
+xe	bundled Argo JSON library: JSON syntax exception	unowned	-	n/a	-
+xf	BlockSponge (19)	blocks	crates/core/src/block/mod.rs	missing	-
+xg	network thread	network	crates/core/src/net/	missing	-
+xh	network thread, delayed close	network	crates/core/src/net/	missing	-
+xi	StatFileWriter	items	crates/core/src/stats.rs	missing	-
+xj	network reader thread	network	crates/core/src/net/	missing	-
+xk	PlayerControllerMP	network	crates/core/src/net/	missing	-
+xl	network writer thread	network	crates/core/src/net/	missing	-
+xm	GuiAchievements	gui	crates/client/src/gui/	missing	-
+xn	EntitySmokeFX	unowned	-	missing	-
+xo	WorldGenLiquids	worldgen	crates/core/src/populate.rs	partial	worldgen
+xp	IBlockAccess	world	-	n/a	-
+xq	BlockDispenser (23)	blocks	crates/core/src/block/mod.rs	missing	-
+xr	BlockLever (69)	circuits	crates/core/src/block/redstone.rs	missing	-
+xs	nether fire generator	dimensions	crates/core/src/dimension/	missing	-
+xt	EntitySquid	mobs	crates/core/src/entity/mobs/	missing	-
+xu	redstone torch burnout record	circuits	crates/core/src/block/redstone.rs	missing	-
+xv	WorldChunkManager, climate noise	worldgen	crates/core/src/worldgen.rs	partial	worldgen
+xw	EntityFX, particle base	unowned	-	missing	-
+xx	error thrown to stop the loading screen	app	-	n/a	-
+xy	RenderSheep	models	crates/client/src/entity_render/	missing	-
+xz	EntityOtherPlayerMP	network	crates/core/src/net/	missing	-
+ya	EntityPigZombie	mobs	crates/core/src/entity/mobs/	missing	-
+yb	IProgressUpdate	gui	-	n/a	-
+yc	GuiEditSign	gui	crates/client/src/gui/	missing	-
+yd	StatBasic	items	crates/core/src/stats.rs	missing	-
+ye	ItemFlintAndSteel	items	crates/core/src/item/	missing	-
+yf	ChunkProviderGenerate, overworld	worldgen	crates/core/src/worldgen.rs	partial	worldgen
+yg	RenderGiantZombie	models	crates/client/src/entity_render/	missing	-
+yh	WorldGenTrees	worldgen	crates/core/src/populate.rs	partial	worldgen
+yi	BlockNetherrack (87)	blocks	crates/core/src/block/mod.rs	partial	-
+yj	BiomeGenRainforest	worldgen	crates/core/src/worldgen.rs	partial	worldgen
+yk	TileEntitySign	items	crates/core/src/tile_entity/	missing	-
+yl	EntityMinecart	objects	crates/core/src/entity/objects/	missing	-
+ym	ItemPainting	items	crates/core/src/item/	missing	-
+yn	ICamera	render	-	n/a	-
+yo	SoundManager	app	crates/client/src/audio.rs	missing	-
+yp	bundled Argo JSON library	unowned	-	n/a	-
+yq	BlockFire (51)	blocks	crates/core/src/block/mod.rs	missing	-
+yr	Packet 255 KickDisconnect	network	crates/core/src/packets.rs	ported	protocol
+ys	BlockStep slabs (43, 44)	blocks	crates/core/src/block/mod.rs	partial	-
+yt	bundled Argo JSON library: JSON string escaper	unowned	-	n/a	-
+yu	EntityWeatherEffect	objects	crates/core/src/entity/objects/	missing	-
+yv	crafting output slot	items	crates/core/src/container/	missing	-
+yw	ItemFood	items	crates/core/src/item/	partial	-
+yx	RenderSpider	models	crates/client/src/entity_render/	missing	-
+yy	ChunkCoordIntPair	world	crates/core/src/world.rs	partial	-
+net.minecraft.client.Minecraft	main client loop	app	crates/client/src/app.rs	partial	-
+net.minecraft.client.MinecraftApplet	applet launcher	app	-	n/a	-
+net.minecraft.isom.IsomPreviewApplet	isometric preview applet	unowned	-	n/a	-

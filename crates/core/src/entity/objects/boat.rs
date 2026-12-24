@@ -1,6 +1,7 @@
 //! Boats.
 
 use super::geom::{atan2, grow};
+use super::trig::sin_cos;
 use super::{centered, drop_item, follow_server, submerged};
 use crate::entity::{floor, BoatData, Entity, EntityKind};
 use crate::world::World;
@@ -25,8 +26,8 @@ fn boat_mut(e: &mut Entity) -> &mut BoatData {
 
 /// The rider sits a little towards the bow.
 pub(super) fn seat_offset(yaw: f32) -> (f64, f64) {
-    let a = yaw as f64 * std::f64::consts::PI / 180.0;
-    (a.cos() * 0.4, a.sin() * 0.4)
+    let (s, c) = sin_cos(yaw as f64 * std::f64::consts::PI / 180.0);
+    (c * 0.4, s * 0.4)
 }
 
 fn break_up(e: &Entity, world: &mut World) {
@@ -125,8 +126,7 @@ fn drift_remote(e: &mut Entity) {
 
 /// Splashes at the bow and along the sides.
 fn wake(e: &mut Entity, world: &mut World, speed: f64) {
-    let a = e.yaw as f64 * std::f64::consts::PI / 180.0;
-    let (c, s) = (a.cos(), a.sin());
+    let (s, c) = sin_cos(e.yaw as f64 * std::f64::consts::PI / 180.0);
     let mut i = 0;
     while (i as f64) < 1.0 + speed * 60.0 {
         i += 1;

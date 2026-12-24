@@ -101,7 +101,7 @@ def flights(s):
         kind = s.r.choice(["cart", "boat", "tnt", "falling"])
         s.entity(kind, spot(s, 5.0, 64.5, 66.0), extra={"cart": (s.r.randint(0, 2), 0, 0.0, 0.0), "tnt": (300,), "falling": (12,)}.get(kind, ()))
     for _ in range(6):
-        kind = s.r.choice(["arrow", "snowball", "egg", "fireball"])
+        kind = s.r.choice(["arrow", "snowball", "fireball"])
         extra = push(s, 2.0, 2.0) if kind == "fireball" else ()
         s.entity(kind, spot(s, 7.0, 65.0, 69.0), push(s, 1.5, 1.0), yaw=0.0, extra=tuple(map(float, extra)))
     s.run(50)

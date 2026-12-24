@@ -17,6 +17,7 @@ pub mod item;
 pub mod minecart;
 pub mod painting;
 pub mod projectile;
+pub mod trig;
 
 pub use block_like::{falling_block, primed_tnt};
 pub use boat::boat;
@@ -133,7 +134,9 @@ pub fn on_death(e: &mut Entity, world: &mut World) {
 pub fn seat(vehicle: &Entity, rider: &mut Entity) {
     let above = if is_vehicle(vehicle) { -0.3f32 as f64 } else { vehicle.height as f64 * 0.75 };
     let (dx, dz) = if matches!(vehicle.kind, EntityKind::Boat(_)) { boat::seat_offset(vehicle.yaw) } else { (0.0, 0.0) };
-    rider.set_position(vehicle.x + dx, vehicle.y + above + rider.y_offset as f64, vehicle.z + dz);
+    // Players sit half a block deeper than they stand.
+    let sink = if rider.is_player() { rider.y_offset - 0.5 } else { rider.y_offset };
+    rider.set_position(vehicle.x + dx, vehicle.y + above + sink as f64, vehicle.z + dz);
 }
 
 /// Something tried to push a painting: it falls off.

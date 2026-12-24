@@ -22,7 +22,7 @@ def run_oracle(text):
     cached = os.path.join(lib.CACHE, f"objects-{h.hexdigest()[:20]}.txt")
     if not os.path.exists(cached):
         lib.compile_oracles()
-        r = subprocess.run(["java", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "ObjectsOracle"],
+        r = subprocess.run(["java", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "ObjectsOracle"],
                            input=text, capture_output=True, text=True, timeout=900)
         if r.returncode:
             sys.exit("oracle failed:\n" + r.stderr[-3000:])
@@ -62,6 +62,12 @@ def explain(want, got):
         a, b = want[key], got.get(key)
         if a == b:
             continue
+        if key == "particles" and len(a) > 2:
+            for i, (x, y) in enumerate(zip(a[2:], b[2:])):
+                if x != y:
+                    out.append(f"particle {i}: jar {[value(v) for v in x]}\n{'':12}ours {[value(v) for v in y]}")
+                    break
+            continue
         if key != "ents":
             out.append(f"{key}: jar {str(a)[:300]}\n{'':12}ours {str(b)[:300]}")
             continue
@@ -90,6 +96,7 @@ def main():
     p.add_argument("--cases", type=int, default=12, help="scenes per kind")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--show", type=int, default=2, help="differences to print per kind")
+    p.add_argument("--particles", action="store_true", help="list every particle instead of comparing hashes")
     a = p.parse_args()
     unknown = set(a.kinds) - set(ALL)
     if unknown:
@@ -103,7 +110,7 @@ def main():
             s = Scene(r)
             ALL[kind](s)
             ticks += s.ticks
-            lines += [f"case {kind}-{n} {r.getrandbits(40)}"] + s.lines
+            lines += [f"case {kind}-{n} {r.getrandbits(40)}"] + ["particles"] * a.particles + s.lines
         text = "\n".join(lines) + "\n"
         want, (got, crash) = run_oracle(text), run_ours(text)
         failed, shown = set(), 0

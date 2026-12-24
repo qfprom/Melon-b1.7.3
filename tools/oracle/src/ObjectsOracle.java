@@ -44,7 +44,7 @@ public class ObjectsOracle {
     }
 
     static class Player extends gs {
-        Player(fd w) { super(w); }
+        Player(fd w) { super(w); l = "p"; }
         public void w_() {}
         public void v() {}
     }
@@ -52,7 +52,7 @@ public class ObjectsOracle {
     /** Records sounds and particles as text in call order. */
     static class Listener implements pm {
         final List<String> sounds = new ArrayList<>();
-        int particles; long hash;
+        int particles; long hash; StringBuilder text;
         public void a(int x, int y, int z) {}
         public void b(int a, int b, int c, int d, int e, int f) {}
         public void a(String n, double x, double y, double z, float v, float p) {
@@ -60,6 +60,7 @@ public class ObjectsOracle {
         }
         public void a(String n, double x, double y, double z, double vx, double vy, double vz) {
             particles++;
+            if (text != null) text.append(",[\"" + n + "\"," + d(x) + "," + d(y) + "," + d(z) + "," + d(vx) + "," + d(vy) + "," + d(vz) + "]");
             for (char ch : n.toCharArray()) mix(ch);
             for (double q : new double[]{x, y, z, vx, vy, vz}) mix(Double.doubleToLongBits(q));
         }
@@ -128,7 +129,7 @@ public class ObjectsOracle {
         for (Object o : w.b) { s.append(sep).append(entity((sn) o)); sep = ","; }
         for (Object o : w.e) { s.append(sep).append(entity((sn) o)); sep = ","; }
         s.append("],\"sounds\":[").append(String.join(",", log.sounds)).append("],\"particles\":[").append(log.particles)
-            .append(",\"").append(Long.toHexString(log.hash)).append("\"],\"blocks\":[");
+            .append(",\"").append(Long.toHexString(log.hash)).append('"').append(log.text == null ? "" : log.text).append("],\"blocks\":[");
         byte[][] now = snapshot();
         sep = "";
         for (int i = 0; i < 16; i++) for (int j = 0; j < 32768; j++)
@@ -139,6 +140,7 @@ public class ObjectsOracle {
         before = now;
         System.out.println(s.append("]}"));
         log.sounds.clear(); log.particles = 0; log.hash = 0;
+        if (log.text != null) log.text.setLength(0);
     }
 
     static double[] nums(String[] p, int from) {
@@ -185,6 +187,7 @@ public class ObjectsOracle {
                 log = new Listener();
                 w.a(log);
                 w.r = new Random(seed);
+                w.q = 2;
                 Det.reset(seed);
                 refs = new ArrayList<>();
             }
@@ -234,13 +237,53 @@ public class ObjectsOracle {
                 for (int t = 0; t < n; t++) { w.g(); report(t); }
             }
             case "report" -> report(-1);
+            // The next unseeded seed: equal on both sides only if equally many were drawn so far.
+            case "peek" -> System.out.println("{\"case\":\"" + name + "\",\"seed\":\"" + Det.seed() + "\"}");
+            // List every particle instead of hashing them (for debugging).
+            case "particles" -> log.text = new StringBuilder();
             default -> throw new IllegalArgumentException(p[0]);
         }
     }
 
+    static final String WARM_UP = """
+        case warmup 1
+        fill -5 60 -5 5 63 5 1 0
+        fill 2 64 -5 2 66 5 46 0
+        ready
+        e player 0 66 0 0 0 0 0 0 1
+        e item 0 65 0 0 0 0 0 0 1 1 1 0
+        e boat 0 65 0 0 0 0 0 0 1
+        e cart 0 65 0 0 0 0 0 0 1 1 0 0 0
+        e falling 0.5 65 0.5 0 0 0 0 0 1 12
+        shoot arrow 0
+        shoot snowball 0
+        shoot egg 0
+        shoot fireball 0 1 0 0
+        shoot hook 0
+        painting 2 65 0 1
+        bolt 0 64 0
+        boom 0 65 0 4 1
+        run 30""";
+
     public static void main(String[] args) throws Exception {
         PrintStream out = new PrintStream(new FileOutputStream(FileDescriptor.out), false, "UTF-8");
         System.setOut(new PrintStream(new BufferedOutputStream(out, 1 << 20), false));
+        if (args.length > 0 && args[0].equals("trig")) {
+            Random r = new Random(1);
+            for (int i = 0; i < 200000; i++) {
+                double y = (r.nextDouble() - 0.5) * 4.0, x = (r.nextDouble() - 0.5) * 4.0;
+                double a = (double) ((r.nextFloat() - 0.5F) * 720.0F) * Math.PI / 180.0;
+                System.out.println(Long.toHexString(Double.doubleToLongBits(Math.atan2(y, x))) + " " + Long.toHexString(Double.doubleToLongBits(Math.sin(a)))
+                    + " " + Long.toHexString(Double.doubleToLongBits(Math.cos(a))));
+            }
+            System.out.flush();
+            return;
+        }
+        // Some classes draw a random number the first time they are used. Get that over with.
+        PrintStream real = System.out;
+        System.setOut(new PrintStream(OutputStream.nullOutputStream()));
+        for (String line : WARM_UP.split("\n")) run(line.trim().split("\\s+"));
+        System.setOut(real);
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         for (String line; (line = in.readLine()) != null; ) {
             line = line.trim();

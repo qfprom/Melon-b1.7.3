@@ -178,6 +178,7 @@ impl World {
         const M: i32 = ACTIVE_MARGIN;
         if active && !self.area_loaded(x - M, 0, z - M, x + M, 128, z + M) { return; }
         let before = (e.x, e.y, e.z, e.yaw, e.pitch);
+        if let Some(e) = self.entity_mut(id) { (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch); }
         if active && self.entity_home.contains_key(&id) {
             self.with_entity(id, |e, world| if e.vehicle.is_some() { e.tick_ridden(world) } else { e.tick(world) });
         }

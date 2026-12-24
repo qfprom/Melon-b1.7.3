@@ -53,8 +53,7 @@ pub fn detonate(world: &mut World, exploder: Option<i32>, x: f64, y: f64, z: f64
             if bare && fire_rand.next_i32_bound(3) == 0 { world.set_block_notify(p.x, p.y, p.z, FIRE, 0); }
         }
     }
-    // Beta doubles the size for the entity check and leaves it doubled for the smoke.
-    Explosion { x, y, z, size: size * 2.0, cells }
+    Explosion { x, y, z, size, cells }
 }
 
 /// Beta asks a table here that was filled before leaves and double slabs knew what they are.

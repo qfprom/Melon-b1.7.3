@@ -1,5 +1,5 @@
 //! Our side of tools/test_objects_parity.py. Same commands and output as tools/oracle/src/ObjectsOracle.java.
-use melon_core::entity::objects::{self, geom};
+use melon_core::entity::objects::{self, geom, trig};
 use melon_core::entity::player::PlayerData;
 use melon_core::entity::{unseeded, Entity, EntityKind};
 use melon_core::events::Event;
@@ -12,7 +12,7 @@ use std::io::{BufRead, Write};
 fn d(v: f64) -> String { format!("\"{:x}\"", if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() }) }
 fn f(v: f32) -> String { format!("\"f{:x}\"", if v.is_nan() { 0x7fc0_0000 } else { v.to_bits() }) }
 
-struct Bench { name: String, world: World, refs: Vec<i32>, before: Vec<(Vec<u8>, Vec<u8>)>, out: String }
+struct Bench { name: String, world: World, refs: Vec<i32>, before: Vec<(Vec<u8>, Vec<u8>)>, out: String, list: bool }
 
 impl Bench {
     fn index(&self, id: Option<i32>) -> i32 {
@@ -64,6 +64,7 @@ impl Bench {
             b.visible, b.flashes, b.shape, self.index(Some(b.id)), d(b.x), d(b.y), d(b.z), f(0.0), f(0.0), f(0.0)
         )));
         let (mut sounds, mut particles, mut hash) = (Vec::new(), 0, 0i64);
+        let mut text = String::new();
         let mut mix = |v: i64| {
             hash = (hash ^ v).wrapping_mul(1099511628211);
             hash ^= ((hash as u64) >> 29) as i64;
@@ -75,6 +76,7 @@ impl Bench {
                 }
                 Event::Particle { name, x, y, z, vx, vy, vz } => {
                     particles += 1;
+                    if self.list { text += &format!(",[\"{name}\",{},{},{},{},{},{}]", d(x), d(y), d(z), d(vx), d(vy), d(vz)); }
                     for c in name.chars() { mix(c as i64); }
                     for v in [x, y, z, vx, vy, vz] { mix(if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() as i64 }); }
                 }
@@ -92,7 +94,7 @@ impl Bench {
         }
         self.before = now;
         self.out += &format!(
-            "{{\"case\":\"{}\",\"tick\":{tick},\"ents\":[{}],\"sounds\":[{}],\"particles\":[{particles},\"{hash:x}\"],\"blocks\":[{}]}}\n",
+            "{{\"case\":\"{}\",\"tick\":{tick},\"ents\":[{}],\"sounds\":[{}],\"particles\":[{particles},\"{hash:x}\"{text}],\"blocks\":[{}]}}\n",
             self.name, ents.join(","), sounds.join(","), blocks.join(",")
         );
     }
@@ -159,6 +161,7 @@ impl Bench {
                 for x in -8..8 { for z in -8..8 { self.world.put_chunk(Chunk::new(x, z)); } }
                 self.world.rand = JavaRandom::new(seed);
                 self.refs.clear();
+                self.list = false;
                 unseeded::reset(seed);
             }
             "fill" => {
@@ -230,21 +233,30 @@ impl Bench {
             "boom" => { melon_core::explosion::explode(&mut self.world, None, num(1), num(2), num(3), num(4) as f32, num(5) != 0.0); }
             "run" => for t in 0..int(1) { self.world.update_entities(); self.report(t); },
             "report" => self.report(-1),
+            "peek" => {
+                let seed = unseeded::new_random().seed_state() ^ 0x5DEECE66D;
+                self.out += &format!("{{\"case\":\"{}\",\"seed\":{seed}}}\n", self.name);
+            }
+            "particles" => self.list = true,
             c => panic!("unknown command {c}"),
         }
     }
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("atan2") {
-        // Pairs of raw doubles on stdin, results as raw bits.
-        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            let v: Vec<f64> = line.split_whitespace().map(|t| f64::from_bits(u64::from_str_radix(t, 16).unwrap())).collect();
-            println!("{:x}", geom::atan2(v[0], v[1]).to_bits());
+    if std::env::args().nth(1).as_deref() == Some("trig") {
+        // `count` lines: atan2, sin and cos of random numbers, as raw bits.
+        let mut r = JavaRandom::new(1);
+        let mut out = String::new();
+        for _ in 0..200_000 {
+            let (y, x) = ((r.next_f64() - 0.5) * 4.0, (r.next_f64() - 0.5) * 4.0);
+            let (s, c) = trig::sin_cos(((r.next_f32() - 0.5) * 720.0) as f64 * std::f64::consts::PI / 180.0);
+            out += &format!("{:x} {:x} {:x}\n", geom::atan2(y, x).to_bits(), s.to_bits(), c.to_bits());
         }
+        print!("{out}");
         return;
     }
-    let mut bench = Bench { name: String::new(), world: World::new(), refs: vec![], before: vec![], out: String::new() };
+    let mut bench = Bench { name: String::new(), world: World::new(), refs: vec![], before: vec![], out: String::new(), list: false };
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let p: Vec<&str> = line.split_whitespace().collect();
         if !p.is_empty() { bench.run(&p); }

@@ -6,6 +6,8 @@ use crate::physics::Aabb;
 use crate::world::World;
 
 const PAINTING_ITEM: i16 = 321;
+/// Ticks between two looks at the wall.
+const CHECK_EVERY: i32 = 101;
 
 /// One picture: its name in saves and packets, size, and place in `art/kz.png` (all in pixels).
 #[derive(Debug, PartialEq, Eq)]
@@ -116,7 +118,7 @@ pub(super) fn attack(e: &mut Entity, world: &mut World) -> bool {
 pub(super) fn tick(e: &mut Entity, world: &mut World) {
     let EntityKind::Painting(p) = &mut e.kind else { return };
     p.tick_counter += 1;
-    if p.tick_counter == 100 && !world.remote {
+    if p.tick_counter == CHECK_EVERY && !world.remote {
         p.tick_counter = 0;
         if !fits(e, world) { fall(e, world); }
     }

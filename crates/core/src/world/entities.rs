@@ -31,6 +31,8 @@ impl World {
         if !e.is_player() && !self.has_chunk(cx, cz) { return -1; }
         if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
+        // A player brings his chunk with him. What lives there is in the list before he is.
+        if !self.remote && !self.has_chunk(cx, cz) { self.load_chunk(cx, cz); }
         self.departed.retain(|p| p.id != e.id);
         let id = e.id;
         self.enter_section(id, cx, layer(e.y), cz);

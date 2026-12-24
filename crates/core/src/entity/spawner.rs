@@ -122,6 +122,8 @@ fn spawn_in_chunk(world: &mut World, group: Category, entries: &[Entry], cx: i32
     let x0 = cx * 16 + world.rand.next_i32_bound(16);
     let y0 = world.rand.next_i32_bound(128);
     let z0 = cz * 16 + world.rand.next_i32_bound(16);
+    // Looking at a block is enough for Beta to make its chunk.
+    world.reach(x0, z0);
     let right_medium = match group {
         Category::Water => matches!(world.block_id(x0, y0, z0), 8 | 9),
         _ => is_airy(world.block_id(x0, y0, z0)),
@@ -136,6 +138,7 @@ fn spawn_in_chunk(world: &mut World, group: Category, entries: &[Entry], cx: i32
             x += r.next_i32_bound(6) - r.next_i32_bound(6);
             y += r.next_i32_bound(1) - r.next_i32_bound(1);
             z += r.next_i32_bound(6) - r.next_i32_bound(6);
+            world.reach(x, z);
             if !group.fits(world, x, y, z) { continue; }
             let (fx, fy, fz) = (x as f32 + 0.5, y as f32, z as f32 + 0.5);
             if closest_player(world, fx as f64, fy as f64, fz as f64, 24.0).is_some() { continue; }
@@ -193,6 +196,7 @@ fn ambush(world: &mut World, player: i32) -> bool {
         let near_y = (floor(py) + r.next_i32_bound(16) - r.next_i32_bound(16)).clamp(1, 128);
         let name = ["Spider", "Zombie", "Skeleton"][r.next_i32_bound(3) as usize];
         let mut y = near_y;
+        world.reach(x, z);
         while y > 2 && !is_normal_cube(world, x, y - 1, z) { y -= 1; }
         let limit = (near_y + 16).min(128);
         while !Category::Hostile.fits(world, x, y, z) && y < limit { y += 1; }

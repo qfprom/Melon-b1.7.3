@@ -9,7 +9,6 @@ use crate::item::MapStore;
 use crate::events::Event;
 use crate::java_random::JavaRandom;
 use crate::lighting::LightQueue;
-use crate::tile_entity::TileEntity;
 use crate::weather::{Bolt, Weather};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -23,7 +22,10 @@ mod provider;
 mod reactions;
 pub mod tables;
 mod ticks;
+mod tiles;
 mod trace;
+
+pub use tiles::TileEntities;
 
 pub use chunk::*;
 pub use coord_set::{chunk_key, ChunkCoordSet};
@@ -79,9 +81,8 @@ pub struct World {
     pub departed: Vec<Entity>,
     /// Lightning bolts. They tick before `entities`.
     pub bolts: Vec<Bolt>,
-    pub tile_entities: HashMap<(i32, i32, i32), TileEntity>,
-    /// Blocks pistons are moving. Ticks with the tile entities. SWARM-STUB (agent 2): keep this field.
-    pub moving_blocks: crate::block::pistons::MovingBlocks,
+    /// Includes the blocks pistons are moving.
+    pub tile_entities: TileEntities,
     pub events: Vec<Event>,
     pub weather: Weather,
     /// True on a client joined to a server: no block callbacks, no ticks, the server decides.
@@ -121,9 +122,9 @@ pub struct World {
     entity_index: HashMap<i32, usize>,
     /// Entity ID to the chunk section that lists it.
     entity_home: HashMap<i32, (i32, i32, i32)>,
-    tile_order: Vec<(i32, i32, i32)>,
     /// Where shared reads found no chunk although Beta would have made one. See [`World::reach`].
     missed: Cell<(u32, (i32, i32))>,
+    first_missed: Cell<Option<(i32, i32)>>,
 }
 
 impl Default for World {
@@ -153,13 +154,13 @@ impl World {
         let cave_sound_wait = rand.next_i32_bound(12_000);
         Self {
             chunks: ChunkMap::default(), rand, seed, dimension: 0, time: 0, spawn: (0, 64, 0),
-            entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: HashMap::new(), moving_blocks: Default::default(), events: Vec::new(),
+            entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: TileEntities::default(), events: Vec::new(),
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, guesses: Vec::new(), left: Vec::new(), block_hook: None, light: LightQueue::default(),
             ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
-            entity_index: HashMap::new(), entity_home: HashMap::new(), tile_order: Vec::new(), missed: Cell::default(),
+            entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
 
@@ -211,10 +212,32 @@ impl World {
     /// How many reads found no chunk that [`World::reach`] should have made, and where the last one was.
     pub fn missed_reads(&self) -> (u32, (i32, i32)) { self.missed.get() }
 
+    /// Work something out from the world, making the chunks it looks at as Beta does. `f` must only look: it
+    /// starts again after a chunk was missing.
+    pub fn look<R>(&mut self, f: impl Fn(&World) -> R) -> R {
+        let before = self.missed.get();
+        loop {
+            self.missed.set((0, before.1));
+            self.first_missed.set(None);
+            let found = f(self);
+            let missing = self.first_missed.take();
+            if let Some((cx, cz)) = missing.filter(|_| !self.remote) {
+                self.missed.set(before);
+                self.load_chunk(cx, cz);
+                if self.has_chunk(cx, cz) { continue; }
+            }
+            self.missed.set(before);
+            return found;
+        }
+    }
+
     /// The chunk for a read that would make it in Beta.
     fn chunk_read(&self, at: (i32, i32)) -> Option<&Chunk> {
         let chunk = self.chunks.get(&at);
-        if chunk.is_none() && self.generator.is_some() { self.missed.set((self.missed.get().0 + 1, at)); }
+        if chunk.is_none() && self.generator.is_some() {
+            self.missed.set((self.missed.get().0 + 1, at));
+            if self.first_missed.get().is_none() { self.first_missed.set(Some(at)); }
+        }
         chunk
     }
 

@@ -1,8 +1,9 @@
 //! Everything entities ask of blocks and the world, in one place.
 //!
-//! SWARM-STUB: the tables here (materials, step sounds, fluid flow, light curve) repeat what agents 2, 3
-//! and 4 own. On merge, point these functions at `block::info`, `block::fluids` and `World`; the callers stay.
+//! SWARM-STUB: fluid flow and the light curve repeat what agents 2 and 4 own. On merge, point these
+//! functions at `block::fluids` and `World`; the callers stay.
 use super::*;
+use crate::block::info;
 use crate::item::ItemStack;
 
 pub const LADDER: u8 = 65;
@@ -15,29 +16,17 @@ pub fn stack(id: i32, count: i32, damage: i32) -> ItemStack { ItemStack::new(id 
 
 pub fn is_water(id: u8) -> bool { matches!(id, 8 | 9) }
 pub fn is_lava(id: u8) -> bool { matches!(id, 10 | 11) }
-pub fn is_liquid(id: u8) -> bool { matches!(id, 8..=11) }
+pub fn is_liquid(id: u8) -> bool { info(id).material.is_liquid() }
 /// Does the block's material stop movement?
-pub fn blocks_movement(id: u8) -> bool {
-    !matches!(id, 0 | 6 | 8..=11 | 27 | 28 | 31 | 32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 66 | 69 | 75..=78 | 83 | 90 | 93 | 94)
-}
+pub fn blocks_movement(id: u8) -> bool { info(id).material.blocks_movement() }
 /// A full cube of an opaque material: mobs stand on it and choke in it.
-pub fn is_normal_cube(world: &World, x: i32, y: i32, z: i32) -> bool {
-    matches!(world.block_id(x, y, z), 1..=5 | 7 | 12..=17 | 19 | 21..=25 | 35 | 41..=43 | 45 | 47..=49 | 52 | 54 | 56..=58 | 61
-        | 62 | 73 | 74 | 80 | 82 | 84 | 86..=89 | 91 | 95)
-}
-pub fn slipperiness(id: u8) -> f32 { if id == 79 { 0.98 } else { 0.6 } }
+pub fn is_normal_cube(world: &World, x: i32, y: i32, z: i32) -> bool { info(world.block_id(x, y, z)).solid_cube() }
+pub fn slipperiness(id: u8) -> f32 { info(id).slipperiness }
 
 /// Sound name, volume and pitch of a step on the block.
 pub fn step_sound(id: u8) -> (&'static str, f32, f32) {
-    match id {
-        2 | 6 | 18 | 19 | 31 | 32 | 37..=40 | 46 | 59 | 83 => ("step.grass", 1.0, 1.0),
-        3 | 13 | 60 | 82 => ("step.gravel", 1.0, 1.0),
-        5 | 17 | 47 | 50 | 51 | 53 | 54 | 58 | 63..=65 | 68 | 69 | 72 | 75 | 76 | 85 | 86 | 91 | 93..=96 => ("step.wood", 1.0, 1.0),
-        12 | 88 => ("step.sand", 1.0, 1.0),
-        35 | 78 | 80 | 81 | 92 => ("step.cloth", 1.0, 1.0),
-        27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 => ("step.stone", 1.0, 1.5),
-        _ => ("step.stone", 1.0, 1.0),
-    }
+    let sound = info(id).sound;
+    (sound.step(), sound.volume(), sound.pitch())
 }
 
 /// Part of the cell above a liquid's surface.

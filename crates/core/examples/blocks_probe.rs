@@ -1,6 +1,7 @@
 //! Our side of tools/test_blocks_parity.py. Speaks the same commands and prints the same lines as
 //! tools/oracle/src/BlocksOracle.java, which documents them.
 use melon_core::block::{self, glue, material::Material, Tint};
+use melon_core::entity::using::use_held_on;
 use melon_core::entity::{new_player, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::java_random::JavaRandom;
@@ -212,6 +213,27 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             return Some(b.delta());
         }
         "exploded" => { block::on_exploded(&mut b.w, x, y, z, here); return Some(b.delta()); }
+        "nether" => b.w.set_dimension(-1),
+        "remote" => b.w.remote = a(1) != 0,
+        "item" => {
+            let mut who = new_player("p");
+            who.place(0.5, 100.0, 0.5, p[7].parse().unwrap(), 0.0);
+            who.player_mut().inventory.slots[0] = Some(ItemStack::new(a(4) as i16, 5, a(5) as i16));
+            b.w.item_rand = JavaRandom::new(a(4) * 31 + x as i64);
+            let id = b.w.spawn_entity(who);
+            b.w.events.clear();
+            let used = use_held_on(&mut b.w, id, (x, y, z), a(6) as u8);
+            let left = b.w.entity(id).unwrap().player().inventory.slots[0].map_or("0:0".into(), |s| format!("{}:{}", s.count, s.damage));
+            b.w.entities.retain(|e| e.id != id);
+            return Some(format!("{used} {left}{}", b.delta()));
+        }
+        "heights" => {
+            b.settle();
+            let mut s = String::new();
+            for i in -2..=2 { for j in -2..=2 { let _ = write!(s, "{} ", b.w.height(x + i, z + j)); } }
+            for j in -2..=2 { let _ = write!(s, "{}/{} ", b.w.sky_light(x, y + j, z), b.w.block_light(x, y + j, z)); }
+            return Some(s);
+        }
         "stand" => {
             let (px, pz) = (x as f64 + a(4) as f64 / 16.0, z as f64 + a(5) as f64 / 16.0);
             let id = b.w.entities.iter().find(|e| e.is_player()).map(|e| e.id).unwrap_or_else(|| b.w.spawn_entity(Entity { x: px, y: y as f64, z: pz, ..new_player("p") }));

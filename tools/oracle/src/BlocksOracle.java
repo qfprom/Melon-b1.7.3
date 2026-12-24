@@ -357,6 +357,27 @@ public class BlocksOracle {
             }
             case "broken": { int m = world.e(x, y, z); if (b == null) return "air"; world.b(x, y, z, 0, 0); b.c(world, x, y, z, m); return delta(); }
             case "exploded": if (b == null) return "air"; b.d(world, x, y, z); return delta();
+            case "nether": world.t.d = world.t.e = true; return "ok";
+            case "remote": world.B = a[1] != 0; return "ok";
+            // item x y z id damage face yaw: five such items in the hand of a player far away, used on the block
+            case "item": {
+                Player who = player();
+                who.c(0.5, 100, 0.5, Float.parseFloat(p[7]), 0f);
+                iz stack = new iz(a[4], 5, a[5]);
+                Field shared = gm.class.getDeclaredField("b");
+                shared.setAccessible(true);
+                ((Random) shared.get(null)).setSeed(a[4] * 31L + x);
+                boolean used = stack.a(who, world, x, y, z, a[6]);
+                return used + " " + stack.a + ":" + stack.i() + delta();
+            }
+            // heights x y z: around that column, with the light above and below the cell
+            case "heights": {
+                settle();
+                StringBuilder s = new StringBuilder();
+                for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) s.append(world.d(x + i, z + j)).append(' ');
+                for (int j = -2; j <= 2; j++) s.append(world.a(eb.a, x, y + j, z)).append('/').append(world.a(eb.b, x, y + j, z)).append(' ');
+                return s.toString();
+            }
             case "stand": {
                 if (stander == null || stander.aI != world) { stander = new Player(world); stander.c(x + a[4] / 16.0, y, z + a[5] / 16.0, 0f, 0f); world.b(stander); }
                 else stander.c(x + a[4] / 16.0, y, z + a[5] / 16.0, 0f, 0f);

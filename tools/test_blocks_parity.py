@@ -299,6 +299,38 @@ def setting(c, rnd):
             c("set %d %d %d %d %d" % (*at, block, scenery_meta(rnd, block)))
 
 
+def setters(c, rnd):
+    """Items and blocks that change the world, also without a sky and on a joined client: Beta's two setters
+    differ there in heights and in which block is told."""
+    items = [(331, 0), (295, 0), (290, 0), (293, 0), (259, 0), (338, 0), (354, 0), (356, 0), (326, 0), (327, 0),
+             (351, 15), (6, 1), (35, 5), (44, 2), (44, 3), (54, 0), (23, 0), (61, 0), (55, 0), (76, 0), (69, 0),
+             (324, 0), (330, 0), (355, 0), (46, 0), (81, 0), (65, 0), (50, 0), (12, 0), (89, 0)]
+    ground = [1, 2, 3, 60, 12, 20, 78, 88, 2, 3]
+    clutter = [1, 78, 31, 6, 59, 20, 9, 76, 55]
+    for nether, remote in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        c.world(5 + nether * 2 + remote)
+        if nether:
+            c("nether")
+        for _ in range(450):
+            x, y, z = c.spot()
+            c("remote 0")
+            for dx in range(-1, 2):
+                for dz in range(-1, 2):
+                    c("raw %d %d %d %d 0" % (x + dx, y - 1, z + dz, rnd.choice(ground)))
+                    if rnd.random() < 0.25:
+                        c("raw %d %d %d %d 0" % (x + dx, y + rnd.randint(0, 1), z + dz, rnd.choice(clutter)))
+            c("base")
+            c("seed %d" % rnd.getrandbits(40))
+            c("remote %d" % remote)
+            for _ in range(3):
+                item, damage = rnd.choice(items)
+                at = (x + rnd.randint(-1, 1), y - rnd.randint(0, 1), z + rnd.randint(-1, 1))
+                c("item %d %d %d %d %d %d %d" % (*at, item, damage, rnd.choice([1, 1, 1, 0, 2, 3, 4, 5]), rnd.randrange(0, 360, 45) + 5))
+                c("heights %d %d %d" % at)
+                c("%s %d %d %d" % (rnd.choice(["use", "tick"]), *at))
+                c("heights %d %d %d" % at)
+
+
 def using(c, rnd):
     c.world()
     for i in OURS:
@@ -554,7 +586,7 @@ def trees(c, rnd):
 
 
 CATEGORIES = OrderedDict((f.__name__, f) for f in (
-    statics, textures, shapes, traces, rays, shared, heard, looks, drops, placement, placing, neighbors, setting, using, contents, entities,
+    statics, textures, shapes, traces, rays, shared, heard, looks, drops, placement, placing, neighbors, setting, setters, using, contents, entities,
     display, leaves, fires, raining, portals, falling, growing, trees))
 
 

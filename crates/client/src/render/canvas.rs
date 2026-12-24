@@ -1,12 +1,23 @@
 //! Where world effects draw to: the renderer, or a recorder in the parity harness.
 
-use super::batch::{Blend, Fog, Renderer, State, Vertex};
+use super::batch::{self, Blend, Fog, PackedVertex, Renderer, State, Vertex};
 use super::mat::Mat4;
+use std::sync::Arc;
 
 /// Alpha reference that lets everything through.
 pub const NO_ALPHA_TEST: f32 = -1.0;
 
 pub trait Canvas {
+    /// Quads kept for many frames.
+    type Mesh;
+
+    /// Size of the picture in pixels.
+    fn size(&self) -> (u32, u32);
+    fn set_camera(&mut self, projection: &Mat4, view: &Mat4);
+    fn clear_depth(&mut self);
+    /// Stores quads, four vertices each.
+    fn store(&mut self, quads: &[PackedVertex]) -> Self::Mesh;
+    fn mesh(&mut self, texture: &str, mesh: &Self::Mesh, transform: &Mat4, state: &State);
     fn set_fog(&mut self, fog: Fog);
     /// Independent triangles.
     fn triangles(&mut self, texture: &str, verts: &[Vertex], transform: &Mat4, state: &State);
@@ -15,6 +26,23 @@ pub trait Canvas {
 }
 
 impl Canvas for Renderer {
+    type Mesh = Arc<batch::Mesh>;
+
+    fn size(&self) -> (u32, u32) {
+        Renderer::size(self)
+    }
+    fn set_camera(&mut self, projection: &Mat4, view: &Mat4) {
+        Renderer::set_camera(self, projection, view);
+    }
+    fn clear_depth(&mut self) {
+        Renderer::clear_depth(self);
+    }
+    fn store(&mut self, quads: &[PackedVertex]) -> Self::Mesh {
+        self.create_mesh(quads)
+    }
+    fn mesh(&mut self, texture: &str, mesh: &Self::Mesh, transform: &Mat4, state: &State) {
+        self.draw_mesh(texture, mesh, transform, state);
+    }
     fn set_fog(&mut self, fog: Fog) {
         Renderer::set_fog(self, fog);
     }

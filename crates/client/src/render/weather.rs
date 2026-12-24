@@ -28,7 +28,7 @@ fn precipitation(w: &dyn WorldSource, x: i32, z: i32) -> Precipitation {
 
 /// Draws the sheets of rain and snow around the viewer. `pos` is the position at this tick, `eye` the
 /// interpolated one; `ticks` counts rendered world ticks.
-pub fn draw(c: &mut dyn Canvas, w: &dyn WorldSource, pos: [f64; 3], eye: [f64; 3], ticks: i32, partial: f32, fancy: bool) {
+pub fn draw(c: &mut impl Canvas, w: &dyn WorldSource, pos: [f64; 3], eye: [f64; 3], ticks: i32, partial: f32, fancy: bool) {
     let strength = w.rain(partial);
     if strength <= 0.0 {
         return;

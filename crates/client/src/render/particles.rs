@@ -156,7 +156,8 @@ impl Particle {
             kind,
             rand,
             pos,
-            prev: pos,
+            // Beta forgets to set this: drawn before its first tick, a particle comes from the world's origin
+            prev: [0.0; 3],
             speed,
             bounds: [pos[0] - half, foot, pos[2] - half, pos[0] + half, foot + f64::from(0.2f32), pos[2] + half],
             origin: pos,
@@ -789,7 +790,7 @@ impl Particles {
         });
     }
     /// Sprites, crumbs and item pieces. Drawn unlit, after entities.
-    pub fn draw(&self, c: &mut dyn Canvas, w: &dyn WorldSource, eye: [f64; 3], facing: &Facing, partial: f32) {
+    pub fn draw(&self, c: &mut impl Canvas, w: &dyn WorldSource, eye: [f64; 3], facing: &Facing, partial: f32) {
         for (layer, texture) in self.layers.iter().zip(["particles.png", "terrain.png", "gui/items.png"]) {
             if layer.is_empty() {
                 continue;
@@ -802,7 +803,7 @@ impl Particles {
 
     const FOOTPRINT_LIFE: i32 = 200;
 
-    pub fn draw_footprints(&self, c: &mut dyn Canvas, w: &dyn WorldSource, eye: [f64; 3], partial: f32) {
+    pub fn draw_footprints(&self, c: &mut impl Canvas, w: &dyn WorldSource, eye: [f64; 3], partial: f32) {
         const HALF: f32 = 0.125;
         let mut verts = Vec::new();
         for s in &self.specials {

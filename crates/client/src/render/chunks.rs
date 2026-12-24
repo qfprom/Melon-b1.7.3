@@ -2,11 +2,12 @@
 //!
 //! Sections close to the viewer are rebuilt at once so that digging never lags; the rest go to worker threads.
 
-use super::batch::{Mesh, PackedVertex, Renderer, State};
+use super::batch::{PackedVertex, State};
 use super::block_info as info;
 use super::block_info::Neighbours;
 use super::block_mesh::{Mesher, Options};
 use super::camera::Frustum;
+use super::canvas::Canvas;
 use super::mat::Mat;
 use super::snapshot::{ColumnColor, Snapshot};
 use super::source::{WorldSource, HEIGHT};
@@ -38,6 +39,22 @@ struct Built {
     quads: [Vec<PackedVertex>; 2],
 }
 
+/// Fast graphics draw the translucent pass flat shaded: each triangle takes the colour of its last corner.
+/// Both triangles of a quad become a quad of their own, folded flat.
+fn flat_shaded(quads: &[PackedVertex]) -> Vec<PackedVertex> {
+    let mut out = Vec::with_capacity(quads.len());
+    for q in quads.chunks_exact(4) {
+        if q[2].color == q[3].color {
+            out.extend(q.iter().map(|v| PackedVertex { color: q[3].color, ..*v }));
+        } else {
+            for corners in [[0, 1, 2, 2], [0, 2, 3, 3]] {
+                out.extend(corners.map(|i| PackedVertex { color: q[corners[3]].color, ..q[i] }));
+            }
+        }
+    }
+    out
+}
+
 fn build(job: &Job) -> Built {
     let [x0, y0, z0] = job.corner;
     let mut solid = Mesher::new(&job.blocks, job.options, job.corner);
@@ -55,11 +72,7 @@ fn build(job: &Job) -> Built {
     }
     let mut quads = [solid.out, clear.out];
     if job.options.smooth && !job.options.fancy {
-        // fast graphics draw the translucent pass flat shaded: the last corner colours the whole quad
-        for quad in quads[1].chunks_exact_mut(4) {
-            let color = quad[3].color;
-            quad.iter_mut().for_each(|v| v.color = color);
-        }
+        quads[1] = flat_shaded(&quads[1]);
     }
     Built { corner: job.corner, version: job.version, quads }
 }
@@ -96,8 +109,7 @@ impl Workers {
     }
 }
 
-#[derive(Default)]
-struct Section {
+struct Section<M> {
     /// Counts changes; a mesh is current when its version equals this.
     version: u64,
     /// Version last handed to a mesher.
@@ -105,11 +117,17 @@ struct Section {
     drawn: u64,
     /// Contains skylight, so it changes with the time of day.
     skylit: bool,
-    meshes: [Option<Arc<Mesh>>; 2],
+    meshes: [Option<M>; 2],
 }
 
-pub struct Chunks {
-    sections: HashMap<Corner, Section>,
+impl<M> Section<M> {
+    fn new() -> Self {
+        Self { version: 1, asked: 0, drawn: 0, skylit: false, meshes: [None, None] }
+    }
+}
+
+pub struct Chunks<C: Canvas> {
+    sections: HashMap<Corner, Section<C::Mesh>>,
     /// Nearest first.
     order: Vec<Corner>,
     /// Where the viewer was when the grid was last moved.
@@ -121,7 +139,7 @@ pub struct Chunks {
     updates: u32,
 }
 
-impl Default for Chunks {
+impl<C: Canvas> Default for Chunks<C> {
     fn default() -> Self {
         Self {
             sections: HashMap::new(),
@@ -145,7 +163,7 @@ fn grid_width(render_distance: u8) -> i32 {
     (64 << (3 - i32::from(render_distance))).min(400) / SIZE + 1
 }
 
-impl Chunks {
+impl<C: Canvas> Chunks<C> {
     /// Forgets every mesh, for a new world or changed settings.
     pub fn clear(&mut self) {
         self.sections.clear();
@@ -189,7 +207,7 @@ impl Chunks {
             for y in 0..LAYERS {
                 for z in z0..z0 + width {
                     let corner = [x * SIZE, y * SIZE, z * SIZE];
-                    let section = old.remove(&corner).unwrap_or(Section { version: 1, ..Section::default() });
+                    let section = old.remove(&corner).unwrap_or_else(Section::new);
                     self.sections.insert(corner, section);
                 }
             }
@@ -222,7 +240,7 @@ impl Chunks {
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
-        r: &mut Renderer,
+        r: &mut C,
         w: &dyn WorldSource,
         maps: &ColorMaps,
         viewer: [f64; 3],
@@ -274,23 +292,23 @@ impl Chunks {
         }
     }
 
-    fn accept(&mut self, r: &mut Renderer, built: Built) {
+    fn accept(&mut self, r: &mut C, built: Built) {
         let Some(s) = self.sections.get_mut(&built.corner) else { return };
         if built.version <= s.drawn {
             return;
         }
         s.drawn = built.version;
-        s.meshes = built.quads.map(|q| (!q.is_empty()).then(|| r.create_mesh(&q)));
+        s.meshes = built.quads.map(|q| (!q.is_empty()).then(|| r.store(&q)));
         self.updates += 1;
     }
 
     /// Draws one pass (0 solid, 1 translucent), nearest sections first within each 1024 block region.
-    pub fn draw(&self, r: &mut Renderer, pass: usize, eye: [f64; 3], frustum: &Frustum, state: &State) {
+    pub fn draw(&self, r: &mut C, pass: usize, eye: [f64; 3], frustum: &Frustum, state: &State) {
         const REGION: i32 = 1024;
         const MARGIN: f64 = 6.0;
         /// Hides the seams between sections.
         const GROW: f32 = 1.000001;
-        let mut regions: Vec<([i32; 2], Vec<(Corner, &Arc<Mesh>)>)> = Vec::new();
+        let mut regions: Vec<([i32; 2], Vec<(Corner, &C::Mesh)>)> = Vec::new();
         for corner in &self.order {
             let Some(mesh) = &self.sections[corner].meshes[pass] else { continue };
             let low: [f64; 3] = std::array::from_fn(|i| f64::from(corner[i]) - eye[i]);
@@ -306,18 +324,18 @@ impl Chunks {
             }
         }
         for ([rx, rz], list) in regions {
+            // Beta subtracts the eye from the region in single precision, so terrain jitters far from the origin
             let base = [rx * REGION, 0, rz * REGION];
-            let shift = std::array::from_fn::<f32, 3, _>(|i| (f64::from(base[i]) - eye[i]) as f32);
+            let shift: [f32; 3] = std::array::from_fn(|i| base[i] as f32 - eye[i] as f32);
             for (corner, mesh) in list {
-                let at: [f32; 3] = std::array::from_fn(|i| (corner[i] - base[i]) as f32);
                 let half = SIZE as f32 / 2.0;
+                let [x, y, z] =
+                    std::array::from_fn(|i| (f64::from(shift[i]) + f64::from(corner[i] - base[i])) as f32 - half);
                 let m = Mat::identity()
-                    .translate(shift[0], shift[1], shift[2])
-                    .translate(at[0], at[1], at[2])
-                    .translate(-half, -half, -half)
+                    .translate(x, y, z)
                     .scale(GROW, GROW, GROW)
                     .translate(half, half, half);
-                r.draw_mesh("terrain.png", mesh, &m.0, state);
+                r.mesh("terrain.png", mesh, &m.0, state);
             }
         }
     }

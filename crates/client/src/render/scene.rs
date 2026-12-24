@@ -63,8 +63,9 @@ pub enum Stage {
     Overlays,
 }
 
-pub struct Scene {
-    pub chunks: Chunks,
+/// `C` is what it draws to: `Scene<Renderer>` in the game.
+pub struct Scene<C: Canvas> {
+    pub chunks: Chunks<C>,
     pub particles: Particles,
     maps: ColorMaps,
     sky: Sky,
@@ -127,13 +128,36 @@ pub fn environment(w: &dyn WorldSource, partial: f32) -> Environment {
     }
 }
 
-impl Scene {
+impl Scene<Renderer> {
     /// Loads colour tables and animated textures. `seed` starts the randomness of effects.
     pub fn new(r: &mut Renderer, seed: i64) -> Self {
         let mut image = |name: &str| r.image(name).unwrap_or(Image { width: 0, height: 0, rgba: Vec::new() });
         let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
         let builtin = |name: &str| r.builtin_image(name).unwrap_or(Image { width: 0, height: 0, rgba: Vec::new() });
         let animated = Animated::new(seed, &builtin("gui/items.png"), &builtin("misc/dial.png"));
+        Self::from_parts(maps, animated, seed)
+    }
+
+    /// Ticks the animated textures. Runs every client tick, with or without a world.
+    pub fn tick_textures(&mut self, r: &mut Renderer, view: Option<&View>) {
+        let bearings = view.map(|v| Bearings {
+            player: v.viewer.pos,
+            yaw: v.viewer.yaw,
+            spawn: v.world.spawn(),
+            sun_angle: environment(v.world, 1.0).sun_angle(),
+            nether: v.world.dimension() == Dimension::Nether,
+        });
+        for u in self.animated.tick(bearings.as_ref()) {
+            let (x, y) = (u32::from(u.tile % 16) * 16, u32::from(u.tile / 16) * 16);
+            for i in 0..u.repeat * u.repeat {
+                r.update_texture(u.texture, x + i % u.repeat * 16, y + i / u.repeat * 16, &u.pixels);
+            }
+        }
+    }
+}
+
+impl<C: Canvas> Scene<C> {
+    pub fn from_parts(maps: ColorMaps, animated: Animated, seed: i64) -> Self {
         Self {
             chunks: Chunks::default(),
             particles: Particles::new(seed),
@@ -155,23 +179,6 @@ impl Scene {
 
     pub fn ticks(&self) -> i32 {
         self.ticks
-    }
-
-    /// Ticks the animated textures. Runs every client tick, with or without a world.
-    pub fn tick_textures(&mut self, r: &mut Renderer, view: Option<&View>) {
-        let bearings = view.map(|v| Bearings {
-            player: v.viewer.pos,
-            yaw: v.viewer.yaw,
-            spawn: v.world.spawn(),
-            sun_angle: environment(v.world, 1.0).sun_angle(),
-            nether: v.world.dimension() == Dimension::Nether,
-        });
-        for u in self.animated.tick(bearings.as_ref()) {
-            let (x, y) = (u32::from(u.tile % 16) * 16, u32::from(u.tile / 16) * 16);
-            for i in 0..u.repeat * u.repeat {
-                r.update_texture(u.texture, x + i % u.repeat * 16, y + i / u.repeat * 16, &u.pixels);
-            }
-        }
     }
 
     /// One world tick, after the world itself. Returns sounds to play.
@@ -211,7 +218,7 @@ impl Scene {
     }
 
     /// Draws the world. Call between `begin_frame` and `end_frame`; the depth buffer is left cleared for the hand.
-    pub fn draw(&mut self, r: &mut Renderer, view: &View, extra: &mut dyn FnMut(Stage, &mut Renderer)) {
+    pub fn draw(&mut self, r: &mut C, view: &View, extra: &mut dyn FnMut(Stage, &mut C)) {
         let View { world: w, viewer, partial, options, target } = *view;
         let env = environment(w, partial);
         let air = self.air(view);
@@ -223,10 +230,10 @@ impl Scene {
         r.set_camera(&proj, &look);
 
         if far < 2 {
-            Canvas::set_fog(r, air.fog(env.dimension, far, true));
+            r.set_fog( air.fog(env.dimension, far, true));
             self.sky.draw(r, &env, air.sky_color);
         }
-        Canvas::set_fog(r, air.fog(env.dimension, far, false));
+        r.set_fog( air.fog(env.dimension, far, false));
 
         let mesh = block_mesh::Options { fancy: options.fancy, smooth: options.smooth };
         self.chunks.update(r, w, &self.maps, viewer.pos, far, mesh, self.wait_for_chunks);
@@ -239,7 +246,7 @@ impl Scene {
 
         let submerged = air.fluid == Some(Fluid::Water);
         let marks = target.map(|t| marks(w, &t, mesh, eye));
-        let mut draw_marks = |r: &mut Renderer| {
+        let draw_marks = |r: &mut C| {
             if let Some(m) = &marks {
                 m.draw(r);
             }
@@ -259,7 +266,7 @@ impl Scene {
         weather::draw(r, w, viewer.pos, eye, self.ticks, partial, options.fancy);
         draw_clouds(r, &env, eye, self.ticks, options.fancy);
 
-        Canvas::set_fog(r, Fog::Off);
+        r.set_fog( Fog::Off);
         r.clear_depth();
         if !options.third_person && !viewer.sleeping {
             r.set_camera(&proj, &viewer.hand_view(partial, options.bobbing));
@@ -338,7 +345,7 @@ fn outline(b: [f64; 6], eye: [f64; 3]) -> Vec<([f32; 3], [f32; 4])> {
 }
 
 impl Marks {
-    pub fn draw(&self, c: &mut dyn Canvas) {
+    pub fn draw(&self, c: &mut impl Canvas) {
         if !self.cracks.is_empty() {
             let state = State { offset: true, color: [1.0, 1.0, 1.0, 0.5], ..blended(Blend::Multiply) };
             c.triangles("terrain.png", &self.cracks, &self.cracks_at, &state);

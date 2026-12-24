@@ -81,7 +81,7 @@ fn stars() -> Vec<Vertex> {
 
 impl Sky {
     /// Draws the sky behind everything. The fog must already be the sky's own (see `frame`).
-    pub fn draw(&self, c: &mut dyn Canvas, env: &Environment, sky: [f32; 3]) {
+    pub fn draw(&self, c: &mut impl Canvas, env: &Environment, sky: [f32; 3]) {
         if env.dimension == Dimension::Nether {
             return;
         }
@@ -103,7 +103,7 @@ impl Sky {
             // the moon hangs upside down below
             let s = if y > 0.0 { 1.0 } else { -1.0 };
             let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
-            let uv = corners.map(|(x, z)| [if x * s > 0.0 { 1.0 } else { 0.0 }, if z > 0.0 { 1.0 } else { 0.0 }]);
+            let uv = corners.map(|(x, z)| [if x * s > 0.0 { 1.0 } else { 0.0 }, if z * s > 0.0 { 1.0 } else { 0.0 }]);
             let mut quad = Vec::with_capacity(6);
             push_quad(&mut quad, corners.map(|(x, z)| [x * size, y, z * s * size]), uv, WHITE);
             c.triangles(texture, &quad, &turn.0, &shine);
@@ -142,7 +142,7 @@ fn sunrise_fan(color: [f32; 4]) -> Vec<Vertex> {
 }
 
 /// Clouds, drifting west one block every 33 ticks. `ticks` counts since the client started.
-pub fn draw_clouds(c: &mut dyn Canvas, env: &Environment, eye: [f64; 3], ticks: i32, fancy: bool) {
+pub fn draw_clouds(c: &mut impl Canvas, env: &Environment, eye: [f64; 3], ticks: i32, fancy: bool) {
     if env.dimension == Dimension::Nether {
         return;
     }

@@ -80,9 +80,9 @@ pub fn light_level(w: &dyn WorldSource, x: i32, y: i32, z: i32) -> u8 {
     let dim = w.sky_dimming();
     let stored = |x: i32, y: i32, z: i32| match y {
         i32::MIN..=-1 => 0,
-        HEIGHT.. => 15u8.saturating_sub(dim),
         _ => {
-            let c = w.cell(x, y, z);
+            // above the world the topmost cell counts
+            let c = w.cell(x, y.min(HEIGHT - 1), z);
             c.sky.saturating_sub(dim).max(c.block)
         }
     };

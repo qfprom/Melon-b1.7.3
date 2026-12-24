@@ -23,7 +23,7 @@ from player_harness import LWJGL, describe
 
 CLASSES = os.path.join(ROOT, ".local", "oracle-game")
 # tools/test_live_parity.py changes these to run another probe.
-NAME, EXAMPLE, JAVA_FLAGS = "game", ("melon-core", "game_probe"), []
+EXAMPLE, JAVA_FLAGS = ("melon-core", "game_probe"), []
 PROBE = os.path.join(ROOT, "target", "release", "examples", "game_probe" + (".exe" if os.name == "nt" else ""))
 
 
@@ -33,7 +33,7 @@ def build():
     subprocess.run(["javac", "-nowarn", "-cp", JAR, "-d", CLASSES, *sources], check=True)
     run = subprocess.run(["cargo", "build", "--release", "-q", "--offline", "-p", EXAMPLE[0], "--example", EXAMPLE[1]], cwd=ROOT, capture_output=True, text=True, timeout=1200)
     if run.returncode:
-        sys.exit(f"{NAME}: probe does not build\n{run.stderr[-3000:]}")
+        sys.exit(f"{EXAMPLE[1]} does not build\n{run.stderr[-3000:]}")
 
 
 def play(script, detail="0-0"):
@@ -67,12 +67,12 @@ def explain(script, tick):
         print(*(f"    {name:5} {l[:1200]}" for l in side[:12]), sep="\n")
 
 
-def main(scripts):
+def main(name="game"):
     verbose = "-v" in sys.argv
     wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
-    scripts = [c for c in scripts if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
+    scripts = [c for c in cases() if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
     if not scripts:
-        sys.exit(f"{NAME}: no case matches")
+        sys.exit(f"{name}: no case matches")
     build()
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(check, scripts))
@@ -82,9 +82,9 @@ def main(scripts):
         print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""))
         if verbose and tick is not None:
             explain(script, tick)
-    print(f"{NAME}: {len(scripts) - failed}/{len(scripts)} games identical, {sum(r[0] for r in results)} lines compared")
+    print(f"{name}: {len(scripts) - failed}/{len(scripts)} games identical, {sum(r[0] for r in results)} lines compared")
     sys.exit(bool(failed))
 
 
 if __name__ == "__main__":
-    main(cases())
+    main()

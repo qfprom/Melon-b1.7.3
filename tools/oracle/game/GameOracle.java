@@ -27,6 +27,7 @@ public class GameOracle {
         String detail = System.getProperty("detail", "0-0");
         from = i(detail.split("-")[0]); to = i(detail.split("-")[1]);
         Object warm = uu.m; warm = gm.c; warm = ep.f;
+        if (LIVE) Class.forName("id"); // The first window would draw a random number for its class.
         jl.a();
         BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
         String line;

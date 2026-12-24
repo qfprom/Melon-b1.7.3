@@ -61,5 +61,5 @@ if __name__ == "__main__":
     game.PROBE = os.path.join(os.path.dirname(game.PROBE), "live_probe" + (".exe" if os.name == "nt" else ""))
     game.EXAMPLE = ("melon-client", "live_probe")
     game.JAVA_FLAGS = ["-Dlive=true"]
-    game.NAME = "live"
-    game.main([as_events(c) for c in [*cases(), *live_cases()]])
+    game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases()]]
+    game.main("live")

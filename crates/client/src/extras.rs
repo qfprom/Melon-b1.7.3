@@ -43,7 +43,7 @@ pub fn load(dir: &Path) {
 
 pub fn save() {
     if let Some(path) = &*FILE.lock().unwrap() {
-        if let Err(e) = std::fs::write(path, format!("fov:{}\n", FOV.load(Relaxed))) {
+        if let Err(e) = melon_core::disk::replace_file(path, format!("fov:{}\n", FOV.load(Relaxed)).as_bytes()) {
             eprintln!("Failed to save extras: {e}");
         }
     }

@@ -147,6 +147,8 @@ impl Fog {
 pub struct State {
     pub blend: Blend,
     pub depth_test: bool,
+    /// Draw only where the depth buffer already holds this exact surface.
+    pub depth_equal: bool,
     pub depth_write: bool,
     pub color_write: bool,
     /// Cull clockwise faces.
@@ -165,6 +167,7 @@ impl Default for State {
         Self {
             blend: Blend::None,
             depth_test: true,
+            depth_equal: false,
             depth_write: true,
             color_write: true,
             cull: false,
@@ -201,6 +204,7 @@ struct PipelineKey {
     layout: Layout,
     blend: Blend,
     depth_test: bool,
+    depth_equal: bool,
     depth_write: bool,
     color_write: bool,
     cull: bool,
@@ -734,6 +738,7 @@ impl Renderer {
             layout,
             blend: state.blend,
             depth_test: state.depth_test,
+            depth_equal: state.depth_equal,
             // GL never writes depth while the depth test is disabled
             depth_write: state.depth_write && state.depth_test,
             color_write: state.color_write,
@@ -1062,10 +1067,10 @@ fn draw_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(key.depth_write),
-            depth_compare: Some(if key.depth_test {
-                wgpu::CompareFunction::LessEqual
-            } else {
-                wgpu::CompareFunction::Always
+            depth_compare: Some(match (key.depth_test, key.depth_equal) {
+                (false, _) => wgpu::CompareFunction::Always,
+                (true, true) => wgpu::CompareFunction::Equal,
+                (true, false) => wgpu::CompareFunction::LessEqual,
             }),
             stencil: Default::default(),
             bias: if key.offset {

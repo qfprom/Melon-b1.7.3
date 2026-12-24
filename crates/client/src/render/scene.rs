@@ -135,7 +135,10 @@ impl Scene<Renderer> {
         let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
         let builtin = |name: &str| r.builtin_image(name).unwrap_or(Image { width: 0, height: 0, rgba: Vec::new() });
         let animated = Animated::new(seed, &builtin("gui/items.png"), &builtin("misc/dial.png"));
-        Self::from_parts(maps, animated, seed)
+        let mut scene = Self::from_parts(maps, animated, seed);
+        // Beta runs each of these once when it registers them. This also covers the jar's placeholder tiles.
+        scene.tick_textures(r, None);
+        scene
     }
 
     /// Ticks the animated textures. Runs every client tick, with or without a world.
@@ -191,8 +194,8 @@ impl<C: Canvas> Scene<C> {
         self.ticks += 1;
         let rain = self.splashes.tick(w, pos, self.ticks, view.options.fancy, &mut self.particles);
         self.particles.tick(w, pos);
-        let mut sounds = self.particles.take_sounds();
-        sounds.extend(rain);
+        let mut sounds: Vec<Sound> = rain.into_iter().collect();
+        sounds.extend(self.particles.take_sounds());
         sounds
     }
 
@@ -241,7 +244,7 @@ impl<C: Canvas> Scene<C> {
 
         extra(Stage::Entities, r);
         r.set_camera(&proj, &look);
-        self.particles.draw_footprints(r, w, eye, partial);
+        self.particles.draw_footprints(r, w, partial);
         self.particles.draw(r, w, eye, &Facing::new(viewer.yaw, viewer.pitch), partial);
 
         let submerged = air.fluid == Some(Fluid::Water);

@@ -239,6 +239,7 @@ public class SceneOracle {
         }));
         set(world, fd.class, "u", List.class, listeners);
         sounds.clear();
+        xw.l = xw.m = xw.n = 0;
     }
 
     static void weather() throws Exception {

@@ -1,8 +1,7 @@
 """Every block and metadata, drawn by the jar's block renderer and by ours, compared vertex by vertex.
 
 Usage: python tools/test_block_render_parity.py [--only ID[,ID...]] [--rounds N] [--show N]
-Colours must be equal. Texture coordinates may differ by UV_EPS. Positions may differ by POS_EPS plus one float
-step at the block's world coordinate: the jar rounds ladders and wall fire to absolute floats, we do not.
+Colours must be equal. Texture coordinates may differ by UV_EPS and positions by POS_EPS, near and far from the origin.
 """
 import argparse, json, os, random, subprocess, sys
 from collections import Counter, defaultdict
@@ -83,6 +82,7 @@ def build(only, rounds):
                 cases.append(((block, meta, "world"), case(rng, block, meta)))
             rng = random.Random(f"{block}/{meta}/break")
             cases.append(((block, meta, "break"), case(rng, block, meta, 1, 240 + rng.randrange(10))))
+            cases.append(((block, meta, "pushed"), case(rng, block, meta, 4)))
             if block in (29, 33):
                 cases.append(((block, meta, "moving"), case(rng, block, meta, 2)))
             if block == 34:
@@ -90,14 +90,13 @@ def build(only, rounds):
     return cases
 
 
-def difference(want, got, coordinate):
-    pos_eps = POS_EPS + 2 * coordinate * 2**-23
+def difference(want, got):
     if want and isinstance(want[0], str):
         return "jar threw " + want[0]
     if len(want) != len(got):
         return f"vertex count {len(want)} vs {len(got)}"
     for i, (w, g) in enumerate(zip(want, got)):
-        if any(abs(a - b) > pos_eps for a, b in zip(w[:3], g[:3])):
+        if any(abs(a - b) > POS_EPS for a, b in zip(w[:3], g[:3])):
             return f"position of vertex {i}: {w[:3]} vs {g[:3]}"
         if any(abs(a - b) > UV_EPS for a, b in zip(w[3:5], g[3:5])):
             return f"uv of vertex {i}: {[v * 256 for v in w[3:5]]} vs {[v * 256 for v in g[3:5]]} (texels)"
@@ -126,7 +125,7 @@ def main():
     failures, vertices, drawn = defaultdict(list), 0, Counter()
     for (key, line), w, g in zip(cases, want, got):
         w = json.loads(w)
-        problem = difference(w, json.loads(g), max(abs(int(v)) for v in line.split(" ")[6:9]))
+        problem = difference(w, json.loads(g))
         vertices += len(w)
         drawn[key[0]] += len(w)
         if problem:

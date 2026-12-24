@@ -23,7 +23,8 @@ struct VertexIn {
 };
 
 struct VertexOut {
-    @builtin(position) clip: vec4<f32>,
+    // invariant: tints drawn with the depth-equal test must hit the same depths as the model below them
+    @invariant @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) eye: vec3<f32>,

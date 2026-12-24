@@ -134,6 +134,12 @@ fn scale(c: [f32; 3], f: f32) -> [f32; 3] {
     c.map(|v| v * f)
 }
 
+/// Offset from a block coordinate after adding `parts` to it in single precision. Beta places some thin blocks this
+/// way, so they shift slightly far from the origin.
+fn rounded(at: i32, parts: &[f32]) -> f64 {
+    f64::from(parts.iter().fold(at as f32, |sum, p| sum + p)) - f64::from(at)
+}
+
 fn widen(b: [f32; 6]) -> [f64; 6] {
     b.map(f64::from)
 }
@@ -188,6 +194,13 @@ impl<'a, V: BlockView> Mesher<'a, V> {
         } else {
             self.piston(at, true);
         }
+        self.all_faces = false;
+    }
+
+    /// Any block with the faces that touch neighbours too, as it looks while a piston moves it.
+    pub fn moving_block(&mut self, id: u8, meta: u8, x: i32, y: i32, z: i32) {
+        self.all_faces = true;
+        self.block_as(id, meta, x, y, z);
         self.all_faces = false;
     }
 
@@ -287,9 +300,10 @@ impl<'a, V: BlockView> Mesher<'a, V> {
 
     /// Whether a face is visible past the neighbour behind it.
     fn face_visible(&self, at: At, face: usize, bounds: &[f64; 6]) -> bool {
-        if self.all_faces {
-            return true;
-        }
+        self.all_faces || self.face_open(at, face, bounds)
+    }
+
+    fn face_open(&self, at: At, face: usize, bounds: &[f64; 6]) -> bool {
         let [dx, dy, dz] = STEP[face];
         let (x, y, z) = (at.x + dx, at.y + dy, at.z + dz);
         let neighbour = self.view.id(x, y, z);
@@ -593,14 +607,14 @@ impl<'a, V: BlockView> Mesher<'a, V> {
         let upper = sheet_uv(first);
         let rows = [upper, [upper[0], upper[1], upper[2] + 0.0625, upper[3] + 0.0625]];
         let flip = |[a, b, c, d]: [f32; 4]| [b, a, c, d];
-        let height = f64::from(1.4f32);
+        let height = rounded(at.y, &[1.4]);
         let burns = |dx: i32, dy: i32, dz: i32| info::flammable(self.view.id(at.x + dx, at.y + dy, at.z + dz));
 
         if info::solid_cube(self.view.id(at.x, at.y - 1, at.z)) || burns(0, -1, 0) {
             // eight sheets: an inner pair crossing towards the middle and an outer pair hugging the edges
             let along_z = |top: f64, bottom: f64, z: f64| [[top, height, z], [bottom, 0.0, z]];
             let along_x = |top: f64, bottom: f64, x: f64| [[x, height, top], [x, 0.0, bottom]];
-            let mut put = |this: &mut Self, z: bool, top: f64, bottom: f64, from: f64, uv: [f32; 4]| {
+            let put = |this: &mut Self, z: bool, top: f64, bottom: f64, from: f64, uv: [f32; 4]| {
                 let to = 1.0 - from;
                 if z {
                     this.sheet(at, along_z(top, bottom, from), along_z(top, bottom, to), uv, color);
@@ -624,21 +638,21 @@ impl<'a, V: BlockView> Mesher<'a, V> {
         if (at.x / 2 + at.y / 2 + at.z / 2) & 1 == 1 {
             uv = flip(uv);
         }
-        let lift = f64::from(0.0625f32);
-        let lean = f64::from(0.2f32);
-        // sheets on burning walls, visible from both sides
-        let walls: [((i32, i32), [f64; 2], [f64; 2], [f64; 2]); 4] = [
-            // direction, inward lean at the top, side a, side b
-            ((-1, 0), [lean, 0.0], [0.0, 1.0], [0.0, 0.0]),
-            ((1, 0), [-lean, 0.0], [1.0, 1.0], [1.0, 0.0]),
-            ((0, -1), [0.0, lean], [0.0, 0.0], [1.0, 0.0]),
-            ((0, 1), [0.0, -lean], [0.0, 1.0], [1.0, 1.0]),
+        let (foot, top) = (rounded(at.y, &[0.0625]), rounded(at.y, &[1.4, 0.0625]));
+        const LEAN: f32 = 0.2;
+        let (low, high) = (|c: i32| rounded(c, &[LEAN]), |c: i32| rounded(c, &[1.0, -LEAN]));
+        // sheets on burning walls, visible from both sides: direction, then top and bottom of both ends
+        let walls: [((i32, i32), [[f64; 2]; 2], [[f64; 2]; 2]); 4] = [
+            ((-1, 0), [[low(at.x), 1.0], [0.0, 1.0]], [[low(at.x), 0.0], [0.0, 0.0]]),
+            ((1, 0), [[high(at.x), 1.0], [1.0, 1.0]], [[high(at.x), 0.0], [1.0, 0.0]]),
+            ((0, -1), [[0.0, low(at.z)], [0.0, 0.0]], [[1.0, low(at.z)], [1.0, 0.0]]),
+            ((0, 1), [[0.0, high(at.z)], [0.0, 1.0]], [[1.0, high(at.z)], [1.0, 1.0]]),
         ];
-        for ((dx, dz), [ix, iz], a, b) in walls {
+        for ((dx, dz), a, b) in walls {
             if !burns(dx, 0, dz) {
                 continue;
             }
-            let post = |p: [f64; 2]| [[p[0] + ix, height + lift, p[1] + iz], [p[0], lift, p[1]]];
+            let post = |[t, b]: [[f64; 2]; 2]| [[t[0], top, t[1]], [b[0], foot, b[1]]];
             let outward = [(a, b, flip(uv)), (b, a, uv)];
             let order = if dx == 1 || dz == 1 { [1, 0] } else { [0, 1] };
             for i in order {
@@ -648,7 +662,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
         }
 
         if burns(0, 1, 0) {
-            let drop = 1.0 - lean;
+            let drop = 1.0 + rounded(at.y + 1, &[-LEAN]);
             if (at.x + at.y + 1 + at.z) & 1 == 0 {
                 let hang = |low: f64, high: f64, z: f64| [[low, drop, z], [high, 1.0, z]];
                 self.sheet(at, hang(0.0, 1.0, 0.0), hang(0.0, 1.0, 1.0), flip(rows[0]), color);
@@ -664,8 +678,8 @@ impl<'a, V: BlockView> Mesher<'a, V> {
     fn ladder(&mut self, at: At) {
         let color = gray(self.own_light(at));
         let [u0, u1, v0, v1] = sheet_uv(self.sheet_tile(at, 0));
-        let gap = f64::from(0.05f32);
-        let (near, far) = (gap, 1.0 - gap);
+        let along = if matches!(at.meta, 4 | 5) { at.x } else { at.z };
+        let (near, far) = (rounded(along, &[0.05]), rounded(along, &[1.0, -0.05]));
         let point = |x: f64, z: f64| [[x, 1.0, z], [x, 0.0, z]];
         match at.meta {
             5 => self.sheet(at, point(near, 1.0), point(near, 0.0), [u0, u1, v0, v1], color),
@@ -804,7 +818,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             return;
         }
         let ([u0, u1], [v0, v1]) = ([line_u0, line_u1], [line_v0, line_v1]);
-        let top = 1.0 + f64::from(0.021875f32);
+        let top = rounded(at.y, &[1.0, 0.021875]);
         let (near, far) = (0.015625, 1.0 - 0.015625);
         for (i, ((dx, dz), _)) in sides.into_iter().enumerate() {
             if !solid(dx, 0, dz) || self.view.id(at.x + dx, at.y + 1, at.z + dz) != WIRE {
@@ -858,13 +872,15 @@ impl<'a, V: BlockView> Mesher<'a, V> {
     fn fluid(&mut self, at: At) {
         let Some(kind) = info::fluid(at.id) else { return };
         let full = widen(FULL);
-        let visible = [0, 1, 2, 3, 4, 5].map(|face| self.face_visible(at, face, &full));
-        if !visible.contains(&true) {
+        // a fluid closed in on all sides stays hidden even when every face is asked for
+        if !(0..6).any(|face| self.face_open(at, face, &full)) {
             return;
         }
+        let visible = [0, 1, 2, 3, 4, 5].map(|face| self.face_visible(at, face, &full));
         let height = |dx, dz| self.fluid_height(kind, at.x + dx, at.y, at.z + dz);
         // corners in ring order: north-west, south-west, south-east, north-east
         let [nw, sw, se, ne] = [height(0, 0), height(0, 1), height(1, 1), height(1, 0)];
+        let level = |h: f32| rounded(at.y, &[h]);
 
         if visible[1] {
             let angle = flow_angle(self.view, kind, at.x, at.y, at.z);
@@ -880,10 +896,10 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             self.quad(
                 at,
                 [
-                    [0.0, nw.into(), 0.0],
-                    [0.0, sw.into(), 1.0],
-                    [1.0, se.into(), 1.0],
-                    [1.0, ne.into(), 0.0],
+                    [0.0, level(nw), 0.0],
+                    [0.0, level(sw), 1.0],
+                    [1.0, level(se), 1.0],
+                    [1.0, level(ne), 0.0],
                 ],
                 [
                     [(cu - c - s) as f32, (cv - c + s) as f32],
@@ -917,7 +933,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             let color = gray(SHADE[face] * self.light(at, at.x + dx, at.y + dy, at.z + dz));
             self.quad(
                 at,
-                [[a[0], ha.into(), a[1]], [b[0], hb.into(), b[1]], [b[0], 0.0, b[1]], [a[0], 0.0, a[1]]],
+                [[a[0], level(ha), a[1]], [b[0], level(hb), b[1]], [b[0], 0.0, b[1]], [a[0], 0.0, a[1]]],
                 [[u0, top(ha)], [u1, top(hb)], [u1, bottom], [u0, bottom]],
                 color,
             );

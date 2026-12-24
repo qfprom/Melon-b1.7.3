@@ -121,7 +121,8 @@ struct Particle {
     life: i32,
     size: f32,
     color: [f32; 3],
-    tile: u8,
+    /// Tile on the sheet. A puff's last look is -1, one left of the first row, which wraps around.
+    tile: i32,
     /// Which piece of a tile a crumb shows.
     piece: [f32; 2],
 }
@@ -194,7 +195,7 @@ impl Particle {
             wish.smoke = Some((self.pos, self.speed));
         }
         if motion.puff {
-            self.tile = (7 - self.age * 8 / self.life) as u8;
+            self.tile = 7 - self.age * 8 / self.life;
         }
         self.speed[1] += motion.lift;
         wish.fizz = self.travel(w);
@@ -358,7 +359,7 @@ impl Particle {
         let at: [f32; 3] = std::array::from_fn(|i| {
             (self.prev[i] + (self.pos[i] - self.prev[i]) * f64::from(partial) - eye[i]) as f32
         });
-        let (column, row) = (f32::from(self.tile % 16), f32::from(self.tile / 16));
+        let (column, row) = ((self.tile % 16) as f32, (self.tile / 16) as f32);
         let ([left, right], [top, bottom]) = if self.kind.layer() == Layer::Sheet {
             const SPRITE: f32 = 0.0624375;
             let (u, v) = (column / 16.0, row / 16.0);
@@ -457,6 +458,7 @@ pub struct Particles {
     crumbs: JavaRandom,
     seeds: Seeds,
     sounds: Vec<Sound>,
+    last_eye: [f64; 3],
 }
 
 /// Start values for private streams. Neighbouring seeds would give look-alike particles, so they are spread out.
@@ -482,6 +484,7 @@ impl Particles {
             crumbs: JavaRandom::new(seeds.next()),
             seeds,
             sounds: Vec::new(),
+            last_eye: [0.0; 3],
         }
     }
 
@@ -494,6 +497,12 @@ impl Particles {
     /// The number on the debug screen.
     pub fn count(&self) -> usize {
         self.layers.iter().map(VecDeque::len).sum()
+    }
+
+    /// The eye position that footprints and [`Pickup`]s are drawn relative to. Beta draws them before it notes the new
+    /// eye, so they trail one frame behind the camera.
+    pub fn trailing_eye(&self) -> [f64; 3] {
+        self.last_eye
     }
 
     pub fn pickups(&self) -> impl Iterator<Item = &Pickup> {
@@ -634,7 +643,7 @@ impl Particles {
         let mut p = self.start(kind, pos, [0.0; 3]);
         p.scale_speed(0.3);
         p.speed[1] = f64::from(self.math.next_f64() as f32 * 0.2 + 0.1);
-        p.tile = 19 + p.rand.next_i32_bound(4) as u8;
+        p.tile = 19 + p.rand.next_i32_bound(4);
         p.life = self.short_life() as i32;
         p
     }
@@ -660,7 +669,7 @@ impl Particles {
         p.size = p.rand.next_f32() * 0.2 + 0.5;
         p.color = [shade * 0.9, shade * 0.3, shade];
         p.life = (self.math.next_f64() * 10.0) as i32 + 40;
-        p.tile = (self.math.next_f64() * 8.0) as u8;
+        p.tile = (self.math.next_f64() * 8.0) as i32;
         self.push(p);
     }
 
@@ -688,7 +697,7 @@ impl Particles {
 
     fn add_item_crumb(&mut self, pos: [f64; 3], icon: u8) {
         let mut p = self.start(Kind::ItemCrumb, pos, [0.0; 3]);
-        p.tile = icon;
+        p.tile = i32::from(icon);
         p.size /= 2.0;
         self.push(p);
     }
@@ -706,7 +715,7 @@ impl Particles {
 
     fn crumb(&mut self, w: &dyn WorldSource, tint: Tint, at: [i32; 3], pos: [f64; 3], speed: [f64; 3], id: u8, meta: u8) -> Particle {
         let mut p = self.start(Kind::BlockCrumb, pos, speed);
-        p.tile = info::tile(id, 0, meta, tint.fancy).index;
+        p.tile = info::tile(id, 0, meta, tint.fancy).index.into();
         // grass crumbs are plain dirt
         let color = if id == 2 { [255; 3] } else { tint.maps.block(w, id, at) };
         p.color = color.map(|c| 0.6 * (f32::from(c) / 255.0));
@@ -766,6 +775,7 @@ impl Particles {
                 let wish = p.step(w, &mut self.math);
                 let (pos, dead) = (p.pos, p.dead);
                 if let Some(pitch) = wish.fizz {
+                    let pos = [pos[0], pos[1] - f64::from(HALF), pos[2]];
                     self.sounds.push(Sound { name: "random.fizz", pos, volume: 0.7, pitch });
                 }
                 if let Some((pos, speed)) = wish.smoke {
@@ -790,7 +800,8 @@ impl Particles {
         });
     }
     /// Sprites, crumbs and item pieces. Drawn unlit, after entities.
-    pub fn draw(&self, c: &mut impl Canvas, w: &dyn WorldSource, eye: [f64; 3], facing: &Facing, partial: f32) {
+    pub fn draw(&mut self, c: &mut impl Canvas, w: &dyn WorldSource, eye: [f64; 3], facing: &Facing, partial: f32) {
+        self.last_eye = eye;
         for (layer, texture) in self.layers.iter().zip(["particles.png", "terrain.png", "gui/items.png"]) {
             if layer.is_empty() {
                 continue;
@@ -803,7 +814,8 @@ impl Particles {
 
     const FOOTPRINT_LIFE: i32 = 200;
 
-    pub fn draw_footprints(&self, c: &mut impl Canvas, w: &dyn WorldSource, eye: [f64; 3], partial: f32) {
+    pub fn draw_footprints(&self, c: &mut impl Canvas, w: &dyn WorldSource, partial: f32) {
+        let eye = self.last_eye;
         const HALF: f32 = 0.125;
         let mut verts = Vec::new();
         for s in &self.specials {

@@ -20,12 +20,12 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// Draw state for [`Renderer::draw_vertices`]. The renderer has no depth-equal test yet, so tints over a model use
-    /// the normal test and also cover the holes that alpha testing left in hats and armour.
+    /// Draw state for [`Renderer::draw_vertices`].
     pub fn state(&self, fog: bool) -> State {
         State {
             blend: self.batch.blend,
             depth_test: self.batch.depth_test,
+            depth_equal: self.depth_equal,
             depth_write: self.batch.depth_write,
             cull: self.cull,
             alpha_ref: if self.alpha_test { 0.1 } else { -1.0 },

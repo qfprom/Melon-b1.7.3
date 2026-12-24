@@ -1,6 +1,7 @@
 //! Runs an [`App`], either in a window or offscreen at the same pace.
 
-use crate::app::{App, HostRequest};
+use crate::app::{App, HostRequest, NOT_SAVED, NOT_SAVED_WHY};
+use crate::crash;
 use crate::input::{key_code, KeyEvent};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -38,15 +39,42 @@ impl Deadline {
     }
 }
 
-/// Returns false when the deadline ended the run.
-pub fn run_offscreen(app: &mut App, deadline: Deadline) -> bool {
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    Quit,
+    Deadline,
+    /// Something to tell the player.
+    Failed(String),
+}
+
+/// Save everything after the last frame. `crash` is the error that ended the game, if one did.
+fn finish(app: &mut App, end: End) -> End {
+    let is_crash = matches!(end, End::Failed(_));
+    let is_saved = crash::guard(|| if is_crash { app.crash() } else { app.shutdown() });
+    let trouble = match is_saved {
+        Ok(true) => return end,
+        Ok(false) => format!("{NOT_SAVED}. {NOT_SAVED_WHY}"),
+        Err(e) => format!("{NOT_SAVED}.\n{e}"),
+    };
+    End::Failed(if let End::Failed(e) = end { format!("{e}\n\n{trouble}") } else { trouble })
+}
+
+fn unexpected(e: String) -> End {
+    End::Failed(format!("Unexpected error\n\n{e}"))
+}
+
+pub fn run_offscreen(app: &mut App, deadline: Deadline) -> End {
     loop {
         let started = Instant::now();
-        app.frame();
-        let quit = app.take_requests().contains(&HostRequest::Exit);
-        if quit || deadline.passed() {
-            app.shutdown();
-            return quit;
+        if let Err(e) = crash::guard(|| app.frame()) {
+            return finish(app, unexpected(e));
+        }
+        if app.take_requests().contains(&HostRequest::Exit) {
+            return finish(app, End::Quit);
+        }
+        if deadline.passed() {
+            return finish(app, End::Deadline);
         }
         std::thread::sleep(OFFSCREEN_FRAME.saturating_sub(started.elapsed()));
     }
@@ -63,12 +91,14 @@ pub fn create_window(size: (i32, i32), fullscreen: bool) -> Result<(EventLoop<()
     Ok((events, Arc::new(window)))
 }
 
-/// Returns false when the deadline ended the run.
-pub fn run_window(app: &mut App, events: EventLoop<()>, window: Arc<Window>, deadline: Deadline) -> Result<bool, String> {
-    let mut in_time = true;
+pub fn run_window(app: &mut App, events: EventLoop<()>, window: Arc<Window>, deadline: Deadline) -> Result<End, String> {
+    let mut end = End::Quit;
     let result = events.run(|event, target| {
         target.set_control_flow(ControlFlow::Poll);
-        match event {
+        if matches!(end, End::Failed(_)) {
+            return;
+        }
+        let handled = crash::guard(|| match event {
             Event::WindowEvent { event, .. } => window_event(app, event, target),
             Event::DeviceEvent { event: DeviceEvent::MouseMotion { delta }, .. } if app.is_captured() => {
                 app.input.add_motion(delta.0, -delta.1);
@@ -84,15 +114,20 @@ pub fn run_window(app: &mut App, events: EventLoop<()>, window: Arc<Window>, dea
                     }
                 }
                 if deadline.passed() {
-                    in_time = false;
+                    end = End::Deadline;
                     target.exit();
                 }
             }
             _ => {}
+        });
+        if let Err(e) = handled {
+            end = unexpected(e);
+            target.exit();
         }
     });
-    app.shutdown();
-    result.map(|_| in_time).map_err(|e| format!("event loop: {e}"))
+    // The world is saved in any case.
+    let end = finish(app, end);
+    result.map(|_| end).map_err(|e| format!("event loop: {e}"))
 }
 
 fn window_event(app: &mut App, event: WindowEvent, target: &EventLoopWindowTarget<()>) {

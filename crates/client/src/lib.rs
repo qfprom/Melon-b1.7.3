@@ -4,6 +4,7 @@
 pub mod app;
 pub mod audio;
 pub mod control;
+pub mod crash;
 pub mod digging;
 pub mod entity_render;
 #[cfg(feature = "extras")]

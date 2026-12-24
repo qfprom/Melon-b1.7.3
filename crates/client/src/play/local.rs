@@ -224,12 +224,14 @@ impl Session for Local {
     }
     fn chat(&mut self, _text: &str) {}
 
-    fn close(&mut self, show: Show) {
+    fn close(&mut self, show: Show) -> bool {
         if !std::mem::replace(&mut self.closed, true) {
             self.close_window();
-            self.game.save_watched(&mut on_screen([""; 2], show));
+            let is_saved = self.game.save_watched(&mut on_screen([""; 2], show));
             self.hands.records.borrow_mut().save();
+            return is_saved;
         }
+        true
     }
     fn save_step(&mut self, first: bool) -> bool {
         self.game.save_step(first)

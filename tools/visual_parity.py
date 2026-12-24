@@ -11,6 +11,7 @@ the pictures must never be committed: they show Mojang's textures.
 
 Exits with 1 when a scene differs or could not be played."""
 import argparse, glob, gzip, hashlib, inspect, io, json, os, queue, re, shutil, socket, struct, subprocess, sys, threading, time, zipfile
+from collections import Counter
 import numpy as np
 from PIL import Image
 from oracle_lib import JAR, ROOT
@@ -343,6 +344,9 @@ def play(kind, group, wanted):
                     game.run(command)
             if not taken:
                 game.run(f"shot {picture}")
+            if scene.world:
+                with open(os.path.join(WORK, kind.name, scene.name + ".things"), "w") as f:
+                    f.write(game.run("entities") + "\n" + game.run("chunks") + "\n")
             for command in scene.after:
                 game.run(command)
             if scene.world:
@@ -370,6 +374,22 @@ def plan_of(group, wanted):
     plays = [[s.name, s.world, s.at, s.settle, s.goals, s.first, s.commands, s.after, s.level, s.world and scenes.WORLDS[s.world]] for s in wanted]
     code = [inspect.getsource(part) for part in (RealGame, patch_level, standing, build_world_once, play)]
     return digest(*code, json.dumps([OPTIONS | group.options, group.size, group.worlds, plays]))
+
+
+def strangers(name):
+    """What lives and which land is loaded in one of the two games only. A thing is its name and its exact place."""
+    sides = []
+    for side in ("jar", "ours"):
+        with open(os.path.join(WORK, side, name + ".things")) as f:
+            entities, chunks = (line.strip().split(";")[:-1] for line in f)
+        things = Counter()
+        for entity in entities:
+            kind, *place = entity.split()
+            things[f"{kind} {' '.join(repr(float(v)) for v in place)}"] += 1
+        sides.append((things, set(chunks)))
+    (things_a, land_a), (things_b, land_b) = sides
+    lonely = [f"{side}: {t}" for side, d in (("jar", things_a - things_b), ("ours", things_b - things_a)) for t in sorted(d.elements())]
+    return {"entities": things_a.total(), "strangers": lonely, "land": [len(land_a), len(land_b), len(land_a ^ land_b)]}
 
 
 def compare(name):
@@ -432,23 +452,27 @@ def main():
             error = jar.get(s.name) or ours.get(s.name)
             for name in pictures(s):
                 try:
-                    r = {"error": error} if error else compare(name)
+                    r = {"error": error} if error else compare(name) | (strangers(s.name) if s.world else {})
                 except (Failed, OSError) as e:
                     r = {"error": str(e)}
                 results[name] = {"group": group.name, **r}
                 if "error" in r:
                     print(f"{name:28} FAILED {r['error']}", flush=True)
                 else:
-                    print(f"{name:28} {r['differ']:9.3f} {r['clear']:9.3f} {r['largest']:7}  {' '.join(map(str, r['worst']))}, {r['worst_mean']:.1f}", flush=True)
+                    print(f"{name:28} {r['differ']:9.3f} {r['clear']:9.3f} {r['largest']:7}  {' '.join(map(str, r['worst']))}, {r['worst_mean']:.1f}"
+                          + (f"  {len(r['strangers'])} entities differ: {', '.join(r['strangers'][:3])}" if r.get("strangers") else ""), flush=True)
     with open(os.path.join(WORK, "report.json"), "w") as f:
         json.dump(results, f, indent=1)
     same = sum(r.get("largest") == 0 for r in results.values())
     failed = sum("error" in r for r in results.values())
     clear = sorted((r for r in results.items() if r[1].get("clear", 0) > CLEAR_SHARE), key=lambda r: -r[1]["clear"])
     print(f"over {CLEAR_SHARE} % of pixels off by more than 8: {', '.join(f'{name} {r['clear']:.2f}' for name, r in clear) or 'none'}")
+    alone = [name for name, r in results.items() if r.get("strangers")]
+    apart = [name for name, r in results.items() if r.get("land", [0, 0, 0])[2]]
+    print(f"other entities: {', '.join(alone) or 'none'}\nother land: {', '.join(apart) or 'none'}")
     print(f"{total} scenes, {len(results)} pictures: {same} equal in every pixel, {len(results) - same - failed} differ, {failed} failed, "
           f"{time.time() - started:.0f} s. Pictures in {WORK}")
-    return 0 if same == len(results) else 1
+    return 0 if same == len(results) and not alone and not apart else 1
 
 
 if __name__ == "__main__":

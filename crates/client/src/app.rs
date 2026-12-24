@@ -400,6 +400,9 @@ impl App {
         for _ in 0..turn.ticks {
             if let Some(s) = &mut self.stepped {
                 s.advance();
+                if let Some(session) = &mut self.session {
+                    s.reseed_world(session.world_mut());
+                }
             }
         }
         self.still_frame(turn.ticks, turn.partial);

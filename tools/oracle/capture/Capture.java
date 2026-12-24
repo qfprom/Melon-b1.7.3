@@ -148,8 +148,6 @@ public class Capture {
         // Particles of an earlier world leave no trace.
         CaptureRt.resetParticles(seed);
         set(dn.class, mc.j, "d", new Random(CaptureRt.particleSeed()));
-        // The world's own randomness starts from the clock. Ours starts like this.
-        mc.f.r = new Random(42);
     }
 
     static void reseed() throws Exception {
@@ -175,6 +173,12 @@ public class Capture {
     static void tick() throws Exception {
         CaptureRt.ticks++;
         reseed();
+        // The world has randomness of its own. Mobs appear where it says, for example.
+        if (mc.f != null) {
+            long s = seed * 31 + CaptureRt.ticks;
+            mc.f.r = new Random(s ^ 0x77);
+            mc.f.g = (int) s;
+        }
         mc.k();
     }
 
@@ -232,10 +236,10 @@ public class Capture {
 
     /** Brings the picture to rest without moving the world: the view's own ticks, light, and every chunk mesh. */
     static int settle(int ticks) throws Exception {
-        // Ours loads the land around the player at once. The game does it as its frames come to need it, and more or
-        // fewer frames would put other animals on the land.
+        // Ours loads this land around the player ahead of need. The game does it as its frames come to need it, up to
+        // one chunk less far out (see docs/KNOWN_DIFFERENCES.md), and other land would mean other animals.
         if (mc.h != null) {
-            int cx = (int) mc.h.aM >> 4, cz = (int) mc.h.aO >> 4, r = Math.max(8, (Math.min(64 << 3 - mc.z.e, 400) / 16 + 1) / 2 + 1);
+            int cx = (int) mc.h.aM >> 4, cz = (int) mc.h.aO >> 4, r = Math.max(10, (Math.min(64 << 3 - mc.z.e, 400) / 16 + 1) / 2 + 1);
             for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) { mc.f.a(x * 16, 64, z * 16); light(); }
         }
         light();

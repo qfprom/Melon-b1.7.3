@@ -5,6 +5,8 @@
 
 use crate::timer::Now;
 use melon_core::entity::unseeded;
+use melon_core::java_random::JavaRandom;
+use melon_core::world::World;
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -56,7 +58,17 @@ impl Stepped {
 
     /// Also for threads that start later, such as the one that loads a world.
     pub fn reseed(&self) {
-        unseeded::start_from(self.seed.wrapping_mul(31).wrapping_add(self.ticks));
+        unseeded::start_from(self.start());
+    }
+
+    /// The world's own random numbers start over with each tick too.
+    pub fn reseed_world(&self, world: &mut World) {
+        world.rand = JavaRandom::new(self.start() ^ 0x77);
+        world.tick_seed = self.start() as i32;
+    }
+
+    fn start(&self) -> i64 {
+        self.seed.wrapping_mul(31).wrapping_add(self.ticks)
     }
 }
 

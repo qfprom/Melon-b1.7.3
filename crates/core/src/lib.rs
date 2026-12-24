@@ -16,7 +16,6 @@ pub mod math_helper;
 pub mod worldgen;
 pub mod caves;
 pub mod populate;
-pub mod gen_level;
 pub mod big_tree;
 pub mod game;
 pub mod physics;

@@ -30,3 +30,11 @@ Modern Minecraft's field of view setting, in the free cell of the main Options s
 - It sets the vertical angle of the world. Beta's own changes (60 under water, the zoom on death) scale in proportion.
   Culling follows the same projection.
 - The hand, the held item and the overlays in front of the eyes (fire, water, inside a block) keep Beta's angle.
+
+### Remembered player name
+
+Without `--username`, Beta plays as "Player" and up to three digits, made up anew at every start. On a server that is a
+different player each time, with an empty inventory. This keeps the first name.
+
+- Saved as `name` when it is made up. 1 to 16 letters, digits or underscores; anything else counts as missing.
+- `--username` goes first and is not saved.

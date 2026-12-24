@@ -3,7 +3,7 @@
 
 use melon_core::entity::mobs::{new_by_name, saved, set_slime_size};
 use melon_core::entity::pathfinding::{self, Path};
-use melon_core::entity::spawner::{ambush_sleepers, spawn_tick, MobSpawner};
+use melon_core::entity::spawner::{self, ambush_sleepers, spawn_tick, MobSpawner};
 use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::game::Overworld;
@@ -61,6 +61,8 @@ impl Probe {
                 for x in v[0]..=v[3] { for y in v[1]..=v[4] { for z in v[2]..=v[5] { self.put(x, y, z, v[6] as u8, v[7] as u8); } } }
             }
             "go" => {
+                // A second word: the program goes on from the world before, with what it remembers.
+                if p.len() < 3 { spawner::reset_shared_state(); }
                 self.light();
                 self.world.refresh_sky_darkening();
                 self.world.events.clear();
@@ -166,6 +168,20 @@ impl Probe {
                 self.dump(true);
                 self.flush();
             }
+            "visit" => {
+                let mut empty = World::with_seed(0);
+                for at in p[1..].chunks(2) {
+                    let mut e = new_player("p");
+                    e.place(num(at[0]), 64.0, num(at[1]), 0.0, 0.0);
+                    empty.spawn_entity(e);
+                }
+                spawn_tick(&mut empty, true, true);
+                self.run(&["order"], "order");
+            }
+            "order" => {
+                let all: String = spawner::last_chunks().iter().map(|(x, z)| format!(" {x},{z}")).collect();
+                writeln!(self.out, "order{all}").unwrap();
+            }
             "clear" => self.world.entities.retain(|e| e.is_player()),
             "spawner" => {
                 let block = MobSpawner { mob: p[4].into(), delay: int(p[5]), ..Default::default() };
@@ -185,6 +201,7 @@ impl Probe {
     }
 
     fn new_world(&mut self, p: &[&str]) {
+        self.known.clear();
         self.radius = int(p[4]);
         self.world = World::with_seed(p[1].parse().unwrap());
         self.world.time = p[2].parse().unwrap();

@@ -16,5 +16,6 @@ if len(beta) != len(ask) or len(ours) != len(ask):
 bad = [f"{a}: beta {b}, melon {o}" for a, b, o in zip(ask, beta, ours) if b != o]
 wet = beta.count("[true]")
 print(f"remote rain: {len(ask) - len(bad)}/{len(ask)} columns match, {wet} of them wet")
-print("\n".join(bad[:10]))
+for line in bad[:10]:
+    print("  " + line)
 sys.exit(1 if bad or not 0 < wet < len(ask) else 0)

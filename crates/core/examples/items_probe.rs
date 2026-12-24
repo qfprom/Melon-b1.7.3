@@ -83,6 +83,11 @@ impl ItemWorld for Mock {
         self.cells.insert((x, y, z), (id, meta));
         true
     }
+    fn set_block_id(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool {
+        self.say(format!("\"setid\",{x},{y},{z},{id}"));
+        self.cells.insert((x, y, z), (id, 0));
+        true
+    }
     fn placed(&mut self, _x: i32, _y: i32, _z: i32, _id: u8, _side: u8) {}
     fn pause_updates(&mut self, _paused: bool) {}
     fn notify_neighbors(&mut self, x: i32, y: i32, z: i32, id: u8) { self.say(format!("\"notify\",{x},{y},{z},{id}")); }
@@ -344,7 +349,7 @@ fn map_packets(p: &[&str]) -> String {
 }
 
 fn map(p: &[&str]) -> String {
-    let land = Land { seed: num(p[7]), dimension: num(p[6]) };
+    let mut land = Land { seed: num(p[7]), dimension: num(p[6]) };
     let mut item = ItemStack::new(358, 1, 7);
     let mut store = MapStore::default();
     match p[1] {
@@ -365,7 +370,9 @@ fn map(p: &[&str]) -> String {
             MapHolder { id, x: num(q[0]), z: num(q[1]), yaw: num(q[2]), dimension: num(q[3]) }
         };
         let carrier = |id: i32, _: &ItemStack| (states[id as usize][4] == "1" && states[id as usize][5] == "0").then(|| holder(id));
-        store.tick(&mut item, &holder(num(s[0])), s[1] == "1", (-37, 81), &land, carrier);
+        let who = holder(num(s[0]));
+        store.tick(&mut item, &who, (-37, 81), land.dimension, carrier);
+        if s[1] == "1" { store.explore(item.damage, &mut land, &who); }
         let m = &store.maps[&item.damage];
         let markers = list(m.markers.iter().map(|k| format!("[{},{},{},{}]", k.kind, k.x, k.z, k.turn)));
         let rows = list(m.unsent_rows().map(|(_, first, last)| {

@@ -301,7 +301,7 @@ impl OptionsFile {
 
     pub fn save(&self, options: &Options) {
         let eol = if cfg!(windows) { "\r\n" } else { "\n" };
-        if let Err(e) = std::fs::write(&self.path, options.to_text(eol)) {
+        if let Err(e) = melon_core::disk::replace_file(&self.path, options.to_text(eol).as_bytes()) {
             eprintln!("Failed to save options: {e}");
         }
     }

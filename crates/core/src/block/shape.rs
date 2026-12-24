@@ -1,9 +1,9 @@
 //! Boxes: what stops entities, what the crosshair hits, and the outline drawn around it.
 use super::ids::*;
 use super::pos::{DOWN, EAST, NORTH, SOUTH, UP, WEST};
-use super::{behavior, doors, fire};
+use super::{behavior, doors, fire, last_bounds};
 use crate::physics::Aabb;
-use crate::world::World;
+use crate::world::{clip_box, World};
 use crate::{BlockPos, Vec3d};
 
 /// A box inside one block, as min x, y, z and max x, y, z.
@@ -104,7 +104,16 @@ pub(super) fn bounds(w: &World, p: BlockPos, id: u8) -> Aabb {
         (b[thin], b[thin + 3]) = (0.375, 0.625);
         return local(b);
     }
+    // A ladder is only shaped by collision searches and outlines, so a ray meets the one touched last.
+    if id == LADDER { return last_bounds::get(id); }
     local(bounds_by_meta(id, w.meta_at(p)))
+}
+
+/// [`bounds`] for a collision search or an outline, which the ladder type remembers.
+fn touched_bounds(w: &World, p: BlockPos, id: u8) -> Aabb {
+    let meta = w.meta_at(p);
+    if id == LADDER && (2..=5).contains(&meta) { last_bounds::set(id, local(bounds_by_meta(id, meta))); }
+    bounds(w, p, id)
 }
 
 fn local(b: Bounds) -> Aabb { let [a, b, c, d, e, f] = b.map(f64::from); Aabb::new(a, b, c, d, e, f) }
@@ -135,7 +144,8 @@ pub fn single_collision_box(w: &World, p: BlockPos, id: u8) -> Option<Aabb> {
         AIR | WATER_FLOWING..=LAVA | SAPLING | WEB | TALL_GRASS | DEAD_BUSH | DANDELION | ROSE | BROWN_MUSHROOM
         | RED_MUSHROOM | WHEAT | REEDS | TORCH | REDSTONE_TORCH | REDSTONE_TORCH_OFF | FIRE | REDSTONE_WIRE
         | SIGN_POST | WALL_SIGN | LEVER | STONE_PLATE | WOOD_PLATE | BUTTON | PORTAL | RAIL | POWERED_RAIL
-        | DETECTOR_RAIL | PISTON_MOVING => return None,
+        | DETECTOR_RAIL => return None,
+        PISTON_MOVING => return super::pistons::moving_collision_box(w, p.x, p.y, p.z),
         FARMLAND => at(p, local(FULL)),
         FENCE => {
             let mut b = at(p, local(FULL));
@@ -156,8 +166,8 @@ pub fn single_collision_box(w: &World, p: BlockPos, id: u8) -> Option<Aabb> {
             b.max_y = (p.y as f32 + 0.5) as f64;
             b
         }
-        PISTON | STICKY_PISTON | PISTON_HEAD => at(p, super::pistons::last_bounds(id)),
-        _ => at(p, bounds(w, p, id)),
+        PISTON | STICKY_PISTON | PISTON_HEAD => at(p, last_bounds::get(id)),
+        _ => at(p, touched_bounds(w, p, id)),
     })
 }
 
@@ -174,11 +184,11 @@ pub(super) fn collision(w: &World, p: BlockPos, id: u8) -> Vec<Aabb> {
         }
         // Pistons at rest stop entities with the full block even when the base is drawn shortened.
         PISTON | STICKY_PISTON => {
-            super::pistons::forget_bounds(id);
+            last_bounds::forget(id);
             vec![FULL]
         }
         PISTON_HEAD => {
-            super::pistons::forget_bounds(id);
+            last_bounds::forget(id);
             const ARM: (f32, f32) = (0.375, 0.625);
             let rod = match meta & 7 {
                 0 => [ARM.0, 0.25, ARM.0, ARM.1, 1.0, ARM.1],
@@ -203,7 +213,7 @@ pub fn selection_box(w: &World, x: i32, y: i32, z: i32) -> Aabb {
     match w.id_at(p) {
         CACTUS => cactus_box(p, 0.0),
         CAKE => cake_box(p, w.meta_at(p), 0.5),
-        id => at(p, bounds(w, p, id)),
+        id => at(p, touched_bounds(w, p, id)),
     }
 }
 
@@ -224,26 +234,9 @@ pub fn render_bounds(w: &World, p: BlockPos) -> Aabb { bounds(w, p, w.id_at(p)) 
 
 /// Where a line from `from` to `to` first touches the block at (x,y,z): the face and the point.
 pub fn ray_hit(w: &World, x: i32, y: i32, z: i32, from: Vec3d, to: Vec3d) -> Option<(u8, Vec3d)> {
-    let p = BlockPos::new(x, y, z);
-    let b = render_bounds(w, p);
-    let corner = [x as f64, y as f64, z as f64];
-    let start = [from.x - corner[0], from.y - corner[1], from.z - corner[2]];
-    let end = [to.x - corner[0], to.y - corner[1], to.z - corner[2]];
-    let step = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
-    let (low, high) = ([b.min_x, b.min_y, b.min_z], [b.max_x, b.max_y, b.max_z]);
-
-    let mut best: Option<(f32, u8, [f64; 3])> = None;
-    for (face, axis, plane) in
-        [(WEST, 0, low[0]), (EAST, 0, high[0]), (DOWN, 1, low[1]), (UP, 1, high[1]), (NORTH, 2, low[2]), (SOUTH, 2, high[2])]
-    {
-        if step[axis] * step[axis] < 1.0e-7f32 as f64 { continue; }
-        let t = (plane - start[axis]) / step[axis];
-        if !(0.0..=1.0).contains(&t) { continue; }
-        let hit = [0, 1, 2].map(|i| start[i] + step[i] * t);
-        if (0..3).any(|i| i != axis && !(low[i]..=high[i]).contains(&hit[i])) { continue; }
-        let away = [0, 1, 2].map(|i| hit[i] - start[i]);
-        let distance = (away[0] * away[0] + away[1] * away[1] + away[2] * away[2]).sqrt() as f32;
-        if best.is_none_or(|(d, ..)| distance < d) { best = Some((distance, face, hit)); }
-    }
-    best.map(|(_, face, h)| (face, Vec3d::new(h[0] + corner[0], h[1] + corner[1], h[2] + corner[2])))
+    // Work relative to the block, as Beta does, so rounding comes out the same.
+    let (dx, dy, dz) = (x as f64, y as f64, z as f64);
+    let near = |v: Vec3d| Vec3d::new(v.x - dx, v.y - dy, v.z - dz);
+    let (hit, face) = clip_box(near(from), near(to), &render_bounds(w, BlockPos::new(x, y, z)))?;
+    Some((face, Vec3d::new(hit.x + dx, hit.y + dy, hit.z + dz)))
 }

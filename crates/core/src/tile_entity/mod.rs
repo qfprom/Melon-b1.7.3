@@ -124,11 +124,14 @@ impl TileEntity {
                 let step = furnace.step(world.remote);
                 if let Some(lit) = step.lit {
                     let meta = world.block_meta(x, y, z);
-                    world.set_block_notify(x, y, z, if lit { 62 } else { 61 }, 0);
+                    world.set_block_id_notify(x, y, z, if lit { 62 } else { 61 });
                     // Placing the block turned it to face away from its neighbours; turn it back.
                     world.set_meta_notify(x, y, z, meta);
                 }
-                if step.changed { world.events.push(crate::events::Event::TileEntityChanged { x, y, z }); }
+                if step.changed {
+                    world.touch_tile_entity(x, y, z);
+                    world.events.push(crate::events::Event::TileEntityChanged { x, y, z });
+                }
                 step.lit.is_some()
             }
             Self::MobSpawner(spawner) => { spawner.tick(world, x, y, z); false }

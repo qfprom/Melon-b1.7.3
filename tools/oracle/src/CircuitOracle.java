@@ -18,12 +18,14 @@ import java.util.*;
  *   hit X Y Z [ITEM]       left click by such a player
  *   dig X Y Z              break the block as a player does, without harvesting
  *   btick X Y Z            run the block's tick now
- *   ent N KIND X Y Z       put test entity N (item, mob, cart, player); KIND "none" removes it
+ *   ent N KIND X Y Z       put test entity N (item, mob, cart, player). KIND "none": it leaves the game.
+ *                          KIND "body": it leaves the entity list only, as a dead player does
  *   put X Y Z SLOT ID COUNT DAMAGE  fill a container slot
  *   spawner X Y Z MOB DELAY  set what a spawner makes and when
  *   ray X Y Z X Y Z LIQUIDS SOLID  report what a ray hits
  *   display X Y Z          one round of idle block effects around a viewer
  *   unload CX CZ, load CX CZ  save a chunk and take it out of the world; bring it back from the save
+ *   remote                 from here on act as a client that joined a server does
  *   full                   light everything, then run whole game ticks: entities, weather, light, random block ticks
  *   touch X Y Z N          entity N is inside the block
  *   tick N                 run N world ticks
@@ -128,7 +130,7 @@ public class CircuitOracle {
             return true;
         }
         boolean add(sn e) { return super.b(e); }
-        void drop(sn e) { b.remove(e); this.c(e.bG, e.bI).b(e); }
+        void drop(sn e, boolean counted) { b.remove(e); this.c(e.bG, e.bI).b(e); if (!counted) d.remove(e); }
         public void d(int x, int y, int z, int a, int b) {
             event("act " + x + " " + y + " " + z + " " + a + " " + b);
             super.d(x, y, z, a, b);
@@ -399,6 +401,7 @@ public class CircuitOracle {
 
     public static void main(String[] args) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false);
+        System.setOut(System.err); // Beta prints warnings, which would land in the middle of a report
         // Some classes draw a random number the first time they are used. Get that over with.
         uu.m[1].getClass();
         uu.L.a(true); // see-through leaves, which the client turns on with fancy graphics, its default
@@ -470,11 +473,12 @@ public class CircuitOracle {
             case "unload": unload(a[1], a[2]); break;
             case "load": load(a[1], a[2]); break;
             case "full": light(); break;
+            case "remote": w.B = true; break;
             case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
             case "ent": {
                 sn old = ents.remove(a[1]);
-                if (old != null) w.drop(old);
-                if (p[2].equals("none")) break;
+                if (old != null) w.drop(old, p[2].equals("body"));
+                if (p[2].equals("none") || p[2].equals("body")) break;
                 double x = Double.parseDouble(p[3]), y = Double.parseDouble(p[4]), z = Double.parseDouble(p[5]);
                 sn e = spawnTest(p[2], x, y, z);
                 ents.put(a[1], e);

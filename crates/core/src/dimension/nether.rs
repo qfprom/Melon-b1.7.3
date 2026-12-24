@@ -2,9 +2,9 @@
 
 use super::blocks::*;
 use super::nether_caves;
-use super::perlin::{Fractal, Grid};
-use super::space::{mushroom_can_stay, EditSpace};
+use super::space::EditSpace;
 use crate::java_random::JavaRandom;
+use crate::noise::{Grid, OctaveNoise};
 
 /// Generates Nether chunks for one world seed.
 ///
@@ -13,11 +13,11 @@ use crate::java_random::JavaRandom;
 pub struct NetherGenerator {
     seed: i64,
     rand: JavaRandom,
-    low: Fractal,
-    high: Fractal,
-    blend: Fractal,
-    patches: Fractal,
-    depth: Fractal,
+    low: OctaveNoise,
+    high: OctaveNoise,
+    blend: OctaveNoise,
+    patches: OctaveNoise,
+    depth: OctaveNoise,
 }
 
 /// Density samples per chunk: 5x5 columns 4 blocks apart, 17 levels 8 blocks apart.
@@ -43,15 +43,15 @@ pub(super) fn mix(t: f64, a: f64, b: f64) -> f64 {
 impl NetherGenerator {
     pub fn new(seed: i64) -> Self {
         let mut r = JavaRandom::new(seed);
-        let low = Fractal::new(&mut r, 16);
-        let high = Fractal::new(&mut r, 16);
-        let blend = Fractal::new(&mut r, 8);
-        let patches = Fractal::new(&mut r, 4);
-        let depth = Fractal::new(&mut r, 4);
+        let low = OctaveNoise::new(&mut r, 16);
+        let high = OctaveNoise::new(&mut r, 16);
+        let blend = OctaveNoise::new(&mut r, 8);
+        let patches = OctaveNoise::new(&mut r, 4);
+        let depth = OctaveNoise::new(&mut r, 4);
         // Two further noises exist in the real generator. Their samples never reach the terrain, but creating
         // them moves the generator, which a populate before any generate would see.
-        Fractal::new(&mut r, 10);
-        Fractal::new(&mut r, 16);
+        OctaveNoise::new(&mut r, 10);
+        OctaveNoise::new(&mut r, 16);
         Self { seed, rand: r, low, high, blend, patches, depth }
     }
 
@@ -318,7 +318,7 @@ fn glowstone_cluster(w: &mut impl EditSpace, r: &mut JavaRandom, (x, y, z): (i32
 fn mushroom_patch(w: &mut impl EditSpace, r: &mut JavaRandom, at: (i32, i32, i32), id: u8) {
     for _ in 0..64 {
         let (x, y, z) = scatter(r, at);
-        if w.id(x, y, z) == AIR && mushroom_can_stay(w, x, y, z) {
+        if w.id(x, y, z) == AIR && w.can_stay(x, y, z, id) {
             w.set_quiet(x, y, z, id);
         }
     }

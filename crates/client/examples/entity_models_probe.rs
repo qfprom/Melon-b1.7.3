@@ -119,6 +119,7 @@ fn mob(a: &Args) -> living::Mob {
             local: a.on("local"),
             y_offset: a.f("yoff"),
             armor: [0, 1, 2, 3].map(|i| a.stack(&format!("armor{i}"))),
+            armor_poses: Default::default(),
             sleeping: a.get("bedyaw").map(|_| living::Sleep { offset: a.vec3("lying").map(|v| v as f32), yaw: a.f("bedyaw") }),
             fishing: a.on("fishing"),
             cape: a.text("cape").map(|texture| living::Cape { texture, pos: a.path("capepos"), bob: a.span("bob"), walked: a.span("walked") }),
@@ -183,6 +184,7 @@ fn entity(a: &Args, mut e: Entity) -> Entity {
     }
     e.set_position(pos.1[0], pos.1[1], pos.1[2]);
     [e.prev_x, e.prev_y, e.prev_z] = pos.0;
+    e.drawn_from = pos.0;
     (e.prev_yaw, e.yaw, e.prev_pitch, e.pitch) = (yaw.0, yaw.1, pitch.0, pitch.1);
     e.ticks_existed = a.i("age");
     e.fire = if a.on("burning") { 100 } else { 0 };
@@ -249,7 +251,10 @@ fn figure(a: &Args, res: Resources) -> Canvas {
         hide_hud: false,
         show_debug: false,
     };
+    // The armour models remember the frame before.
+    figures.figure(figure, &frame, &options, &World, &mut Canvas::new());
     let mut c = Canvas::in_space(figure.matrix, figure.lights);
+    c.normalize = a.on("norm");
     figures.figure(figure, &frame, &options, &World, &mut c);
     c
 }
@@ -333,6 +338,7 @@ fn rocking(a: &Args) -> objects::Rocking {
 
 fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
     let mut c = Canvas::new();
+    c.normalize = a.on("norm");
     let mut extra = String::new();
     let view = View {
         partial: a.f("pt"),
@@ -345,7 +351,20 @@ fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
     };
     let (c_, v, w) = (&mut c, &view, &World);
     match kind {
-        "living" => living::draw(c_, v, w, font, &living(a)),
+        "living" => {
+            let e = living(a);
+            if let living::Mob::Player(p) = &e.mob {
+                // The armour models remember who was drawn before: another player, or this one in the last frame.
+                let mut before = e.clone();
+                if let (true, living::Mob::Player(other)) = (a.on("other"), &mut before.mob) {
+                    other.armor = [0, 1, 2, 3].map(|i| a.stack(&format!("other{i}")));
+                    (before.swing, before.riding) = (a.span("otherswing"), a.on("otherriding"));
+                }
+                debug_assert!(matches!(&before.mob, living::Mob::Player(o) if std::rc::Rc::ptr_eq(&o.armor_poses, &p.armor_poses)));
+                living::draw(&mut Canvas::new(), v, w, font, &before);
+            }
+            living::draw(c_, v, w, font, &e)
+        }
         "creature" => {
             let e = entity(a, new_by_name(a.get("name").unwrap()).expect("a mob"));
             let mut l = figures::creature(&e, &melon_core::world::World::new()).expect("a look");
@@ -472,6 +491,8 @@ fn blend(b: Blend) -> &'static str {
 }
 
 fn main() {
+    // As the oracle's blocks are.
+    melon_core::block::set_fancy_leaves(true);
     let jar = Archive::open_default().expect("Beta jar not found");
     let chars = String::from_utf8(jar.read("font.txt").unwrap()).unwrap();
     let mut font = Font::new(&jar.image(text::FONT_SHEET).unwrap(), melon_client::gui::lang::allowed_chars(&chars));

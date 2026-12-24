@@ -43,6 +43,9 @@ pub struct Entity {
     pub x: f64, pub y: f64, pub z: f64,
     /// Position one tick ago.
     pub prev_x: f64, pub prev_y: f64, pub prev_z: f64,
+    /// Where it was before the world ticked it, for drawing. What a block tick made (falling sand, dropped items) has
+    /// none before its first tick, and flashes by on its way from the middle of the world, as in Beta.
+    pub drawn_from: [f64; 3],
     pub motion_x: f64, pub motion_y: f64, pub motion_z: f64,
     pub yaw: f32, pub pitch: f32, pub prev_yaw: f32, pub prev_pitch: f32,
     pub width: f32, pub height: f32, pub y_offset: f32,
@@ -93,7 +96,7 @@ pub struct Entity {
 impl Default for Entity {
     fn default() -> Self {
         Self {
-            id: 0, x: 0.0, y: 0.0, z: 0.0, prev_x: 0.0, prev_y: 0.0, prev_z: 0.0,
+            id: 0, x: 0.0, y: 0.0, z: 0.0, prev_x: 0.0, prev_y: 0.0, prev_z: 0.0, drawn_from: [0.0; 3],
             motion_x: 0.0, motion_y: 0.0, motion_z: 0.0, yaw: 0.0, pitch: 0.0, prev_yaw: 0.0, prev_pitch: 0.0,
             width: 0.6, height: 1.8, y_offset: 0.0, step_height: 0.0, y_slide: 0.0, aabb: Aabb::default(),
             on_ground: false, collided_horizontally: false, collided_vertically: false, in_web: false, in_water: false,
@@ -173,6 +176,7 @@ impl Entity {
     pub fn place(&mut self, x: f64, y: f64, z: f64, yaw: f32, pitch: f32) {
         let y = y + self.y_offset as f64;
         (self.prev_x, self.prev_y, self.prev_z) = (x, y, z);
+        self.drawn_from = [x, y, z];
         (self.yaw, self.pitch) = (yaw, pitch);
         self.set_position(x, y, z);
     }
@@ -180,6 +184,7 @@ impl Entity {
     /// Like [`Entity::place`] with `y` taken as the entity's own `y`, as position packets do.
     pub fn place_exactly(&mut self, x: f64, y: f64, z: f64, yaw: f32, pitch: f32) {
         (self.prev_x, self.prev_y, self.prev_z) = (x, y, z);
+        self.drawn_from = [x, y, z];
         self.y_slide = 0.0;
         self.set_position(x, y, z);
         self.set_rotation(yaw, pitch);
@@ -249,7 +254,7 @@ impl Entity {
         let eye = self.y + self.eye_height() as f64;
         let (x, y, z) = (floor(self.x), floor(eye), floor(self.z));
         test(world.block_id(x, y, z)) && {
-            let gap = liquid_gap(world.block_meta(x, y, z)) - 0.11111111;
+            let gap = crate::block::fluids::empty_part(world.block_meta(x, y, z)) - 0.11111111;
             eye < ((y + 1) as f32 - gap) as f64
         }
     }

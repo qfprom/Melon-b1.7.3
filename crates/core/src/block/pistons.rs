@@ -5,7 +5,7 @@
 //! and "sticky" on the head.
 
 use crate::block::redstone::{block_action, clear, drop_block, is_replaceable, power_from, SIDES};
-use crate::block::{info, Behavior, Push};
+use crate::block::{info, last_bounds, Behavior, Push};
 use crate::entity::Entity;
 use crate::physics::Aabb;
 use crate::tile_entity::{Piston, TileEntity};
@@ -33,45 +33,23 @@ thread_local! {
     /// A piston type (plain, sticky) ignores neighbour changes while one of its kind is acting.
     /// Beta keeps one flag per block type, and an inner action clears it for the outer one too.
     static BUSY: Cell<[bool; 2]> = const { Cell::new([false; 2]) };
-
-    /// Bounds each piston block type was last given. Beta keeps one box per type. A ray that meets a piston
-    /// or head sets it to that block's shape, a collision search near one sets it back to a full cube, and
-    /// the collision box of a *moving* piston or head is whatever was set last.
-    static BOUNDS: Cell<[Aabb; 4]> = const { Cell::new([FULL; 4]) };
 }
-
-const FULL: Aabb = Aabb { min_x: 0.0, min_y: 0.0, min_z: 0.0, max_x: 1.0, max_y: 1.0, max_z: 1.0 };
-
-fn bounds_slot(id: u8) -> Option<usize> { [STICKY_PISTON, PISTON, PISTON_HEAD, MOVING_BLOCK].iter().position(|&b| b == id) }
-
-/// The remembered bounds of a piston block type.
-pub(super) fn last_bounds(id: u8) -> Aabb { bounds_slot(id).map_or(FULL, |i| BOUNDS.get()[i]) }
-
-fn remember_bounds(id: u8, b: Aabb) {
-    let Some(i) = bounds_slot(id) else { return };
-    let mut all = BOUNDS.get();
-    all[i] = b;
-    BOUNDS.set(all);
-}
-
-/// A collision search met a piston or head at rest.
-pub(super) fn forget_bounds(id: u8) { remember_bounds(id, FULL); }
 
 /// A ray is about to be tested against the block at `p`.
 pub fn aimed_at(world: &World, p: BlockPos, id: u8) {
-    if bounds_slot(id).is_none() { return; }
-    if id != MOVING_BLOCK { return remember_bounds(id, crate::block::shape::bounds(world, p, id)); }
+    if !last_bounds::keeps(id) { return; }
+    if id != MOVING_BLOCK { return last_bounds::set(id, crate::block::shape::bounds(world, p, id)); }
     let Some(b) = moving_bounds(world, p) else { return };
     if let Some(m) = world.tile_entities.moving(&(p.x, p.y, p.z)) {
-        if bounds_slot(m.block).is_some() { remember_bounds(m.block, crate::block::shape::bounds(world, p, m.block)); }
+        if last_bounds::keeps(m.block) { last_bounds::set(m.block, crate::block::shape::bounds(world, p, m.block)); }
     }
-    remember_bounds(MOVING_BLOCK, b);
+    last_bounds::set(MOVING_BLOCK, b);
 }
 
 /// Forget what block types remember between calls, as if the game had just started.
 pub fn reset_shared_state() {
     BUSY.set([false; 2]);
-    BOUNDS.set([FULL; 4]);
+    last_bounds::reset();
 }
 
 fn set_busy(id: u8, on: bool) {
@@ -347,20 +325,22 @@ pub fn facing_for_placer(x: i32, y: i32, z: i32, player: (f64, f64, f64), y_offs
 
 // --- hooks ---
 
+// On a joined client pistons wait for the server, which sends their moves as block actions.
+
 pub fn on_placed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if is_piston(id) && !world.tile_entities.contains_key(&(x, y, z)) { check_power(world, x, y, z); }
+    if is_piston(id) && !world.remote && !world.tile_entities.contains_key(&(x, y, z)) { check_power(world, x, y, z); }
 }
 
 pub fn on_placed_by(world: &mut World, x: i32, y: i32, z: i32, id: u8, player: (f64, f64, f64), y_offset: f32, yaw: f32) {
     if !is_piston(id) { return; }
     let facing = facing_for_placer(x, y, z, player, y_offset, yaw);
     world.set_meta_notify(x, y, z, facing);
-    check_power(world, x, y, z);
+    if !world.remote { check_power(world, x, y, z); }
 }
 
 pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u8) {
     match id {
-        STICKY_PISTON | PISTON if !is_busy(id) => check_power(world, x, y, z),
+        STICKY_PISTON | PISTON => if !world.remote && !is_busy(id) { check_power(world, x, y, z); },
         PISTON_HEAD => {
             let base = step((x, y, z), facing(world.block_meta(x, y, z)), -1);
             let there = block_at(world, base);
@@ -395,7 +375,7 @@ pub fn on_removed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 
 /// Clicking a moving-block cell that lost its record removes it.
 pub fn on_activated(world: &mut World, x: i32, y: i32, z: i32, id: u8) -> bool {
-    if id != MOVING_BLOCK || world.tile_entities.contains_key(&(x, y, z)) { return false; }
+    if id != MOVING_BLOCK || world.remote || world.tile_entities.contains_key(&(x, y, z)) { return false; }
     clear(world, x, y, z);
     true
 }
@@ -428,7 +408,7 @@ impl Behavior for Pistons {
         (id == MOVING_BLOCK).then(|| moving_collision_box(w, p.x, p.y, p.z).into_iter().collect())
     }
     fn bounds_override(&self, w: &World, p: BlockPos, id: u8) -> Option<Aabb> {
-        (id == MOVING_BLOCK).then(|| moving_bounds(w, p).unwrap_or_else(|| last_bounds(id)))
+        (id == MOVING_BLOCK).then(|| moving_bounds(w, p).unwrap_or_else(|| last_bounds::get(id)))
     }
 }
 

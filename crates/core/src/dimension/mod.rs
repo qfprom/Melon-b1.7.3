@@ -8,7 +8,6 @@ pub mod colors;
 pub mod needle;
 pub mod nether;
 mod nether_caves;
-mod perlin;
 pub mod portal;
 pub mod sky;
 pub mod space;
@@ -16,7 +15,7 @@ pub mod travel;
 
 pub use nether::NetherGenerator;
 pub use sky::SkyGenerator;
-pub use space::{BlockStorage, EditSpace, Reactor};
+pub use space::EditSpace;
 
 use blocks::*;
 

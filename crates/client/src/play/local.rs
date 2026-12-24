@@ -60,10 +60,12 @@ pub struct Local {
     hands: Hands,
     dimension: i32,
     closed: bool,
+    /// Chunks to load around the player, when it is not up to the options. Harnesses switch loading off.
+    pub load_radius: Option<i32>,
 }
 
 impl Local {
-    fn new(mut game: Game, username: &str, records: SharedRecords) -> Self {
+    pub fn new(mut game: Game, username: &str, records: SharedRecords) -> Self {
         if let Some(e) = game.player_mut() {
             e.player_mut().name = username.into();
         }
@@ -82,7 +84,11 @@ impl Local {
         // Loading news is of no use before the first frame.
         game.world.events.clear();
         let dimension = game.world.dimension;
-        Self { game, last, hands, dimension, closed: false }
+        Self { game, last, hands, dimension, closed: false, load_radius: None }
+    }
+
+    pub fn game_mut(&mut self) -> &mut Game {
+        &mut self.game
     }
 
     fn id(&self) -> i32 {
@@ -138,11 +144,10 @@ impl Session for Local {
 
     fn tick(&mut self, input: MoveInput, options: &Options, show: Show) {
         self.game.world.difficulty = options.difficulty as u8;
-        self.game.load_radius = super::load_radius(options);
+        self.game.load_radius = self.load_radius.unwrap_or_else(|| super::load_radius(options));
         if let Some(e) = self.game.player_mut() {
             e.player_mut().controls = hands::controls(input);
         }
-        let charge = self.e().map_or(0.0, |e| e.player().portal.charge);
         let swap = |local: &mut Self| local.hands.records.borrow_mut().swap(&mut local.game.stats);
         swap(self);
         let title = if self.dimension == NETHER { LEAVING } else { "Entering the Nether" };
@@ -150,7 +155,7 @@ impl Session for Local {
         finally(self, |local| local.game.tick_watched(&mut on_screen([title; 2], &last, ears, show)), swap);
         let unlocked = std::mem::take(&mut self.game.unlocked);
         self.hands.out.extend(unlocked.iter().map(|a| WorldEvent::Achievement(records::number(a))));
-        if self.e().is_some_and(|e| e.player().portal.charge > charge) {
+        if hands::in_portal(&self.game.world, self.id()) {
             self.hands.out.push(WorldEvent::CloseScreen);
         }
         self.check_dimension();

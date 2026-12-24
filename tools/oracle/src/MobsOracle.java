@@ -12,6 +12,7 @@ public class MobsOracle {
     static PrintStream out;
     static MobWorld world;
     static MobPlayer player;
+    static boolean full;
     static List<sn> known = new ArrayList<>();
     static List<String> events = new ArrayList<>();
     static boolean quiet;
@@ -40,6 +41,7 @@ public class MobsOracle {
             case "case" -> { out.println(line); known.clear(); events.clear(); quiet = false; player = null; ticks = 0; Entities.players = 0; }
             // world <seed> <time> <difficulty> <chunk radius> <base height> <nether 0|1>
             case "world" -> {
+                known.clear(); Entities.players = 0;
                 Det.reset(77);
                 Flat.radius = i(p[4]); Flat.height = i(p[5]);
                 world = new MobWorld(Long.parseLong(p[1]), p[6].equals("1"));
@@ -59,7 +61,8 @@ public class MobsOracle {
                 long s = Long.parseLong(p[1]);
                 Det.reset(s);
                 world.r = new Random(s + 1);
-                Field f = cq.class.getDeclaredField("b"); f.setAccessible(true); f.set(null, new HashSet<Object>());
+                // A second word: the program goes on from the world before, with what it remembers.
+                if (p.length < 3) { Field f = cq.class.getDeclaredField("b"); f.setAccessible(true); f.set(null, new HashSet<Object>()); }
             }
             case "player" -> { player = new MobPlayer(world, p.length > 4 ? p[4] : "Player"); player.Y = 1000000; player.c(d(p[1]), d(p[2]), d(p[3]), 0f, 0f); world.b(player); }
             // mob <Kind> x y z yaw [key=value ...]
@@ -98,6 +101,21 @@ public class MobsOracle {
                 for (int k = 0; k < i(p[3]); k++) { world.k(); int n = cq.a(world, p[1].equals("1"), p[2].equals("1")); out.println("spawned " + n + " " + rng(world.r)); dump(true); events.clear(); world.v(); }
             }
             case "ambush" -> { boolean r = cq.a(world, world.d); out.println("ambush " + r + " " + rng(world.r)); dump(true); flush(); }
+            // visit x z ...: a round with players at these places and no room for mobs, for the order alone
+            case "visit" -> {
+                List<Object> all = new ArrayList<Object>(world.d);
+                world.d.clear();
+                for (int k = 1; k < p.length; k += 2) { MobPlayer who = new MobPlayer(world, "p"); who.c(d(p[k]), 64, d(p[k + 1]), 0f, 0f); world.d.add(who); }
+                full = true; cq.a(world, true, true); full = false;
+                world.d.clear(); world.d.addAll(all);
+                run(new String[]{"order"}, "order");
+            }
+            case "order" -> {
+                Field f = cq.class.getDeclaredField("b"); f.setAccessible(true);
+                StringBuilder s = new StringBuilder("order");
+                for (Object o : (Set<?>) f.get(null)) s.append(' ').append(((yy) o).a).append(',').append(((yy) o).b);
+                out.println(s);
+            }
             case "clear" -> { for (Object o : new ArrayList<Object>(world.b)) if (!(o instanceof gs)) world.e((sn) o); world.v(); }
             case "spawner" -> { cy t = (cy) world.b(i(p[1]), i(p[2]), i(p[3])); t.a(p[4]); t.a = i(p[5]); }
             case "save" -> { nu n = new nu(); boolean r = ent(p[1]).c(n); out.println("save " + r + " " + nbt(n)); }
@@ -277,6 +295,7 @@ class MobWorld extends fd {
     Flat flat;
     MobWorld(long seed, boolean nether) { super(new NoSave(), "w", xa.a(nether ? -1 : 0), seed); }
     protected cl b() { flat = new Flat(this); return flat; }
+    public int b(Class kind) { return MobsOracle.full ? 1 << 20 : super.b(kind); }
 }
 
 /** Flat ground plus whatever `fill` put on top, inside a square of chunks. Everything outside is empty and absent. */

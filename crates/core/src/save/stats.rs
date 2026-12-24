@@ -128,8 +128,8 @@ impl StatsStorage {
     pub fn save(&self, stats: &[(i32, i32)], guid: impl Fn(i32) -> Option<String>) -> Result<()> {
         let [current, temp, old] = ["_unsent.dat", "_unsent.tmp", "_unsent.old"].map(|s| self.file(s));
         fs::write(&temp, render_stats(&self.user, stats, guid))?;
-        if old.exists() { fs::remove_file(&old)?; }
-        if current.exists() { fs::rename(&current, &old)?; }
+        // Copied, not renamed as in the game, so that the statistics are never without their file.
+        if current.exists() { fs::copy(&current, &old)?; }
         fs::rename(&temp, &current)?;
         Ok(())
     }

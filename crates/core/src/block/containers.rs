@@ -85,16 +85,6 @@ impl Behavior for Chest {
 
 pub struct Furnace;
 
-/// Swap between the lit and unlit furnace, keeping direction and contents.
-pub fn set_furnace_lit(w: &mut World, x: i32, y: i32, z: i32, lit: bool) {
-    let p = BlockPos::new(x, y, z);
-    let meta = w.meta_at(p);
-    glue::keep_tile_entity(w, p, |w| {
-        w.put_id(p, if lit { FURNACE_LIT } else { FURNACE });
-        w.put_meta(p, meta);
-    });
-}
-
 impl Behavior for Furnace {
     fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) {
         glue::add_tile_entity(w, p, id);
@@ -150,7 +140,7 @@ pub fn dispense(w: &mut World, x: i32, y: i32, z: i32) {
         glue::spawn(w, Spawn::Item { item, x, y: y - 0.3, z, pickup_delay: 0, motion: Some(motion) });
         w.play_aux(1000, p.x, p.y, p.z, 0);
     }
-    w.play_aux(2000, p.x, p.y, p.z, dx + 1 + (dz + 1) * 3);
+    w.play_aux(crate::world::effects::SMOKE, p.x, p.y, p.z, dx + 1 + (dz + 1) * 3);
 }
 
 fn dispenser_powered(w: &World, p: BlockPos) -> bool { is_powered(w, p) || is_powered(w, p.up()) }
@@ -248,6 +238,7 @@ impl Behavior for NoteBlock {
         if w.remote { return true; }
         let (pitch, powered) = glue::note(w, p);
         glue::set_note(w, p, (pitch + 1) % 25, powered);
+        w.touch_tile_entity(p.x, p.y, p.z);
         play_note(w, p);
         true
     }

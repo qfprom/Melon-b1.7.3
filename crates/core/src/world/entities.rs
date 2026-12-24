@@ -19,19 +19,28 @@ pub(super) fn distance_sq(e: &Entity, x: f64, y: f64, z: f64) -> f64 {
 
 fn layer(y: f64) -> i32 { (y / 16.0).floor() as i32 }
 
+/// Whether an entity holds on to another: as its target, as what it looks at, or as who sent it off.
+fn knows(e: &Entity, id: i32) -> bool {
+    let ghast = match &e.kind { EntityKind::Ghast(g) => g.target, _ => None };
+    [e.living.target, e.living.look_target, ghast, shot_by(e)].contains(&Some(id))
+}
+
 impl World {
     pub(crate) fn take_entity_id(&mut self) -> i32 {
         self.next_entity_id += 1;
         self.next_entity_id - 1
     }
 
-    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter).
+    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter, and the
+    /// chunk is made for them).
     /// An ID of 0 asks the world to pick one.
     pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
         let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
         if !e.is_player() && !self.counts_as_loaded(cx, cz) { return -1; }
         if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
+        // A player brings his chunk with him. What lives there is in the list before he is.
+        if !self.remote && !self.has_chunk(cx, cz) { self.load_chunk(cx, cz); }
         self.departed.retain(|p| p.id != e.id);
         let id = e.id;
         self.enter_section(id, cx, layer(e.y), cz);
@@ -47,6 +56,11 @@ impl World {
         let home = ((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32);
         let id = self.spawn_entity(e);
         self.entity_home.entry(id).or_insert(home);
+    }
+
+    /// Will this entity do something in the next [`World::update_entities`]? A new one in a missing chunk will not.
+    pub fn has_turn(&self, id: i32) -> bool {
+        self.entity_home.contains_key(&id) && self.entity(id).is_some_and(|e| !e.dead)
     }
 
     fn index_of(&self, id: i32) -> Option<usize> {
@@ -102,27 +116,47 @@ impl World {
         self.events.push(Event::EntityRemoved { id });
         let still_flying = |id: i32| self.entities.iter().any(|p| shot_by(p) == Some(id));
         if e.is_player() && e.dead || still_flying(id) { self.departed.push(e.clone()); }
-        if shot_by(&e).is_some() { self.departed.retain(|d| d.is_player() && d.dead || still_flying(d.id)); }
+        if e.is_player() || shot_by(&e).is_some() {
+            self.departed.retain(|d| match &d.kind {
+                // The body of somebody who plays on in a new one goes once nothing asks for it any more.
+                EntityKind::Player(p) if d.dead => !p.gone || !p.stats.is_empty() || self.entities.iter().any(|e| knows(e, d.id)),
+                _ => still_flying(d.id),
+            });
+        }
         Some(e)
     }
 
     /// Run `f` with the entity lifted out of the world, so it can use both. A stand-in with the same
     /// ID, position and box stays behind. When something makes the stand-in get off its vehicle, or takes
-    /// away its rider, the entity follows as soon as it is back.
+    /// away its rider, the entity follows as soon as it is back. Nothing else that happens to a stand-in is
+    /// passed on, so whatever may reach everybody around goes through [`World::once_all_are_back`].
     pub fn with_entity<R>(&mut self, id: i32, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
         let i = self.index_of(id)?;
         let real = &self.entities[i];
+        if real.kind == EntityKind::None {
+            debug_assert!(false, "entity {id} is already lifted out of the world");
+            return None;
+        }
         let stand_in = Entity {
             id, x: real.x, y: real.y, z: real.z, width: real.width, height: real.height, y_offset: real.y_offset,
             aabb: real.aabb, rider: real.rider, vehicle: real.vehicle, ..Entity::default()
         };
         let seats = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
+        self.lifted += 1;
         // The player must not get lost when the game fails, because the world is saved after that.
-        Some(finally(&mut (self, &mut e), |(world, e)| f(e, world), |(world, e)| {
+        let out = finally(&mut (&mut *self, &mut e), |(world, e)| f(e, world), |(world, e)| {
+            world.lifted -= 1;
             world.follow_stand_in(e, seats);
             if let Some(i) = world.index_of(id) { std::mem::swap(&mut world.entities[i], *e); }
-        }))
+        });
+        while self.lifted == 0 && !self.afterwards.is_empty() { self.afterwards.remove(0)(self); }
+        Some(out)
+    }
+
+    /// Run `f` when no entity is lifted out of the world any more, which may be now.
+    pub fn once_all_are_back(&mut self, f: impl FnOnce(&mut World) + Send + Sync + 'static) {
+        if self.lifted == 0 { f(self) } else { self.afterwards.push(Box::new(f)) }
     }
 
     /// Pass on what happened to the stand-in of a lifted entity since it had this `(rider, vehicle)`: it died,
@@ -140,7 +174,7 @@ impl World {
     // --- where entities are ---
 
     fn enter_section(&mut self, id: i32, cx: i32, layer: i32, cz: i32) {
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+        if let Some(c) = self.chunks.edit(&(cx, cz)) {
             let layer = layer.clamp(0, 7);
             c.sections[layer as usize].push(id);
             c.had_entities = true;
@@ -150,7 +184,7 @@ impl World {
 
     fn leave_section(&mut self, id: i32) {
         let Some((cx, layer, cz)) = self.entity_home.remove(&id) else { return; };
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+        if let Some(c) = self.chunks.edit(&(cx, cz)) {
             let list = &mut c.sections[layer as usize];
             if let Some(i) = list.iter().position(|&e| e == id) { list.remove(i); }
         }
@@ -196,11 +230,18 @@ impl World {
 
     // --- ticking ---
 
-    /// Tick lightning, all entities, then all tile entities.
-    pub fn update_entities(&mut self) {
+    fn index_entities(&mut self) { self.entity_index = self.entities.iter().enumerate().map(|(i, e)| (e.id, i)).collect(); }
+
+    /// Tick lightning, all entities, then all tile entities. A player on his way to another dimension
+    /// interrupts this: the result is his turn, and [`World::finish_round`] does what is left.
+    pub fn update_entities(&mut self) -> Option<usize> {
         self.tick_bolts();
-        self.entity_index = self.entities.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
-        let mut i = 0;
+        self.index_entities();
+        self.update_entities_from(0)
+    }
+
+    fn update_entities_from(&mut self, turn: usize) -> Option<usize> {
+        let mut i = turn;
         while i < self.entities.len() {
             let id = self.entities[i].id;
             if let Some(v) = self.entities[i].vehicle {
@@ -210,6 +251,7 @@ impl World {
                 self.entities[i].vehicle = None;
             }
             if !self.entities[i].dead { self.tick_entity(id, true); }
+            if matches!(&self.entities[i].kind, EntityKind::Player(p) if p.wants_travel) { return Some(i); }
             if self.entities[i].dead {
                 let gone = self.forget_entity(id);
                 if self.remote { self.left.extend(gone); }
@@ -219,6 +261,41 @@ impl World {
             }
         }
         self.tick_tile_entities();
+        None
+    }
+
+    /// Do what is left of [`World::update_entities`] after a player's journey. He is still on the list of this
+    /// dimension, but at his new place, which is what his fishing line looks at. Returns him as he is after that.
+    pub fn finish_round(&mut self, turn: usize, mut player: Entity) -> Entity {
+        let id = player.id;
+        player.player_mut().gone = true;
+        self.entities.insert(turn, player);
+        self.index_entities();
+        self.update_entities_from(turn + 1);
+        let at = self.entities.iter().position(|e| e.id == id).expect("nobody removes a player who has left");
+        let mut player = self.entities.remove(at);
+        self.index_entities();
+        player.player_mut().gone = false;
+        player
+    }
+
+    /// A player who leaves is moved to his destination first and filed there, while still in this dimension.
+    /// The chunk there, if any, counts as one with entities.
+    pub fn note_departure(&mut self, x: f64, z: f64) {
+        if let Some(c) = self.chunks.edit(&((x / 16.0).floor() as i32, (z / 16.0).floor() as i32)) { c.had_entities = true; }
+    }
+
+    /// The end of the turn of a player who has left for `new`. Beta files him here once more if his first step
+    /// there led into another section. Without a chunk at that place he belongs to none and loses a tick.
+    pub fn file_departed_player(&mut self, id: i32, new: &mut World) {
+        let Some(e) = new.entity(id) else { return };
+        let now = ((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32);
+        if new.entity_home.get(&id) == Some(&now) { return; }
+        new.leave_section(id);
+        if let Some(c) = self.chunks.edit(&(now.0, now.2)) {
+            c.had_entities = true;
+            new.enter_section(id, now.0, now.1, now.2);
+        }
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.
@@ -262,6 +339,11 @@ impl World {
 
     pub fn set_tile_entity(&mut self, x: i32, y: i32, z: i32, tile: TileEntity) { self.tile_entities.insert((x, y, z), tile); }
     pub fn remove_tile_entity(&mut self, x: i32, y: i32, z: i32) -> Option<TileEntity> { self.tile_entities.remove(&(x, y, z)) }
+
+    /// What a tile entity holds has changed, so its chunk must be saved. Its block may be the same as before.
+    pub fn touch_tile_entity(&mut self, x: i32, y: i32, z: i32) {
+        if let Some(c) = self.chunks.edit(&(x >> 4, z >> 4)).filter(|_| (0..128).contains(&y)) { c.modified = true; }
+    }
 
     /// Tick all tile entities, moving blocks included, in the order they were added.
     pub fn tick_tile_entities(&mut self) {

@@ -44,12 +44,15 @@ pub struct Body {
     pub pitch: f32,
     pub on_ground: bool,
     pub sneaking: bool,
+    /// The player had his turn in this tick. The game reports him within it, so someone new or dead is silent.
+    pub ticked: bool,
 }
 
 impl Body {
     pub fn standing(x: f64, feet: f64, z: f64) -> Self {
         Self {
             x, feet, eyes: feet + EYE_HEIGHT, z, motion: [0.0; 3], yaw: 0.0, pitch: 0.0, on_ground: false, sneaking: false,
+            ticked: true,
         }
     }
 }
@@ -357,23 +360,45 @@ impl NetClient {
 
     /// Report the player's step, then take in what the server sent.
     pub fn tick(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
-        match self.stage {
-            Stage::Playing => {
-                self.sync_slot();
+        if matches!(self.stage, Stage::Loading | Stage::Playing) {
+            self.sync_slot();
+            if body.ticked {
                 self.report_body(body);
             }
-            Stage::Loading => {
-                self.waiting += 1;
-                if self.waiting % KEEP_ALIVE_TICKS == 0 {
-                    self.conn.send(Packet::KeepAlive {});
-                }
-            }
-            Stage::Login | Stage::Over => {}
-        }
-        if matches!(self.stage, Stage::Loading | Stage::Playing) {
             self.entities.values_mut().for_each(RemoteEntity::tick);
             self.time = self.time.wrapping_add(1);
         }
+        let events = self.exchange(world, body);
+        self.expire_predictions(world);
+        events
+    }
+
+    /// The player has no place in the world yet, so the game shows a screen that waits for one.
+    pub fn is_waiting(&self) -> bool {
+        matches!(self.stage, Stage::Login | Stage::Loading)
+    }
+
+    /// Is there a world, whether or not the player has a place in it?
+    pub fn has_world(&self) -> bool {
+        matches!(self.stage, Stage::Loading | Stage::Playing)
+    }
+
+    /// What the waiting screen does in each tick, before the world has its [`NetClient::tick`]: it shows the server
+    /// that somebody is there, and it takes in what came. So two rounds of packets fit into one tick, and a silent
+    /// server is given up in half the time.
+    pub fn wait(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
+        if self.stage == Stage::Loading {
+            self.sync_slot();
+            self.waiting += 1;
+            if self.waiting % KEEP_ALIVE_TICKS == 0 {
+                self.conn.send(Packet::KeepAlive {});
+            }
+        }
+        self.exchange(world, body)
+    }
+
+    /// Send what is due and take in one round of packets.
+    fn exchange(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
         self.conn.pump();
         for packet in self.conn.tick() {
             if self.stage == Stage::Over {
@@ -381,7 +406,6 @@ impl NetClient {
             }
             self.receive(packet, world, body);
         }
-        self.expire_predictions(world);
         self.conn.pump();
         if self.conn.is_over() && self.stage != Stage::Over {
             let reason = self.conn.closed().map_or(String::new(), ToString::to_string);
@@ -738,6 +762,7 @@ impl NetClient {
         if world_changed {
             self.dimension = dimension;
             self.stage = Stage::Loading;
+            self.waiting = 0;
             self.entities.clear();
             self.predictions.clear();
             self.raining = false;

@@ -15,7 +15,7 @@ pub mod travel;
 
 pub use nether::NetherGenerator;
 pub use sky::SkyGenerator;
-pub use space::{BlockStorage, EditSpace, Reactor};
+pub use space::EditSpace;
 
 use blocks::*;
 

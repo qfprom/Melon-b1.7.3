@@ -12,6 +12,8 @@ use std::thread::JoinHandle;
 
 /// Chunks written by one routine autosave.
 const CHUNKS_PER_AUTOSAVE: usize = 24;
+/// So many packed chunks wait in memory at a time.
+const PREPARED_AT_ONCE: usize = 64;
 /// Ticks between saves of an unchanged chunk that holds entities.
 const ENTITY_SAVE_PERIOD: i64 = 600;
 
@@ -64,6 +66,9 @@ pub struct ChunkBundle {
 pub trait ChunkStore: Send {
     fn load(&mut self, cx: i32, cz: i32) -> Result<Option<ChunkBundle>>;
     fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()>;
+    /// `save_chunk` is about to be called for these chunks, with the world as it is now. A store may do slow work
+    /// for them ahead, and forgets what it has prepared before.
+    fn prepare(&mut self, _world: &World, _chunks: &[(i32, i32)]) {}
     /// Time, weather, spawn point and the player.
     fn save_level(&mut self, world: &World) -> Result<()>;
     /// Number of the newest map, -1 before the first.
@@ -153,11 +158,11 @@ impl World {
 
     fn populate_chunk(&mut self, cx: i32, cz: i32) {
         // Marked first, so features reaching further out cannot start it again.
-        let Some(c) = self.chunks.get_mut(&(cx, cz)) else { return; };
+        let Some(c) = self.chunks.edit(&(cx, cz)) else { return; };
         c.populated = true;
         let Some(generator) = self.generator.clone() else { return; };
         generator.populate(self, cx, cz);
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) { c.modified = true; }
+        if let Some(c) = self.chunks.edit(&(cx, cz)) { c.modified = true; }
     }
 
     /// Take a chunk out of the world together with what lives in it.
@@ -204,7 +209,7 @@ impl World {
         self.store = Some(store);
         match &done {
             Ok(()) => {
-                if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+                if let Some(c) = self.chunks.edit(&(cx, cz)) {
                     (c.modified, c.last_save) = (false, self.time);
                     c.had_entities = c.sections.iter().any(|s| !s.is_empty());
                 }
@@ -212,6 +217,13 @@ impl World {
             Err(e) => crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"),
         }
         done
+    }
+
+    fn prepare_saves(&mut self, chunks: &[(i32, i32)]) {
+        if let Some(mut store) = self.store.take() {
+            store.prepare(self, chunks);
+            self.store = Some(store);
+        }
     }
 
     /// Save the level, then the chunks that need it: a few of them during play, or all when leaving.
@@ -230,8 +242,13 @@ impl World {
     /// before. Returns how many were written, and whether all went well.
     fn write_chunks(&mut self, all: bool, mut failure: Option<MelonError>) -> (usize, bool) {
         let mut written = 0;
-        for (cx, cz) in self.chunks_to_save(all) {
+        let chunks = self.chunks_to_save(all);
+        for (n, &(cx, cz)) in chunks.iter().enumerate() {
             if matches!(failure, Some(MelonError::SessionLost(_))) || !all && written == CHUNKS_PER_AUTOSAVE { break; }
+            if n % PREPARED_AT_ONCE == 0 {
+                let share = if all { PREPARED_AT_ONCE } else { PREPARED_AT_ONCE.min(CHUNKS_PER_AUTOSAVE) };
+                self.prepare_saves(&chunks[n..chunks.len().min(n + share)]);
+            }
             // Chunks that fail do not count, or they would keep the others from their turn.
             match self.save_chunk(cx, cz) {
                 Ok(()) => written += 1,
@@ -239,6 +256,7 @@ impl World {
                 Err(e) => { failure.get_or_insert(e); }
             }
         }
+        self.prepare_saves(&[]);
         let ok = failure.is_none();
         match failure {
             None => {}
@@ -269,8 +287,9 @@ impl World {
     /// Chunks that need saving in a routine autosave, or before leaving if `all`. Those loaded first come first.
     fn chunks_to_save(&self, all: bool) -> Vec<(i32, i32)> {
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
-            let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
-            c.modified || c.had_entities && self.time >= c.last_save + wait
+            // Somebody may have set the clock back, so a full save asks for another time, not for a later one.
+            let due = if all { self.time != c.last_save } else { self.time >= c.last_save + ENTITY_SAVE_PERIOD };
+            c.modified || c.had_entities && due
         }).map(|(&at, c)| (c.order, at)).collect();
         wanted.sort_unstable();
         wanted.into_iter().map(|(_, at)| at).collect()

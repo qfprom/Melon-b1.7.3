@@ -186,7 +186,7 @@ impl Probe {
     fn place(&mut self, x: i32, y: i32, z: i32, id: u8, face: u8, yaw: f32) {
         let w = &mut self.world;
         if !redstone_replaceable(w.block_id(x, y, z)) || !block::can_place_on_face(w, x, y, z, id, face) { return; }
-        if w.block_id(x, y, z) == id || !w.set_block_notify(x, y, z, id, 0) { return; }
+        if w.block_id(x, y, z) == id || !w.set_block_id_notify(x, y, z, id) { return; }
         let mut placer = mob((x as f64 + 0.5, y as f64, z as f64 + 0.5));
         placer.yaw = yaw;
         block::on_placed_on_face(w, x, y, z, id, face);
@@ -196,7 +196,7 @@ impl Probe {
 
     fn put_entity(&mut self, n: i32, kind: &str, at: (f64, f64, f64)) {
         if let Some(id) = self.entities.remove(&n) {
-            self.world.remove_entity(id);
+            if kind == "body" { self.world.entity_mut(id).unwrap().dead = true; } else { self.world.remove_entity(id); }
             self.world.sweep_dead_entities();
         }
         let e = match kind {
@@ -286,7 +286,7 @@ impl Probe {
             }
             "dig" => {
                 let meta = w.block_meta(x, y, z);
-                if w.set_block_notify(x, y, z, 0, 0) { block::on_broken(w, x, y, z, here, meta); }
+                if w.set_block_id_notify(x, y, z, 0) { block::on_broken(w, x, y, z, here, meta); }
             }
             "put" => if let Some(store) = w.tile_entity_mut(x, y, z).and_then(|t| t.storage_mut()) {
                 let slot = n(4) as usize;
@@ -318,6 +318,7 @@ impl Probe {
                 w.events.truncate(known);
             }
             "full" => self.light(),
+            "remote" => w.remote = true,
             "btick" => block::update_tick(w, x, y, z, here),
             "ent" => {
                 self.put_entity(n(1), p[2], (f(3), f(4), f(5)));
@@ -344,6 +345,8 @@ impl Probe {
 fn redstone_replaceable(id: u8) -> bool { matches!(id, 0 | 8..=11 | 51 | 78) }
 
 fn main() {
+    // The oracle turns fancy graphics on, as the client does once a world is shown.
+    melon_core::block::set_fancy_leaves(true);
     let mut out = String::new();
     let mut probe = Probe::new("");
     for line in std::io::stdin().lock().lines() {

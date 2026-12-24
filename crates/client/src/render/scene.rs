@@ -17,6 +17,7 @@ use super::source::{brightness, cell, fluid_at_eyes, Sound, WorldSource};
 use super::tint::ColorMaps;
 use super::util::floor;
 use super::weather::{self, Splashes};
+use std::rc::Rc;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct SceneOptions {
@@ -67,7 +68,7 @@ pub enum Stage {
 pub struct Scene<C: Canvas> {
     pub chunks: Chunks<C>,
     pub particles: Particles,
-    maps: ColorMaps,
+    maps: Rc<ColorMaps>,
     sky: Sky,
     splashes: Splashes,
     animated: Animated,
@@ -128,17 +129,26 @@ pub fn environment(w: &dyn WorldSource, partial: f32) -> Environment {
     }
 }
 
+fn color_maps(r: &Renderer) -> ColorMaps {
+    let image = |name: &str| r.image(name).unwrap_or(Image { width: 0, height: 0, rgba: Vec::new() });
+    ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"))
+}
+
 impl Scene<Renderer> {
     /// Loads colour tables and animated textures. `seed` starts the randomness of effects.
     pub fn new(r: &mut Renderer, seed: i64) -> Self {
-        let mut image = |name: &str| r.image(name).unwrap_or(Image { width: 0, height: 0, rgba: Vec::new() });
-        let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
+        let maps = color_maps(r);
         let builtin = |name: &str| r.builtin_image(name).unwrap_or(Image { width: 0, height: 0, rgba: Vec::new() });
         let animated = Animated::new(seed, &builtin("gui/items.png"), &builtin("misc/dial.png"));
         let mut scene = Self::from_parts(maps, animated, seed);
         // Beta runs each of these once when it registers them. This also covers the jar's placeholder tiles.
         scene.tick_textures(r, None);
         scene
+    }
+
+    /// Takes the colour tables of another texture pack.
+    pub fn textures_changed(&mut self, r: &Renderer) {
+        self.maps = Rc::new(color_maps(r));
     }
 
     /// Ticks the animated textures. Runs every client tick, with or without a world.
@@ -164,7 +174,7 @@ impl<C: Canvas> Scene<C> {
         Self {
             chunks: Chunks::default(),
             particles: Particles::new(seed),
-            maps,
+            maps: Rc::new(maps),
             sky: Sky::default(),
             splashes: Splashes::default(),
             animated,
@@ -180,23 +190,37 @@ impl<C: Canvas> Scene<C> {
         self.particles.clear();
     }
 
+    /// Biome colours, for blocks drawn outside the chunk meshes.
+    pub fn color_maps(&self) -> Rc<ColorMaps> {
+        self.maps.clone()
+    }
+
     pub fn ticks(&self) -> i32 {
         self.ticks
     }
 
     /// One world tick, after the world itself. Returns sounds to play.
     pub fn tick(&mut self, view: &View) -> Vec<Sound> {
+        let mut sounds: Vec<Sound> = self.tick_air(view).into_iter().collect();
+        sounds.extend(self.tick_particles(view));
+        sounds
+    }
+
+    /// The part of a tick that Beta runs before the world: light in caves and rain on the ground.
+    pub fn tick_air(&mut self, view: &View) -> Option<Sound> {
         let (w, pos) = (view.world, view.viewer.pos);
         self.prev_glow = self.glow;
         let light = brightness(w, floor(pos[0]), floor(pos[1]), floor(pos[2]));
         let lift = (3 - i32::from(view.options.render_distance)) as f32 / 3.0;
         self.glow += (light * (1.0 - lift) + lift - self.glow) * 0.1;
         self.ticks += 1;
-        let rain = self.splashes.tick(w, pos, self.ticks, view.options.fancy, &mut self.particles);
-        self.particles.tick(w, pos);
-        let mut sounds: Vec<Sound> = rain.into_iter().collect();
-        sounds.extend(self.particles.take_sounds());
-        sounds
+        self.splashes.tick(w, pos, self.ticks, view.options.fancy, &mut self.particles)
+    }
+
+    /// The part that comes after the world.
+    pub fn tick_particles(&mut self, view: &View) -> Vec<Sound> {
+        self.particles.tick(view.world, view.viewer.pos);
+        self.particles.take_sounds()
     }
 
     /// Crumbs of a block that was just removed.

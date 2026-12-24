@@ -1,9 +1,6 @@
 //! Meshes the small test worlds of `tools/test_block_render_parity.py` and prints the vertices as JSON.
 
-#[path = "../src/render/mod.rs"]
-#[allow(dead_code, unused_imports)]
-mod render;
-
+use melon_client::render;
 use render::block_mesh::{BlockView, Mesher, Options};
 use render::snapshot::{brightness_table, color_map_index, Cell, ColumnColor, Snapshot};
 use std::fmt::Write as _;

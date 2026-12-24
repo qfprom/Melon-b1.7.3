@@ -6,10 +6,13 @@ mod recorder;
 
 use melon_client::app::{App, Config, HostRequest, Parts};
 use melon_client::audio::{Seeds, SoundManager};
+use melon_client::entity_render::{Canvas, Surroundings};
+use melon_client::gui::{lang, font::Font, EntityView, Lang, Resources};
 use melon_client::input::{KeyEvent, MoveInput};
+use melon_client::menus::Menus;
 use melon_client::options::Options;
 use melon_client::plug::*;
-use melon_client::stub::gui::Menus;
+use melon_client::render::jar::Archive;
 use melon_client::timer::Now;
 use melon_core::world::World;
 use recorder::{bits, Log, Recorder};
@@ -22,7 +25,7 @@ type Shared<T> = Rc<RefCell<T>>;
 
 /// What the script controls in the world.
 #[derive(Default)]
-struct Stage {
+struct Script {
     remote: bool,
     pick: Option<Pick>,
     blocks: HashMap<(i32, i32, i32), u8>,
@@ -36,7 +39,7 @@ struct Stage {
 }
 
 struct Scripted {
-    stage: Shared<Stage>,
+    stage: Shared<Script>,
     log: Shared<Log>,
     world: World,
 }
@@ -137,7 +140,7 @@ impl Session for Scripted {
     fn close(&mut self) {}
 }
 
-struct Factory(Shared<Stage>, Shared<Log>);
+struct Factory(Shared<Script>, Shared<Log>);
 struct Ready(Option<Box<dyn Session>>);
 
 impl SessionFactory for Factory {
@@ -167,7 +170,7 @@ impl Renderer for Watcher {
             self.0.borrow_mut().lines.push(format!("chips {x} {y} {z} {face}"));
         }
     }
-    fn draw(&mut self, _: &Frame) {}
+    fn draw(&mut self, _: &Frame, _: &mut dyn EntityModels) {}
     fn read_pixels(&mut self) -> Option<Image> {
         None
     }
@@ -177,7 +180,12 @@ impl Renderer for Watcher {
 }
 
 impl EntityModels for Watcher {
-    fn draw(&mut self, _: &WorldFrame, _: &Options, _: &mut Vec<Batch>) {}
+    fn draw(&mut self, _: Stage, _: &WorldFrame, _: &Options, _: &Sight, _: &mut Canvas) {}
+    fn picked_up(&mut self, _: &PickedUp, _: [f64; 3], _: &WorldFrame, _: &Options, _: &Sight, _: &mut Canvas) {}
+    fn figure(&mut self, _: &EntityView, _: &WorldFrame, _: &Options, _: &dyn Surroundings, _: &mut Canvas) {}
+    fn take_textures(&mut self) -> Vec<(String, Image)> {
+        Vec::new()
+    }
     fn hand(&mut self, action: HandAction) {
         let word = if action == HandAction::Used { "used" } else { "placed" };
         self.0.borrow_mut().lines.push(word.into());
@@ -185,16 +193,29 @@ impl EntityModels for Watcher {
     fn tick(&mut self, _: &dyn Session) {}
 }
 
+/// The interface's texts and font, without a renderer.
+fn resources() -> Resources {
+    let jar = Archive::open_default().expect("the Beta jar");
+    let read = |path: &str| jar.read(path).unwrap_or_default();
+    let text = |path: &str| String::from_utf8_lossy(&read(path)).into_owned();
+    let files = ["lang/en_US.lang", "lang/stats_US.lang"].map(read);
+    Resources {
+        font: Rc::new(Font::new(&jar.image("font/default.png").expect("font"), lang::allowed_chars(&text("font.txt")))),
+        lang: Lang::parse(files.iter().map(Vec::as_slice)),
+        splashes: lang::splashes(&text("title/splashes.txt")),
+    }
+}
+
 struct Game {
     app: App,
-    stage: Shared<Stage>,
+    stage: Shared<Script>,
     log: Shared<Log>,
     now: Rc<Cell<Now>>,
 }
 
 fn start(remote: bool, dir: &std::path::Path) -> Game {
     let _ = std::fs::remove_file(dir.join("options.txt"));
-    let stage = Rc::new(RefCell::new(Stage { remote, health: 20, ..Stage::default() }));
+    let stage = Rc::new(RefCell::new(Script { remote, health: 20, ..Script::default() }));
     let log = Shared::<Log>::default();
     let now = Rc::new(Cell::new(Now { wall_ms: 1_000_000, mono_ns: 1_000_000_000 }));
     let seeds = Seeds { manager: 0, sounds: 0, records: 0, music: 0 };
@@ -204,7 +225,7 @@ fn start(remote: bool, dir: &std::path::Path) -> Game {
     }
     let parts = Parts {
         renderer: Box::new(Watcher(log.clone())),
-        gui: Box::<Menus>::default(),
+        gui: Box::new(Menus::new(resources(), dir.join("saves"))),
         models: Box::new(Watcher(log.clone())),
         sessions: Box::new(Factory(stage.clone(), log.clone())),
         audio,
@@ -284,6 +305,7 @@ fn main() {
                 lines.extend(requests.iter().map(|r| match r {
                     HostRequest::Grab(on) => format!("grab {on}"),
                     HostRequest::Fullscreen(_) => "fullscreen".into(),
+                    HostRequest::ShowFolder(_) => "folder".into(),
                     HostRequest::Exit => "exit".into(),
                 }));
                 lines.push(state);

@@ -1,16 +1,10 @@
 //! Draws a row of everything `entity_render` can draw and writes a PNG, without a window:
 //! `entity_gallery out.png [held item id]`. The picture contains Beta textures: do not commit it.
 
-#[path = "../src/entity_render/mod.rs"]
-#[allow(dead_code, unused_imports)]
-mod entity_render;
-#[path = "../src/render/mod.rs"]
-#[allow(dead_code, unused_imports)]
-mod render;
 
-use entity_render::living::{Living, Mob, Player, Wolf};
-use entity_render::{hand, item, living, objects, tiles, Canvas, Font, Span, Surroundings, View};
-use render::{jar::Archive, mat, Renderer};
+use melon_client::entity_render::living::{Living, Mob, Player, Wolf};
+use melon_client::entity_render::{hand, item, living, objects, text, tiles, Canvas, Font, Span, Surroundings, View};
+use melon_client::render::{jar::{Archive, Image}, mat, scene::Scene, Renderer};
 
 struct Floor;
 
@@ -32,12 +26,12 @@ fn main() {
     let held = args.next().map(|id| item::Stack::new(id.parse().expect("item id"), 0));
     let jar = Archive::open_default().expect("Beta jar not found");
     let chars = String::from_utf8(jar.read("font.txt").unwrap()).unwrap();
-    let font = Font::new(&jar.image(entity_render::text::FONT_SHEET).unwrap(), &chars);
+    let font = Font::new(&jar.image(text::FONT_SHEET).unwrap(), melon_client::gui::lang::allowed_chars(&chars));
 
     let (w, h) = (1280, 720);
     let mut r = Renderer::new_offscreen(w, h);
     // fire replaces the jar's placeholder tile and needs a moment to grow
-    let mut animated = render::scene::Scene::new(&mut r, 0);
+    let mut animated = Scene::new(&mut r, 0);
     (0..40).for_each(|_| animated.tick_textures(&mut r, None));
     r.begin_frame([0.5, 0.7, 1.0, 1.0]);
     let view = View { partial: 1.0, yaw: 180.0, pitch: 12.0, camera: [0.0, 4.2, 11.0], viewer: [0.0, 4.2, 11.0], shadows: true, third_person: false };
@@ -102,7 +96,7 @@ fn main() {
     let map = hand::MapView { name: "map_0".into(), markers: vec![hand::MapMarker { icon: 0, x: 10, z: -20, turn: 4 }] };
     if held.is_some_and(|s| s.id == hand::MAP) {
         let cells: Vec<u8> = (0..16384).map(|i: i32| ((i % 128 / 10 + i / 1280) % 14 * 4 + i % 3) as u8).collect();
-        let mut img = render::jar::Image::new(128, 128);
+        let mut img = Image::new(128, 128);
         img.rgba = hand::map_pixels(&cells);
         r.set_texture(hand::MAP_TEXTURE, &img);
     }

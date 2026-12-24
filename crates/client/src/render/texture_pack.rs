@@ -49,11 +49,20 @@ impl TexturePack {
         self.path.is_none()
     }
 
-    /// Name of a texture holding the pack's icon, ready to use in a batch.
+    /// Name of the texture that shows the pack.
+    pub fn icon_name(&self) -> String {
+        match &self.icon {
+            Some(_) => format!("texture-pack-icon/{}", self.name),
+            None => UNKNOWN_ICON.into(),
+        }
+    }
+
+    /// Loads the pack's icon. Returns its name, ready to use in a batch.
     pub fn icon_texture(&self, renderer: &mut Renderer) -> String {
-        let Some(icon) = &self.icon else { return UNKNOWN_ICON.into() };
-        let name = format!("texture-pack-icon/{}", self.name);
-        renderer.set_texture(&name, icon);
+        let name = self.icon_name();
+        if let Some(icon) = &self.icon {
+            renderer.set_texture(&name, icon);
+        }
         name
     }
 }

@@ -166,6 +166,9 @@ pub fn touched_by_player(e: &mut Entity, world: &mut World, player: i32, take: &
     };
     let pitch = ((e.rand.next_f32() - e.rand.next_f32()) * 0.7 + 1.0) * 2.0;
     world.play_sound(e.x, e.y - e.y_offset as f64, e.z, "random.pop", 0.2, pitch);
+    world.events.push(crate::events::Event::PickedUp {
+        id: e.id, by: player, kind: e.kind.clone(), at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch],
+    });
     if emptied { e.remove(world); }
     picked
 }

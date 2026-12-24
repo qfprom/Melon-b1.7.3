@@ -2,10 +2,7 @@
 //! Usage: `scene_probe draws.bin [picture-folder] < script`. The script is explained in `tools/oracle/scene/SceneOracle.java`.
 //! With a picture folder, every frame is also rendered on the GPU.
 
-#[path = "../src/render/mod.rs"]
-#[allow(dead_code)]
-mod render;
-
+use melon_client::render;
 use render::animated::{Animated, Bearings};
 use render::batch::{Blend, Fog, PackedVertex, State, Vertex};
 use render::block_info as info;

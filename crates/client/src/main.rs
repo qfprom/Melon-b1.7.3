@@ -2,13 +2,19 @@
 
 use melon_client::app::{App, Config, Parts};
 use melon_client::audio::{engine::Engine, Seeds, SoundManager};
+use melon_client::figures::Figures;
+use melon_client::gui::Resources;
 use melon_client::host::{self, Deadline};
+use melon_client::menus::Menus;
 use melon_client::options::OptionsFile;
+use melon_client::painter::Painter;
+use melon_client::play::{records::Records, Worlds};
 use melon_client::plug::StartRequest;
 use melon_client::render::Renderer;
-use melon_client::stub::{gui::Menus, models::NoModels, scene::Scene, session::Worlds};
 use melon_client::timer::Now;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 const USAGE: &str = "melon-client [username] [options]
@@ -125,12 +131,21 @@ fn run(args: Args) -> Result<i32, String> {
         dir: dir.clone(),
     };
     let audio = SoundManager::new(Box::new(Engine::new(args.no_audio)), Seeds::from_time(), &options);
-    let parts = |surface| Parts {
-        renderer: Box::new(Scene::new(surface)),
-        gui: Box::<Menus>::default(),
-        models: Box::new(NoModels),
-        sessions: Box::new(Worlds { saves: dir.join("saves") }),
-        audio,
+    let username = config.username.clone();
+    let parts = |surface: Renderer| -> Result<Parts, String> {
+        let mut resources = Resources::load(&surface).ok_or("the Beta 1.7.3 jar was not found, or has no font")?;
+        Rc::make_mut(&mut resources.font).set_anaglyph(options.anaglyph);
+        let guid_map = surface.resource("achievement/map.txt").unwrap_or_default();
+        let records = Records::open(&dir, &username, &String::from_utf8_lossy(&guid_map));
+        let saves = dir.join("saves");
+        let painter = Painter::new(surface, &dir, &options, Now::read().mono_ns);
+        Ok(Parts {
+            models: Box::new(Figures::new(resources.font.clone())),
+            gui: Box::new(Menus::new(resources, saves.clone())),
+            renderer: Box::new(painter),
+            sessions: Box::new(Worlds { saves, records: Rc::new(RefCell::new(records)) }),
+            audio,
+        })
     };
     let prepare = |app: &mut App| -> Result<(), String> {
         if let Some(port) = args.control {
@@ -145,13 +160,13 @@ fn run(args: Args) -> Result<i32, String> {
 
     let in_time = if args.offscreen {
         let surface = Renderer::new_offscreen(size.0 as u32, size.1 as u32);
-        let mut app = App::new(config, parts(surface), Box::new(Now::read));
+        let mut app = App::new(config, parts(surface)?, Box::new(Now::read));
         prepare(&mut app)?;
         host::run_offscreen(&mut app, deadline)
     } else {
         let (events, window) = host::create_window(size, args.fullscreen)?;
         let surface = Renderer::new_windowed(window.clone());
-        let mut app = App::new(config, parts(surface), Box::new(Now::read));
+        let mut app = App::new(config, parts(surface)?, Box::new(Now::read));
         prepare(&mut app)?;
         host::run_window(&mut app, events, window, deadline)?
     };

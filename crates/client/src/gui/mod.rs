@@ -6,6 +6,7 @@
 pub mod canvas;
 pub mod data;
 pub mod font;
+pub mod graph;
 pub mod hud;
 pub mod icon;
 pub mod lang;
@@ -26,6 +27,7 @@ use crate::render::Renderer;
 use font::Font;
 use hud::Hud;
 use melon_core::java_random::JavaRandom;
+use std::rc::Rc;
 use toast::Toast;
 use widgets::Button;
 
@@ -58,13 +60,15 @@ impl Scaled {
     }
 }
 
-fn gui_camera(w: f32, h: f32) -> (Mat4, Mat4) {
+/// Projection and view for a layer of this size.
+pub fn gui_camera(w: f32, h: f32) -> (Mat4, Mat4) {
     (ortho(0.0, w, h, 0.0, 1000.0, 3000.0), Mat::identity().translate(0.0, 0.0, -2000.0).0)
 }
 
 /// Text, font and translations read from the user's jar.
 pub struct Resources {
-    pub font: Font,
+    /// Shared with the entity drawing, for name tags, signs and maps.
+    pub font: Rc<Font>,
     pub lang: Lang,
     pub splashes: Vec<String>,
 }
@@ -75,7 +79,7 @@ impl Resources {
         let text = |path: &str| String::from_utf8_lossy(&renderer.resource(path).unwrap_or_default()).into_owned();
         let files = ["lang/en_US.lang", "lang/stats_US.lang"].map(|p| renderer.resource(p).unwrap_or_default());
         Some(Self {
-            font: Font::new(&renderer.image("font/default.png")?, lang::allowed_chars(&text("font.txt"))),
+            font: Rc::new(Font::new(&renderer.image("font/default.png")?, lang::allowed_chars(&text("font.txt")))),
             lang: Lang::parse(files.iter().map(Vec::as_slice)),
             splashes: lang::splashes(&text("title/splashes.txt")),
         })
@@ -459,6 +463,11 @@ impl Gui {
     /// One game tick (1/20 s), also while the game is paused.
     pub fn tick(&mut self) {
         self.hud.tick();
+        self.tick_screen();
+    }
+
+    /// The part of a tick that only the open screen gets.
+    pub fn tick_screen(&mut self) {
         self.dispatch(|s, cx| s.tick(cx));
     }
 

@@ -8,6 +8,7 @@ const SHEET: &str = "/font/default.png";
 /// Glyph quads are slightly smaller than the 8 pixel cell so neighbours never bleed in.
 const CELL: f32 = 7.99;
 
+#[derive(Clone, Debug)]
 pub struct Font {
     widths: [i32; 256],
     chars: Vec<char>,
@@ -84,25 +85,33 @@ impl Font {
     }
 
     fn run(&self, c: &mut Canvas, text: &str, x: i32, y: i32, color: u32, shadow: usize) {
-        c.color = argb(if color >> 24 == 0 { color | 0xff00_0000 } else { color });
+        c.color = self.lay_out(text, x, y, color, shadow, |quad, tint| c.quad(SHEET, quad, tint));
+    }
+
+    /// Hands every glyph to `emit`: its corners from the bottom left on, with texture coordinates, and its
+    /// colour. Returns the colour in effect at the end. `shadow` is 16 for the darker colour codes, else 0.
+    pub fn lay_out(
+        &self, text: &str, x: i32, y: i32, color: u32, shadow: usize, mut emit: impl FnMut([([f32; 3], [f32; 2]); 4], [f32; 4]),
+    ) -> [f32; 4] {
+        let mut tint = argb(if color >> 24 == 0 { color | 0xff00_0000 } else { color });
         let chars: Vec<char> = text.chars().collect();
         let (mut pen, y) = (x as f32, y as f32);
         let mut i = 0;
         while i < chars.len() {
             while i + 1 < chars.len() && chars[i] == '\u{a7}' {
                 let code = chars[i + 1].to_digit(16).unwrap_or(15) as usize;
-                c.color = self.colors[code + shadow];
+                tint = self.colors[code + shadow];
                 i += 2;
             }
             if let Some(g) = chars.get(i).and_then(|&ch| self.glyph(ch)) {
                 let (u, v) = ((g % 16 * 8) as f32, (g / 16 * 8) as f32);
                 let p = |dx: f32, dy: f32| ([pen + dx, y + dy, 0.0], [(u + dx) / 128.0, (v + dy) / 128.0]);
-                let tint = c.color;
-                c.quad(SHEET, [p(0.0, CELL), p(CELL, CELL), p(CELL, 0.0), p(0.0, 0.0)], tint);
+                emit([p(0.0, CELL), p(CELL, CELL), p(CELL, 0.0), p(0.0, 0.0)], tint);
                 pen += self.widths[g] as f32;
             }
             i += 1;
         }
+        tint
     }
 
     /// Breaks text into the lines [`Font::draw_wrapped`] shows.

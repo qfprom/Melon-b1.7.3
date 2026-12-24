@@ -78,6 +78,7 @@ pub fn run_window(app: &mut App, events: EventLoop<()>, window: Arc<Window>, dea
                     match request {
                         HostRequest::Grab(on) => grab(&window, on),
                         HostRequest::Fullscreen(on) => window.set_fullscreen(on.then_some(Fullscreen::Borderless(None))),
+                        HostRequest::ShowFolder(folder) => show_folder(&folder),
                         HostRequest::Exit => target.exit(),
                     }
                 }
@@ -148,5 +149,12 @@ fn grab(window: &Window, on: bool) {
         let _ = window.set_cursor_grab(CursorGrabMode::None);
         let size = window.inner_size();
         let _ = window.set_cursor_position(PhysicalPosition::new(size.width / 2, size.height / 2));
+    }
+}
+
+fn show_folder(folder: &std::path::Path) {
+    let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    if let Err(e) = std::process::Command::new(program).arg(folder).spawn() {
+        eprintln!("cannot open {}: {e}", folder.display());
     }
 }

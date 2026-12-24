@@ -378,7 +378,8 @@ impl NetClient {
         self.events.push(ClientEvent::Disconnected { reason, kicked });
     }
 
-    fn sync_slot(&mut self) {
+    /// Tell the server about a new hotbar slot. Happens by itself on every tick and before most actions.
+    pub fn sync_slot(&mut self) {
         if self.sent.slot != self.held {
             self.sent.slot = self.held;
             self.conn.send(Packet::HoldingChange { slot_id: self.held as i16 });
@@ -532,7 +533,20 @@ impl NetClient {
         self.digging.map_or(0.0, |d| d.progress)
     }
 
-    fn dig_packet(&mut self, status: u8, (x, y, z): (i32, i32, i32), face: u8) {
+    // The three below serve an application that keeps the digging progress and runs item use on its own world.
+
+    /// The inventory for local predictions. The server's next report overrules them.
+    pub fn inventory_mut(&mut self) -> &mut [Slot; INVENTORY_SIZE] {
+        &mut self.inventory
+    }
+
+    /// The application changed this block itself. Restore `before` unless the server confirms the change in time.
+    pub fn await_block(&mut self, at: (i32, i32, i32), before: (u8, u8)) {
+        self.predictions.push(Prediction { at, ticks_left: PREDICTION_TICKS, before });
+    }
+
+    /// Report digging: 0 when it starts, 2 when the block broke.
+    pub fn dig_packet(&mut self, status: u8, (x, y, z): (i32, i32, i32), face: u8) {
         self.act(Packet::PlayerDigging { status, x, y: y as u8, z, face });
     }
 

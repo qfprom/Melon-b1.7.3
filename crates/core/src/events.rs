@@ -26,6 +26,9 @@ pub enum Event {
     /// Entity entered or left the world.
     EntityAdded { id: i32 },
     EntityRemoved { id: i32 },
+    // SWARM-STUB: added by the client integrator, who shows the item flying to its new owner.
+    /// Entity `by` picked up all or part of an item or arrow.
+    PickedUp { id: i32, by: i32, kind: crate::entity::EntityKind, at: [f64; 3], motion: [f64; 3], turn: [f32; 2] },
     /// Entity status byte (packet 38): 2 hurt, 3 died, 6/7 taming, 8 shake.
     EntityStatus { id: i32, status: i8 },
     /// Arm swing and similar (packet 18).

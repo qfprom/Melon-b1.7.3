@@ -13,6 +13,7 @@ use super::snapshot::{ColumnColor, Snapshot};
 use super::source::{WorldSource, HEIGHT};
 use super::tint::ColorMaps;
 use super::util::floor;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -137,6 +138,17 @@ pub struct Chunks<C: Canvas> {
     colors: HashMap<(i32, i32), Box<[ColumnColor; 256]>>,
     workers: Workers,
     updates: u32,
+    counts: Cell<Counts>,
+}
+
+/// Sections in the grid, for the debug screen.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub all: usize,
+    pub empty: usize,
+    /// Outside the view.
+    pub hidden: usize,
+    pub drawn: usize,
 }
 
 impl<C: Canvas> Default for Chunks<C> {
@@ -150,6 +162,7 @@ impl<C: Canvas> Default for Chunks<C> {
             colors: HashMap::new(),
             workers: Workers::start(),
             updates: 0,
+            counts: Cell::default(),
         }
     }
 }
@@ -185,6 +198,11 @@ impl<C: Canvas> Chunks<C> {
                 }
             }
         }
+    }
+
+    /// What the last frame found in the grid.
+    pub fn counts(&self) -> Counts {
+        self.counts.get()
     }
 
     /// Sections rebuilt since the last call.
@@ -309,19 +327,28 @@ impl<C: Canvas> Chunks<C> {
         /// Hides the seams between sections.
         const GROW: f32 = 1.000001;
         let mut regions: Vec<([i32; 2], Vec<(Corner, &C::Mesh)>)> = Vec::new();
+        let mut counts = Counts { all: self.order.len(), ..Counts::default() };
         for corner in &self.order {
-            let Some(mesh) = &self.sections[corner].meshes[pass] else { continue };
+            let Some(mesh) = &self.sections[corner].meshes[pass] else {
+                counts.empty += 1;
+                continue;
+            };
             let low: [f64; 3] = std::array::from_fn(|i| f64::from(corner[i]) - eye[i]);
             let size = f64::from(SIZE);
             let bounds = std::array::from_fn(|i| if i < 3 { low[i] - MARGIN } else { low[i - 3] + size + MARGIN });
             if !frustum.sees(bounds) {
+                counts.hidden += 1;
                 continue;
             }
+            counts.drawn += 1;
             let region = [corner[0].div_euclid(REGION), corner[2].div_euclid(REGION)];
             match regions.iter_mut().find(|(at, _)| *at == region) {
                 Some((_, list)) => list.push((*corner, mesh)),
                 None => regions.push((region, vec![(*corner, mesh)])),
             }
+        }
+        if pass == 0 {
+            self.counts.set(counts);
         }
         for ([rx, rz], list) in regions {
             // Beta subtracts the eye from the region in single precision, so terrain jitters far from the origin

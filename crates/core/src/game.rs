@@ -196,6 +196,9 @@ impl Game {
             }
         };
         let mut left = std::mem::replace(&mut self.world, next);
+        // SWARM-STUB: maps and the items' random belong to the whole game, not to one dimension.
+        self.world.maps = std::mem::take(&mut left.maps);
+        self.world.item_rand = left.item_rand.clone();
         if left.store.is_some() {
             left.save_chunks(true);
         } else {

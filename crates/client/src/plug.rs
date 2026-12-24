@@ -4,12 +4,20 @@
 //! The shell owns time, input, options, audio and the order things happen in a tick. Everything
 //! else is reached through the traits here, so each part can be replaced or stubbed alone.
 
+use crate::entity_render::hand::MapView;
+use crate::entity_render::tiles::BlockMesher;
+use crate::entity_render::{Canvas, Surroundings};
+use crate::gui::{EntityView, Layer, Pack, Window};
 use crate::input::{MoveInput, ViewAngles};
-use crate::options::{Options, Setting};
+use crate::options::{Effect, Options};
+use melon_core::entity::{Entity, EntityKind};
+use melon_core::item::ItemStack;
 use melon_core::world::World;
+use std::collections::HashMap;
 
+pub use crate::gui::screens::Kind as ContainerKind;
 pub use crate::render::jar::Image;
-pub use crate::render::{Batch, Vertex};
+pub use crate::render::scene::Stage;
 
 /// Window size and the GUI size derived from it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,6 +79,8 @@ pub struct PlayerView {
 #[derive(Debug, Clone, PartialEq)]
 pub enum WorldEvent {
     Sound { name: String, x: f64, y: f64, z: f64, volume: f32, pitch: f32 },
+    /// A sound without a place, always at full volume.
+    Interface { name: String, pitch: f32 },
     /// Start a record (`Some("13")`) or stop it (`None`).
     Record { name: Option<String>, x: i32, y: i32, z: i32 },
     /// Numbered world effect: 1000-1005 sounds, 2000 smoke, 2001 block break. The
@@ -79,6 +89,14 @@ pub enum WorldEvent {
     Particle { name: String, pos: [f64; 3], motion: [f64; 3] },
     /// A block changed; meshes that contain it are stale.
     BlockChanged { x: i32, y: i32, z: i32 },
+    /// Everything in this box, corners included, has to be drawn again.
+    AreaChanged { min: [i32; 3], max: [i32; 3] },
+    /// The player is in another dimension now.
+    WorldChanged,
+    /// The player got a new body, after death.
+    NewPlayer,
+    /// An item or arrow flies to the one who picked it up.
+    PickedUp(PickedUp),
     /// The player is digging this face: throw chips off it.
     BlockHit { x: i32, y: i32, z: i32, face: i32 },
     /// The game asks for a screen: a container, a sign, and so on.
@@ -86,8 +104,23 @@ pub enum WorldEvent {
     /// The server or the game closed the current screen.
     CloseScreen,
     Chat(String),
-    /// The session is over, with a reason to show.
-    Disconnected(String),
+    /// A chat line given by its key in the language file.
+    Translated(String),
+    /// Goal number `0` was reached for the first time.
+    Achievement(usize),
+    /// The session is over, with a reason to show: text or a language key.
+    Disconnected { reason: String, kicked: bool },
+}
+
+/// An entity that somebody picked up, as it was at that moment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PickedUp {
+    pub id: i32,
+    pub by: i32,
+    pub kind: EntityKind,
+    pub at: [f64; 3],
+    pub motion: [f64; 3],
+    pub turn: [f32; 2],
 }
 
 /// A running world, single player or remote. All coordinates and angles use Beta's conventions.
@@ -139,6 +172,36 @@ pub trait Session {
     fn chat(&mut self, text: &str);
     /// Save the world, or tell the server the player left.
     fn close(&mut self);
+
+    // What only the real sessions have. A scripted one can do without.
+
+    /// The local player's entity.
+    fn player_entity(&self) -> Option<&Entity> {
+        None
+    }
+    /// Contents of the open container, or of the player's own window.
+    fn window(&self) -> Window {
+        Window::default()
+    }
+    /// A click in that window. `slot` is -999 outside of it.
+    fn click_window(&mut self, _slot: i32, _button: i32, _shift: bool) {}
+    /// The window's screen is gone: put the cursor stack and the crafting grid away.
+    fn close_window(&mut self) {}
+    /// The player opened the inventory screen.
+    fn opened_inventory(&mut self) {}
+    /// The text for the sign that asked for it.
+    fn finish_sign(&mut self, _lines: [String; 4]) {}
+    fn leave_bed(&mut self) {}
+    /// The player leaves through the pause menu, which counts as a game left.
+    fn left_by_menu(&mut self) {}
+    /// Statistics and achievements by number.
+    fn stats(&self) -> HashMap<i32, i32> {
+        HashMap::new()
+    }
+    /// What a held map shows, and its pixels.
+    fn map(&self, _stack: &ItemStack) -> Option<(MapView, &[u8])> {
+        None
+    }
 }
 
 /// How a world is started.
@@ -154,6 +217,18 @@ pub struct Progress {
     pub stage: String,
     /// 0 to 100, or -1 when unknown.
     pub percent: i32,
+    /// Joining a server: the GUI shows its own screens, which can cancel.
+    pub joining: Option<Joining>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Joining {
+    /// No answer from the host yet.
+    Connecting,
+    /// The connection is open; the server's word about logging in.
+    LoggingIn(String),
+    /// Waiting for the player's place in the world.
+    Downloading,
 }
 
 pub enum LoadStep {
@@ -186,10 +261,12 @@ pub enum Screen {
     Chat,
     /// The session ended or could not start.
     Disconnected { title: String, reason: String },
-    /// The block at this position opened its screen (chest, furnace, workbench, dispenser, sign).
-    Block { x: i32, y: i32, z: i32 },
-    /// A container opened by the server.
-    Window { id: i32, kind: i32, title: String, slots: i32 },
+    Container { kind: ContainerKind, title: String },
+    Sign { lines: [String; 4], wall: bool, meta: i32 },
+    /// Joining a server, at the start.
+    Connecting,
+    /// Waiting for the server to send another dimension.
+    Downloading,
 }
 
 /// Facts about the open screen that change how the shell behaves.
@@ -219,12 +296,19 @@ pub enum GuiAction {
     Respawn,
     /// The button click sound.
     Click,
-    SetSlider(Setting, f32),
-    Cycle(Setting, i32),
-    SetKey(usize, i32),
-    SetLastServer(String),
-    SetTexturePack(String),
+    /// A screen is in front that the GUI opened by itself: free the mouse.
+    Opened,
+    /// The GUI closed its last screen: take the mouse.
+    Closed,
+    /// Take over all settings. The effect of the change comes as an action of its own.
+    SetOptions(Box<Options>),
+    Apply(Effect),
     SaveOptions,
+    RefreshPacks,
+    SelectPack(usize),
+    OpenPackFolder,
+    /// Stop loading or joining, and go back to the title screen.
+    CancelLoading,
     Chat(String),
     Quit,
 }
@@ -235,6 +319,14 @@ pub struct GuiContext<'a> {
     pub options: &'a Options,
     pub session: Option<&'a mut (dyn Session + 'static)>,
     pub username: &'a str,
+    /// Texture packs and the one in use.
+    pub packs: (&'a [Pack], usize),
+    pub loading: Option<&'a Progress>,
+    /// A shift key is down.
+    pub shift: bool,
+    /// Wall clock in milliseconds.
+    pub now: i64,
+    pub camera: CameraMode,
     pub actions: &'a mut Vec<GuiAction>,
 }
 
@@ -257,11 +349,31 @@ pub struct GuiFrame<'a> {
 /// F3 overlay data owned by the shell.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DebugInfo<'a> {
+    /// Four lines about chunks, entities and particles.
+    pub lines: &'a [String; 4],
     /// `60 fps, 3 chunk updates`
     pub fps: &'a str,
-    /// Frame times and tick times in nanoseconds, oldest first, 512 entries.
+    /// Rings of frame times and tick times in nanoseconds, and where the next one goes.
     pub frame_times: &'a [i64],
     pub tick_times: &'a [i64],
+    pub next: usize,
+}
+
+/// What the projection of a layer covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Span {
+    /// The visible GUI pixels.
+    Visible,
+    /// The GUI size rounded up to whole pixels.
+    Whole,
+    /// Pixels of the window.
+    Window,
+}
+
+/// One layer of the interface. Depth starts fresh for each.
+pub struct GuiLayer {
+    pub layer: Layer,
+    pub span: Span,
 }
 
 pub trait Gui {
@@ -279,9 +391,15 @@ pub trait Gui {
     fn tick_screen(&mut self, ctx: &mut GuiContext);
     /// Add a line to the chat log.
     fn chat_line(&mut self, text: &str);
-    /// Short text above the hotbar. `rainbow` is used for record titles.
-    fn overlay(&mut self, text: &str, rainbow: bool);
-    fn draw(&mut self, frame: &GuiFrame, ctx: &mut GuiContext, out: &mut Vec<Batch>);
+    /// The same with a key of the language file.
+    fn chat_translated(&mut self, key: &str);
+    /// Title of the record that starts, above the hotbar.
+    fn record_title(&mut self, title: &str);
+    /// Announce an achievement by its number.
+    fn achievement(&mut self, index: usize, now: i64);
+    /// Tell how to reach the first achievement. Called every tick until it is.
+    fn inventory_hint(&mut self, _now: i64) {}
+    fn draw(&mut self, frame: &GuiFrame, ctx: &mut GuiContext, out: &mut Vec<GuiLayer>);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -308,14 +426,12 @@ pub struct WorldFrame<'a> {
     pub hide_hud: bool,
 }
 
-/// One frame to draw. The world is drawn first, then `entities` with the world camera, then `gui`
-/// with an orthographic projection of `size.exact` units.
+/// One frame to draw: the world, then the interface.
 pub struct Frame<'a> {
     pub size: ScaledSize,
     pub options: &'a Options,
     pub world: Option<WorldFrame<'a>>,
-    pub entities: &'a [Batch],
-    pub gui: &'a [Batch],
+    pub gui: &'a [GuiLayer],
 }
 
 pub trait Renderer {
@@ -323,6 +439,8 @@ pub trait Renderer {
     /// A world was entered or left; drop everything cached from the old one.
     fn world_changed(&mut self);
     fn block_changed(&mut self, x: i32, y: i32, z: i32);
+    /// Everything in this box changed, corners included.
+    fn area_changed(&mut self, _min: [i32; 3], _max: [i32; 3]) {}
     /// Rebuild all chunk meshes (graphics settings, fog distance).
     fn reload_chunks(&mut self);
     fn reload_textures(&mut self);
@@ -330,16 +448,53 @@ pub trait Renderer {
     /// need the shell, such as the rain sound, go to `out`.
     fn tick(&mut self, session: Option<&dyn Session>, options: &Options, out: &mut Vec<WorldEvent>);
     fn world_event(&mut self, event: &WorldEvent, session: &dyn Session);
-    fn draw(&mut self, frame: &Frame);
+    /// The second half of a tick, after everything else moved: particles.
+    fn tick_particles(&mut self, _session: &dyn Session, _options: &Options, _out: &mut Vec<WorldEvent>) {}
+    /// Draw a frame. `models` adds entities, the hand, the overlays and the figure in the inventory.
+    fn draw(&mut self, frame: &Frame, models: &mut dyn EntityModels);
     /// Pixels of the last drawn frame.
     fn read_pixels(&mut self) -> Option<Image>;
     /// Chunk meshes built since the last call, for the F3 text.
     fn take_chunk_updates(&mut self) -> u32;
+
+    /// The first three lines of the debug screen below the frame rate.
+    fn debug_lines(&self, _session: &dyn Session) -> [String; 3] {
+        Default::default()
+    }
+
+    /// Texture packs on disk and the one in use.
+    fn packs(&self) -> (Vec<Pack>, usize) {
+        Default::default()
+    }
+    fn refresh_packs(&mut self) {}
+    /// Use a pack. Returns its name for the options file.
+    fn select_pack(&mut self, _index: usize) -> Option<String> {
+        None
+    }
+    fn pack_folder(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+}
+
+/// Where the camera is and what it can see.
+pub struct Sight<'a> {
+    pub camera: [f64; 3],
+    /// Whether any part of a box in the world may be in view.
+    pub sees: &'a dyn Fn([f64; 6]) -> bool,
+    pub world: &'a dyn Surroundings,
+    /// Draws blocks on the move.
+    pub blocks: &'a dyn BlockMesher,
 }
 
 pub trait EntityModels {
-    /// Add every visible entity, tile entity and the held item to `out`.
-    fn draw(&mut self, world: &WorldFrame, options: &Options, out: &mut Vec<Batch>);
+    /// Add what belongs to this stage.
+    fn draw(&mut self, stage: Stage, world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas);
+    /// An item on its way to whoever picked it up.
+    fn picked_up(&mut self, item: &PickedUp, at: [f64; 3], world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas);
+    /// The local player inside a screen. The canvas already stands where the feet belong.
+    fn figure(&mut self, figure: &EntityView, frame: &WorldFrame, options: &Options, world: &dyn Surroundings, out: &mut Canvas);
+    /// Textures made since the last call, such as the held map.
+    fn take_textures(&mut self) -> Vec<(String, Image)>;
     /// The arm swings, or an item was used or replaced.
     fn hand(&mut self, action: HandAction);
     fn tick(&mut self, session: &dyn Session);

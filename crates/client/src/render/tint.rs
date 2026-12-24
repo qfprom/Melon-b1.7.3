@@ -9,7 +9,7 @@ pub const SPRUCE: [u8; 3] = [0x61, 0x99, 0x61];
 pub const BIRCH: [u8; 3] = [0x80, 0xa7, 0x55];
 const WIRE: [u8; 3] = [0x80, 0, 0];
 
-/// The 256x256 colour tables for grass and leaves. Beta reads them once, when it starts.
+/// The 256x256 colour tables for grass and leaves. Beta reads them again with every texture pack.
 pub struct ColorMaps {
     grass: Vec<[u8; 3]>,
     foliage: Vec<[u8; 3]>,

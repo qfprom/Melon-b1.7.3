@@ -450,7 +450,7 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
     let mut run = Run { id: part[0].into(), kind: kind.into(), out: oracle, problems: Vec::new(), quads: 0, frames: 0 };
     let v = view(&p, kind);
     let mut res_now = res.take().unwrap();
-    res_now.font.set_anaglyph(v.options.anaglyph);
+    std::rc::Rc::make_mut(&mut res_now.font).set_anaglyph(v.options.anaglyph);
     res_now.splashes = vec![text(&p, "splash")];
     let (pw, ph) = (num(&p, "pw", 854), num(&p, "ph", 480));
     if matches!(run.out, Output::Png(_)) {

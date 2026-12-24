@@ -32,6 +32,20 @@ pub fn save_numbered(dir: &Path, image: &Image) -> String {
     }
 }
 
+/// Local time minus UTC now, in milliseconds.
+pub fn utc_offset() -> i64 {
+    let seconds = |days: i64, (_, _, _, h, m, s): DateTime| ((days * 24 + i64::from(h)) * 60 + i64::from(m)) * 60 + i64::from(s);
+    let time = local_time();
+    let (year, month, day) = (i64::from(time.0), i64::from(time.1), i64::from(time.2));
+    // Days since 1970, counting years from March so that leap days come last.
+    let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1 - 719_468;
+    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    // Zones are whole quarters of an hour, so the time between the two readings does not matter.
+    let quarters = (seconds(days, time) - utc + 450).div_euclid(900);
+    quarters * 900_000
+}
+
 fn stamp((year, month, day, hour, minute, second): DateTime) -> String {
     format!("{year:04}-{month:02}-{day:02}_{hour:02}.{minute:02}.{second:02}")
 }

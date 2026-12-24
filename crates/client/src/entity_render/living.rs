@@ -648,12 +648,12 @@ pub fn name_tag(c: &mut Canvas, view: &View, font: &Font, text: &str, at: [f32; 
         c.quad([[x0, y0, 0.0, 0.0, 0.0], [x0, y1, 0.0, 0.0, 0.0], [x1, y1, 0.0, 0.0, 0.0], [x1, y0, 0.0, 0.0, 0.0]], UP);
         if sneaking {
             c.paint.depth_write = true;
-            font.draw(c, text, -half, y, FAINT, UP);
+            font.draw_in_world(c, text, -half, y, FAINT, UP);
         } else {
-            font.draw(c, text, -half, y, FAINT, UP);
+            font.draw_in_world(c, text, -half, y, FAINT, UP);
             c.paint.depth_test = true;
             c.paint.depth_write = true;
-            font.draw(c, text, -half, y, 0xffff_ffff, UP);
+            font.draw_in_world(c, text, -half, y, 0xffff_ffff, UP);
         }
     });
 }

@@ -78,6 +78,12 @@ impl MapStorage {
         Self { world_dir: world_dir.to_path_buf(), next_ids }
     }
 
+    // SWARM-STUB: for the client, whose maps live in the world while it runs.
+    /// Number of the newest `kind`, -1 before the first.
+    pub fn last_id(&self, kind: &str) -> i16 {
+        self.next_ids.iter().find(|(name, _)| name == kind).map_or(-1, |(_, last)| *last)
+    }
+
     /// The next free number for `kind` ("map"), from 0. Saved at once.
     pub fn next_id(&mut self, kind: &str) -> Result<i16> {
         let id = match self.next_ids.iter_mut().find(|(name, _)| name == kind) {

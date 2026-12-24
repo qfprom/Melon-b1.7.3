@@ -294,10 +294,6 @@ impl<'a, V: BlockView> Mesher<'a, V> {
         self.tile_override.unwrap_or_else(|| info::tile(at.id, face, at.meta, self.options.fancy).index)
     }
 
-    fn opaque(&self, x: i32, y: i32, z: i32) -> bool {
-        info::opaque(self.view.id(x, y, z), self.options.fancy)
-    }
-
     /// Whether a face is visible past the neighbour behind it.
     fn face_visible(&self, at: At, face: usize, bounds: &[f64; 6]) -> bool {
         self.all_faces || self.face_open(at, face, bounds)
@@ -800,7 +796,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             }
         }
         // every piece is drawn twice: tinted line, then the untinted highlight one row further down
-        let mut twice = |this: &mut Self, p: [[f64; 3]; 4], uv: [[f64; 2]; 4]| {
+        let twice = |this: &mut Self, p: [[f64; 3]; 4], uv: [[f64; 2]; 4]| {
             for (row, color) in [(0.0, tone), (0.0625, gray(light))] {
                 this.quad(at, p, uv.map(|[u, v]| [u as f32, (v + row) as f32]), color);
             }

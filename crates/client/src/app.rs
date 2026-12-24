@@ -8,6 +8,8 @@ use crate::audio::{blocks, Seeds, SoundManager};
 use crate::control::Driver;
 use crate::digging::Digging;
 use crate::input::{key, InputState, MouseLook, MoveKeys};
+use crate::gui::model::ACHIEVEMENT_BASE;
+use crate::gui::Pack;
 use crate::options::{Bind, Effect, Options, OptionsFile, Setting};
 use crate::plug::*;
 use crate::screenshot;
@@ -47,11 +49,13 @@ pub struct Config {
 }
 
 /// What the window has to do after a frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostRequest {
     /// Capture the mouse and hide the pointer, or release it in the middle of the window.
     Grab(bool),
     Fullscreen(bool),
+    /// Show a folder in the file manager.
+    ShowFolder(PathBuf),
     Exit,
 }
 
@@ -59,6 +63,7 @@ pub enum HostRequest {
 struct FrameGraph {
     frames: Vec<i64>,
     ticks: Vec<i64>,
+    next: usize,
     last_ns: Option<i64>,
 }
 
@@ -98,8 +103,9 @@ pub struct App {
     frames_this_second: u32,
     second_started_ms: i64,
     graph: FrameGraph,
-    // SWARM-STUB: Beta draws these from the world's generator. Use `World::rand` once it exists.
-    effects_rng: JavaRandom,
+    packs: (Vec<Pack>, usize),
+    /// Stands in for `Math.random`, which decides between the two door sounds.
+    dice: JavaRandom,
     pub driver: Driver,
 }
 
@@ -146,8 +152,9 @@ impl App {
             fps_text: String::new(),
             frames_this_second: 0,
             second_started_ms: now.wall_ms,
-            graph: FrameGraph { frames: vec![0; GRAPH_LENGTH], ticks: vec![0; GRAPH_LENGTH], last_ns: None },
-            effects_rng: JavaRandom::new(now.mono_ns),
+            graph: FrameGraph { frames: vec![0; GRAPH_LENGTH], ticks: vec![0; GRAPH_LENGTH], next: 0, last_ns: None },
+            packs: (Vec::new(), 0),
+            dice: JavaRandom::new(now.mono_ns),
             driver: Driver::default(),
             config,
         };
@@ -157,6 +164,7 @@ impl App {
             app.options_file.save(&app.options);
         }
         app.load_sounds();
+        app.packs = app.parts.renderer.packs();
         app.open_screen(Some(Screen::MainMenu));
         app
     }
@@ -222,7 +230,19 @@ impl App {
     pub fn start(&mut self, request: StartRequest) {
         self.leave_world();
         let loader = self.parts.sessions.start(&request, &self.config.username);
-        self.loader = Some((loader, Progress { percent: -1, ..Default::default() }));
+        let joining = matches!(request, StartRequest::Remote { .. }).then_some(Joining::Connecting);
+        self.loader = Some((loader, Progress { percent: -1, joining: joining.clone(), ..Default::default() }));
+        let screen = self.parts.gui.screen().map(|s| s.name);
+        if joining.is_none() {
+            self.with_gui(|gui, ctx| gui.open(None, ctx));
+        } else if screen.as_deref() != Some("connecting") {
+            self.open_screen(Some(Screen::Connecting));
+        }
+    }
+
+    /// A server is being joined, which has screens of its own.
+    fn is_joining(&self) -> bool {
+        self.loader.as_ref().is_some_and(|(_, p)| p.joining.is_some())
     }
 
     /// Everything key presses can switch, in the order the tick harness prints it.
@@ -285,7 +305,7 @@ impl App {
         }
 
         let tick_start = (self.clock)().mono_ns;
-        if self.loader.is_none() {
+        if self.loader.is_none() || self.is_joining() {
             for _ in 0..self.timer.ticks {
                 self.tick();
             }
@@ -358,33 +378,37 @@ impl App {
         let pointer = self.input.pointer;
         let dig_progress = self.digging.shown(partial);
         let hide_hud = self.hide_hud;
-        let mut entities = Vec::new();
-        let mut gui_batches = Vec::new();
+        let mut layers = Vec::new();
 
         if let Some(s) = self.session.as_deref().filter(|_| self.loader.is_none()) {
             self.pick = s.pick(partial);
-            let world = WorldFrame {
-                session: s, player: s.player(), camera: self.camera, partial, paused: self.paused,
-                pick: self.pick, dig_progress, hide_hud,
-            };
-            self.parts.models.draw(&world, &self.options, &mut entities);
         }
 
         let (frames, ticks) = if self.show_debug { (self.graph.frames.clone(), self.graph.ticks.clone()) } else { Default::default() };
         let fps = self.fps_text.clone();
-        let debug = self.show_debug.then_some(DebugInfo { fps: &fps, frame_times: &frames, tick_times: &ticks });
+        let lines = self.debug_lines();
+        let next = self.graph.next;
+        let debug = self.show_debug.then_some(DebugInfo { lines: &lines, fps: &fps, frame_times: &frames, tick_times: &ticks, next });
         let loading = self.loader.as_ref().map(|(_, p)| p.clone());
         let frame = GuiFrame {
             partial, mouse: size.to_gui(pointer.0, pointer.1), hide_hud, in_world: self.session.is_some(),
             debug, dig_progress, loading: loading.as_ref(),
         };
-        self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut gui_batches));
+        self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));
 
         let world = self.session.as_deref().filter(|_| self.loader.is_none()).map(|s| WorldFrame {
             session: s, player: s.player(), camera: self.camera, partial, paused: self.paused,
             pick: self.pick, dig_progress, hide_hud,
         });
-        self.parts.renderer.draw(&Frame { size, options: &self.options, world, entities: &entities, gui: &gui_batches });
+        self.parts.renderer.draw(&Frame { size, options: &self.options, world, gui: &layers }, self.parts.models.as_mut());
+    }
+
+    /// The four lines about the world on the debug screen.
+    fn debug_lines(&self) -> [String; 4] {
+        let Some(s) = self.session.as_deref().filter(|_| self.show_debug) else { return Default::default() };
+        let [chunks, entities, particles] = self.parts.renderer.debug_lines(s);
+        let cache = if s.is_remote() { "MultiplayerChunkCache" } else { "ServerChunkCache" };
+        [chunks, entities, particles, format!("{cache}: {}", s.world().chunks.len())]
     }
 
     /// Sleep so that the frame rate setting is respected. Beta only sleeps in the power saver mode.
@@ -475,6 +499,11 @@ impl App {
             options: &self.options,
             session: self.session.as_deref_mut(),
             username: &self.config.username,
+            packs: (&self.packs.0, self.packs.1),
+            loading: self.loader.as_ref().map(|(_, p)| p),
+            shift: self.input.is_key_down(key::LSHIFT) || self.input.is_key_down(key::RSHIFT),
+            now: (self.clock)().wall_ms,
+            camera: self.camera,
             actions: &mut actions,
         };
         let result = call(self.parts.gui.as_mut(), &mut ctx);
@@ -542,34 +571,35 @@ impl App {
             }
             GuiAction::Open(screen) => self.open_screen(Some(screen)),
             GuiAction::Start(request) => self.start(request),
-            GuiAction::LeaveWorld => {
-                self.leave_world();
-                self.open_screen(Some(Screen::MainMenu));
-            }
+            GuiAction::LeaveWorld | GuiAction::CancelLoading => self.leave_world(),
             GuiAction::Respawn => {
                 if let Some(s) = &mut self.session {
                     s.respawn();
                     self.new_player();
                 }
-                self.open_screen(None);
             }
+            GuiAction::Opened => self.release_mouse(),
+            // While a world loads there is no game to go back to yet.
+            GuiAction::Closed if self.loader.is_none() => self.capture_mouse(),
+            GuiAction::Closed => {}
             GuiAction::Click => self.parts.audio.play_interface("random.click", 1.0, 1.0),
-            GuiAction::SetSlider(setting, value) => {
-                let effect = self.options.set_slider(setting, value);
-                self.apply_effect(effect);
+            GuiAction::SetOptions(options) => self.options = *options,
+            GuiAction::Apply(effect) => self.apply_effect(effect),
+            GuiAction::RefreshPacks => {
+                self.parts.renderer.refresh_packs();
+                self.packs = self.parts.renderer.packs();
             }
-            GuiAction::Cycle(setting, delta) => self.cycle_setting(setting, delta),
-            GuiAction::SetKey(index, code) => {
-                if let Some(slot) = self.options.keys.get_mut(index) {
-                    *slot = code;
+            GuiAction::SelectPack(index) => {
+                if let Some(name) = self.parts.renderer.select_pack(index) {
+                    self.options.texture_pack = name;
                     self.options_file.save(&self.options);
                 }
+                self.packs = self.parts.renderer.packs();
             }
-            GuiAction::SetLastServer(address) => self.options.last_server = address,
-            GuiAction::SetTexturePack(name) => {
-                self.options.texture_pack = name;
-                self.options_file.save(&self.options);
-                self.parts.renderer.reload_textures();
+            GuiAction::OpenPackFolder => {
+                if let Some(folder) = self.parts.renderer.pack_folder() {
+                    self.requests.push(HostRequest::ShowFolder(folder));
+                }
             }
             GuiAction::SaveOptions => self.options_file.save(&self.options),
             GuiAction::Chat(text) => {
@@ -585,9 +615,6 @@ impl App {
         let effect = self.options.cycle(setting, delta);
         self.apply_effect(effect);
         self.options_file.save(&self.options);
-        if setting == Setting::GuiScale {
-            self.with_gui(|gui, ctx| gui.resize(ctx));
-        }
     }
 
     fn apply_effect(&mut self, effect: Effect) {
@@ -825,19 +852,26 @@ impl App {
     }
 
     fn tick_world(&mut self) {
-        if self.session.is_none() {
-            return;
+        if self.paused {
+            return self.play_events();
         }
-        if !self.paused {
-            let mut events = Vec::new();
-            self.parts.renderer.tick(self.session.as_deref(), &self.options, &mut events);
-            self.handle_events(events);
-            if let Some(s) = &mut self.session {
-                self.parts.models.tick(s.as_ref());
-                s.tick(self.move_keys.sample(), &self.options);
+        let mut events = Vec::new();
+        self.parts.renderer.tick(self.session.as_deref(), &self.options, &mut events);
+        self.handle_events(events);
+        if let Some(s) = &mut self.session {
+            self.parts.models.tick(s.as_ref());
+            s.tick(self.move_keys.sample(), &self.options);
+            if s.player_entity().is_some() && !s.stats().contains_key(&ACHIEVEMENT_BASE) {
+                let now = (self.clock)().wall_ms;
+                self.parts.gui.inventory_hint(now);
             }
         }
         self.play_events();
+        if let Some(s) = self.session.as_deref() {
+            let mut events = Vec::new();
+            self.parts.renderer.tick_particles(s, &self.options, &mut events);
+            self.handle_events(events);
+        }
     }
 
     // ------------------------------------------------------------------ events from the world
@@ -852,7 +886,7 @@ impl App {
 
     fn handle_events(&mut self, events: Vec<WorldEvent>) {
         for event in events {
-            let Some(s) = self.session.as_deref() else { return };
+            let Some(s) = self.session.as_deref_mut() else { return };
             let ears = s.player().pos;
             match event {
                 WorldEvent::Sound { name, x, y, z, volume, pitch } => {
@@ -861,23 +895,37 @@ impl App {
                 WorldEvent::Record { name, x, y, z } => self.play_record(name.as_deref(), x, y, z),
                 WorldEvent::Effect { id: 1005, x, y, z, data } => self.play_record(blocks::record_name(data), x, y, z),
                 WorldEvent::Effect { id: 2000, x, y, z, data } => {
-                    for (pos, motion) in blocks::dispenser_smoke(x, y, z, data, &mut self.effects_rng) {
+                    for (pos, motion) in blocks::dispenser_smoke(x, y, z, data, &mut s.world_mut().rand) {
                         self.parts.renderer.world_event(&WorldEvent::Particle { name: "smoke".into(), pos, motion }, s);
                     }
                 }
                 WorldEvent::Effect { id, x, y, z, data } => {
-                    let coin = self.effects_rng.next_f64();
-                    self.parts.audio.play_effect(id, [x, y, z], data, &mut self.effects_rng, coin, ears);
+                    let coin = self.dice.next_f64();
+                    self.parts.audio.play_effect(id, [x, y, z], data, &mut s.world_mut().rand, coin, ears);
                     self.parts.renderer.world_event(&event, s);
                 }
                 WorldEvent::BlockChanged { x, y, z } => self.parts.renderer.block_changed(x, y, z),
-                WorldEvent::Particle { .. } | WorldEvent::BlockHit { .. } => self.parts.renderer.world_event(&event, s),
+                WorldEvent::AreaChanged { min, max } => self.parts.renderer.area_changed(min, max),
+                WorldEvent::Interface { name, pitch } => self.parts.audio.play_interface(&name, 1.0, pitch),
+                WorldEvent::WorldChanged => {
+                    self.parts.renderer.world_changed();
+                    self.new_player();
+                }
+                WorldEvent::NewPlayer => self.new_player(),
+                WorldEvent::Achievement(index) => {
+                    let now = (self.clock)().wall_ms;
+                    self.parts.gui.achievement(index, now);
+                }
+                WorldEvent::Translated(key) => self.parts.gui.chat_translated(&key),
+                WorldEvent::Particle { .. } | WorldEvent::BlockHit { .. } | WorldEvent::PickedUp(_) => self.parts.renderer.world_event(&event, s),
                 WorldEvent::Open(screen) => self.open_screen(Some(screen)),
-                WorldEvent::CloseScreen => self.open_screen(None),
+                WorldEvent::CloseScreen if self.parts.gui.screen().is_some() => self.open_screen(None),
+                WorldEvent::CloseScreen => {}
                 WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
-                WorldEvent::Disconnected(reason) => {
+                WorldEvent::Disconnected { reason, kicked } => {
                     self.leave_world();
-                    self.open_screen(Some(Screen::Disconnected { title: "Disconnected by Server".into(), reason }));
+                    let title = if kicked { "disconnect.disconnected" } else { "disconnect.lost" };
+                    self.open_screen(Some(Screen::Disconnected { title: title.into(), reason }));
                 }
             }
         }
@@ -885,7 +933,7 @@ impl App {
 
     fn play_record(&mut self, name: Option<&str>, x: i32, y: i32, z: i32) {
         if let Some(name) = name {
-            self.parts.gui.overlay(&format!("Now playing: C418 - {name}"), true);
+            self.parts.gui.record_title(&format!("C418 - {name}"));
         }
         self.parts.audio.play_record(name, [x as f32, y as f32, z as f32], 1.0);
     }
@@ -930,9 +978,8 @@ impl App {
 impl FrameGraph {
     fn push(&mut self, now_ns: i64, tick_time: i64) {
         let last = self.last_ns.replace(now_ns).unwrap_or(now_ns);
-        self.frames.rotate_left(1);
-        self.ticks.rotate_left(1);
-        self.frames[GRAPH_LENGTH - 1] = now_ns - last;
-        self.ticks[GRAPH_LENGTH - 1] = tick_time;
+        self.frames[self.next] = now_ns - last;
+        self.ticks[self.next] = tick_time;
+        self.next = (self.next + 1) % GRAPH_LENGTH;
     }
 }

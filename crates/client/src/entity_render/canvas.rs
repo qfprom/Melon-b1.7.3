@@ -1,0 +1,232 @@
+//! Matrix stack, draw state and vertex lighting for entity drawing.
+
+use crate::render::batch::{Batch, Blend, Vertex};
+use crate::render::mat::{apply, Mat};
+
+/// Fixed directions of Beta's two entity lights, before normalising.
+const LIGHTS: [[f32; 3]; 2] = [[0.2, 1.0, -0.7], [-0.2, 1.0, 0.7]];
+const AMBIENT: f32 = 0.4;
+const DIFFUSE: f32 = 0.6;
+
+/// A batch plus the state a [`Batch`] cannot express.
+#[derive(Clone, Debug)]
+pub struct Layer {
+    pub batch: Batch,
+    pub cull: bool,
+    /// Discard fragments with alpha of 0.1 or less.
+    pub alpha_test: bool,
+    /// Draw only where the depth buffer already holds this exact surface: tints over a model just drawn.
+    pub depth_equal: bool,
+}
+
+/// Connected line segments.
+#[derive(Clone, Debug)]
+pub struct LineStrip {
+    pub points: Vec<[f32; 3]>,
+    pub color: [f32; 4],
+}
+
+/// Draw state. Copied out and restored freely by the drawing code.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Paint {
+    pub texture: String,
+    pub color: [f32; 4],
+    pub blend: Blend,
+    pub lit: bool,
+    pub cull: bool,
+    pub alpha_test: bool,
+    pub depth_test: bool,
+    pub depth_write: bool,
+    pub depth_equal: bool,
+    /// Keep normals unit length under scaling. Without it, small models are lit brighter and large ones darker.
+    pub rescale: bool,
+    pub uv_offset: [f32; 2],
+}
+
+impl Default for Paint {
+    fn default() -> Self {
+        Self {
+            texture: String::new(),
+            color: [1.0; 4],
+            blend: Blend::None,
+            lit: true,
+            cull: true,
+            alpha_test: true,
+            depth_test: true,
+            depth_write: true,
+            depth_equal: false,
+            rescale: false,
+            uv_offset: [0.0; 2],
+        }
+    }
+}
+
+pub struct Canvas {
+    pub paint: Paint,
+    m: Mat,
+    stack: Vec<Mat>,
+    lights: [[f32; 3]; 2],
+    layers: Vec<Layer>,
+    lines: Vec<LineStrip>,
+}
+
+impl Default for Canvas {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn normalized(v: [f32; 3]) -> [f32; 3] {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    v.map(|c| c / l)
+}
+
+/// Normals are stored as signed bytes. Positive x uses a factor of 128, which wraps to the opposite direction at
+/// full length; Beta therefore lights faces pointing exactly along +x as if they pointed along -x.
+pub fn packed_normal(n: [f32; 3]) -> [f32; 3] {
+    let byte = |v: f32, k: f32| ((v * k) as i32 as i8 as f32 / 127.0).max(-1.0);
+    [byte(n[0], 128.0), byte(n[1], 127.0), byte(n[2], 127.0)]
+}
+
+impl Canvas {
+    pub fn new() -> Self {
+        Self { paint: Paint::default(), m: Mat::identity(), stack: Vec::new(), lights: LIGHTS.map(normalized), layers: Vec::new(), lines: Vec::new() }
+    }
+
+    /// Fixes the lights in the current coordinate space. The default is world space; first-person drawing calls this
+    /// under the view rotation, GUI item icons under a 120 degree tilt.
+    pub fn place_lights(&mut self) {
+        self.lights = LIGHTS.map(|l| {
+            let d = apply(&self.m.0, [l[0], l[1], l[2], 0.0]);
+            normalized([d[0], d[1], d[2]])
+        });
+    }
+
+    pub fn push(&mut self) {
+        self.stack.push(self.m);
+    }
+    pub fn pop(&mut self) {
+        self.m = self.stack.pop().expect("unbalanced pop");
+    }
+    pub fn translate(&mut self, x: f32, y: f32, z: f32) {
+        self.m = self.m.translate(x, y, z);
+    }
+    pub fn scale(&mut self, x: f32, y: f32, z: f32) {
+        self.m = self.m.scale(x, y, z);
+    }
+    pub fn scale_all(&mut self, s: f32) {
+        self.scale(s, s, s);
+    }
+    pub fn turn_x(&mut self, degrees: f32) {
+        self.m = self.m.rotate(degrees, 1.0, 0.0, 0.0);
+    }
+    pub fn turn_y(&mut self, degrees: f32) {
+        self.m = self.m.rotate(degrees, 0.0, 1.0, 0.0);
+    }
+    pub fn turn_z(&mut self, degrees: f32) {
+        self.m = self.m.rotate(degrees, 0.0, 0.0, 1.0);
+    }
+
+    pub fn texture(&mut self, path: &str) {
+        self.paint.texture.clear();
+        self.paint.texture.push_str(path);
+    }
+    pub fn grey(&mut self, v: f32) {
+        self.paint.color = [v, v, v, 1.0];
+    }
+    pub fn tint(&mut self, rgb: u32, light: f32) {
+        let ch = |s: u32| (rgb >> s & 255) as f32 / 255.0 * light;
+        self.paint.color = [ch(16), ch(8), ch(0), 1.0];
+    }
+
+    fn shade(&self, color: [f32; 4], n: [f32; 3]) -> [f32; 4] {
+        if !self.paint.lit {
+            return color.map(|c| c.clamp(0.0, 1.0));
+        }
+        // Inverse transpose of the upper 3x3, as cofactors over the determinant.
+        let m = &self.m.0;
+        let cross = |a: [f32; 4], b: [f32; 4]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let it = [cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1])];
+        let det = m[0][0] * it[0][0] + m[0][1] * it[0][1] + m[0][2] * it[0][2];
+        let mut k = 1.0 / det;
+        if self.paint.rescale {
+            k /= (0..3).map(|c| (it[c][2] / det).powi(2)).sum::<f32>().sqrt();
+        }
+        let eye: [f32; 3] = std::array::from_fn(|r| (it[0][r] * n[0] + it[1][r] * n[1] + it[2][r] * n[2]) * k);
+        let light = AMBIENT + DIFFUSE * self.lights.iter().map(|l| (l[0] * eye[0] + l[1] * eye[1] + l[2] * eye[2]).max(0.0)).sum::<f32>();
+        let ch = |i: usize| (color[i].clamp(0.0, 1.0) * light).min(1.0);
+        [ch(0), ch(1), ch(2), color[3].clamp(0.0, 1.0)]
+    }
+
+    fn layer(&mut self) -> &mut Layer {
+        let p = &self.paint;
+        let fits = self.layers.last().is_some_and(|l| {
+            let b = &l.batch;
+            b.texture == p.texture
+                && b.blend == p.blend
+                && b.depth_test == p.depth_test
+                && b.depth_write == p.depth_write
+                && l.cull == p.cull
+                && l.alpha_test == p.alpha_test
+                && l.depth_equal == p.depth_equal
+        });
+        if !fits {
+            let batch = Batch { blend: p.blend, depth_test: p.depth_test, depth_write: p.depth_write, ..Batch::new(&p.texture) };
+            self.layers.push(Layer { batch, cull: p.cull, alpha_test: p.alpha_test, depth_equal: p.depth_equal });
+        }
+        self.layers.last_mut().unwrap()
+    }
+
+    pub fn point(&self, p: [f32; 3]) -> [f32; 3] {
+        let v = apply(&self.m.0, [p[0], p[1], p[2], 1.0]);
+        [v[0], v[1], v[2]]
+    }
+
+    /// Adds a quad of `[x, y, z, u, v]` corners with one normal and per-corner colours.
+    pub fn quad_colors(&mut self, q: [[f32; 5]; 4], normal: [f32; 3], colors: [[f32; 4]; 4]) {
+        let s = self.paint.uv_offset;
+        let verts: [Vertex; 4] = std::array::from_fn(|i| Vertex {
+            pos: self.point([q[i][0], q[i][1], q[i][2]]),
+            uv: [q[i][3] + s[0], q[i][4] + s[1]],
+            color: self.shade(colors[i], normal),
+        });
+        self.layer().batch.quad(verts);
+    }
+
+    /// Adds a quad in the current colour.
+    pub fn quad(&mut self, q: [[f32; 5]; 4], normal: [f32; 3]) {
+        self.quad_colors(q, normal, [self.paint.color; 4]);
+    }
+
+    /// Adds ready-made triangles in the current space, moved by `offset`, keeping their own colours.
+    pub fn triangles(&mut self, verts: &[Vertex], offset: [f32; 3]) {
+        let moved: Vec<Vertex> =
+            verts.iter().map(|v| Vertex { pos: self.point(std::array::from_fn(|i| v.pos[i] + offset[i])), ..*v }).collect();
+        self.layer().batch.verts.extend(moved);
+    }
+
+    pub fn line_strip(&mut self, points: impl Iterator<Item = [f32; 3]>, color: [f32; 4]) {
+        let points = points.map(|p| self.point(p)).collect();
+        self.lines.push(LineStrip { points, color });
+    }
+
+    /// Runs `f` and then restores the matrix and draw state.
+    pub fn scoped(&mut self, f: impl FnOnce(&mut Self)) {
+        let paint = self.paint.clone();
+        self.push();
+        f(self);
+        self.pop();
+        self.paint = paint;
+    }
+
+    /// Everything drawn so far, with full state.
+    pub fn take_layers(&mut self) -> (Vec<Layer>, Vec<LineStrip>) {
+        (std::mem::take(&mut self.layers), std::mem::take(&mut self.lines))
+    }
+
+    /// Everything drawn, as plain batches in order.
+    pub fn finish(mut self) -> (Vec<Batch>, Vec<LineStrip>) {
+        let (layers, lines) = self.take_layers();
+        (layers.into_iter().map(|l| l.batch).collect(), lines)
+    }
+}

@@ -2,30 +2,33 @@
 //! modules own. Everything a block needs from them goes through a function here.
 use super::ids::*;
 use crate::big_tree;
-use crate::entity::{env, living, objects, player, Entity, EntityKind};
+use crate::entity::{env, living, objects, player, using, Entity, EntityKind};
 use crate::item::ItemStack;
 use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
 use crate::populate::{GenWorld, TreeKind};
 use crate::tile_entity::TileEntity;
-use crate::world::{BlockCall, BlockHook, World};
+use crate::world::World;
 use crate::BlockPos;
 use std::cell::RefCell;
-use std::sync::{Arc, Mutex};
 
 /// Items leaving a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ItemDrop { pub id: i16, pub count: i8, pub damage: i16 }
 
-/// A screen a right click opens.
+/// What a window belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
+    /// The player's own inventory.
+    Inventory,
     Workbench(BlockPos),
     Furnace(BlockPos),
     Dispenser(BlockPos),
     Chest(BlockPos),
     /// Two chests side by side, upper half first.
     LargeChest(BlockPos, BlockPos),
+    /// The chest minecart with this entity ID.
+    Cart(i32),
 }
 
 /// Something a block put into the world as an entity.
@@ -37,13 +40,6 @@ pub enum Spawn {
     /// Arrow, egg or snowball shot by a dispenser in direction (dx, dz).
     Projectile { item: i16, x: f64, y: f64, z: f64, dx: i32, dz: i32 },
 }
-
-thread_local! {
-    static SCREENS: RefCell<Vec<Screen>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Screens that right clicks opened since the last call. Whoever drives the player shows them.
-pub fn take_screens() -> Vec<Screen> { SCREENS.take() }
 
 // --- entities ---
 
@@ -78,7 +74,7 @@ pub fn catch_in_web(entity: &mut Entity) { entity.in_web = true; }
 pub fn enter_portal(entity: &mut Entity) { entity.behavior().in_portal(entity); }
 /// Item ID in the entity's hand, 0 for none.
 pub fn held_item(entity: &Entity) -> i16 { entity.behavior().held_item(entity).map_or(0, |s| s.id) }
-pub fn open_screen(_world: &mut World, _player: &mut Entity, screen: Screen) { SCREENS.with_borrow_mut(|s| s.push(screen)); }
+pub fn open_screen(world: &mut World, player: &mut Entity, screen: Screen) { using::open_window(world, player, screen); }
 /// Right click on a bed. The player module owns sleeping.
 pub fn use_bed(world: &mut World, user: &mut Entity, bed: BlockPos) {
     if let player::BedUse::Explodes(at) = player::use_bed(user, world, (bed.x, bed.y, bed.z)) {
@@ -147,40 +143,34 @@ pub fn keep_tile_entity<R>(world: &mut World, p: BlockPos, swap: impl FnOnce(&mu
 pub struct LiveWorld<'a>(pub &'a mut World);
 
 impl GenWorld for LiveWorld<'_> {
-    fn block_id(&self, x: i32, y: i32, z: i32) -> u8 { self.0.block_id(x, y, z) }
-    fn block_meta(&self, x: i32, y: i32, z: i32) -> u8 { self.0.block_meta(x, y, z) }
+    fn block_id(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        if (0..128).contains(&y) { self.0.reach(x, z); }
+        self.0.block_id(x, y, z)
+    }
+    fn block_meta(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        if (0..128).contains(&y) { self.0.reach(x, z); }
+        self.0.block_meta(x, y, z)
+    }
     fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.0.set_block_raw(x, y, z, id, meta) }
     fn set_block_notify(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.0.set_block_notify(x, y, z, id, meta) }
     fn sky_light(&self, x: i32, y: i32, z: i32) -> u8 { self.0.sky_light(x, y, z) }
-    fn full_light(&self, x: i32, y: i32, z: i32) -> u8 { self.0.get_light(x, y.clamp(0, 127), z) }
-    fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool { self.0.can_see_sky(x, y, z) }
+    fn full_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        if y >= 0 { self.0.reach(x, z); }
+        self.0.stored_light(x, y, z)
+    }
+    fn can_see_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
+        self.0.reach(x, z);
+        self.0.can_see_sky(x, y, z)
+    }
     fn height(&self, x: i32, z: i32) -> i32 { self.0.height(x, z) }
     // Beta's flag only matters while springs run their ticks at once, and `immediate_ticks` covers that.
     fn set_instant_fall(&mut self, _: bool) {}
-    fn tick_immediately(&mut self, id: u8, x: i32, y: i32, z: i32, rand: &mut JavaRandom) {
-        let w = &mut *self.0;
-        // The first tick draws from `rand`, the ticks it sets off draw from the world. A hook sees them start.
-        let own = Arc::new(Mutex::new(std::mem::replace(&mut w.rand, rand.clone())));
-        let shared = own.clone();
-        let nested: BlockHook = Arc::new(move |w, call, x, y, z, id| match call {
-            BlockCall::Placed => super::on_placed(w, x, y, z, id),
-            BlockCall::Removed => super::on_removed(w, x, y, z, id),
-            BlockCall::Neighbor(from) => super::on_neighbor_change(w, x, y, z, id, from),
-            BlockCall::Tick => {
-                let hook = w.block_hook.take();
-                std::mem::swap(&mut w.rand, &mut shared.lock().unwrap());
-                super::update_tick(w, x, y, z, id);
-                std::mem::swap(&mut w.rand, &mut shared.lock().unwrap());
-                w.block_hook = hook;
-            }
-        });
-        let outer = w.block_hook.replace(nested);
-        w.immediate_ticks = true;
-        super::update_tick(w, x, y, z, id);
-        w.immediate_ticks = false;
-        w.block_hook = outer;
-        std::mem::swap(&mut w.rand, &mut own.lock().unwrap());
-        *rand = own.lock().unwrap().clone();
+    /// Beta hands the populating random to this first tick, but only thinning lava would draw from it and a
+    /// spring starts as a source. Everything the tick sets off draws from the world.
+    fn tick_immediately(&mut self, id: u8, x: i32, y: i32, z: i32, _: &mut JavaRandom) {
+        self.0.immediate_ticks = true;
+        super::update_tick(self.0, x, y, z, id);
+        self.0.immediate_ticks = false;
     }
     fn set_chest_slot(&mut self, x: i32, y: i32, z: i32, slot: i32, item: i16, count: i8, damage: i16) {
         if let Some(store) = self.0.tile_entities.get_mut(&(x, y, z)).and_then(|t| t.storage_mut()) {

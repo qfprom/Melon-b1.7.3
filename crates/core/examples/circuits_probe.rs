@@ -68,6 +68,7 @@ impl Probe {
                 match &e.kind {
                     EntityKind::Item(i) => format!("item {} {} {} {at}", i.stack.id, i.stack.count, i.stack.damage),
                     EntityKind::PrimedTnt(t) => format!("tnt {} {at}", t.fuse),
+                    EntityKind::FallingSand(_) => "entity ju".into(),
                     _ => return None,
                 }
             }
@@ -116,6 +117,9 @@ impl Probe {
                 None => s.push_str("none "),
                 Some(b) => for v in [b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z] { let _ = write!(s, "{} ", bits(v)); },
             }
+            if !self.world.moving_blocks.get(x, y, z).is_some_and(|m| m.id != 0 && m.id != pistons::MOVING_BLOCK) { continue; }
+            let b = block::shape::render_bounds(&self.world, melon_core::BlockPos::new(x, y, z));
+            for v in [b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z] { let _ = write!(s, "{} ", bits32(v as f32)); }
         }
         let _ = writeln!(out, "{{\"c\":\"{}\",\"t\":{},\"boxes\":\"{s}\"}}", self.name, self.tick);
     }
@@ -142,10 +146,10 @@ impl Probe {
     }
 
     fn put_entity(&mut self, n: i32, kind: &str, at: (f64, f64, f64)) {
-        if let Some(id) = self.entities.remove(&n) { 
+        if let Some(id) = self.entities.remove(&n) {
             self.world.remove_entity(id);
             self.world.sweep_dead_entities();
- }
+        }
         let e = match kind {
             "item" => entity(EntityKind::Item(ItemData::new(ItemStack::new(1, 1, 0))), at),
             "mob" => mob(at),
@@ -165,6 +169,7 @@ impl Probe {
         let mut nobody = Entity::default();
         match p[0] {
             "seed" => w.rand = JavaRandom::new(p[1].parse().unwrap()),
+            "nether" => w.set_dimension(-1),
             "box" => self.area = [1, 2, 3, 4, 5, 6].map(n),
             "init" => {
                 let c = w.get_or_create_chunk(x >> 4, z >> 4);

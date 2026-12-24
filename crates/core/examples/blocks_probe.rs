@@ -198,7 +198,7 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
         "display" => { block::random_display_tick(&mut b.w, x, y, z, here); return Some(b.delta()); }
         "notify" => { block::on_neighbor_change(&mut b.w, x, y, z, here, a(4) as u8); return Some(b.delta()); }
         "dropid" => { block::drop_items(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, p[6].parse().unwrap()); return Some(b.delta()); }
-        "harvest" => { block::harvest(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, n(6) as i16); return Some(b.delta()); }
+        "harvest" => { block::harvest(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, &mut player(0.0, n(6) as i16, 20)); return Some(b.delta()); }
         "broken" => {
             let meta = b.w.block_meta(x, y, z);
             b.w.set_block_notify(x, y, z, 0, 0);
@@ -226,13 +226,14 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             if p[0] == "use" { s = block::on_activated(&mut b.w, x, y, z, here, &mut who).to_string(); }
             else { block::on_clicked(&mut b.w, x, y, z, here, &mut who); }
             let _ = write!(s, " hp{}", glue::health(&who));
-            for screen in glue::take_screens() {
+            if let Some(screen) = who.player_mut().window.take().map(|w| w.at) {
                 s += match screen {
                     glue::Screen::Workbench(_) => ";open workbench",
                     glue::Screen::Furnace(_) => ";open furnace",
                     glue::Screen::Dispenser(_) => ";open dispenser",
                     glue::Screen::Chest(_) => ";open chest 27",
                     glue::Screen::LargeChest(..) => ";open chest 54",
+                    glue::Screen::Inventory | glue::Screen::Cart(_) => ";open other",
                 };
             }
             return Some(s + &b.delta());

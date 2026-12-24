@@ -67,16 +67,17 @@ pub mod props {
 
 /// What population needs from a world. Coordinates outside y 0..128 read as air.
 pub trait GenWorld {
-    fn block_id(&self, x: i32, y: i32, z: i32) -> u8;
-    fn block_meta(&self, x: i32, y: i32, z: i32) -> u8;
+    // Reading a block or its light may first make the chunk it is in, hence `&mut`.
+    fn block_id(&mut self, x: i32, y: i32, z: i32) -> u8;
+    fn block_meta(&mut self, x: i32, y: i32, z: i32) -> u8;
     /// Sets a block without neighbour updates. Added/removed hooks and light updates still run.
     fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool;
     /// Same, then notifies the six neighbours.
     fn set_block_notify(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool;
     fn sky_light(&self, x: i32, y: i32, z: i32) -> u8;
     /// Highest of sky and block light, without the time-of-day reduction. Clamps y to 0..=127.
-    fn full_light(&self, x: i32, y: i32, z: i32) -> u8;
-    fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool;
+    fn full_light(&mut self, x: i32, y: i32, z: i32) -> u8;
+    fn can_see_sky(&mut self, x: i32, y: i32, z: i32) -> bool;
     /// Light height map: lowest y with nothing light-blocking at or above it.
     fn height(&self, x: i32, z: i32) -> i32;
     /// True while population runs. Sand and gravel then fall at once instead of becoming entities.
@@ -88,7 +89,7 @@ pub trait GenWorld {
     fn set_chest_slot(&mut self, x: i32, y: i32, z: i32, slot: i32, item: i16, count: i8, damage: i16);
     fn set_spawner_mob(&mut self, x: i32, y: i32, z: i32, mob: &'static str);
 
-    fn is_air(&self, x: i32, y: i32, z: i32) -> bool {
+    fn is_air(&mut self, x: i32, y: i32, z: i32) -> bool {
         self.block_id(x, y, z) == 0
     }
 
@@ -107,7 +108,7 @@ pub trait GenWorld {
     }
 
     /// First y above the highest solid or liquid block, or -1 for an empty column.
-    fn surface_height(&self, x: i32, z: i32) -> i32 {
+    fn surface_height(&mut self, x: i32, z: i32) -> i32 {
         let found = (1..128).rev().find(|&y| {
             let id = self.block_id(x, y, z);
             props::is_solid(id) || props::is_liquid(id)
@@ -117,9 +118,9 @@ pub trait GenWorld {
 }
 
 /// Whether a plant, cactus or reed may stay at a position. Other blocks always may.
-pub fn plant_can_stay<W: GenWorld + ?Sized>(w: &W, id: u8, x: i32, y: i32, z: i32) -> bool {
+pub fn plant_can_stay<W: GenWorld + ?Sized>(w: &mut W, id: u8, x: i32, y: i32, z: i32) -> bool {
     let below = w.block_id(x, y - 1, z);
-    let lit = || w.full_light(x, y, z) >= 8 || w.can_see_sky(x, y, z);
+    let mut lit = || w.full_light(x, y, z) >= 8 || w.can_see_sky(x, y, z);
     match id {
         SAPLING | TALL_GRASS | DANDELION | ROSE => matches!(below, GRASS | DIRT | FARMLAND) && lit(),
         DEAD_BUSH => below == SAND && lit(),
@@ -130,7 +131,7 @@ pub fn plant_can_stay<W: GenWorld + ?Sized>(w: &W, id: u8, x: i32, y: i32, z: i3
     }
 }
 
-fn water_beside<W: GenWorld + ?Sized>(w: &W, x: i32, y: i32, z: i32) -> bool {
+fn water_beside<W: GenWorld + ?Sized>(w: &mut W, x: i32, y: i32, z: i32) -> bool {
     SIDES.iter().any(|&(dx, dz)| props::is_water(w.block_id(x + dx, y, z + dz)))
 }
 
@@ -768,7 +769,7 @@ pub fn spring<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, liquid: u8, x
     if w.block_id(x, y + 1, z) != STONE || w.block_id(x, y - 1, z) != STONE || !matches!(w.block_id(x, y, z), 0 | STONE) {
         return;
     }
-    let count = |id: u8| SIDES.iter().filter(|&&(dx, dz)| w.block_id(x + dx, y, z + dz) == id).count();
+    let mut count = |id: u8| SIDES.iter().filter(|&&(dx, dz)| w.block_id(x + dx, y, z + dz) == id).count();
     if count(STONE) == 3 && count(0) == 1 {
         w.place_notify(x, y, z, liquid);
         w.tick_immediately(liquid, x, y, z, r);

@@ -32,6 +32,8 @@ pub enum EntityKind {
     Skeleton,
     Spider,
     Giant,
+    /// The bare monster class. Nothing makes one by itself, but saves and spawner blocks may name it.
+    Monster,
     Zombie,
     Slime(SlimeData),
     Ghast(GhastData),
@@ -208,14 +210,14 @@ impl EntityKind {
 
     pub fn is_mob(&self) -> bool {
         use EntityKind::*;
-        matches!(self, Mob | Creeper(_) | Skeleton | Spider | Giant | Zombie | Slime(_) | Ghast(_) | PigZombie(_)
+        matches!(self, Mob | Creeper(_) | Skeleton | Spider | Giant | Monster | Zombie | Slime(_) | Ghast(_) | PigZombie(_)
             | Pig(_) | Sheep(_) | Cow | Chicken(_) | Squid(_) | Wolf(_))
     }
 
     /// Hostile mobs of the game's Monster class. Slimes and ghasts are not part of it.
     pub fn is_monster(&self) -> bool {
         use EntityKind::*;
-        matches!(self, Creeper(_) | Skeleton | Spider | Giant | Zombie | PigZombie(_))
+        matches!(self, Creeper(_) | Skeleton | Spider | Giant | Monster | Zombie | PigZombie(_))
     }
 
     /// Mob or object ID used in saves and, for mobs, in packets. 0 for kinds without one.
@@ -230,7 +232,7 @@ impl EntityKind {
             Item(_) => (1, "Item"), Painting(_) => (9, "Painting"), Arrow(_) => (10, "Arrow"),
             Snowball(_) => (11, "Snowball"), PrimedTnt(_) => (20, "PrimedTnt"), FallingSand(_) => (21, "FallingSand"),
             Minecart(_) => (40, "Minecart"), Boat(_) => (41, "Boat"),
-            Mob => (48, "Mob"), Creeper(_) => (50, "Creeper"), Skeleton => (51, "Skeleton"), Spider => (52, "Spider"), Giant => (53, "Giant"),
+            Mob => (48, "Mob"), Monster => (49, "Monster"), Creeper(_) => (50, "Creeper"), Skeleton => (51, "Skeleton"), Spider => (52, "Spider"), Giant => (53, "Giant"),
             Zombie => (54, "Zombie"), Slime(_) => (55, "Slime"), Ghast(_) => (56, "Ghast"), PigZombie(_) => (57, "PigZombie"),
             Pig(_) => (90, "Pig"), Sheep(_) => (91, "Sheep"), Cow => (92, "Cow"), Chicken(_) => (93, "Chicken"),
             Squid(_) => (94, "Squid"), Wolf(_) => (95, "Wolf"),
@@ -247,7 +249,7 @@ impl EntityKind {
             "Snowball" => Snowball(Default::default()), "PrimedTnt" => PrimedTnt(Default::default()),
             "FallingSand" => FallingSand(Default::default()), "Minecart" => Minecart(Default::default()),
             "Boat" => Boat(Default::default()), "Creeper" => Creeper(Default::default()), "Skeleton" => Skeleton,
-            "Spider" => Spider, "Giant" => Giant, "Zombie" => Zombie,
+            "Spider" => Spider, "Giant" => Giant, "Monster" => Monster, "Zombie" => Zombie,
             "Slime" => Slime(SlimeData { size: 1, ..Default::default() }),
             "Ghast" => Ghast(Default::default()), "PigZombie" => PigZombie(Default::default()), "Pig" => Pig(Default::default()),
             "Sheep" => Sheep(Default::default()), "Cow" => Cow, "Chicken" => Chicken(Default::default()),
@@ -286,7 +288,7 @@ impl EntityKind {
     pub(super) fn start_health(&self) -> i32 {
         use EntityKind::*;
         match self {
-            Player(_) | Creeper(_) | Skeleton | Spider | Zombie | PigZombie(_) => 20,
+            Player(_) | Monster | Creeper(_) | Skeleton | Spider | Zombie | PigZombie(_) => 20,
             Giant => 200,
             Slime(s) => s.size * s.size,
             Wolf(_) => 8,
@@ -321,7 +323,7 @@ impl EntityKind {
         self.is_living() || matches!(self, Self::FallingSand(_) | Self::PrimedTnt(_) | Self::Minecart(_) | Self::Boat(_))
     }
 
-    pub(super) fn texture(&self) -> &'static str {
+    pub fn texture(&self) -> &'static str {
         use EntityKind::*;
         match self {
             Creeper(_) => "/mob/creeper.png", Skeleton => "/mob/skeleton.png", Spider => "/mob/spider.png",

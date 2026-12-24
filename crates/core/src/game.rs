@@ -3,9 +3,11 @@
 
 use crate::dimension::travel::{destination, respawn_dimension, Teleporter};
 use crate::dimension::{Dimension, NetherGenerator};
-use crate::entity::{player, Entity};
+use crate::entity::{player, unseeded, Entity};
+use crate::input::{self, Input};
 use crate::java_random::JavaRandom;
 use crate::save::{player_from_record, WorldSave};
+use crate::stats::{self, Achievement};
 use crate::world::{Chunk, ChunkStore, ChunkWorkers, Climate, Generator, World};
 use crate::Result;
 use std::collections::HashMap;
@@ -17,8 +19,9 @@ const ANCHOR_PERIOD: u64 = 30;
 const ANCHOR_RADIUS: i32 = 2;
 /// Random ticks reach 9 chunks, and populating a chunk needs one more around it.
 const MIN_LOAD_RADIUS: i32 = 10;
-/// Chunks stay loaded until they are this much further away than the load radius.
-const KEEP_MARGIN: i32 = 4;
+/// Beta keeps every chunk it ever loaded until the player leaves the dimension. So does this, up to a
+/// number that Beta could not hold in memory either. Beyond it the furthest are saved and dropped.
+const MOST_CHUNKS: usize = 4096;
 /// Chunks added, dropped and asked for per tick, so a tick stays short.
 const INSERTS_PER_TICK: usize = 4;
 const UNLOADS_PER_TICK: usize = 4;
@@ -44,9 +47,16 @@ pub struct Game {
     pub world: World,
     /// Entity ID of the local player.
     pub player_id: i32,
-    /// How far chunks are loaded, in chunks.
+    /// How far chunks are loaded, in chunks. At 0 nothing is loaded ahead, only what the rules ask for.
     pub load_radius: i32,
     pub ticks: u64,
+    /// What the player does. The next tick takes the events; held buttons stay until changed.
+    pub input: Input,
+    /// Totals for the statistics screen, over all worlds. Whoever owns the file loads and saves them.
+    pub stats: stats::Stats,
+    /// Achievements reached since this list was last emptied.
+    pub unlocked: Vec<&'static Achievement>,
+    clicks: player::Clicks,
     source: Source,
     /// Dimensions the player left. Only kept when there is no save to load them from again.
     left_behind: HashMap<Dimension, World>,
@@ -62,8 +72,7 @@ impl Game {
         let mut world = World::with_generator(seed, generator);
         world.store = store;
         world.find_spawn();
-        world.refresh_sky_darkening();
-        Self::from_world(world, source, spawn_player)
+        Self::enter_new(world, source, spawn_player, stats::CREATE_WORLD)
     }
 
     /// Open a saved world, or start one there. `seed` counts only for a new one; `name` replaces the
@@ -84,16 +93,28 @@ impl Game {
         let mut world = World::with_generator(level.seed, generator);
         (world.store, world.dimension) = (store, dimension.id());
         world.read_level(&level);
-        Ok(Self::from_world(world, source, |world| {
+        Ok(Self::enter_new(world, source, |world| {
             let Some(record) = player else { return spawn_player(world) };
             let mut player = player_from_record(&record);
             // Whoever left the game in bed gets up on loading.
             if player.is_sleeping() {
-                load_near(world, player.x.floor() as i32, player.z.floor() as i32);
+                load_near(world, player.x.floor() as i32, player.z.floor() as i32, 3);
                 player::wake_up(&mut player, world, true, false);
             }
             player
-        }))
+        }, stats::LOAD_WORLD))
+    }
+
+    /// Show a world for the first time: load the land around its spawn point, then bring in the player.
+    fn enter_new(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity, how: stats::StatId) -> Self {
+        world.refresh_sky_darkening();
+        if let Some(store) = &world.store { world.maps.last_id = store.last_map(); }
+        let mut workers = start_workers(&world);
+        let centre = (world.spawn.0 >> 4, world.spawn.2 >> 4);
+        load_square(&mut world, &mut workers, centre, ENTRY_RADIUS, |_| {});
+        let mut game = Self::from_world(world, source, player);
+        for id in [how, stats::START_GAME] { game.stats.add(id, 1); }
+        game
     }
 
     /// Continue in a world that is already set up. `player` makes the player entity for it.
@@ -104,6 +125,7 @@ impl Game {
         let workers = start_workers(&world);
         Self {
             world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
+            input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::default(),
             source, left_behind: HashMap::new(), workers,
         }
     }
@@ -119,33 +141,22 @@ impl Game {
 
     /// Load everything within `radius` chunks before play starts, row by row along x, with light
     /// finished after each chunk. `progress` gets the share done, 0 to 1.
-    pub fn load_around_player(&mut self, radius: i32, mut progress: impl FnMut(f32)) {
+    pub fn load_around_player(&mut self, radius: i32, progress: impl FnMut(f32)) {
         // Beta cuts the position towards zero here, not down.
-        let (px, pz) = self.player().map_or(self.player_chunk(), |p| (p.x as i32 >> 4, p.z as i32 >> 4));
-        let side = radius * 2 + 1;
-        let wanted: Vec<_> = (0..side * side).map(|i| (px - radius + i / side, pz - radius + i % side)).collect();
-        if let Some(workers) = &mut self.workers {
-            for &(cx, cz) in &wanted {
-                if !self.world.has_chunk(cx, cz) { workers.request(cx, cz); }
-            }
-        }
-        for (i, &(cx, cz)) in wanted.iter().enumerate() {
-            let made = match &mut self.workers {
-                Some(w) if w.is_waiting_for(cx, cz) => w.next(true),
-                _ => None,
-            };
-            match made {
-                Some(chunk) if !self.world.has_chunk(cx, cz) && !self.world.load_saved_chunk(cx, cz) => self.world.insert_generated(chunk),
-                _ => { self.world.load_chunk(cx, cz); }
-            }
-            self.world.finish_lighting();
-            progress((i + 1) as f32 / wanted.len() as f32);
-        }
+        let centre = self.player().map_or(self.player_chunk(), |p| (p.x as i32 >> 4, p.z as i32 >> 4));
+        load_square(&mut self.world, &mut self.workers, centre, radius, progress);
     }
+
+    /// Turn the head by a mouse movement, at any time between ticks. Beta turns 0.15 degrees per unit.
+    pub fn turn(&mut self, dx: f32, dy: f32) { if let Some(p) = self.player_mut() { p.turn(dx, dy); } }
+
+    /// Note something the player did. The next tick deals with it.
+    pub fn act(&mut self, action: input::Action) { self.input.actions.push(action); }
 
     /// One game tick, 1/20 s.
     pub fn tick(&mut self) {
         self.ticks += 1;
+        input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input);
         self.stream_chunks();
         if self.world.weather.flash > 0 { self.world.weather.flash -= 1; }
         self.world.update_entities();
@@ -155,12 +166,19 @@ impl Game {
             (world.spawn_hostile, world.spawn_peaceful) = (world.difficulty > 0, true);
             world.tick();
         }
-        if let Some((x, y, z)) = world.entity(self.player_id).map(|p| (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)) {
+        if let Some((x, y, z)) = world.entity_or_departed(self.player_id).map(|p| (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)) {
             world.display_ticks(x, y, z);
         }
         for _ in 0..LIGHT_BATCHES_PER_TICK {
             if !world.update_lighting() { break; }
         }
+        self.count_stats();
+    }
+
+    fn count_stats(&mut self) {
+        let id = self.player_id;
+        let p = match self.world.entities.iter_mut().chain(&mut self.world.departed).find(|e| e.id == id) { Some(p) => p, None => return };
+        for (id, n) in p.player_mut().stats.take() { self.unlocked.extend(self.stats.add(id, n)); }
     }
 
     // --- between dimensions ---
@@ -172,7 +190,7 @@ impl Game {
         let (to, at) = destination(self.world.rules(), [p.x, p.y, p.z]);
         self.enter(to, at);
         // Beta seeds the random of each arrival from the clock.
-        let seed = self.world.rand.clone().next_long();
+        let seed = unseeded::new_seed();
         let feet = Teleporter::new(seed).arrive(&mut self.world.reactor(), at);
         if let (Some([x, y, z]), Some(p)) = (feet, self.world.entity_mut(self.player_id)) {
             let y = y + p.y_offset as f64;
@@ -196,6 +214,8 @@ impl Game {
             }
         };
         let mut left = std::mem::replace(&mut self.world, next);
+        // Items and maps belong to the whole game, not to one dimension.
+        (self.world.maps, self.world.item_rand) = (std::mem::take(&mut left.maps), left.item_rand.clone());
         if left.store.is_some() {
             left.save_chunks(true);
         } else {
@@ -225,12 +245,14 @@ impl Game {
                 self.enter(home, at);
             }
         }
+        // The bed is looked at first, which loads the chunks around it.
+        let bed = self.world.entity(self.player_id).and_then(|p| p.player().spawn);
+        if let Some((x, _, z)) = bed { load_near(&mut self.world, x, z, 3); }
         self.world.repair_spawn();
         self.world.sweep_dead_entities();
         self.world.forget_entity(self.player_id);
         let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) else { return; };
         let body = self.world.departed.remove(i);
-        for (x, _, z) in [Some(self.world.spawn), body.player().spawn].into_iter().flatten() { load_near(&mut self.world, x, z); }
         let player = player::respawn(&mut self.world, &body);
         self.world.spawn_entity(player);
         self.load_around_player(ENTRY_RADIUS, |_| {});
@@ -246,6 +268,7 @@ impl Game {
             }
         }
         let radius = self.load_radius.max(MIN_LOAD_RADIUS);
+        if self.load_radius == 0 { return; }
         let Some(workers) = &mut self.workers else { return; };
         for _ in 0..INSERTS_PER_TICK {
             let Some(chunk) = workers.next(false) else { break; };
@@ -261,8 +284,10 @@ impl Game {
             }
         }
         // Without a save, dropping a chunk would lose what the player built there.
-        if self.world.store.is_some() {
-            self.world.unload_far_chunks(&[(px, pz)], radius + KEEP_MARGIN, UNLOADS_PER_TICK);
+        if self.world.store.is_some() && self.world.chunks.len() > MOST_CHUNKS.max((2 * radius as usize + 9).pow(2)) {
+            let far = |&(x, z): &(i32, i32)| (x - px).abs().max((z - pz).abs());
+            let edge = self.world.chunks.keys().map(far).max().unwrap_or(0);
+            self.world.unload_far_chunks(&[(px, pz)], edge - 1, UNLOADS_PER_TICK);
         }
     }
 
@@ -275,19 +300,41 @@ fn start_workers(world: &World) -> Option<ChunkWorkers> {
     world.generator.clone().map(|g| ChunkWorkers::new(g, threads))
 }
 
-fn load_near(world: &mut World, x: i32, z: i32) {
-    for cx in (x >> 4) - 1..=(x >> 4) + 1 {
-        for cz in (z >> 4) - 1..=(z >> 4) + 1 { world.load_chunk(cx, cz); }
+/// Load the chunks at the four corners of a square, `far` blocks each way.
+fn load_near(world: &mut World, x: i32, z: i32, far: i32) {
+    for (dx, dz) in [(-far, -far), (far, -far), (-far, far), (far, far)] { world.load_chunk((x + dx) >> 4, (z + dz) >> 4); }
+}
+
+fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): (i32, i32), radius: i32, mut progress: impl FnMut(f32)) {
+    let side = radius * 2 + 1;
+    let wanted: Vec<_> = (0..side * side).map(|i| (px - radius + i / side, pz - radius + i % side)).collect();
+    if let Some(workers) = workers {
+        for &(cx, cz) in &wanted {
+            if !world.has_chunk(cx, cz) { workers.request(cx, cz); }
+        }
+    }
+    for (i, &(cx, cz)) in wanted.iter().enumerate() {
+        let made = match workers {
+            Some(w) if w.is_waiting_for(cx, cz) => w.next(true),
+            _ => None,
+        };
+        match made {
+            Some(chunk) if !world.has_chunk(cx, cz) && !world.load_saved_chunk(cx, cz) => world.insert_generated(chunk),
+            _ => { world.load_chunk(cx, cz); }
+        }
+        world.finish_lighting();
+        progress((i + 1) as f32 / wanted.len() as f32);
     }
 }
 
 /// A fresh player on the spawn point, moved up until nothing is in the way.
 pub fn spawn_player(world: &mut World) -> Entity {
     let (x, y, z) = world.spawn;
-    load_near(world, x, z);
+    world.load_chunk(x >> 4, z >> 4);
     let mut player = crate::entity::new_player("Player");
     player.place(x as f64 + 0.5, y as f64 + 1.0, z as f64 + 0.5, 0.0, 0.0);
     player.rise_clear(world);
+    player.yaw = -180.0;
     player
 }
 
@@ -342,7 +389,7 @@ impl Overworld {
 
 impl Generator for Overworld {
     fn generate(&self, cx: i32, cz: i32) -> Chunk { Chunk::from_blocks(cx, cz, self.0.generate_chunk(cx, cz)) }
-    // SWARM-STUB (agents 1 and 2): the adapter lives with the blocks because saplings use it too.
+    /// The adapter lives with the blocks because saplings use it too.
     fn populate(&self, world: &mut World, cx: i32, cz: i32) {
         crate::populate::populate(&self.0, &mut crate::block::glue::LiveWorld(world), cx, cz);
     }
@@ -363,10 +410,16 @@ impl Generator for Overworld {
 // SWARM-STUB: for the old server and client, which send chunks without owning a real world.
 pub fn finished_chunk(seed: i64, cx: i32, cz: i32) -> Chunk {
     let mut world = World::with_generator(seed, Arc::new(Overworld::new(seed)));
+    // Lava springs draw from the world's random, which Beta seeds from the clock. A fixed one lets
+    // tools/test_worldgen_parity.py compare the result.
+    world.rand = JavaRandom::new(crate::gen_level::WORLD_RAND_SEED);
     for x in cx - 1..=cx + 1 {
-        for z in cz - 1..=cz + 1 { world.load_chunk(x, z); }
+        for z in cz - 1..=cz + 1 {
+            world.load_chunk(x, z);
+            // Features look at light, so it has to be settled before the next chunk populates.
+            world.finish_lighting();
+        }
     }
-    world.finish_lighting();
     world.remove_chunk(cx, cz).unwrap_or_else(|| Chunk::new(cx, cz))
 }
 
@@ -412,6 +465,55 @@ mod tests {
         assert_eq!(game.world.sky_light(3, 64, 3), 15);
         assert_eq!(game.world.sky_light(3, 62, 3), 0);
         assert!(game.world.chunks[&(0, 0)].populated);
+    }
+
+    use crate::input::{Action, Button, WindowAction};
+    use crate::item::ItemStack;
+
+    /// A game with the player on flat ground, looking straight down, and the mouse free.
+    fn looking_down() -> Game {
+        let mut game = Game::with_source(5, flat());
+        (game.load_radius, game.world.spawn_peaceful) = (0, false);
+        for _ in 0..30 { game.tick(); }
+        game.player_mut().unwrap().pitch = 90.0;
+        game
+    }
+
+    #[test]
+    fn holding_the_button_digs_and_the_drop_is_picked_up() {
+        let mut game = looking_down();
+        game.act(Action::Press(Button::Left));
+        game.input.left_held = true;
+        // Sand by hand takes 15 ticks, and one more to pick the spot.
+        for n in 1..=16 {
+            assert_eq!(game.world.block_id(0, 63, 0), 12, "tick {n}");
+            game.tick();
+        }
+        assert_eq!(game.world.block_id(0, 63, 0), 0);
+        game.input.left_held = false;
+        for _ in 0..40 { game.tick(); }
+        let held: Vec<_> = game.player().unwrap().player().inventory.slots.iter().flatten().map(|s| (s.id, s.count)).collect();
+        assert_eq!(held, [(12, 1)]);
+        assert_eq!(game.stats.get(crate::stats::mined(12).unwrap()), 1);
+    }
+
+    #[test]
+    fn a_window_takes_the_mouse_until_it_closes() {
+        let mut game = looking_down();
+        game.player_mut().unwrap().player_mut().inventory.slots[0] = Some(ItemStack { id: 1, count: 4, damage: 0 });
+        game.act(Action::OpenInventory);
+        game.tick();
+        assert!(game.player().unwrap().player().window.is_some());
+        // The first hotbar slot of the player's own window is 36. Then a click on the world, which must not count.
+        game.act(Action::Window(WindowAction::Click { slot: 36, button: 0, shift: false }));
+        game.act(Action::Press(Button::Left));
+        game.tick();
+        assert_eq!(game.player().unwrap().player().inventory.slots[0], None);
+        assert!(!game.player().unwrap().player().swinging);
+        game.act(Action::Window(WindowAction::Close));
+        game.tick();
+        let thrown: i32 = game.world.entities.iter().filter_map(|e| match &e.kind { crate::entity::EntityKind::Item(i) => Some(i.stack.count as i32), _ => None }).sum();
+        assert_eq!((game.player().unwrap().player().window.is_none(), thrown), (true, 4));
     }
 
     #[test]

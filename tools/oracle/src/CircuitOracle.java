@@ -19,7 +19,8 @@ import java.util.*;
  *   touch X Y Z N          entity N is inside the block
  *   tick N                 run N world ticks
  *   power                  report the power queries for the whole box
- *   boxes                  report the collision box of every cell a piston is moving something through
+ *   nether                 use the Nether's rules (lava flows further)
+ *   boxes                  report the collision box and the bounds of every cell a piston is moving something through
  *   flow                   report the fluid flow vector for the whole box
  */
 @SuppressWarnings({"unchecked", "rawtypes", "deprecation"})
@@ -214,6 +215,16 @@ public class CircuitOracle {
             eq b = uu.m[36].e(w, x, y, z);
             if (b == null) s.append("none ");
             else for (double v : new double[] {b.a, b.b, b.c, b.d, b.e, b.f}) s.append(hex(v)).append(' ');
+            ow t = w.b(x, y, z);
+            if (!(t instanceof uk) || ((uk) t).a() == 0 || ((uk) t).a() == 36) continue;
+            // Asking for bounds writes them into the inner block's shared fields, where later collision
+            // boxes would read them. Put them back, so that looking changes nothing.
+            uu m = uu.m[36], in = uu.m[((uk) t).a()];
+            double[] old = {in.bs, in.bt, in.bu, in.bv, in.bw, in.bx};
+            m.a((xp) w, x, y, z);
+            in.a((float) old[0], (float) old[1], (float) old[2], (float) old[3], (float) old[4], (float) old[5]);
+            // compared as floats: Beta keeps some sums in doubles that no reader needs exactly
+            for (double v : new double[] {m.bs, m.bt, m.bu, m.bv, m.bw, m.bx}) s.append(hex((float) v)).append(' ');
         }
         out.println(s.append("\"}"));
     }
@@ -266,6 +277,7 @@ public class CircuitOracle {
         switch (p[0]) {
             case "case": fresh(); name = p[1]; break;
             case "seed": w.r = new SRand(Long.parseLong(p[1])); break;
+            case "nether": w.t.d = true; break;
             case "box": for (int i = 0; i < 6; i++) box[i] = a[i + 1]; break;
             case "init": {
                 lm c = w.c(a[1] >> 4, a[3] >> 4);
@@ -284,8 +296,8 @@ public class CircuitOracle {
                     else uu.m[a[4]].a(w, a[1], a[2], a[3], m);
                 }
                 break;
-            // these two need a real player: a dispenser opens its window, TNT looks at the held item
-            case "use": if (b != null && !(b instanceof xq)) b.a(w, a[1], a[2], a[3], (gs) null); break;
+            // these two need a real player: dispensers and chests open their window, TNT looks at the held item
+            case "use": if (b != null && !(b instanceof xq) && !(b instanceof e)) b.a(w, a[1], a[2], a[3], (gs) null); break;
             case "hit": if (b != null && !(b instanceof ah)) b.b(w, a[1], a[2], a[3], (gs) null); break;
             case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
             case "ent": {

@@ -96,7 +96,7 @@ fn bounds_by_meta(id: u8, meta: u8) -> Bounds {
 }
 
 /// Bounds of the block at `p`, relative to it.
-fn bounds(w: &World, p: BlockPos, id: u8) -> Aabb {
+pub(super) fn bounds(w: &World, p: BlockPos, id: u8) -> Aabb {
     if let Some(b) = behavior(id).bounds_override(w, p, id) { return b; }
     if id == PORTAL {
         let mut b = post(0.5, 1.0);

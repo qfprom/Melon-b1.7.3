@@ -56,6 +56,9 @@ impl Behavior for Giant {
     fn block_weight(&self, world: &World, x: i32, y: i32, z: i32) -> f32 { super::super::brightness_at(world, x, y, z) - 0.5 }
 }
 
+pub struct Monster;
+impl Behavior for Monster { monster!(); }
+
 pub struct Skeleton;
 impl Behavior for Skeleton {
     monster!(hurt find_target can_spawn block_weight);

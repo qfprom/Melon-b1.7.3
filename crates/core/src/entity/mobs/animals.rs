@@ -1,6 +1,6 @@
 //! Farm animals: pig, sheep, cow and chicken.
 
-use super::super::{living, with_entity, Behavior, Entity, EntityKind};
+use super::super::{living, using, with_entity, Behavior, Entity, EntityKind};
 use super::hostile::voice;
 use super::{data, hands, new_mob, peek};
 use crate::java_random::JavaRandom;
@@ -35,6 +35,10 @@ impl Behavior for Pig {
         if !peek!(e, Pig).saddled || world.remote || e.rider.is_some_and(|r| r != player.id) { return false; }
         player.mount_held(world, e);
         true
+    }
+    fn land(&self, e: &mut Entity, world: &mut World, distance: f32) {
+        living::land(e, world, distance);
+        using::pig_fell(e, world, distance);
     }
     fn loot(&self, e: &Entity) -> i32 { if e.fire > 0 { COOKED_PORK } else { RAW_PORK } }
     fn struck_by_lightning(&self, e: &mut Entity, world: &mut World) {

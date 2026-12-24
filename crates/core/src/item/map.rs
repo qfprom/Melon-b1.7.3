@@ -267,6 +267,9 @@ impl MapStore {
         self.last_id
     }
 
+    /// Is the data of this map here? If not it may still be in the save.
+    pub fn is_known(&self, id: i16) -> bool { self.maps.contains_key(&id) }
+
     /// The data behind a map item. An item without data gets a new number and a map around the world's spawn.
     pub fn of(&mut self, stack: &mut ItemStack, spawn: (i32, i32), dimension: i32) -> &mut MapData {
         if !self.maps.contains_key(&stack.damage) { stack.damage = self.insert(MapData::new(spawn.0, spawn.1, dimension)); }

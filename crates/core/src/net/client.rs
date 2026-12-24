@@ -46,12 +46,15 @@ pub struct Body {
     pub pitch: f32,
     pub on_ground: bool,
     pub sneaking: bool,
+    /// The player had his turn in this tick. The game reports him within it, so someone new or dead is silent.
+    pub ticked: bool,
 }
 
 impl Body {
     pub fn standing(x: f64, feet: f64, z: f64) -> Self {
         Self {
             x, feet, eyes: feet + EYE_HEIGHT, z, motion: [0.0; 3], yaw: 0.0, pitch: 0.0, on_ground: false, sneaking: false,
+            ticked: true,
         }
     }
 }
@@ -369,20 +372,18 @@ impl NetClient {
 
     /// Report the player's step, then take in what the server sent.
     pub fn tick(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
-        match self.stage {
-            Stage::Playing => {
-                self.sync_slot();
-                self.report_body(body);
-            }
-            Stage::Loading => {
+        if matches!(self.stage, Stage::Loading | Stage::Playing) {
+            self.sync_slot();
+            if self.stage == Stage::Loading {
+                // The screen that waits for the terrain does this. The player behind it moves and reports already.
                 self.waiting += 1;
                 if self.waiting % KEEP_ALIVE_TICKS == 0 {
                     self.conn.send(Packet::KeepAlive {});
                 }
             }
-            Stage::Login | Stage::Over => {}
-        }
-        if matches!(self.stage, Stage::Loading | Stage::Playing) {
+            if body.ticked {
+                self.report_body(body);
+            }
             self.entities.values_mut().for_each(RemoteEntity::tick);
             self.time = self.time.wrapping_add(1);
         }
@@ -802,6 +803,7 @@ impl NetClient {
         if world_changed {
             self.dimension = dimension;
             self.stage = Stage::Loading;
+            self.waiting = 0;
             self.entities.clear();
             self.predictions.clear();
             self.raining = false;

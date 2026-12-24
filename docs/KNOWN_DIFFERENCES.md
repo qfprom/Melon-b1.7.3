@@ -9,8 +9,7 @@
 - `du` and `kw`, the GUI particles, are dead code in 1.7.3: nothing creates one, so there is nothing to draw.
 
 ## Multiplayer client (`cargo test -p melon-client play::remote`)
-- Beta reports the player's movement from the login on, also while he still falls through the world without terrain. This client keeps the connection alive until the server first says where he is, and reports from then on.
-- Particles over a chunk that the server has not sent are dark and do not burn. In Beta every chunk of a server counts as loaded for them.
+- While "Downloading terrain" is open, Beta reads the connection twice per tick, once for the screen and once for the world: up to 202 packets instead of 101, and a silent server is given up after 30 seconds instead of 60. This client reads once.
 - More than 256 values in one entity metadata list end the connection. There are only 32 indexes, and Beta reads until its memory is full.
 
 ## worldgen (generation matches, integration has gaps)

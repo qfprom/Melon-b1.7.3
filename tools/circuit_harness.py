@@ -6,7 +6,7 @@ every tick, the world's random state, items, sounds and note/piston actions in o
 entities, power queries and fluid currents.
 
 Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink N (reduce failures), --batch N,
---remote (the world of a client that joined a server, `World.remote` against Beta's `World.B`).
+--remote (the world of a client that joined a server, `World.remote` against Beta's `World.B`), --moved.
 """
 import argparse, hashlib, json, os, random, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -122,7 +122,7 @@ def shrink(case, batch):
                 found.append(None if not b or "crash" in b[-1] else first_difference(b, ours.get(c.name, [])))
         return found
     lines, size = case.lines, max(1, len(case.lines) // 2)
-    keep = ("box", "full", "nether")
+    keep = ("box", "full", "nether", "origin")
     without = lambda gone: [l for k, l in enumerate(lines) if k not in gone or l.startswith(keep)]
     while True:
         spans = [range(i, i + size) for i in range(1, len(lines), size)]
@@ -158,6 +158,36 @@ def joined(case, when, at):
     return c
 
 
+# Where a command's position starts, and how many of them it has.
+PLACES = {**dict.fromkeys(("init", "raw", "set", "place", "use", "hit", "dig", "btick", "put", "spawner", "display", "touch"), (1, 1)),
+          "box": (1, 2), "ray": (1, 2), "ent": (3, 1)}
+
+
+def moved(case, rng):
+    """The case far out, across other chunk borders, or against the bottom or the top of the world."""
+    low, high = case.box[1], case.box[4]
+    chunks = any("unload" in l for l in case.lines)
+    away = lambda: rng.choice((0, 0, 1, -1, 77, -4097, 62500, -784426, 1874000, -1874000)) * 16 + (0 if chunks else rng.randint(0, 15))
+    # Floors lie one or two above the box's bottom: at 0, 1 or 2, or with only a few cells left above them.
+    by = (away(), rng.choice((0, -low, -low - 1, 127 - high, 122 - low, 125 - low)), away())
+    c = Case(f"{case.name}_at_{by[0]}_{by[1]}_{by[2]}", case.box)
+    c.lines = [f"origin {by[0] >> 4} {by[2] >> 4}"]
+    for line in "\n".join(case.lines).split("\n"):
+        p = line.split()
+        if p[0] in ("load", "unload"):
+            p[1:] = int(p[1]) + (by[0] >> 4), int(p[2]) + (by[2] >> 4)
+        first, count = PLACES.get(p[0], (0, 0))
+        if p[0] == "ent" and p[2] == "none":
+            count = 0
+        for n in range(count * 3):
+            old = p[first + n]
+            p[first + n] = repr(float(old) + by[n % 3]) if "." in old else str(int(old) + by[n % 3])
+        # `init` writes to memory without asking whether there is such a cell.
+        if p[0] != "init" or 0 <= int(p[2]) < 128:
+            c.lines.append(" ".join(map(str, p)))
+    return c
+
+
 def main(title, fixed, fuzz, count, batch=100):
     """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case. `batch` cases share one run."""
     p = argparse.ArgumentParser()
@@ -167,34 +197,36 @@ def main(title, fixed, fuzz, count, batch=100):
     p.add_argument("--only", action="append", help="case name; may be repeated")
     p.add_argument("--shrink", type=int, nargs="?", const=1, default=0, metavar="N", help="cut the N shortest failing cases down")
     p.add_argument("--remote", action="store_true", help="every case in a client's world: joined at the start, and halfway")
+    p.add_argument("--moved", action="store_true", help="every case far out, across chunk borders, or at the bottom or top of the world")
     a = p.parse_args()
     cases = fixed() + [fuzz(random.Random(f"{title}-{a.seed}-{i}"), f"fuzz{i}") for i in range(a.cases)]
+    if a.moved:
+        cases = [moved(c, random.Random(f"{a.seed} {c.name}")) for c in cases]
     if a.remote:
         cases = [v for c in cases for v in (joined(c, "start", 1), joined(c, "halfway", len(c.lines) // 2))]
     if a.only:
         cases = [c for c in cases if c.name in a.only]
     assert cases and len({c.name for c in cases}) == len(cases)
-    beta, ours, bad, ticks, cells, crashes = {}, {}, [], 0, 0, []
+    bad, ticks, cells, crashes = [], 0, 0, []
     for i in range(0, len(cases), a.batch):
-        b, m = run_both(cases[i:i + a.batch])
-        beta.update(split(b))
-        ours.update(split(m))
-    for c in cases:
-        b, m = beta.get(c.name, []), ours.get(c.name, [])
-        ticks += len(b)
-        if b and "crash" in b[-1]:
-            crashes.append(c.name)
-        cells += sum(len(l.get("d", [])) for l in b)
-        # A case with no output has compared nothing, so it counts as a failure.
-        diff = first_difference(b, m) if b else (0, "no output")
-        if diff:
-            bad.append((c, diff[1]))
+        batch = cases[i:i + a.batch]
+        beta, ours = (split(o) for o in run_both(batch))
+        for c in batch:
+            b, m = beta.get(c.name, []), ours.get(c.name, [])
+            ticks += len(b)
+            if b and "crash" in b[-1]:
+                crashes.append(c.name)
+            cells += sum(len(l.get("d", [])) for l in b)
+            # A case with no output has compared nothing, so it counts as a failure.
+            diff = first_difference(b, m) if b else (0, "no output")
+            if diff:
+                bad.append(c)
+                if len(bad) <= 15:  # at once, so that a long run cut short still tells what it found
+                    print(f"  {c.name}: {diff[1]}", flush=True)
     print(f"{title}: {len(cases)} cases, {ticks} reports, {cells} cell changes compared, {len(bad)} cases differ")
     if crashes:
         print(f"  Beta itself crashed in {len(crashes)} cases, compared up to there: {crashes[:20]}")
-    for c, why in bad[:15]:
-        print(f"  {c.name}: {why}")
     if a.shrink and bad:
-        for c in sorted((c for c, _ in bad), key=lambda c: len(c.lines))[:a.shrink]:
+        for c in sorted(bad, key=lambda c: len(c.lines))[:a.shrink]:
             shrink(c, a.batch)
     sys.exit(1 if bad else 0)

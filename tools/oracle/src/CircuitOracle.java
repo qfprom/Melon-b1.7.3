@@ -8,6 +8,7 @@ import java.util.*;
  *
  * Input, one command per line (all numbers decimal):
  *   case NAME              start a new empty world (world random seed 0)
+ *   origin CX CZ           the world lies around this chunk; before any block
  *   seed N                 reseed the world random
  *   box X0 Y0 Z0 X1 Y1 Z1  inclusive region to report
  *   init X Y Z ID META     store a block with no callbacks
@@ -45,6 +46,8 @@ public class CircuitOracle {
     static List<Object> log = new ArrayList<>();
     static SRand blockRand;
     static boolean full;
+    /** The chunk everything lies around. */
+    static int ox, oz;
     static Map<Long, nu> away = new HashMap<>();
     static Map<Integer, sn> ents = new TreeMap<>();
     static PrintStream out;
@@ -98,7 +101,7 @@ public class CircuitOracle {
         static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
         public boolean a(int x, int z) {
             if (wide) return map.containsKey(key(x, z));
-            return x >= -4 && x < 8 && z >= -4 && z < 8 && !away.containsKey(key(x, z));
+            return x >= ox - 4 && x < ox + 8 && z >= oz - 4 && z < oz + 8 && !away.containsKey(key(x, z));
         }
         public lm b(int x, int z) {
             long k = key(x, z);
@@ -207,6 +210,7 @@ public class CircuitOracle {
     }
 
     static void fresh() throws Exception {
+        ox = oz = 0;
         full = false;
         away.clear();
         w = new OWorld();
@@ -360,18 +364,18 @@ public class CircuitOracle {
         for (int x = -10; x < 11; x++) for (int z = -10; z < 11; z++) {
             if (x >= -4 && x < 8 && z >= -4 && z < 8) continue;
             // empty and bright, and there because random ticks reach nine chunks out
-            lm c = new lm(w, new byte[32768], x, z);
+            lm c = new lm(w, new byte[32768], ox + x, oz + z);
             c.c = c.n = true;
             Arrays.fill(c.f.a, (byte) -1);
             Arrays.fill(c.h, (byte) 0);
-            land.map.put(Chunks.key(x, z), c);
+            land.map.put(Chunks.key(ox + x, oz + z), c);
         }
         for (int x = -4; x < 8; x++) for (int z = -4; z < 8; z++) {
-            lm c = old.get(Chunks.key(x, z));
-            if (c == null) { c = new lm(w, new byte[32768], x, z); c.c = true; }
+            lm c = old.get(Chunks.key(ox + x, oz + z));
+            if (c == null) { c = new lm(w, new byte[32768], ox + x, oz + z); c.c = true; }
             c.n = true;
             c.c();
-            land.map.put(Chunks.key(x, z), c);
+            land.map.put(Chunks.key(ox + x, oz + z), c);
         }
         while (w.j()) { }
     }
@@ -440,6 +444,7 @@ public class CircuitOracle {
         switch (p[0]) {
             case "case": fresh(); name = p[1]; break;
             case "seed": w.r = new SRand(Long.parseLong(p[1])); break;
+            case "origin": ox = a[1]; oz = a[2]; break;
             case "nether": {
                 xa there = xa.a(-1);
                 there.a(w);

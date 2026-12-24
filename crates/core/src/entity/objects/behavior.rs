@@ -19,6 +19,10 @@ impl Behavior for Object {
         let area = e.aabb;
         wade(world, &area, e)
     }
+    /// A painting that something tries to move, such as a piston, falls off the wall instead.
+    fn move_entity(&self, e: &mut Entity, world: &mut World, dx: f64, dy: f64, dz: f64) {
+        if matches!(e.kind, EntityKind::Painting(_)) { shaken(e, world, dx, dy, dz) } else { e.base_move(world, dx, dy, dz) }
+    }
     fn makes_steps(&self) -> bool { self.steps }
     fn land(&self, e: &mut Entity, world: &mut World, distance: f32) { pass_fall(e, world, distance) }
 

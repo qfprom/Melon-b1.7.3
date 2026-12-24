@@ -21,8 +21,10 @@ use melon_client::play::{local::Local, records::Records};
 use melon_client::plug::*;
 use melon_client::render::batch::{Blend, Vertex};
 use melon_client::render::jar::Archive;
+use melon_client::render::particles::Particles;
 use melon_client::render::source::fluid_at_eyes;
 use melon_client::render::tint::ColorMaps;
+use melon_client::render::weather::Splashes;
 use melon_client::timer::Now;
 use melon_core::block;
 use melon_core::game::{spawn_player, unsaved_terrain, Game};
@@ -46,6 +48,7 @@ struct Onlooker {
     climates: Climates,
     maps: ColorMaps,
     ticks: i32,
+    splashes: Splashes,
 }
 
 /// Mean and mean distance from it, in units of 1e-5.
@@ -136,8 +139,16 @@ impl Renderer for Onlooker {
     fn block_changed(&mut self, _: i32, _: i32, _: i32) {}
     fn reload_chunks(&mut self) {}
     fn reload_textures(&mut self) {}
-    fn tick(&mut self, session: Option<&dyn Session>, _: &Options, _: &mut Vec<WorldEvent>) {
-        self.ticks += i32::from(session.is_some());
+    fn tick(&mut self, session: Option<&dyn Session>, options: &Options, events: &mut Vec<WorldEvent>) {
+        let Some(s) = session else { return };
+        self.ticks += 1;
+        self.climates.follow(s.world().seed);
+        let source = Source { world: s.world(), climates: &self.climates };
+        let mut drops = Particles::new(0);
+        if let Some(sound) = self.splashes.tick(&source, viewer(s).pos, self.ticks, options.fancy_graphics, &mut drops) {
+            let ([x, y, z], name) = (sound.pos, sound.name.into());
+            events.push(WorldEvent::Sound { name, x, y, z, volume: sound.volume, pitch: sound.pitch });
+        }
     }
     fn world_event(&mut self, _: &WorldEvent, _: &dyn Session) {}
     fn draw(&mut self, frame: &Frame, models: &mut dyn EntityModels) {
@@ -386,7 +397,7 @@ impl Live {
         let resources = resources();
         let parts = Parts {
             models: Box::new(Watching { figures: Figures::new(resources.font.clone()), dips: dips.clone() }),
-            renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0 }),
+            renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0, splashes: Splashes::default() }),
             gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves")), player_seed, player }),
             sessions: Box::new(Starter { game, records: records.clone() }),
             audio,

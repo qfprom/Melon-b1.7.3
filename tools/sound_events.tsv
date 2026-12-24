@@ -65,8 +65,8 @@ oq.a(Lfd;IIILgs;)Z#0	effect 1003	-	-	the block	player opens or shuts a trapdoor	
 oq.a(Lfd;IIIZ)V#0	effect 1003	-	-	the block	redstone opens or shuts a trapdoor	core/src/block/doors.rs|kind: 1003	blocks, redstone
 os.c(IIII)V#0	step sound of the block	(volume+1)/8	pitch*0.5	middle of the block, at any distance	each fourth tick of digging	client/src/audio/blocks.rs|pub fn digging(	client_tick, live
 pt.a(Lfd;IIIII)V#0	note.harp, bd, snare, hat or bassattack	3	2^((note-12)/12)	middle of the block	note block is hit or powered, with air above	core/src/block/containers.rs|"note.bd"	blocks
-px.c()V#0	ambient.weather.rain	0.1	0.5	a drop near the viewer	rain on something over a viewer who has a roof	client/src/render/weather.rs|"ambient.weather.rain"	scene
-px.c()V#1	ambient.weather.rain	0.2	1	a drop near the viewer	rain around the viewer; one try in each tick with a drop that hit, more likely the longer it was quiet	client/src/render/weather.rs|"ambient.weather.rain"	scene
+px.c()V#0	ambient.weather.rain	0.1	0.5	a drop near the viewer	rain on something over a viewer who has a roof	client/src/render/weather.rs|"ambient.weather.rain"	live
+px.c()V#1	ambient.weather.rain	0.2	1	a drop near the viewer	rain around the viewer; one try in each tick with a drop that hit, more likely the longer it was quiet	client/src/render/weather.rs|"ambient.weather.rain"	live
 qx.a(Z)V#0	random.explode	4	((r-r)*0.2+1)*0.7, world random	middle of the blast	explosion	core/src/explosion.rs|"random.explode"	physics, world
 qz.a(Liz;Lfd;Lgs;)Liz;#0	random.bow	1	1/(r*0.4+0.8), item random	the player's feet	player shoots an arrow	core/src/item/usage.rs|"random.bow"	item_use
 rp.b(Lfd;IIILjava/util/Random;)V#0	liquid.water	r*0.25+0.75, display random	r+0.5, display random	middle of the block	display tick of flowing water, 1 in 64	core/src/block/fluids.rs|"liquid.water"	fluids
@@ -86,9 +86,9 @@ vv.b(Lgs;)V#0	random.pop	0.2	((r-r)*0.7+1)*2	the egg	never: an egg does not get 
 ww.o()V#0	mob.chickenplop	1	wobble: (r-r)*0.2+1	the chicken	chicken lays an egg	core/src/entity/mobs/animals.rs|"mob.chickenplop"	mobs
 xk.c(IIII)V#0	step sound of the block	(volume+1)/8	pitch*0.5	middle of the block, at any distance	each fourth tick of digging on a server	client/src/audio/blocks.rs|pub fn digging(	client_tick
 xq.c(Lfd;IIILjava/util/Random;)V#0	effect 1001	-	-	the dispenser	empty dispenser is powered	core/src/block/containers.rs|w.play_aux(1001	containers
-xq.c(Lfd;IIILjava/util/Random;)V#1	effect 1002	-	-	the dispenser	dispenser shoots an arrow	core/src/block/containers.rs|w.play_aux(1002	reading only
-xq.c(Lfd;IIILjava/util/Random;)V#2	effect 1002	-	-	the dispenser	dispenser shoots an egg	core/src/block/containers.rs|w.play_aux(1002	reading only
-xq.c(Lfd;IIILjava/util/Random;)V#3	effect 1002	-	-	the dispenser	dispenser shoots a snowball	core/src/block/containers.rs|w.play_aux(1002	reading only
+xq.c(Lfd;IIILjava/util/Random;)V#1	effect 1002	-	-	the dispenser	dispenser shoots an arrow	core/src/block/containers.rs|w.play_aux(1002	live
+xq.c(Lfd;IIILjava/util/Random;)V#2	effect 1002	-	-	the dispenser	dispenser shoots an egg	core/src/block/containers.rs|w.play_aux(1002	live
+xq.c(Lfd;IIILjava/util/Random;)V#3	effect 1002	-	-	the dispenser	dispenser shoots a snowball	core/src/block/containers.rs|w.play_aux(1002	live
 xq.c(Lfd;IIILjava/util/Random;)V#4	effect 1000	-	-	the dispenser	dispenser throws out an item	core/src/block/containers.rs|w.play_aux(1000	containers
 xq.c(Lfd;IIILjava/util/Random;)V#5	effect 2000	-	-	the dispenser	dispenser with anything in it is powered: smoke, no sound	core/src/block/containers.rs|w.play_aux(2000	containers
 xr.a(Lfd;IIILgs;)Z#0	random.click	0.3	0.6 on, 0.5 off	middle of the block	lever is thrown	core/src/block/redstone.rs|"random.click"	redstone

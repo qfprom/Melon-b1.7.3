@@ -401,7 +401,16 @@ public class GameOracle {
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
     static class View extends px { View(Minecraft m) { super(m); }
-        public void a() { if (LIVE) try { set(px.class, this, "l", (Integer) get(px.class, this, "l") + 1); c.a(); } catch (Exception e) { throw new RuntimeException(e); } } }
+        public void a() { if (LIVE) try { set(px.class, this, "l", (Integer) get(px.class, this, "l") + 1); c.a(); rain(); } catch (Exception e) { throw new RuntimeException(e); } }
+        /** Drops around the viewer, for the sound they make. They are entities, but nobody else counts them. */
+        void rain() throws Exception {
+            Object ids = get(sn.class, null, "a");
+            Method rain = px.class.getDeclaredMethod("c");
+            rain.setAccessible(true);
+            Det.apart(() -> rain.invoke(this));
+            set(sn.class, null, "a", ids);
+        }
+    }
     static class Arm extends ra {
         int dips;
         Arm(Minecraft m) { super(m); }

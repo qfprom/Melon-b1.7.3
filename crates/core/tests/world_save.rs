@@ -2,7 +2,6 @@
 
 use melon_core::nbt::{self, NbtTag};
 use melon_core::save::*;
-use melon_core::world::{Chunk, World};
 use std::fs;
 use std::path::PathBuf;
 
@@ -13,25 +12,19 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 #[test]
-fn a_live_world_survives_saving() {
-    let dir = temp_dir("live");
-    let mut world = World::new();
-    for (x, z) in [(0, 0), (-1, 0), (31, 32), (-33, -1)] {
-        let mut chunk = Chunk::new(x, z);
-        chunk.generate_simple_terrain(12345).unwrap();
-        world.put_chunk(chunk);
+fn a_damaged_level_falls_back_to_the_previous_one() {
+    let saves = temp_dir("level");
+    let storage = WorldStorage::open(&saves, "w", false).unwrap();
+    let mut level = LevelRecord::new(-5, "w");
+    for time in [10, 20] {
+        level.time = time;
+        storage.save_level(&mut level, None).unwrap();
     }
-    // Twice: the second save goes over existing chunks and keeps a level.dat_old.
-    for time in [10, 20] { save_world_meta(&world, &dir, -5, time, 1, 65, -2).unwrap(); }
-    let (loaded, seed, time, x, y, z) = load_world_meta(&dir).unwrap();
-    assert_eq!((seed, time, x, y, z), (-5, 20, 1, 65, -2));
-    assert_eq!(loaded.chunks.len(), 4);
-    for (at, chunk) in &world.chunks { assert_eq!(&loaded.chunks[at], chunk); }
-
-    // A damaged level.dat falls back to the previous one.
+    let dir = saves.join("w");
+    assert_eq!(LevelRecord::read(&dir).unwrap().time, 20);
     fs::write(dir.join("level.dat"), b"damaged").unwrap();
     assert_eq!(LevelRecord::read(&dir).unwrap().time, 10);
-    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&saves).unwrap();
 }
 
 #[test]

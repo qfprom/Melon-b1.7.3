@@ -5,7 +5,7 @@
 
 use super::Entity;
 use crate::math_helper::floor_d as floor;
-use crate::world::World;
+use crate::world::{CoordBuild, World};
 use std::collections::HashMap;
 
 /// The blocks a creature will visit, in order, and how far along it is.
@@ -66,7 +66,7 @@ enum Room { Clear, Blocked, Water, Lava }
 struct Search<'w> {
     world: &'w World,
     nodes: Vec<Node>,
-    index: HashMap<i32, usize>,
+    index: HashMap<i32, usize, CoordBuild>,
     heap: Vec<usize>,
     /// Blocks the body covers along x, y and z.
     size: (i32, i32, i32),
@@ -76,7 +76,7 @@ fn search(world: &World, walker: &Entity, goal: (f64, f64, f64), range: f32) -> 
     let ceil_size = |v: f32| floor((v + 1.0) as f64);
     let half = (walker.width / 2.0) as f64;
     let mut s = Search {
-        world, nodes: Vec::new(), index: HashMap::new(), heap: Vec::new(),
+        world, nodes: Vec::new(), index: HashMap::default(), heap: Vec::new(),
         size: (ceil_size(walker.width), ceil_size(walker.height), ceil_size(walker.width)),
     };
     let start = s.node((floor(walker.aabb.min_x), floor(walker.aabb.min_y), floor(walker.aabb.min_z)));

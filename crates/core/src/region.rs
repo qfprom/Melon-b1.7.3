@@ -104,8 +104,13 @@ impl RegionFile {
 
     /// Compresses and stores a chunk, stamped with the current time.
     pub fn write_chunk(&mut self, x: i32, z: i32, data: &[u8]) -> Result<bool> {
+        self.write_packed(x, z, &nbt::deflate(data)?)
+    }
+
+    /// Stores zlib data, stamped with the current time.
+    pub fn write_packed(&mut self, x: i32, z: i32, zlib: &[u8]) -> Result<bool> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as u32);
-        self.write_compressed(x, z, &nbt::deflate(data)?, now)
+        self.write_compressed(x, z, zlib, now)
     }
 
     pub fn write_chunk_nbt(&mut self, x: i32, z: i32, tag: &NamedTag, timestamp: u32) -> Result<()> {
@@ -118,7 +123,16 @@ impl RegionFile {
     /// game drops such chunks silently too.
     pub fn write_compressed(&mut self, x: i32, z: i32, zlib: &[u8], timestamp: u32) -> Result<bool> {
         let i = index(x, z)?;
-        let (mut offset, count) = split(self.locations[i]);
+        let before = (self.free.clone(), self.locations[i], self.timestamps[i], self.grown);
+        let done = self.store(i, zlib, timestamp);
+        // The table on disk still names the old place, so no other chunk may take it.
+        if done.is_err() { (self.free, self.locations[i], self.timestamps[i], self.grown) = before; }
+        done
+    }
+
+    fn store(&mut self, i: usize, zlib: &[u8], timestamp: u32) -> Result<bool> {
+        let (old, count) = split(self.locations[i]);
+        let mut offset = old;
         // One sector more than needed when the data fills its last sector exactly, like the game.
         let needed = (zlib.len() + 5) / SECTOR + 1;
         if needed >= MAX_SECTORS { return Ok(false); }
@@ -147,13 +161,16 @@ impl RegionFile {
         record.extend_from_slice(&(zlib.len() as u32 + 1).to_be_bytes());
         record.push(ZLIB);
         record.extend_from_slice(zlib);
-        self.file.seek(SeekFrom::Start((offset * SECTOR) as u64))?;
-        self.file.write_all(&record)?;
-
-        // The tables come last, so a crash before this point leaves the old entry readable.
+        // The table comes last, so a crash before that leaves the old entry readable. Only a chunk that grows
+        // where it is goes the other way round: old data is readable with a larger count, new data is not with
+        // the smaller one.
         self.locations[i] = (offset as u32) << 8 | needed as u32;
         self.timestamps[i] = timestamp;
-        self.write_word(i * 4, self.locations[i])?;
+        let table_first = offset == old && needed > count;
+        if table_first { self.write_word(i * 4, self.locations[i])?; }
+        self.file.seek(SeekFrom::Start((offset * SECTOR) as u64))?;
+        self.file.write_all(&record)?;
+        if !table_first { self.write_word(i * 4, self.locations[i])?; }
         self.write_word(SECTOR + i * 4, timestamp)?;
         Ok(true)
     }
@@ -244,6 +261,23 @@ mod tests {
         let r = RegionFile::open(&path).unwrap();
         assert_eq!((r.location(0, 0), r.timestamp(0, 0)), (Some((5, 3)), 3));
         assert_eq!(fs::metadata(&path).unwrap().len(), 8 * 4096);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_old_place_taken() {
+        let dir = temp("failed");
+        let path = dir.join("r.0.0.mcr");
+        let mut r = RegionFile::open(&path).unwrap();
+        r.write_chunk(0, 0, b"first").unwrap();
+        let (writable, free) = (std::mem::replace(&mut r.file, File::open(&path).unwrap()), r.free.clone());
+        assert!(r.write_compressed(0, 0, &[1; 9000], 1).is_err());
+        assert_eq!((&r.free, r.location(0, 0)), (&free, Some((2, 1))));
+        r.file = writable;
+        r.write_chunk(1, 0, b"second").unwrap();
+        let r = RegionFile::open(&path).unwrap();
+        assert_eq!(r.read_chunk(0, 0).unwrap().unwrap(), b"first");
+        assert_eq!(r.read_chunk(1, 0).unwrap().unwrap(), b"second");
         fs::remove_dir_all(dir).unwrap();
     }
 

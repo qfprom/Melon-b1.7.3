@@ -4,10 +4,13 @@ Cases:
   random  java.util.Random, including sums that overflow.
   noise   one gradient octave, including y steps that skip whole lattice periods.
   stages  one unpopulated chunk: climate, shape, surface and caves compared one after another.
-  world   a set of chunks loaded in a given order through the real chunk cache, populated when Beta
-          would populate them. Block IDs, metadata, height map, sky light, block light, chests and
-          spawners of every loaded chunk are compared, including chunks still waiting for neighbours.
-  game    the chunk that Melon's client and server receive, against the centre of a 3x3 jar world.
+  world   a set of chunks loaded in a given order through the real chunk cache on one side and Melon's
+          live World on the other, populated when Beta would populate them, in the overworld and the
+          Sky dimension, with fancy and fast graphics (snow lies on leaves only with fast graphics).
+          Block IDs, metadata, height map, sky light, block light, chests and spawners of every loaded
+          chunk are compared, including chunks still waiting for neighbours. So are the scheduled
+          ticks and the world's random afterwards.
+  game    the chunk that game::finished_chunk makes for the old server, against the centre of a 3x3 jar world.
 
 The first differing stage is reported first. Exit code 0 only when every byte matches.
 Usage: python tools/test_worldgen_parity.py [--quick] [--world-size N] [--seed EXTRA_FUZZ_SEED]
@@ -18,7 +21,8 @@ from oracle_lib import run_oracle, run_probe
 
 STAGES = ["temps", "hums", "biomes", "snow_temps", "shape", "surface", "caves"]
 CHUNK = ["blocks", "meta", "heightmap", "sky", "light"]
-WORLD = ["loaded", "populated", "blocks", "meta", "heightmap", "sky", "light", "tiles"]
+END = ["loaded", "rand", "ticks"]
+WORLD = ["populated", "blocks", "meta", "heightmap", "sky", "light", "tiles"]
 FIXED_SEEDS = [404, 1337, 0, -1, 3365863294776449022, -4172144997902289642]
 
 # Corners of areas that lie in one biome: seed, chunk x, chunk z.
@@ -78,15 +82,20 @@ def make_cases(args):
             rng.shuffle(order)
         elif i % 4 == 3:
             order.reverse()
-        worlds.append((s, 0 if i % 5 == 4 else 1, order))
+        worlds.append((s, 0, 0 if i % 5 == 4 else 1, 1, order))
+        worlds.append((s, 1, 1, 1, order))
     if not args.quick:
         for areas in BIOME_AREAS.values():
             for s, cx, cz in areas:
                 stages.append((s, cx + 2, cz + 2))
-                worlds.append((s, 1, square(cx, cz, 7)))
+                worlds.append((s, 0, 1, 1, square(cx, cz, 7)))
+        for biome in ("Taiga", "Tundra"):
+            for s, cx, cz in BIOME_AREAS[biome]:
+                worlds.append((s, 0, 1, 0, square(cx, cz, 9)))
         # Large areas for rare features such as dungeons, pumpkins and clay.
-        worlds.append((404, 1, square(0, 0, 24)))
-        worlds.append((-77, 1, square(-12, -12, 24)))
+        worlds.append((404, 0, 1, 1, square(0, 0, 24)))
+        worlds.append((-77, 0, 1, 1, square(-12, -12, 24)))
+        worlds.append((99, 1, 1, 0, square(-8, -8, 16)))
     return stages, worlds
 
 
@@ -107,7 +116,11 @@ def describe(field, beta, melon):
         a, b = beta.split(","), melon.split(",")
         i = next(i for i in range(256) if a[i] != b[i])
         return f"{sum(x != y for x, y in zip(a, b))}/256 differ, first at x={i >> 4} z={i & 15}: beta={a[i]} melon={b[i]}"
-    if field in ("loaded", "populated"):
+    if field == "ticks":
+        a, b = beta.split(","), melon.split(",")
+        i = next(i for i in range(max(len(a), len(b))) if a[i:i + 1] != b[i:i + 1])
+        return f"beta has {len(a)}, melon {len(b)}, first difference at {i}: beta={a[i:i + 1]} melon={b[i:i + 1]}"
+    if field in ("loaded", "populated", "rand"):
         return f"beta={beta} melon={melon}"
     if field == "tiles":
         return f"only beta={sorted(set(beta) - set(melon))} only melon={sorted(set(melon) - set(beta))}"
@@ -133,9 +146,11 @@ def main():
 
     stages, worlds = make_cases(args)
     lines = [f"stages {s} {cx} {cz}" for s, cx, cz in stages]
-    lines += [f"world {s} {d} " + " ".join(f"{x},{z}" for x, z in order) for s, d, order in worlds]
+    lines += [f"world {s} {dim} {d} {fancy} " + " ".join(f"{x},{z}" for x, z in order) for s, dim, d, fancy, order in worlds]
     labels = [("stage", STAGES, f"seed={s} chunk={cx},{cz}") for s, cx, cz in stages]
-    labels += [("world", WORLD, f"seed={s} drain={d} chunk={x},{z}") for s, d, order in worlds for x, z in order]
+    for s, dim, d, fancy, order in worlds:
+        name = f"seed={s} dim={dim} drain={d} fancy={fancy}"
+        labels += [("world", WORLD, f"{name} chunk={x},{z}") for x, z in order] + [("end", END, name)]
     base = base_cases(random.Random(1))
     lines += [line for _, line, _ in base]
     labels += [("base", fields, name) for name, _, fields in base]
@@ -146,12 +161,12 @@ def main():
         if all(s != t or max(abs(cx - x), abs(cz - z)) > 3 for t, x, z in game):
             game.append((s, cx, cz))
     labels += [("game", CHUNK, f"seed={s} chunk={x},{z}") for s, x, z in game]
-    oracle_text = "\n".join(lines + [f"world {s} 1 " + " ".join(f"{a},{b}" for a, b in square(x - 1, z - 1, 3)) for s, x, z in game]) + "\n"
+    oracle_text = "\n".join(lines + [f"world {s} 0 1 1 " + " ".join(f"{a},{b}" for a, b in square(x - 1, z - 1, 3)) for s, x, z in game]) + "\n"
     probe_text = "\n".join(lines + [f"game {s} {x} {z}" for s, x, z in game]) + "\n"
     try:
         beta = [json.loads(l) for l in run_oracle("WorldgenOracle", oracle_text)]
         first = len(labels) - len(game)
-        beta = beta[:first] + beta[first + 4::9]  # centre of each 3x3
+        beta = beta[:first] + beta[first + 4::10]  # centre of each 3x3
         melon = [json.loads(l) for l in run_probe("worldgen_probe", [], probe_text)]
     except subprocess.CalledProcessError as e:
         print(f"worldgen: FAIL, {e.cmd[0]} exited with {e.returncode}\n{(e.stderr or '')[-3000:]}")
@@ -169,7 +184,8 @@ def main():
             failures.append(({"base": 0, "stage": 1 + fields.index(wrong[0])}.get(kind, 100), f"{label} {wrong[0]}: {describe(wrong[0], b[wrong[0]], m[wrong[0]])}"
                              + (f" (also {', '.join(wrong[1:])})" if wrong[1:] else "")))
 
-    chunks = beta[len(stages):len(stages) + sum(len(order) for _, _, order in worlds)]
+    chunks = [b for (kind, _, _), b in zip(labels, beta) if kind == "world"]
+    ends = [b for (kind, _, _), b in zip(labels, beta) if kind == "end"]
     populated = sum(c["populated"] for c in chunks)
     tiles = [t for c in chunks for t in c["tiles"]]
     seen = set()
@@ -180,9 +196,10 @@ def main():
         woods.update(meta[i >> 1] >> (i & 1) * 4 & 3 for i, b in enumerate(blocks) if b == 17)
     uncovered = [] if args.quick else [b for b in REQUIRED_BLOCKS if b not in seen]
     print(f"worldgen: {'FAIL' if failures or uncovered else 'PASS'}, {len(failures)} of {len(labels)} cases differ "
-          f"({len(base)} random and noise, {len(stages)} staged, {len(game)} shipped, {len(chunks)} in {len(worlds)} worlds, {populated} populated)")
-    print(f"  coverage: {len(set(s for s, _, _ in worlds))} seeds, {sum(' spawner' in t for t in tiles)} spawners, "
+          f"({len(base)} random and noise, {len(stages)} staged, {len(game)} shipped, {len(chunks)} in {len(worlds)} worlds ({sum(w[1] for w in worlds)} of them Sky, {sum(not w[3] for w in worlds)} with fast graphics), {populated} populated)")
+    print(f"  coverage: {len(set(w[0] for w in worlds))} seeds, {sum(' spawner' in t for t in tiles)} spawners, "
           f"{sum(' chest' in t for t in tiles)} chests, "
+          f"{sum(len(e['ticks'].split(',')) for e in ends)} scheduled ticks, "
           f"wood types {sorted(woods)}, block IDs {sorted(seen)}")
     biomes = collections.Counter(n for b in beta[:len(stages)] for n in b["biomes"].split(","))
     print(f"  biomes in staged columns: {dict(biomes)}")

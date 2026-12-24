@@ -94,7 +94,7 @@ fn wander(e: &mut Entity, world: &World) {
 }
 
 /// Beside its room to stand, a walker only appears where it does not mind being.
-pub fn creature_can_spawn(e: &Entity, world: &World) -> bool {
+pub fn creature_can_spawn(e: &Entity, world: &mut World) -> bool {
     living::has_room(e, world) && e.behavior().block_weight(world, floor(e.x), floor(e.aabb.min_y), floor(e.z)) >= 0.0
 }
 
@@ -179,7 +179,7 @@ pub fn grass_weight(world: &World, x: i32, y: i32, z: i32) -> f32 {
     if world.block_id(x, y - 1, z) == GRASS { 10.0 } else { brightness_at(world, x, y, z) - 0.5 }
 }
 
-pub fn animal_can_spawn(e: &Entity, world: &World) -> bool {
+pub fn animal_can_spawn(e: &Entity, world: &mut World) -> bool {
     let (x, y, z) = (floor(e.x), floor(e.aabb.min_y), floor(e.z));
     world.block_id(x, y - 1, z) == GRASS && full_light(world, x, y, z) > 8 && creature_can_spawn(e, world)
 }

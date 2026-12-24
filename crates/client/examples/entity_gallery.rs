@@ -52,7 +52,7 @@ fn main() {
         Living {
             hurt_time: 5,
             held: Some(item::Stack::new(1, 0)),
-            mob: Mob::Player(Player { sneaking: true, armor: [None, None, None, iron(86)], ..Player::default() }),
+            mob: Mob::Player(Player { sneaking: true, armor: [iron(305), iron(304), iron(303), iron(86)], ..Player::default() }),
             ..base.clone()
         },
         Living { mob: Mob::Pig { saddled: true }, ..base.clone() },

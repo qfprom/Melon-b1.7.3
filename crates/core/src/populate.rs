@@ -2,7 +2,7 @@
 //!
 //! Population of chunk (cx, cz) writes into the 2x2 chunk square that starts there, mostly offset
 //! by 8 blocks. Run it once per chunk, when (cx, cz), (cx+1, cz), (cx, cz+1) and (cx+1, cz+1) are
-//! all loaded. See [`crate::gen_level::GenLevel::load_chunk`] for the exact order Beta uses.
+//! all loaded. See [`crate::world::World::load_chunk`] for the exact order Beta uses.
 
 use crate::big_tree;
 use crate::java_random::JavaRandom;

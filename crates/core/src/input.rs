@@ -63,7 +63,8 @@ pub fn run(world: &mut World, id: i32, clicks: &mut Clicks, input: &mut Input) {
     clicks.next_tick();
     let actions = std::mem::take(&mut input.actions);
     // The crosshair stays where it was at the start of the tick, whatever the clicks change.
-    let target = world.entity(id).and_then(|e| player::aim(e, world, 1.0));
+    // Beta aims before it asks whether he lives or looks at a screen, and what the ray crosses gets loaded.
+    let target = world.look(|w| w.entity_or_departed(id).and_then(|e| player::aim(e, w, 1.0)));
     world.with_entity(id, |e, _| e.player_mut().digging.settle());
 
     let blocked = input.blocked;
@@ -142,7 +143,7 @@ fn use_window(e: &mut Entity, world: &mut World, action: &WindowAction) {
         WindowAction::Close => {
             using::close_window(world, e);
             let Some((x, y, z)) = e.player_mut().editing_sign.take() else { return };
-            if let Some(c) = world.chunks.get_mut(&(x >> 4, z >> 4)) { c.modified = true; }
+            world.touch_tile_entity(x, y, z);
             world.events.push(crate::events::Event::TileEntityChanged { x, y, z });
         }
     }

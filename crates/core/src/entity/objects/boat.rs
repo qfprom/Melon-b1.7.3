@@ -103,7 +103,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
         let x = floor(e.x + ((i % 2) as f64 - 0.5) * 0.8);
         let z = floor(e.z + ((i / 2) as f64 - 0.5) * 0.8);
         let y = floor(e.y);
-        if world.block_id(x, y, z) == SNOW { world.set_block_notify(x, y, z, 0, 0); }
+        if world.block_id(x, y, z) == SNOW { world.set_block_id_notify(x, y, z, 0); }
     }
     if e.rider.and_then(|r| world.entity(r)).is_some_and(|r| r.dead) { e.rider = None; }
 }

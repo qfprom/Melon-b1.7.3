@@ -352,7 +352,7 @@ impl Live {
         let parts = Parts {
             models: Box::new(Figures::new(resources.font.clone())),
             renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0 }),
-            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves")), player_seed, player }),
+            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves"), 0), player_seed, player }),
             sessions: Box::new(Starter { game, records: records.clone() }),
             audio,
         };

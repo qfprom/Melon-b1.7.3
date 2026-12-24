@@ -23,6 +23,8 @@ pub fn convert(event: Event) -> Option<WorldEvent> {
         }
         Event::PickedUp { id, by, kind, at, motion, turn, .. } => WorldEvent::PickedUp(PickedUp { id, by, kind: *kind, at, motion, turn }),
         Event::Chat { text } => WorldEvent::Translated(text),
+        Event::SaveFailed { error } => WorldEvent::Chat(format!("\u{a7}cThe world could not be saved: {error}")),
+        Event::SaveConflict => WorldEvent::SaveConflict,
         // The tint follows the light level by itself, and the rest is for servers to pass on.
         Event::SkyDarkeningChanged | Event::BlockAction { .. } | Event::EntityAdded { .. } | Event::EntityRemoved { .. } => return None,
         Event::EntityStatus { .. } | Event::EntityAnimation { .. } | Event::Lightning { .. } | Event::RainChanged { .. } => return None,

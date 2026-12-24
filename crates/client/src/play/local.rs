@@ -156,7 +156,13 @@ impl Session for Local {
     }
 
     fn drain_events(&mut self, out: &mut Vec<WorldEvent>) {
-        out.extend(self.game.world.drain_events().into_iter().filter_map(convert));
+        let events = self.game.world.drain_events();
+        if events.contains(&Event::SaveConflict) {
+            // The world belongs to somebody else now.
+            self.closed = true;
+            self.hands.records.borrow_mut().save();
+        }
+        out.extend(events.into_iter().filter_map(convert));
         out.append(&mut self.hands.out);
     }
 
@@ -243,14 +249,23 @@ impl Session for Local {
     fn chat(&mut self, _text: &str) {}
 
     /// What an open window holds outside the inventory is lost, as in Beta.
-    fn close(&mut self, show: Show) -> bool {
-        if !std::mem::replace(&mut self.closed, true) {
-            let (last, ears) = (self.last.clone(), self.ears());
-            let is_saved = self.game.save_watched(&mut on_screen([""; 2], &last, ears, show));
-            self.hands.records.borrow_mut().save();
-            return is_saved;
+    fn close(&mut self, show: Show) -> Result<(), Unsaved> {
+        if std::mem::replace(&mut self.closed, true) {
+            return Ok(());
         }
-        true
+        let (last, ears) = (self.last.clone(), self.ears());
+        self.game.world.events.clear();
+        let is_saved = self.game.save_watched(&mut on_screen([""; 2], &last, ears, show));
+        self.hands.records.borrow_mut().save();
+        let events = self.game.world.drain_events();
+        if events.contains(&Event::SaveConflict) {
+            return Err(Unsaved::Conflict);
+        }
+        let error = events.into_iter().find_map(|e| if let Event::SaveFailed { error } = e { Some(error) } else { None });
+        match error {
+            None if is_saved => Ok(()),
+            error => Err(Unsaved::Failed(error.unwrap_or_default())),
+        }
     }
     fn save_step(&mut self, first: bool) -> bool {
         self.game.save_step(first)

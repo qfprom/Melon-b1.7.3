@@ -73,7 +73,6 @@ struct FrameGraph {
 
 /// Shown when a world could not be written.
 pub const NOT_SAVED: &str = "The world could not be saved";
-pub const NOT_SAVED_WHY: &str = "Is the disk full, or the folder read-only?";
 
 pub struct App {
     pub options: Options,
@@ -242,7 +241,9 @@ impl App {
     }
 
     pub fn start(&mut self, request: StartRequest) {
-        self.leave_world();
+        if let Err(e) = self.leave_world() {
+            eprintln!("{NOT_SAVED}: {e:?}");
+        }
         let loader = self.parts.sessions.start(&request, &self.config.username);
         let joining = matches!(request, StartRequest::Remote { .. }).then_some(Joining::Connecting);
         self.loader = Some((loader, Progress { percent: -1, joining: joining.clone(), ..Default::default() }));
@@ -559,25 +560,24 @@ impl App {
         self.pick = None;
     }
 
-    /// Returns false when not everything could be saved.
-    fn leave_world(&mut self) -> bool {
+    fn leave_world(&mut self) -> Result<(), Unsaved> {
         self.loader = None;
-        let Some(is_saved) = self.with_waiting(|s, _, show| s.close(show)) else { return true };
+        let Some(result) = self.with_waiting(|s, _, show| s.close(show)) else { return Ok(()) };
         self.session = None;
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.parts.renderer.world_changed();
         self.new_player();
         self.paused = false;
-        is_saved
+        result
     }
 
-    /// Save everything. Called by the host when the client ends. Returns false when not everything could be saved.
-    pub fn shutdown(&mut self) -> bool {
+    /// Save everything. Called by the host when the client ends.
+    pub fn shutdown(&mut self) -> Result<(), Unsaved> {
         self.leave_world()
     }
 
     /// Save what can be saved after an error, without drawing.
-    pub fn crash(&mut self) -> bool {
+    pub fn crash(&mut self) -> Result<(), Unsaved> {
         self.crashed = true;
         self.shutdown()
     }
@@ -664,9 +664,11 @@ impl App {
             GuiAction::Open(screen) => self.open_screen(Some(screen)),
             GuiAction::Start(request) => self.start(request),
             GuiAction::LeaveWorld | GuiAction::CancelLoading => {
-                if !self.leave_world() {
+                match self.leave_world() {
+                    Ok(()) => {}
+                    Err(Unsaved::Conflict) => self.open_screen(Some(Screen::SaveConflict)),
                     // Beta only prints this. Losing a world without a word is too much of a surprise.
-                    self.open_screen(Some(Screen::Disconnected { title: NOT_SAVED.into(), reason: NOT_SAVED_WHY.into() }));
+                    Err(Unsaved::Failed(reason)) => self.open_screen(Some(Screen::Disconnected { title: NOT_SAVED.into(), reason })),
                 }
             }
             GuiAction::Respawn => {
@@ -1039,8 +1041,14 @@ impl App {
                 WorldEvent::CloseScreen if self.parts.gui.screen().is_some() => self.open_screen(None),
                 WorldEvent::CloseScreen => {}
                 WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
+                WorldEvent::SaveConflict => {
+                    // It is not saved here any more, so nothing can go wrong with that.
+                    let _ = self.leave_world();
+                    self.open_screen(Some(Screen::SaveConflict));
+                }
                 WorldEvent::Disconnected { reason, kicked } => {
-                    self.leave_world();
+                    // A server keeps its world itself.
+                    let _ = self.leave_world();
                     let title = if kicked { "disconnect.disconnected" } else { "disconnect.lost" };
                     self.open_screen(Some(Screen::Disconnected { title: title.into(), reason }));
                 }

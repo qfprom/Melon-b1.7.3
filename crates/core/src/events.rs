@@ -38,6 +38,12 @@ pub enum Event {
     /// Rain started (`true`) or stopped.
     RainChanged { raining: bool },
     TileEntityChanged { x: i32, y: i32, z: i32 },
+    /// Something could not be written to the save. At most one per round of saving; whatever it was is tried
+    /// again in the next.
+    SaveFailed { error: String },
+    /// Another program has opened this world, so nothing is saved from here on. Beta leaves the world without
+    /// saving and shows "Level save conflict".
+    SaveConflict,
     ChunkLoaded { cx: i32, cz: i32 },
     ChunkUnloaded { cx: i32, cz: i32 },
     /// Chat line for the local player or for everyone on a server.

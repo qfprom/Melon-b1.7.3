@@ -93,6 +93,8 @@ pub enum WorldEvent {
     AreaChanged { min: [i32; 3], max: [i32; 3] },
     /// The player is in another dimension now.
     WorldChanged,
+    /// Another program has opened this world, so the game leaves it as it is.
+    SaveConflict,
     /// The player got a new body, after death.
     NewPlayer,
     /// An item or arrow flies to the one who picked it up.
@@ -174,8 +176,7 @@ pub trait Session {
     /// Chat text or a `/command`.
     fn chat(&mut self, text: &str);
     /// Save the world, or tell the server the player left.
-    /// Returns false when not everything could be saved.
-    fn close(&mut self, show: Show) -> bool;
+    fn close(&mut self, show: Show) -> Result<(), Unsaved>;
     /// The pause menu asks this in every frame, with `first` in the one it opens in. Saves a little of the world.
     /// False while there is more to save.
     fn save_step(&mut self, _first: bool) -> bool {
@@ -240,6 +241,14 @@ pub struct Progress {
 /// Puts a loading screen up at once, for work that keeps the game waiting.
 pub type Show<'a> = &'a mut dyn FnMut(Wait);
 
+/// Why a world was not saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unsaved {
+    /// Another program has it open.
+    Conflict,
+    Failed(String),
+}
+
 pub enum Wait<'a> {
     /// The player is about to leave this world. `events` are the last ones that he hears of it, at `ears`.
     Leaving { events: Vec<WorldEvent>, ears: [f64; 3] },
@@ -286,6 +295,8 @@ pub enum Screen {
     Sleeping,
     Inventory,
     Chat,
+    /// Two programs have the same world open.
+    SaveConflict,
     /// The session ended or could not start.
     Disconnected { title: String, reason: String },
     Container { kind: ContainerKind, title: String },

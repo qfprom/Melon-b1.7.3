@@ -258,6 +258,7 @@ impl plug::Gui for Menus {
             None => gui.close(),
             Some(plug::Screen::MainMenu) => gui.open_title(),
             Some(plug::Screen::Pause) => gui.open(Pause::default()),
+            Some(plug::Screen::SaveConflict) => gui.open(Conflict::default()),
             Some(plug::Screen::GameOver) => gui.open(Death::default()),
             Some(plug::Screen::Sleeping) => gui.open(Sleep::default()),
             Some(plug::Screen::Inventory) => gui.open(Container::new(ContainerKind::Inventory, "")),

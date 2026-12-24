@@ -71,6 +71,11 @@ impl Game {
         let (generator, store) = source(seed, Dimension::Overworld);
         let mut world = World::with_generator(seed, generator);
         world.store = store;
+        Self::start(world, source)
+    }
+
+    /// Start playing in a new, still empty world.
+    pub fn start(mut world: World, source: Source) -> Self {
         world.find_spawn();
         Self::enter_new(world, source, spawn_player, stats::CREATE_WORLD)
     }

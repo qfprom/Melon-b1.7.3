@@ -184,7 +184,10 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             let store = b.w.tile_entities.get_mut(&(x, y, z)).and_then(|t| t.storage_mut()).expect("container");
             store.set(n(4) as usize, Some(ItemStack::new(a(5) as i16, a(6) as i8, a(7) as i16)));
         }
-        "privaterand" => glue::with_block_rand(|r| *r = JavaRandom::new(a(4))),
+        "privaterand" => {
+            glue::seed_block_rand(a(4));
+            if let Some(melon_core::tile_entity::TileEntity::Dispenser(d)) = b.w.tile_entities.get_mut(&(x, y, z)) { d.rand = JavaRandom::new(a(4)); }
+        }
         "tile" => return Some(tile(b.w.tile_entities.get(&(x, y, z)))),
         "tint" => return Some(match block::tint(&b.w, x, y, z) {
             Tint::Fixed(c) => c.to_string(),

@@ -418,17 +418,18 @@ impl Game {
     pub fn save_step(&mut self, first: bool) -> bool { self.world.save_step(first) }
 }
 
-fn start_workers(world: &World) -> Option<ChunkWorkers> {
+pub fn start_workers(world: &World) -> Option<ChunkWorkers> {
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6);
     world.generator.clone().map(|g| ChunkWorkers::new(g, threads))
 }
 
 /// Load the chunks at the four corners of a square, `far` blocks each way.
-fn load_near(world: &mut World, x: i32, z: i32, far: i32) {
+pub fn load_near(world: &mut World, x: i32, z: i32, far: i32) {
     for (dx, dz) in [(-far, -far), (far, -far), (-far, far), (far, far)] { world.load_chunk((x + dx) >> 4, (z + dz) >> 4); }
 }
 
-fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): (i32, i32), radius: i32, mut progress: impl FnMut(f32)) {
+/// Load a square of chunks and settle its light. `progress` gets the share done.
+pub fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): (i32, i32), radius: i32, mut progress: impl FnMut(f32)) {
     let side = radius * 2 + 1;
     let wanted: Vec<_> = (0..side * side).map(|i| (px - radius + i / side, pz - radius + i % side)).collect();
     if let Some(workers) = workers {

@@ -20,6 +20,17 @@
 - Snow lies on leaves only while leaves are opaque, that is with fast graphics. The option reaches the leaves only when the first world is shown, so the land around the first spawn of a session is always made as with fast graphics. Melon does the same.
 - `game::finished_chunk` (old server and client) always loads a 3x3 around the requested chunk, so its borders can differ from a real session.
 
+## dedicated server (rules without an oracle)
+- Harness: `python tools/test_server_session_parity.py` plays with the jar's own client classes. No server jar is at hand, so what a server decides is checked only through what that client sees. The rules themselves come from knowledge of the original.
+- Own choice: someone who comes into range of a player who already sneaks or burns is told so. As far as we know the original sends nothing, and the player looks normal until his state changes.
+- Own choice: players are saved every 40 ticks together with the chunks. After a kill, chests and pockets are at most a few seconds apart; the autosave writes only some of the changed chunks each time, so an item can still be lost or doubled. As far as we know the original saves them only with the full save.
+- Own choice: a rider who steers further than ten blocks in one packet is kicked, like someone who walks that far. As far as we know the original has no limit.
+- Own choice: a player whose packet makes the program fail is kicked with "Internal server error" and the server goes on.
+- Only the rider is told which vehicle he is in, as far as we know the original. For others he follows the vehicle by his own position.
+- Own choice: at most 100 connections may be busy with their login. The original has no limit; both give each connection 30 seconds.
+- Kept from the original, as far as we know it: every movement packet runs one tick of that player, up to 100 packets per server tick, so a client that sends faster lives faster.
+- Kept from the original, as far as we know it: others are not told when a player dies, so his body does not fall over for them.
+
 ## circuits (fluids, redstone, pistons, rails, tile entities)
 Harnesses: `tools/test_{fluids,redstone,pistons,rails,tile_order,circuit_effects,circuit_mixed}_parity.py`. They report a case where Beta itself throws as a Beta crash and compare it up to that point.
 

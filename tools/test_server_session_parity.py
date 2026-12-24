@@ -36,6 +36,17 @@ def compare_entities(seen, saved):
     return lost
 
 
+def light_differences(chunk, client, save):
+    """Cells of a chunk with different light, from two half-byte arrays in hex."""
+    cx, cz = map(int, chunk.split(","))
+    for n in range(0, len(client), 2):
+        # In hex the high half, which is the upper cell, comes first.
+        for up in (0, 1):
+            seen, saved = client[n + 1 - up], save[n + 1 - up]
+            if seen != saved:
+                yield cx * 16 + (n >> 11), (n & 127) + up, cz * 16 + (n >> 7 & 15), int(seen, 16), int(saved, 16)
+
+
 def play(script, world, properties, lists, verbose):
     """Run one script of the oracle against a fresh server. Returns the checks."""
     folder = tempfile.mkdtemp(prefix="melon_session_")
@@ -75,10 +86,14 @@ def play(script, world, properties, lists, verbose):
         saved = os.path.join(folder, "world")
         if "chunks" in found:
             ours = {c: h for c, *h in (line.split() for line in world_tool("hash", saved).splitlines())}
-            for name, part in (("blocks", slice(0, 2)), ("sky light", slice(2, 3)), ("block light", slice(3, 4))):
-                wrong = [c for c, h in found["chunks"].items() if c not in ours or ours[c][part] != h.split()[part]]
-                checks.append({"check": f"client and save hold the same {name}", "ok": len(found["chunks"]) >= 25 and not wrong,
-                               "detail": f"{len(found['chunks'])} chunks, different: {wrong}"})
+            theirs = {c: h.split() for c, h in found["chunks"].items()}
+            wrong = [c for c in theirs if c not in ours or ours[c][:2] != theirs[c][:2]]
+            checks.append({"check": "client and save hold the same blocks", "ok": len(theirs) >= 25 and not wrong,
+                           "detail": f"{len(theirs)} chunks, different: {wrong}"})
+            for name, part in ("sky light", 2), ("block light", 3):
+                cells = [cell for c in theirs if c in ours for cell in light_differences(c, theirs[c][part], ours[c][part])]
+                checks.append({"check": f"client and save hold the same {name}", "ok": not cells,
+                               "detail": f"{len(cells)} cells (x, y, z, client, save): {cells[:40]}"})
         if "map" in found:
             colors = world_tool("map", saved).split()
             checks.append({"check": "client and save hold the same map", "ok": int(colors[0]) == found["map"] and int(colors[1]) > 500,
@@ -95,7 +110,7 @@ def play(script, world, properties, lists, verbose):
     bad = [c for c in checks if not c["ok"]]
     print(f"session {script}: {len(checks)} checks, {len(bad)} failed", flush=True)
     for c in checks if verbose else bad:
-        print(f"  {'ok ' if c['ok'] else 'BAD'} {c['check']}: {str(c['detail'])[:500]}")
+        print(f"  {'ok ' if c['ok'] else 'BAD'} {c['check']}: {str(c['detail'])[:1500]}")
     if verbose:
         print("\n".join(log[-60:]))
         print(java_error[-3000:])
@@ -148,7 +163,8 @@ def main():
     subprocess.run(["cargo", "build", "-q", "-p", "melon-server", "--bins", "--examples"], cwd=ROOT, check=True,
                    timeout=900, stderr=subprocess.DEVNULL)
     bad = [c for script in wanted for c in play(script, *SESSIONS[script], verbose)]
-    return 1 if bad or not program() else 0
+    works = program()
+    return 1 if bad or not works else 0
 
 
 if __name__ == "__main__":

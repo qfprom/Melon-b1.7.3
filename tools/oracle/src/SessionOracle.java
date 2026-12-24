@@ -235,6 +235,8 @@ public class SessionOracle {
             f.q = 3;
             f.g();
             f.l();
+            // The game does a part of this in every frame.
+            while (f != null && f.j()) { }
         }
 
         // Shortcuts for the script.
@@ -881,7 +883,6 @@ public class SessionOracle {
         a.say("/tp carol alice");
         ticks(20);
         fz hers = c.find(fz.class);
-        if (hers == null) check("DBG", false, c.place() + " " + a.place() + " a sees " + a.find(fz.class) + " b sees " + b.find(fz.class) + " c " + c.f.b);
         c.click(hers);
         check("another gets into the boat", until(20, () -> c.h.aH == hers) >= 0, c.h.aH);
         c.net.b(new af(1e300, -999, -999, 1e300, true));
@@ -1097,7 +1098,7 @@ public class SessionOracle {
             lm c = (lm) o;
             if (c.b[0] == 0) continue;
             sb.append(sb.length() > 0 ? "," : "").append("\"" + c.j + "," + c.k + "\":\"" + Arrays.hashCode(c.b) + " " + Arrays.hashCode(c.e.a)
-                + " " + Arrays.hashCode(c.f.a) + " " + Arrays.hashCode(c.g.a) + "\"");
+                + " " + HexFormat.of().formatHex(c.f.a) + " " + HexFormat.of().formatHex(c.g.a) + "\"");
         }
         OUT.println("{\"hashes\":\"" + when + "\",\"chunks\":{" + sb + "}}");
         OUT.flush();

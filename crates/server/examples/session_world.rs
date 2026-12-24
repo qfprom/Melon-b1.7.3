@@ -233,8 +233,9 @@ fn hash(dir: &Path) {
         for cz in -RADIUS..=RADIUS {
             assert!(world.load_saved_chunk(cx, cz), "chunk {cx},{cz} is not in the save");
             let c = &world.chunks[&(cx, cz)];
-            let hashes = [&c.blocks[..], c.data.as_raw(), c.sky_light.as_raw(), c.block_light.as_raw()].map(java);
-            println!("{cx},{cz} {}", hashes.map(|h| h.to_string()).join(" "));
+            let hex = |a: &[u8]| a.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            let (blocks, data) = (java(&c.blocks), java(c.data.as_raw()));
+            println!("{cx},{cz} {blocks} {data} {} {}", hex(c.sky_light.as_raw()), hex(c.block_light.as_raw()));
         }
     }
 }

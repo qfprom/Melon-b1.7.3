@@ -3,6 +3,7 @@
 //! Beta has no hunger and no sprinting. Food heals at once ([`living::heal`]).
 use super::*;
 use crate::block;
+use crate::dimension::travel::{portal_pitch, PortalTimer};
 use crate::events::Event;
 use crate::item::{def, Inventory, ItemKind};
 use crate::math_helper::atan;
@@ -46,12 +47,7 @@ pub struct PlayerData {
     pub swing_ticks: i32,
     pub digging: Digging,
 
-    /// Touching a portal this tick.
-    pub in_portal: bool,
-    /// Ticks after arriving during which portals do nothing.
-    pub portal_cooldown: i32,
-    /// Fades in to 1 while standing in a portal. The journey starts at 1.
-    pub portal_time: f32, pub prev_portal_time: f32,
+    pub portal: PortalTimer,
     /// The portal journey is due. Whoever owns the worlds clears this and moves the player.
     pub wants_travel: bool,
 
@@ -111,7 +107,7 @@ impl Stats {
 
 /// A new player at the origin. The caller places it, usually with [`respawn`] or from a save.
 pub fn new_player(name: &str) -> Entity {
-    let data = PlayerData { name: name.into(), portal_cooldown: 20, ..Default::default() };
+    let data = PlayerData { name: name.into(), ..Default::default() };
     let mut e = Entity::new(EntityKind::Player(Box::new(data)));
     (e.yaw, e.pitch) = (0.0, 0.0);
     e.fire_resistance = 20;
@@ -204,10 +200,7 @@ impl Behavior for PlayerBehavior {
         living::land(e, world, distance);
     }
 
-    fn in_portal(&self, e: &mut Entity) {
-        let p = e.player_mut();
-        if p.portal_cooldown > 0 { p.portal_cooldown = 10; } else { p.in_portal = true; }
-    }
+    fn in_portal(&self, e: &mut Entity) { e.player_mut().portal.touch(); }
 
     fn eye_height(&self, _e: &Entity) -> f32 { 0.12 }
     fn riding_height(&self, e: &Entity) -> f64 { (e.y_offset - 0.5) as f64 }
@@ -262,29 +255,20 @@ impl Behavior for PlayerBehavior {
 
 /// What the local player's keys and surroundings do before the common living update.
 fn steer(e: &mut Entity, world: &mut World) {
-    let at_start = e.player().portal_time == 0.0;
-    e.player_mut().prev_portal_time = e.player().portal_time;
-    if std::mem::take(&mut e.player_mut().in_portal) {
-        if !world.remote && e.vehicle.is_some() { e.mount(world, None); }
-        if at_start { portal_sound(e, world, "portal.trigger"); }
-        e.player_mut().portal_time += 0.0125;
-        if e.player().portal_time >= 1.0 {
-            e.player_mut().portal_time = 1.0;
-            if !world.remote {
-                portal_sound(e, world, "portal.travel");
-                let p = e.player_mut();
-                p.portal_cooldown = 10;
-                p.wants_travel = true;
-            }
-        }
-    } else {
-        let p = e.player_mut();
-        if p.portal_time > 0.0 { p.portal_time -= 0.05; }
-        if p.portal_time < 0.0 { p.portal_time = 0.0; }
+    let mut step = e.player_mut().portal.tick();
+    if world.remote && step.travel {
+        // The server decides about the journey, so the fade just stays full.
+        e.player_mut().portal.cooldown = 0;
+        step.travel = false;
     }
-    let p = e.player_mut();
-    if p.portal_cooldown > 0 { p.portal_cooldown -= 1; }
+    if step.interrupts && !world.remote && e.vehicle.is_some() { e.mount(world, None); }
+    if step.trigger_sound { portal_sound(e, world, "portal.trigger"); }
+    if step.travel {
+        portal_sound(e, world, "portal.travel");
+        e.player_mut().wants_travel = true;
+    }
 
+    let p = e.player_mut();
     if p.controls.sneak && e.y_slide < 0.2 { e.y_slide = 0.2; }
     let side = e.width as f64 * 0.35;
     for (dx, dz) in [(-side, side), (-side, -side), (side, -side), (side, side)] { squeeze_out(e, world, e.x + dx, e.aabb.min_y + 0.5, e.z + dz); }
@@ -292,7 +276,7 @@ fn steer(e: &mut Entity, world: &mut World) {
 
 /// These two play right at the ear in Beta. The position lets the sound code do that.
 fn portal_sound(e: &mut Entity, world: &mut World, name: &'static str) {
-    let pitch = e.rand.next_f32() * 0.4 + 0.8;
+    let pitch = portal_pitch(&mut e.rand);
     e.play_sound(world, name, 1.0, pitch);
 }
 
@@ -746,7 +730,7 @@ pub fn wake_ambushed(e: &mut Entity, world: &mut World) { wake_up(e, world, true
 
 // --- respawning ---
 
-/// A fresh body for a player who died, or who enters a world for the first time (`old` without a spawn bed).
+/// A fresh body for a player who died. The chunks around the world spawn and the bed must be loaded.
 /// Keeps the name, ID and dimension. Stands at the bed, or at the world spawn when there is none or it is blocked.
 pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     let was = old.player();

@@ -109,7 +109,7 @@ impl World {
 
     /// Queue a box of cells (corners inclusive) to have its light worked out again.
     pub fn queue_light(&mut self, kind: LightKind, lo: [i32; 3], hi: [i32; 3]) {
-        if kind == LightKind::Sky && !self.has_sky { return; }
+        if kind == LightKind::Sky && !self.has_sky() { return; }
         // Only the chunk under the middle of the box has to be there.
         if !self.has_chunk(((lo[0] + hi[0]) / 2) >> 4, ((lo[2] + hi[2]) / 2) >> 4) { return; }
         let boxes = &mut self.light.boxes;

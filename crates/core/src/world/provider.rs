@@ -1,9 +1,11 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
 use super::{tables, Chunk, World};
+use crate::dimension::nether::due_after_load;
 use crate::entity::Entity;
 use crate::events::Event;
 use crate::tile_entity::TileEntity;
+use crate::Result;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
@@ -33,21 +35,34 @@ pub trait Generator: Send + Sync {
 
     fn climate(&self, x: i32, z: i32) -> Climate;
 
-    /// May a new world start in this column? `top` is the first block with air above, from y 63 up.
-    fn good_spawn(&self, top: u8) -> bool { const SAND: u8 = 12; top == SAND }
+    /// Does fresh terrain come with heights and sky light? The Nether's does not: Beta leaves both at
+    /// zero there until blocks change.
+    fn lights_new_chunks(&self) -> bool { true }
+
+    /// Terrain from `generate` for this chunk enters the world now. Generators whose populating
+    /// depends on the order of chunks learn that order here, because `generate` itself runs ahead of
+    /// time and on other threads.
+    fn entered(&self, _cx: i32, _cz: i32) {}
 }
 
-/// A chunk with everything that lives in it, as it is saved and loaded.
+/// A chunk with everything that lives in it, as it comes out of a save or leaves the world.
 pub struct ChunkBundle {
     pub chunk: Chunk,
     pub entities: Vec<Entity>,
     pub tile_entities: Vec<((i32, i32, i32), TileEntity)>,
+    /// The save had no usable heights or sky light, so make them again.
+    pub needs_sky_light: bool,
 }
 
-/// A saved world on disk.
+/// One dimension of a saved world. `save` has implementations over [`crate::save::WorldStorage`].
+///
+/// Saving reads the live world: [`World::chunks`], [`World::chunk_entities`],
+/// [`World::chunk_tile_entities`], weather, time and dimension.
 pub trait ChunkStore: Send {
-    fn load(&mut self, cx: i32, cz: i32) -> Option<ChunkBundle>;
-    fn save(&mut self, chunk: &Chunk, entities: &[&Entity], tile_entities: &[((i32, i32, i32), &TileEntity)], time: i64);
+    fn load(&mut self, cx: i32, cz: i32) -> Result<Option<ChunkBundle>>;
+    fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()>;
+    /// Time, weather, spawn point and the player.
+    fn save_level(&mut self, world: &World) -> Result<()>;
 }
 
 impl World {
@@ -62,27 +77,39 @@ impl World {
 
     /// Load a chunk only if it is in the save.
     pub fn load_saved_chunk(&mut self, cx: i32, cz: i32) -> bool {
-        let Some(bundle) = self.store.as_mut().and_then(|s| s.load(cx, cz)) else { return false; };
-        self.insert_loaded(bundle);
-        true
+        let Some(store) = &mut self.store else { return false; };
+        match store.load(cx, cz) {
+            Ok(Some(bundle)) => { self.insert_loaded(bundle); true }
+            Ok(None) => false,
+            // As in Beta, a chunk that cannot be read is made anew.
+            Err(e) => { crate::log_warn!("world", "chunk {cx},{cz} cannot be read: {e}"); false }
+        }
     }
 
     /// Add fresh terrain: give it first light, then populate whatever now has its neighbours.
     pub fn insert_generated(&mut self, mut chunk: Chunk) {
-        if self.has_sky { chunk.init_sky_light(); } else { chunk.rebuild_heights(); }
+        let Some(generator) = self.generator.clone() else { return self.insert_chunk(chunk); };
+        generator.entered(chunk.x, chunk.z);
+        if generator.lights_new_chunks() { self.light_new_chunk(&mut chunk); }
+        self.insert_chunk(chunk);
+    }
+
+    /// Heights and first sky light for a chunk that is about to enter the world.
+    fn light_new_chunk(&mut self, chunk: &mut Chunk) {
+        if self.has_sky() { chunk.init_sky_light(); } else { chunk.rebuild_heights(); }
         for x in 0..16 {
             for z in 0..16 {
                 let h = chunk.height_map[(z << 4 | x) as usize] as i32;
                 self.queue_steps_around(chunk.x * 16 + x, chunk.z * 16 + z, h);
             }
         }
-        self.insert_chunk(chunk);
     }
 
     /// Add a chunk from a save. Its light and heights are taken as they are.
     pub fn insert_loaded(&mut self, bundle: ChunkBundle) {
-        let ChunkBundle { mut chunk, entities, tile_entities } = bundle;
+        let ChunkBundle { mut chunk, entities, tile_entities, needs_sky_light } = bundle;
         let at = (chunk.x, chunk.z);
+        if needs_sky_light { self.light_new_chunk(&mut chunk); }
         chunk.last_save = self.time;
         chunk.sections = Default::default();
         self.chunks.insert(at, chunk);
@@ -99,14 +126,10 @@ impl World {
         self.populate_around(cx, cz);
     }
 
-    /// A chunk is populated once the chunks at +x, +z and +x+z exist. The new chunk may complete
-    /// that square for itself and for three others.
+    /// Populate the chunks whose neighbours are complete now that this one is here.
     fn populate_around(&mut self, cx: i32, cz: i32) {
-        for (x, z) in [(cx, cz), (cx - 1, cz), (cx, cz - 1), (cx - 1, cz - 1)] {
-            let square = [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)];
-            if square.iter().all(|at| self.chunks.contains_key(at)) && !self.chunks[&(x, z)].populated {
-                self.populate_chunk(x, z);
-            }
+        for (x, z) in due_after_load(cx, cz, |x, z| self.has_chunk(x, z)) {
+            if !self.chunks[&(x, z)].populated { self.populate_chunk(x, z); }
         }
     }
 
@@ -131,7 +154,7 @@ impl World {
             .filter_map(|at| self.remove_tile_entity(at.0, at.1, at.2).map(|t| (at, t))).collect();
         let chunk = self.chunks.remove(&(cx, cz))?;
         self.events.push(Event::ChunkUnloaded { cx, cz });
-        Some(ChunkBundle { chunk, entities, tile_entities })
+        Some(ChunkBundle { chunk, entities, tile_entities, needs_sky_light: false })
     }
 
     /// Save and drop every chunk more than `radius` chunks from all `centers`. At most `limit` at a time.
@@ -140,8 +163,8 @@ impl World {
         let mut far: Vec<_> = self.chunks.keys().copied().filter(|&at| !near(at)).collect();
         far.sort_unstable();
         for (cx, cz) in far.into_iter().take(limit) {
-            self.save_chunk(cx, cz);
-            self.unload_chunk(cx, cz);
+            // A chunk that could not be saved stays, or what happened in it would be lost.
+            if self.save_chunk(cx, cz) { self.unload_chunk(cx, cz); }
         }
     }
 
@@ -151,21 +174,41 @@ impl World {
         at
     }
 
-    fn save_chunk(&mut self, cx: i32, cz: i32) {
-        let Some(mut store) = self.store.take() else { return; };
-        if let Some(c) = self.chunks.get(&(cx, cz)) {
-            let entities: Vec<&Entity> = c.sections.iter().flatten()
-                .filter_map(|&id| self.entity(id)).filter(|e| !e.is_player()).collect();
-            let tiles: Vec<_> = self.tiles_in(cx, cz).into_iter().map(|at| (at, &self.tile_entities[&at])).collect();
-            store.save(c, &entities, &tiles, self.time);
-        }
-        if let Some(c) = self.chunks.get_mut(&(cx, cz)) { (c.modified, c.last_save) = (false, self.time); }
-        self.store = Some(store);
+    /// Living, saveable entities of a chunk, from its lowest section to its highest. Players are
+    /// saved apart from chunks.
+    pub fn chunk_entities(&self, cx: i32, cz: i32) -> impl Iterator<Item = &Entity> {
+        self.chunks.get(&(cx, cz)).into_iter().flat_map(|c| c.sections.iter().flatten())
+            .filter_map(|&id| self.entity(id)).filter(|e| !e.is_player() && !e.dead)
     }
 
-    /// Save chunks that need it: a few of them during play, or all when leaving.
-    pub fn save_chunks(&mut self, all: bool) {
-        if self.store.is_none() { return; }
+    pub fn chunk_tile_entities(&self, cx: i32, cz: i32) -> impl Iterator<Item = ((i32, i32, i32), &TileEntity)> {
+        self.tiles_in(cx, cz).into_iter().map(|at| (at, &self.tile_entities[&at]))
+    }
+
+    /// Write one chunk. Returns false if that failed; the chunk then still counts as changed.
+    fn save_chunk(&mut self, cx: i32, cz: i32) -> bool {
+        let Some(mut store) = self.store.take() else { return false; };
+        let done = store.save_chunk(self, cx, cz);
+        self.store = Some(store);
+        match done {
+            Ok(()) => {
+                if let Some(c) = self.chunks.get_mut(&(cx, cz)) { (c.modified, c.last_save) = (false, self.time); }
+                true
+            }
+            Err(e) => { crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"); false }
+        }
+    }
+
+    /// Save the level, then the chunks that need it: a few of them during play, or all when leaving.
+    /// Returns false if something could not be written.
+    pub fn save_chunks(&mut self, all: bool) -> bool {
+        let Some(mut store) = self.store.take() else { return true; };
+        let level = store.save_level(self);
+        self.store = Some(store);
+        if let Err(e) = level {
+            crate::log_warn!("world", "the level was not saved: {e}");
+            return false;
+        }
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
             let alive = c.sections.iter().any(|s| !s.is_empty());
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
@@ -173,7 +216,7 @@ impl World {
         }).map(|(&at, _)| at).collect();
         wanted.sort_unstable();
         if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }
-        for (cx, cz) in wanted { self.save_chunk(cx, cz); }
+        wanted.into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
     }
 
     // --- climate and spawn ---
@@ -189,13 +232,13 @@ impl World {
         self.block_id(x, y, z)
     }
 
-    /// Pick the spawn point of a new world: wander from the origin until the generator likes the ground.
+    /// Pick the spawn point of a new world: wander from the origin until the ground suits the dimension.
     pub fn find_spawn(&mut self) {
-        let Some(generator) = self.generator.clone() else { return; };
+        if self.generator.is_none() { return; }
         let (mut x, mut z) = (0, 0);
         loop {
             let top = self.surface_block(x, z);
-            if generator.good_spawn(top) { break; }
+            if self.rules().can_spawn_on(top) { break; }
             x += self.rand.next_i32_bound(64) - self.rand.next_i32_bound(64);
             z += self.rand.next_i32_bound(64) - self.rand.next_i32_bound(64);
         }

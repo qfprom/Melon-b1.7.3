@@ -1,6 +1,8 @@
 mod assets;
 mod gpu;
 mod mesher;
+#[allow(dead_code)]
+mod render; // SWARM-STUB: app agent wires this in
 
 mod legacy_game; // SWARM-STUB: see that file
 use legacy_game::{Game, Input};

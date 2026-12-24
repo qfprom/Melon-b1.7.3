@@ -245,13 +245,20 @@ fn ore_population_runs_deterministically() {
 
 #[test]
 fn basic_lighting_sets_sky_and_torch_light() {
-    let mut c = melon_core::world::Chunk::new(0,0);
-    c.generate_flat().unwrap();
-    c.set_block_id(5,5,5,50).unwrap(); // torch
-    c.recalc_basic_lighting().unwrap();
-    assert_eq!(c.get_sky_light(0,10,0).unwrap(), 15);
-    assert!(c.get_block_light(5,5,5).unwrap() >= 14);
-    assert!(c.get_block_light(5,6,5).unwrap() >= 13);
+    // Torches light up through the world's light queue, which needs the chunks around.
+    let mut w = melon_core::world::World::new();
+    for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+        let mut c = melon_core::world::Chunk::new(x, z);
+        c.generate_flat().unwrap();
+        c.recalc_basic_lighting().unwrap();
+        w.put_chunk(c);
+    }
+    w.set_block_raw(5, 5, 5, 50, 0);
+    w.finish_lighting();
+    assert_eq!(w.sky_light(0, 10, 0), 15);
+    assert_eq!(w.block_light(5, 5, 5), 14);
+    assert_eq!(w.block_light(5, 6, 5), 13);
+    assert_eq!(w.block_light(-2, 5, 5), 7);
 }
 
 #[test]

@@ -255,8 +255,8 @@ impl Probe {
         if let EntityKind::Player(p) = &e.kind {
             s.push_str(" bob"); floats(s, &[p.prev_bob, p.bob]);
             put!(s, " swing {} sleep {} {}", p.swing_ticks, p.sleeping as u8, p.sleep_timer); floats(s, &[p.bed_shift.0, p.bed_shift.1]);
-            put!(s, " bed {} spawn {} portal", cell(p.bed), cell(p.spawn)); floats(s, &[p.portal_time, p.prev_portal_time]);
-            put!(s, " {} armour {} {} cape", p.portal_cooldown, p.armor_remainder, p.inventory.armor_value());
+            put!(s, " bed {} spawn {} portal", cell(p.bed), cell(p.spawn)); floats(s, &[p.portal.charge, p.portal.prev_charge]);
+            put!(s, " {} armour {} {} cape", p.portal.cooldown, p.armor_remainder, p.inventory.armor_value());
             doubles(s, &p.prev_cape); doubles(s, &p.cape);
         }
         put!(s, " rng {:x}\n", e.rand.seed_state());

@@ -69,6 +69,9 @@ impl World {
 
     pub fn scheduled_ticks(&self) -> &TickQueue { &self.ticks }
 
+    /// Beta does not save scheduled ticks: leaving a dimension loses them.
+    pub fn forget_scheduled_ticks(&mut self) { self.ticks = TickQueue::default(); }
+
     fn tickable(&self, x: i32, y: i32, z: i32) -> bool {
         const M: i32 = TICK_MARGIN;
         self.area_loaded(x - M, y - M, z - M, x + M, y + M, z + M)
@@ -169,7 +172,7 @@ impl World {
 
     /// One world tick, apart from entities: weather, sleeping, spawning, sky, time, block ticks.
     pub fn tick(&mut self) {
-        if self.has_sky { self.weather.tick(&mut self.rand); }
+        if self.has_sky() { self.weather.tick(&mut self.rand); }
         if self.all_players_asleep() {
             let disturbed = self.spawn_hostile && self.difficulty >= 1 && spawner::disturb_sleepers(self);
             if !disturbed {
@@ -180,8 +183,9 @@ impl World {
         }
         spawner::spawn_tick(self, self.spawn_hostile, self.spawn_peaceful);
         if self.refresh_sky_darkening() { self.events.push(Event::SkyDarkeningChanged); }
+        // The save still carries the time before this tick.
+        if (self.time + 1) % AUTOSAVE_PERIOD == 0 { self.save_chunks(false); }
         self.time += 1;
-        if self.time % AUTOSAVE_PERIOD == 0 { self.save_chunks(false); }
         self.run_scheduled_ticks(false);
         self.run_random_ticks();
     }

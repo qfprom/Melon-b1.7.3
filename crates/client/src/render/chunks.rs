@@ -349,7 +349,14 @@ impl<C: Canvas> Chunks<C> {
                 continue;
             }
             if !w.chunk_loaded(corner[0] >> 4, corner[2] >> 4) {
-                self.sections.get_mut(&corner).expect("section in order list").empty = true;
+                let s = self.sections.get_mut(&corner).expect("section in order list");
+                s.empty = true;
+                s.meshes = [None, None];
+                if s.drawn + 1 != s.version {
+                    // what a worker still makes of the old blocks comes too late now
+                    s.version += 1;
+                    s.drawn = s.version - 1;
+                }
                 continue;
             }
             let near = distance2(corner, viewer) <= NEAR;

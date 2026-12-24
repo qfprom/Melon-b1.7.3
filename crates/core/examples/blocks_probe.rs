@@ -184,7 +184,10 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             let store = b.w.tile_entities.get_mut(&(x, y, z)).and_then(|t| t.storage_mut()).expect("container");
             store.set(n(4) as usize, Some(ItemStack::new(a(5) as i16, a(6) as i8, a(7) as i16)));
         }
-        "privaterand" => glue::with_block_rand(|r| *r = JavaRandom::new(a(4))),
+        "privaterand" => {
+            glue::seed_block_rand(a(4));
+            if let Some(melon_core::tile_entity::TileEntity::Dispenser(d)) = b.w.tile_entities.get_mut(&(x, y, z)) { d.rand = JavaRandom::new(a(4)); }
+        }
         "tile" => return Some(tile(b.w.tile_entities.get(&(x, y, z)))),
         "tint" => return Some(match block::tint(&b.w, x, y, z) {
             Tint::Fixed(c) => c.to_string(),
@@ -226,13 +229,14 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             if p[0] == "use" { s = block::on_activated(&mut b.w, x, y, z, here, &mut who).to_string(); }
             else { block::on_clicked(&mut b.w, x, y, z, here, &mut who); }
             let _ = write!(s, " hp{}", glue::health(&who));
-            for screen in glue::take_screens() {
+            if let Some(screen) = who.player_mut().window.take().map(|w| w.at) {
                 s += match screen {
                     glue::Screen::Workbench(_) => ";open workbench",
                     glue::Screen::Furnace(_) => ";open furnace",
                     glue::Screen::Dispenser(_) => ";open dispenser",
                     glue::Screen::Chest(_) => ";open chest 27",
                     glue::Screen::LargeChest(..) => ";open chest 54",
+                    glue::Screen::Inventory | glue::Screen::Cart(_) => ";open other",
                 };
             }
             return Some(s + &b.delta());

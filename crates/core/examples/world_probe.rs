@@ -127,6 +127,8 @@ impl Test {
         let calls: Log = Arc::new(Mutex::new(Calls { hash: Hash::new(), text }));
         let mut w = World::with_generator(seed as i64, Arc::new(Terrain { seed, style, nether: dim == -1, calls: calls.clone() }));
         (w.spawn_hostile, w.spawn_peaceful, w.difficulty) = (false, false, 0);
+        // The jar's leaves stay opaque until a renderer turns fancy graphics on; until then snow lies on them.
+        melon_core::block::set_fancy_leaves(false);
         w.set_dimension(dim);
         let mut t = Self { w, calls, line: Line::default() };
         t.react(None);
@@ -413,7 +415,7 @@ fn trace(seed: i32, count: i32) {
 
 fn spawn(seed: i32) {
     let mut t = Test::new(seed, 0, 0);
-    let mut show = |t: &mut Test, key: &str| {
+    let show = |t: &mut Test, key: &str| {
         let (x, y, z) = t.w.spawn;
         t.put(key, format!("{x} {y} {z}"));
         let state = format!("{:x}", t.w.rand.seed_state());

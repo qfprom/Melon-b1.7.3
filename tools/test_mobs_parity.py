@@ -62,9 +62,6 @@ def main():
         name = script.split("\n", 1)[0][5:]
         expect = beta.get(name, [])
         lines += len(expect)
-        biomes = next((l for l in expect if l.startswith("biomes ")), None)
-        if biomes:
-            script = script.replace("\nbiomes\n", f"\n{biomes}\n")
         errors = [l for l in expect if l.startswith("ERROR")]
         run = subprocess.run([str(probe)], input=script, capture_output=True, text=True, timeout=300)
         ours = split(run.stdout).get(name, [])

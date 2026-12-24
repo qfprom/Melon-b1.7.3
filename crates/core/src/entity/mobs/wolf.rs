@@ -93,7 +93,7 @@ impl Behavior for Wolf {
         living::update(e, world);
         let treat = |p: &Entity, tamed: bool| hands::held(p).is_some_and(|s| if tamed { is_meat(s.id as i32) } else { s.id as i32 == BONE });
         let w = peek!(e, Wolf);
-        let watching = e.living.look_target.filter(|_| e.living.path.is_none() && !w.angry).and_then(|p| world.entity(p));
+        let watching = e.living.look_target.filter(|_| e.living.path.is_none() && !w.angry).and_then(|p| world.entity_or_departed(p));
         let begging = watching.is_some_and(|p| treat(p, w.tamed));
         let dry_off = !world.remote && w.wet && !w.shaking && e.living.path.is_none() && e.on_ground;
         let w = data!(e, Wolf);
@@ -190,12 +190,12 @@ pub fn stays_put(e: &Entity) -> bool { matches!(&e.kind, EntityKind::Wolf(w) if 
 
 fn owner<'a>(e: &Entity, world: &'a World) -> Option<&'a Entity> {
     let name = &peek!(e, Wolf).owner;
-    world.entities.iter().find(|o| matches!(&o.kind, EntityKind::Player(p) if p.name == *name))
+    world.entities.iter().chain(&world.departed).find(|o| matches!(&o.kind, EntityKind::Player(p) if p.name == *name))
 }
 
 /// Walk to the owner. When there is no way and it is far, appear on the ring of blocks around them.
 fn follow(e: &mut Entity, world: &World, owner: i32, distance: f32) {
-    let Some(o) = world.entity(owner) else { return };
+    let Some(o) = world.entity_or_departed(owner) else { return };
     let path = pathfinding::to_entity(world, e, o, 16.0);
     if path.is_some() || distance <= 12.0 {
         e.living.path = path;

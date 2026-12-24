@@ -53,7 +53,7 @@ pub fn generate_with<W: GenWorld + ?Sized>(world: &mut W, rand: &mut JavaRandom,
     true
 }
 
-fn plan_branches<W: GenWorld + ?Sized>(world: &W, rand: &mut JavaRandom, base: Pos, height: i32, trunk_top: i32, ball: i32) -> Vec<Branch> {
+fn plan_branches<W: GenWorld + ?Sized>(world: &mut W, rand: &mut JavaRandom, base: Pos, height: i32, trunk_top: i32, ball: i32) -> Vec<Branch> {
     let [x, y, z] = base;
     let density = height as f64 / 13.0;
     let per_layer = ((1.382 + density * density) as i32).max(1);
@@ -165,7 +165,7 @@ fn line<W: GenWorld + ?Sized>(world: &mut W, from: Pos, to: Pos, id: u8) {
 }
 
 /// Distance to the first block that is neither air nor leaves, if there is one on the line.
-fn obstruction<W: GenWorld + ?Sized>(world: &W, from: Pos, to: Pos) -> Option<i32> {
+fn obstruction<W: GenWorld + ?Sized>(world: &mut W, from: Pos, to: Pos) -> Option<i32> {
     let s = Stepper::new(from, to);
     if s.delta == 0 {
         return None;

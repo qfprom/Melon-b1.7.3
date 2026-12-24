@@ -76,7 +76,7 @@ impl NaturalSpawner {
     pub fn run(&mut self, world: &mut World, hostile: bool, peaceful: bool, habitat: &dyn Fn(i32, i32) -> Habitat) -> i32 {
         if !hostile && !peaceful { return 0; }
         self.chunks.clear();
-        for p in world.entities.iter().chain(&world.departed).filter(|e| e.is_player()) {
+        for p in world.entities.iter().chain(world.departed.iter().filter(|e| e.dead)).filter(|e| e.is_player()) {
             let (px, pz) = (floor(p.x / 16.0), floor(p.z / 16.0));
             for x in -REACH..=REACH { for z in -REACH..=REACH { self.chunks.insert(px + x, pz + z); } }
         }
@@ -94,8 +94,8 @@ impl NaturalSpawner {
     }
 }
 
-/// The world's own spawning round, once per tick.
-pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) {
+/// The world's own spawning round, once per tick. Returns what [`NaturalSpawner::run`] does.
+pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) -> i32 {
     let mut spawner = std::mem::take(&mut world.spawner);
     let terrain = world.generator.clone();
     let dimension = world.dimension;
@@ -104,8 +104,9 @@ pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) {
         1 => Habitat::Sky,
         _ => terrain.as_ref().map_or(Habitat::Common, |t| t.habitat(cx, cz)),
     };
-    spawner.run(world, hostile, peaceful, &habitat);
+    let count = spawner.run(world, hostile, peaceful, &habitat);
     world.spawner = spawner;
+    count
 }
 
 /// Everyone sleeps: may a monster appear beside a bed? True if one woke a player.
@@ -121,6 +122,8 @@ fn spawn_in_chunk(world: &mut World, group: Category, entries: &[Entry], cx: i32
     let x0 = cx * 16 + world.rand.next_i32_bound(16);
     let y0 = world.rand.next_i32_bound(128);
     let z0 = cz * 16 + world.rand.next_i32_bound(16);
+    // Looking at a block is enough for Beta to make its chunk.
+    world.reach(x0, z0);
     let right_medium = match group {
         Category::Water => matches!(world.block_id(x0, y0, z0), 8 | 9),
         _ => is_airy(world.block_id(x0, y0, z0)),
@@ -135,6 +138,7 @@ fn spawn_in_chunk(world: &mut World, group: Category, entries: &[Entry], cx: i32
             x += r.next_i32_bound(6) - r.next_i32_bound(6);
             y += r.next_i32_bound(1) - r.next_i32_bound(1);
             z += r.next_i32_bound(6) - r.next_i32_bound(6);
+            world.reach(x, z);
             if !group.fits(world, x, y, z) { continue; }
             let (fx, fy, fz) = (x as f32 + 0.5, y as f32, z as f32 + 0.5);
             if closest_player(world, fx as f64, fy as f64, fz as f64, 24.0).is_some() { continue; }
@@ -192,6 +196,7 @@ fn ambush(world: &mut World, player: i32) -> bool {
         let near_y = (floor(py) + r.next_i32_bound(16) - r.next_i32_bound(16)).clamp(1, 128);
         let name = ["Spider", "Zombie", "Skeleton"][r.next_i32_bound(3) as usize];
         let mut y = near_y;
+        world.reach(x, z);
         while y > 2 && !is_normal_cube(world, x, y - 1, z) { y -= 1; }
         let limit = (near_y + 16).min(128);
         while !Category::Hostile.fits(world, x, y, z) && y < limit { y += 1; }

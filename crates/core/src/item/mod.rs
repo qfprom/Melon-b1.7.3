@@ -5,7 +5,7 @@ mod inventory;
 mod map;
 mod registry;
 mod stack;
-mod usage;
+pub mod usage;
 mod world_glue;
 
 pub use inventory::{Inventory, ARMOR_SLOTS, MAIN_SLOTS};
@@ -18,4 +18,4 @@ pub use stack::ItemStack;
 pub use usage::{
     hit_block, hit_entity, use_on_air, use_on_block, use_on_entity, ItemSpawn, ItemUser, ItemWorld, RayTarget, UseTarget,
 };
-pub use world_glue::{normal_cube, solid_material, step_sound, ItemRequest, WorldHands};
+pub use world_glue::{normal_cube, solid_material, step_sound, WorldHands};

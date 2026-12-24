@@ -14,6 +14,7 @@ pub mod pathfinding;
 pub mod player;
 pub mod spawner;
 pub mod unseeded;
+pub mod using;
 
 pub use behavior::{base_lightning, Behavior};
 pub use env::*;

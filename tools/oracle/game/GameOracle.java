@@ -1,0 +1,283 @@
+import java.io.*;
+import java.lang.reflect.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+import net.minecraft.client.Minecraft;
+import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
+
+/**
+ * Oracle for the whole game: the real client's own tick, its world start, the real world, terrain, entities and
+ * player, played by a script. Only drawing, sound and the hardware are replaced by nothing. Must be started
+ * through DetLoader. tools/game_cases.py documents the script; the Rust side is crates/core/examples/game_probe.rs.
+ */
+public class GameOracle {
+    static PrintStream out;
+    static Mc mc;
+    static long seed, count;
+    static int from, to;
+
+    public static void main(String[] a) throws Exception {
+        out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false, "UTF-8");
+        System.setOut(System.err);
+        String detail = System.getProperty("detail", "0-0");
+        from = i(detail.split("-")[0]); to = i(detail.split("-")[1]);
+        Object warm = uu.m; warm = gm.c; warm = ep.f;
+        jl.a();
+        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
+        String line;
+        while ((line = br.readLine()) != null) {
+            line = line.trim();
+            if (line.isEmpty()) continue;
+            try { run(line.split("\\s+"), line); }
+            catch (Throwable t) { t.printStackTrace(); out.println("ERROR " + line + " " + t); break; }
+        }
+        out.flush();
+        System.exit(0);
+    }
+
+    static int i(String s) { return Integer.parseInt(s); }
+    static double d(String s) { return Double.parseDouble(s); }
+
+    static void run(String[] p, String line) throws Exception {
+        fd w = mc == null ? null : mc.f;
+        dc me = mc == null ? null : mc.h;
+        int x = me == null ? 0 : in.b(me.aM), y = me == null ? 0 : in.b(me.aW.b), z = me == null ? 0 : in.b(me.aO);
+        switch (p[0]) {
+            // case <name> <seed>
+            case "case" -> {
+                out.println(line);
+                seed = Long.parseLong(p[2]); count = 0;
+                Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
+                mc = new Mc();
+                set(gm.class, null, "b", new Random(seed ^ 0x17E3));
+                Det.reset(seed);
+                blockRandoms(seed);
+                fd world = new fd(new NoSave(), "w", seed, (xa) null);
+                mc.a(world, "Generating level", null);
+                uu.L.a(true); // The renderer does this when it gets the world, after the land around the spawn is made.
+                set(sn.class, mc.h, "bs", new Random(seed + 77));
+                out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
+                dump(true);
+            }
+            case "tick" -> { for (int n = 0; n < i(p[1]); n++) tick(); }
+            // The mouse and keyboard. They act in the next tick.
+            case "press" -> { int b = "lrm".indexOf(p[1]); Mouse.events.add(new int[]{b, 1, 0}); }
+            case "hold" -> Mouse.down["lrm".indexOf(p[1])] = p[2].equals("1");
+            case "wheel" -> Mouse.events.add(new int[]{-1, 0, i(p[1])});
+            case "move" -> Keyboard.events.add(new int[]{new int[]{17, 31, 30, 32, 57, 42}["fblrjs".indexOf(p[1])], i(p[2])});
+            case "select" -> Keyboard.events.add(new int[]{2 + i(p[1]), 1});
+            case "drop" -> Keyboard.events.add(new int[]{16, 1});
+            case "inventory" -> Keyboard.events.add(new int[]{18, 1});
+            case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
+            // Windows: click <slot> <button> <shift>, close
+            case "click" -> { reset(); mc.c.a(me.e.f, i(p[1]), i(p[2]), p[3].equals("1"), me); }
+            case "close" -> { reset(); me.r(); }
+            // Changes from outside. Places are relative to the block the feet are in.
+            case "look" -> { me.aS = (float) d(p[1]); me.aT = (float) d(p[2]); }
+            case "tp" -> me.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, me.aS, me.aT);
+            case "give" -> me.c.a[i(p[1])] = new iz(i(p[2]), i(p[3]), i(p[4]));
+            case "wear" -> me.c.b[i(p[1])] = new iz(i(p[2]), 1, 0);
+            case "block" -> { reset(); w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]), i(p[5])); }
+            case "fill" -> { reset(); for (int X = i(p[1]); X <= i(p[4]); X++) for (int Y = i(p[2]); Y <= i(p[5]); Y++) for (int Z = i(p[3]); Z <= i(p[6]); Z++) w.b(x + X, y + Y, z + Z, i(p[7]), 0); }
+            case "summon" -> { reset(); sn e = jc.a(p[1], w); e.c(x + d(p[2]) + 0.5, y + d(p[3]), z + d(p[4]) + 0.5, 0f, 0f); w.b(e); }
+            case "time" -> ((ei) get(fd.class, w, "x")).a(Long.parseLong(p[1]));
+            case "rain" -> { ei g = (ei) get(fd.class, w, "x"); g.b(true); g.f(i(p[1])); g.a(p[2].equals("1")); g.e(i(p[1])); }
+            case "difficulty" -> mc.z.y = i(p[1]);
+            case "health" -> me.Y = i(p[1]);
+            case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
+            default -> throw new IllegalArgumentException(p[0]);
+        }
+    }
+
+    /** All unseeded randomness starts anew before each tick and each change, so that one surplus draw cannot shift the rest. */
+    static void reset() throws Exception {
+        long s = seed * 31 + count;
+        Det.reset(s);
+        blockRandoms(s);
+        if (mc.f != null) for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
+    }
+
+    static void blockRandoms(long s) throws Exception {
+        for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
+    }
+
+    static void tick() throws Exception {
+        count++;
+        reset();
+        set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
+        mc.k();
+        for (int n = 0; n < 20 && mc.f.j(); n++) { }
+        dump(count % 20 == 0 || count >= from && count <= to);
+    }
+
+    // --- printing ---
+
+    static void dump(boolean land) throws Exception {
+        boolean detail = count >= from && count <= to;
+        fd w = mc.f;
+        StringBuilder s = new StringBuilder("t ").append(count).append(" time ").append(w.t()).append(" rand ").append(rng(w.r));
+        s.append(" cells ").append(get(fd.class, w, "g")).append(" cave ").append(get(fd.class, w, "Q")).append(" dark ").append(w.f);
+        ei g = (ei) get(fd.class, w, "x");
+        s.append(" weather ").append(g.o() ? 1 : 0).append(' ').append(g.p()).append(' ').append(g.m() ? 1 : 0).append(' ').append(g.n());
+        TreeSet<?> due = (TreeSet<?>) get(fd.class, w, "E");
+        Hash h = new Hash();
+        for (Object o : due) { qy q = (qy) o; String l = q.a + " " + q.b + " " + q.c + " " + q.d + " " + q.e; h.text(l); if (detail) out.println("  due " + l); }
+        s.append(" due ").append(due.size()).append(' ').append(h);
+        s.append(" chunks ").append(((Map<?, ?>) get(ok.class, get(fd.class, w, "v"), "e")).size());
+
+        h = new Hash();
+        for (Object o : w.b) { String l = entity((sn) o); h.text(l); if (detail) out.println("  " + l); }
+        s.append(" entities ").append(w.b.size()).append(' ').append(h);
+        List<String> tiles = new ArrayList<>();
+        for (Object o : w.c) { ow t = (ow) o; if (t instanceof uk) continue; tiles.add(tile(t)); }
+        Collections.sort(tiles);
+        h = new Hash();
+        for (String l : tiles) { h.text(l); if (detail) out.println("  tile " + l); }
+        s.append(" tiles ").append(tiles.size()).append(' ').append(h);
+        out.println(s);
+        player();
+        if (land) land(detail);
+    }
+
+    static String entity(sn e) throws Exception {
+        String name = e instanceof gs ? "Player" : jc.b(e);
+        StringBuilder s = new StringBuilder("e ").append(name).append(" at");
+        doubles(s, e.aM, e.aN, e.aO); s.append(" motion"); doubles(s, e.aP, e.aQ, e.aR);
+        s.append(" view"); floats(s, e.aS, e.aT); s.append(" ground ").append(e.aX ? 1 : 0).append(" fire ").append(e.bv).append(" age ").append(e.bt);
+        if (e instanceof ls l) s.append(" health ").append(l.Y).append(' ').append(l.aa).append(' ').append(l.ad);
+        if (e instanceof hl t) s.append(" stack ").append(stack(t.a)).append(' ').append(t.b).append(' ').append(t.c);
+        s.append(" rng ").append(rng((Random) get(sn.class, e, "bs")));
+        return s.toString();
+    }
+
+    static String tile(ow t) throws Exception {
+        StringBuilder s = new StringBuilder().append(t.e).append(' ').append(t.f).append(' ').append(t.g);
+        if (t instanceof lw c) for (int n = 0; n < c.a(); n++) s.append(' ').append(stack(c.f_(n)));
+        if (t instanceof sk f) s.append(" burn ").append(f.a).append(' ').append(f.b).append(' ').append(f.c);
+        if (t instanceof cy m) s.append(" wait ").append(m.a);
+        return s.toString();
+    }
+
+    static String stack(iz t) { return t == null ? "-" : t.c + "," + t.a + "," + t.i(); }
+
+    static void player() throws Exception {
+        dc p = mc.h;
+        StringBuilder s = new StringBuilder("  me ").append(p.Y).append(" dead ").append(p.be ? 1 : 0).append(" held ").append(p.c.c).append(" slots");
+        for (iz[] row : new iz[][]{p.c.a, p.c.b}) for (iz t : row) s.append(' ').append(stack(t));
+        s.append(" cursor ").append(stack(p.c.i()));
+        s.append(" window ").append(p.e == p.d ? mc.r instanceof ue ? "own" : "-" : "open " + p.e.e.size());
+        s.append(" swing ").append(p.j ? 1 : 0).append(' ').append(p.k);
+        s.append(" dig"); floats(s, (Float) get(os.class, mc.c, "f"), (Float) get(os.class, mc.c, "g"));
+        s.append(" bed ").append(p.N() ? 1 : 0).append(' ').append(p.P()).append(" score ").append(p.g);
+        s.append(" stats");
+        TreeMap<Integer, Object> totals = new TreeMap<>();
+        for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
+        for (Map.Entry<Integer, Object> e : totals.entrySet()) if (e.getKey() < 1000 || e.getKey() > 1003) s.append(' ').append(e.getKey()).append(':').append(e.getValue());
+        out.println(s);
+    }
+
+    static void land(boolean detail) throws Exception {
+        List<lm> all = new ArrayList<>();
+        for (Object o : ((Map<?, ?>) get(ok.class, get(fd.class, mc.f, "v"), "e")).values()) all.add((lm) o);
+        all.sort((a, b) -> a.j != b.j ? Integer.compare(a.j, b.j) : Integer.compare(a.k, b.k));
+        Hash[] h = new Hash[5];
+        for (int n = 0; n < 5; n++) h[n] = new Hash();
+        for (lm c : all) {
+            byte[][] parts = {c.b, c.e.a, c.f.a, c.g.a, c.h};
+            StringBuilder s = new StringBuilder("  chunk ").append(c.j).append(' ').append(c.k).append(' ').append(c.n ? 1 : 0);
+            for (int n = 0; n < 5; n++) { int v = Arrays.hashCode(parts[n]); h[n].i(v); s.append(' ').append(Integer.toHexString(v)); }
+            if (detail) out.println(s);
+            if (detail && (c.j + "," + c.k).equals(System.getenv("MELON_CELLS"))) for (int n = 0; n < 256; n++) {
+                StringBuilder column = new StringBuilder("  cells " + n / 16 + " " + n % 16);
+                for (int y = 0; y < 128; y++) column.append(' ').append(c.b[n * 128 + y]);
+                out.println(column);
+            }
+        }
+        StringBuilder s = new StringBuilder("  land");
+        for (Hash x : h) s.append(' ').append(x);
+        out.println(s);
+    }
+
+    static class Hash {
+        long v = 0xcbf29ce484222325L;
+        void i(int x) { v = (v ^ x & 0xffffffffL) * 0x100000001b3L; }
+        void text(String s) { for (int n = 0; n < s.length(); n++) i(s.charAt(n)); }
+        public String toString() { return Long.toHexString(v); }
+    }
+
+    static Field field(Class<?> c, String n) throws Exception { Field f = c.getDeclaredField(n); f.setAccessible(true); return f; }
+    static Object get(Class<?> c, Object o, String n) throws Exception { return field(c, n).get(o); }
+    static void set(Class<?> c, Object o, String n, Object v) throws Exception { field(c, n).set(o, v); }
+    static void doubles(StringBuilder s, double... v) { for (double x : v) s.append(' ').append(Long.toHexString(Double.doubleToLongBits(x))); }
+    static void floats(StringBuilder s, float... v) { for (float x : v) s.append(' ').append(Integer.toHexString(Float.floatToIntBits(x))); }
+    static String rng(Random r) throws Exception { return Long.toHexString(((AtomicLong) get(Random.class, r, "seed")).get()); }
+
+    static Object blank(Class<?> c) throws Exception {
+        Class<?> u = Class.forName("sun.misc.Unsafe");
+        Field f = u.getDeclaredField("theUnsafe"); f.setAccessible(true);
+        return u.getMethod("allocateInstance", Class.class).invoke(f.get(null), c);
+    }
+
+    // --- the client without its hardware ---
+
+    static class Mc extends Minecraft {
+        Mc() throws Exception {
+            super(null, null, null, 854, 480, false);
+            set(Minecraft.class, this, "V", 10000); // Past the tick at which it goes looking for sounds.
+            k = new gr("Player", "");
+            z = new kv();
+            B = (Quiet) blank(Quiet.class);
+            C = (Hand) blank(Hand.class);
+            p = (Pictures) blank(Pictures.class);
+            g = (Scenery) blank(Scenery.class);
+            j = (Effects) blank(Effects.class);
+            u = (Toast) blank(Toast.class);
+            s = new Loading(this);
+            t = (View) blank(View.class);
+            set(px.class, t, "j", this);
+            t.c = (Arm) blank(Arm.class);
+            v = new uq(this);
+            I = (Totals) blank(Totals.class);
+            set(xi.class, I, "a", new HashMap<>()); set(xi.class, I, "b", new HashMap<>());
+            c = new Control(this);
+        }
+        public void a(mh crash) { throw new RuntimeException("the game crashed"); }
+    }
+    static class Quiet extends yo {
+        public void a() { } public void b() { } public void c() { }
+        public void a(ls who, float partial) { }
+        public void a(String n, float x, float y, float z, float v, float p) { }
+        public void b(String n, float x, float y, float z, float v, float p) { }
+        public void a(String n, float v, float p) { }
+    }
+    static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { } public void c() { } }
+    static class Pictures extends ji { Pictures() { super(null, null); } public int b(String n) { return 0; } public void a() { } }
+    static class Scenery extends n { Scenery() { super(null, null); } public void a(fd w) { } public void d() { } }
+    static class Effects extends dn { Effects() { super(null, null); } public void a() { } public void a(fd w) { } public void a(xw e) { } public void a(int x, int y, int z, int f) { } public void a(int x, int y, int z, int id, int m) { } }
+    static class Toast extends vu { Toast() { super(null); } public void a(ny a) { } public void b(ny a) { } }
+    static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
+    /** Aims, but does not draw. */
+    static class View extends px { View(Minecraft m) { super(m); } public void a() { } }
+    static class Arm extends ra { Arm() { super(null); } public void a() { } public void b() { } public void c() { } }
+    static class Totals extends xi { Totals() { super(null, null); } public void b() { } public void c() { } public void d() { } }
+    static class Control extends os {
+        Control(Minecraft m) { super(m); }
+        public gs b(fd w) { return new Me(a, w); }
+    }
+    /** The player as he is, without the picture of an item flying to him, which would draw random numbers. */
+    static class Me extends dc {
+        Me(Minecraft m, fd w) { super(m, w, m.k, w.t.g); }
+        public void b(sn item, int n) { }
+    }
+
+    /** Never touches the disk. */
+    static class NoSave implements wt {
+        public ei c() { return null; }
+        public void b() { }
+        public bf a(xa x) { return null; }
+        public void a(ei a, List b) { }
+        public void a(ei a) { }
+        public File a(String s) { return null; }
+    }
+}

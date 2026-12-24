@@ -1,0 +1,228 @@
+//! Rust side of tools/test_game_parity.py: plays the scripts of tools/game_cases.py in a real [`Game`] and prints
+//! the state after every tick. Twin of tools/oracle/game/GameOracle.java.
+use melon_core::block::{set_fancy_leaves, glue::seed_block_rand, Screen};
+use melon_core::entity::{mobs, unseeded, using, with_entity, Entity, EntityKind};
+use melon_core::game::{unsaved_terrain, Game};
+use melon_core::input::{Action, Button, MoveKey};
+use melon_core::item::ItemStack;
+use melon_core::java_random::JavaRandom;
+use melon_core::tile_entity::TileEntity;
+use melon_core::world::World;
+use std::fmt::Write as _;
+use std::io::{BufRead, Write as _};
+
+struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64 }
+
+fn main() {
+    let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
+    let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
+    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap() };
+    for line in std::io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if !words.is_empty() { p.run(&words, &line); }
+    }
+    std::io::stdout().flush().unwrap();
+}
+
+fn i(s: &str) -> i32 { s.parse().unwrap() }
+fn d(s: &str) -> f64 { s.parse().unwrap() }
+fn stack(s: Option<ItemStack>) -> String { s.map_or("-".into(), |s| format!("{},{},{}", s.id, s.count, s.damage)) }
+fn item(p: &[&str]) -> Option<ItemStack> { Some(ItemStack::new(i(p[0]) as i16, i(p[1]) as i8, i(p[2]) as i16)) }
+
+/// The client makes other unseeded things before the player, so his generator is set by hand on both sides.
+fn seed_of_player(seed: i64) -> i64 { seed + 77 }
+
+struct Hash(u64);
+impl Hash {
+    fn new() -> Self { Self(0xcbf29ce484222325) }
+    fn i(&mut self, x: i32) { self.0 = (self.0 ^ x as u32 as u64).wrapping_mul(0x100000001b3); }
+    fn text(&mut self, s: &str) { for c in s.bytes() { self.i(c as i32); } }
+}
+
+fn reset(world: &mut World, seed: i64, count: i64) {
+    let s = seed.wrapping_mul(31).wrapping_add(count);
+    unseeded::reset(s);
+    seed_block_rand(s);
+    let dispensers: Vec<_> = world.tile_entities.iter().filter(|(_, t)| matches!(t, TileEntity::Dispenser(_))).map(|(at, _)| at).collect();
+    for at in dispensers { if let Some(TileEntity::Dispenser(d)) = world.tile_entities.get_mut(&at) { d.rand = JavaRandom::new(s); } }
+}
+
+impl Probe {
+    fn run(&mut self, p: &[&str], line: &str) {
+        if p[0] == "case" {
+            println!("{line}");
+            (self.seed, self.count) = (p[2].parse().unwrap(), 0);
+            unseeded::reset(self.seed);
+            seed_block_rand(self.seed);
+            let source = unsaved_terrain();
+            let (generator, _) = source(self.seed, melon_core::dimension::Dimension::Overworld);
+            let mut world = World::with_generator(self.seed, generator);
+            // Beta makes these from two generators seeded by the clock, in this order.
+            world.tick_seed = unseeded::new_random().next_i32();
+            world.rand = unseeded::new_random();
+            world.cave_sound_wait = world.rand.next_i32_bound(12_000);
+            set_fancy_leaves(false);
+            let mut game = Game::start(world, source);
+            set_fancy_leaves(true);
+            game.load_radius = 0;
+            if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
+            println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
+            self.game = Some(game);
+            return self.dump(true);
+        }
+        let (seed, count) = (self.seed, self.count);
+        let game = self.game.as_mut().expect("case comes first");
+        // All unseeded randomness starts anew before each change, as before each tick.
+        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "respawn") { reset(&mut game.world, seed, count); }
+        let (x, y, z) = game.player().map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
+        let id = game.player_id;
+        match p[0] {
+            "tick" => for _ in 0..i(p[1]) { self.tick(); },
+            "press" => game.act(match p[1] { "l" => Action::Press(Button::Left), "r" => Action::Press(Button::Right), _ => Action::PickBlock }),
+            "hold" => *(if p[1] == "l" { &mut game.input.left_held } else { &mut game.input.right_held }) = p[2] == "1",
+            "wheel" => game.act(Action::Scroll(i(p[1]))),
+            "move" => {
+                use MoveKey::*;
+                let key = match p[1] { "f" => Forward, "b" => Back, "l" => Left, "r" => Right, "j" => Jump, _ => Sneak };
+                game.act(Action::Move(key, p[2] == "1"));
+            }
+            "select" => game.act(Action::Select(i(p[1]) as usize)),
+            "drop" => game.act(Action::Drop),
+            "inventory" => game.act(Action::OpenInventory),
+            "turn" => game.turn(d(p[1]) as f32, d(p[2]) as f32),
+            "click" => { with_entity(&mut game.world, id, |e, w| using::click_window(w, e, i(p[1]), i(p[2]) as u8, p[3] == "1")); }
+            "close" => { with_entity(&mut game.world, id, |e, w| using::close_window(w, e)); }
+            "look" => if let Some(e) = game.player_mut() { (e.yaw, e.pitch) = (d(p[1]) as f32, d(p[2]) as f32); },
+            "tp" => if let Some(e) = game.player_mut() {
+                let (yaw, pitch) = (e.yaw, e.pitch);
+                e.place(x as f64 + d(p[1]) + 0.5, y as f64 + d(p[2]), z as f64 + d(p[3]) + 0.5, yaw, pitch);
+            },
+            "give" => if let Some(e) = game.player_mut() { e.player_mut().inventory.slots[i(p[1]) as usize] = item(&p[2..]); },
+            "wear" => if let Some(e) = game.player_mut() { e.player_mut().inventory.armor[i(p[1]) as usize] = item(&[p[2], "1", "0"]); },
+            "block" => { game.world.set_block_notify(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]) as u8, i(p[5]) as u8); }
+            "fill" => {
+                for bx in i(p[1])..=i(p[4]) { for by in i(p[2])..=i(p[5]) { for bz in i(p[3])..=i(p[6]) {
+                    game.world.set_block_notify(x + bx, y + by, z + bz, i(p[7]) as u8, 0);
+                } } }
+            }
+            "summon" => {
+                let mut e = mobs::new_by_name(p[1]).expect("a mob");
+                e.place(x as f64 + d(p[2]) + 0.5, y as f64 + d(p[3]), z as f64 + d(p[4]) + 0.5, 0.0, 0.0);
+                game.world.spawn_entity(e);
+            }
+            "time" => game.world.time = p[1].parse().unwrap(),
+            "rain" => {
+                let w = &mut game.world.weather;
+                (w.raining, w.rain_time, w.thundering, w.thunder_time) = (true, i(p[1]), p[2] == "1", i(p[1]));
+            }
+            "difficulty" => game.world.difficulty = i(p[1]) as u8,
+            "health" => if let Some(e) = game.player_mut() { e.living.health = i(p[1]); },
+            "respawn" => {
+                game.respawn();
+                if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(seed)); }
+                self.dump(true);
+            }
+            other => panic!("unknown command {other}"),
+        }
+    }
+
+    fn tick(&mut self) {
+        self.count += 1;
+        let game = self.game.as_mut().unwrap();
+        reset(&mut game.world, self.seed, self.count);
+        game.tick();
+        game.world.drain_events();
+        let (missed, at) = game.world.missed_reads();
+        if missed > 0 { eprintln!("tick {}: {missed} reads outside loaded chunks, the last in chunk {at:?}", self.count); }
+        self.dump(self.count % 20 == 0 || (self.from..=self.to).contains(&self.count));
+    }
+
+    fn dump(&self, land: bool) {
+        let detail = (self.from..=self.to).contains(&self.count);
+        let game = self.game.as_ref().unwrap();
+        let w = &game.world;
+        let mut s = format!("t {} time {} rand {:x} cells {} cave {} dark {}", self.count, w.time, w.rand.seed_state(), w.tick_seed, w.cave_sound_wait, w.sky_darkening);
+        let sky = &w.weather;
+        write!(s, " weather {} {} {} {}", sky.raining as i32, sky.rain_time, sky.thundering as i32, sky.thunder_time).unwrap();
+        let note = |label: &str, prefix: &str, lines: Vec<String>| {
+            let mut h = Hash::new();
+            for l in &lines { h.text(l); if detail { println!("  {prefix}{l}"); } }
+            format!(" {label}{} {:x}", lines.len(), h.0)
+        };
+        s += &note("due ", "due ", w.scheduled_ticks().iter().map(|t| format!("{} {} {} {} {}", t.x, t.y, t.z, t.id, t.time)).collect());
+        write!(s, " chunks {}", w.chunks.len()).unwrap();
+        s += &note("entities ", "", w.entities.iter().map(entity).collect());
+        let mut tiles: Vec<_> = w.tile_entities.iter().filter(|(_, t)| !matches!(t, TileEntity::Piston(_))).map(|(at, t)| tile(at, t)).collect();
+        tiles.sort();
+        s += &note("tiles ", "tile ", tiles);
+        println!("{s}");
+        player(game);
+        if land { self.land(detail); }
+    }
+
+    fn land(&self, detail: bool) {
+        let w = &self.game.as_ref().unwrap().world;
+        let mut all: Vec<_> = w.chunks.values().collect();
+        all.sort_by_key(|c| (c.x, c.z));
+        let mut h = [(); 5].map(|_| Hash::new());
+        for c in all {
+            let parts = [&c.blocks[..], c.data.as_raw(), c.sky_light.as_raw(), c.block_light.as_raw(), &c.height_map[..]];
+            let mut s = format!("  chunk {} {} {}", c.x, c.z, c.populated as i32);
+            for (h, part) in h.iter_mut().zip(parts) {
+                // Java's Arrays.hashCode, which takes bytes as signed.
+                let v = part.iter().fold(1i32, |v, &b| v.wrapping_mul(31).wrapping_add(b as i8 as i32));
+                h.i(v);
+                write!(s, " {v:x}").unwrap();
+            }
+            if detail { println!("{s}"); }
+            if detail && std::env::var("MELON_CELLS").is_ok_and(|at| at == format!("{},{}", c.x, c.z)) {
+                for (n, column) in c.blocks.chunks(128).enumerate() {
+                    println!("  cells {} {} {}", n / 16, n % 16, column.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(" "));
+                }
+            }
+        }
+        println!("  land {}", h.map(|h| format!("{:x}", h.0)).join(" "));
+    }
+}
+
+fn entity(e: &Entity) -> String {
+    let name = if e.is_player() { "Player" } else { e.kind.save_name().unwrap_or("null") };
+    let mut s = format!("e {name} at");
+    for v in [e.x, e.y, e.z] { write!(s, " {:x}", v.to_bits()).unwrap(); }
+    s += " motion";
+    for v in [e.motion_x, e.motion_y, e.motion_z] { write!(s, " {:x}", v.to_bits()).unwrap(); }
+    write!(s, " view {:x} {:x} ground {} fire {} age {}", e.yaw.to_bits(), e.pitch.to_bits(), e.on_ground as i32, e.fire, e.ticks_existed).unwrap();
+    if e.is_living() { write!(s, " health {} {} {}", e.living.health, e.living.hurt_time, e.living.death_time).unwrap(); }
+    if let EntityKind::Item(t) = &e.kind { write!(s, " stack {} {} {}", stack(Some(t.stack)), t.age, t.pickup_delay).unwrap(); }
+    write!(s, " rng {:x}", e.rand.seed_state()).unwrap();
+    s
+}
+
+fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
+    let mut s = format!("{x} {y} {z}");
+    if let Some(store) = t.storage() { for n in 0..store.len() { write!(s, " {}", stack(store.get(n))).unwrap(); } }
+    match t {
+        TileEntity::Furnace(f) => write!(s, " burn {} {} {}", f.burn, f.burn_total, f.cook).unwrap(),
+        TileEntity::MobSpawner(m) => write!(s, " wait {}", m.delay).unwrap(),
+        _ => {}
+    }
+    s
+}
+
+fn player(game: &Game) {
+    let Some(e) = game.world.entity_or_departed(game.player_id) else { return println!("  me nowhere") };
+    let p = e.player();
+    let mut s = format!("  me {} dead {} held {} slots", e.living.health, e.dead as i32, p.inventory.selected);
+    for t in p.inventory.slots.iter().chain(&p.inventory.armor) { write!(s, " {}", stack(*t)).unwrap(); }
+    write!(s, " cursor {}", stack(p.inventory.held)).unwrap();
+    s += &match &p.window {
+        None => " window -".into(),
+        Some(w) if w.at == Screen::Inventory => " window own".into(),
+        Some(w) => format!(" window open {}", w.slots.slot_count()),
+    };
+    write!(s, " swing {} {} dig {:x} {:x}", p.swinging as i32, p.swing_ticks, p.digging.progress.to_bits(), p.digging.prev_progress.to_bits()).unwrap();
+    write!(s, " bed {} {} score {} stats", p.sleeping as i32, p.sleep_timer, p.score).unwrap();
+    for (id, n) in game.stats.iter() { if !(1000..=1003).contains(&id) { write!(s, " {id}:{n}").unwrap(); } }
+    println!("{s}");
+}

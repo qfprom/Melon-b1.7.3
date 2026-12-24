@@ -216,16 +216,18 @@ impl Probe {
     }
 
     /// Report what a click opened after what it did.
-    fn after_click(&mut self) {
+    fn after_click(&mut self, who: &Entity) {
         let events = self.events();
         self.log.extend(events);
         let at = |p: BlockPos| format!("{} {} {}", p.x, p.y, p.z);
-        self.log.extend(glue::take_screens().into_iter().map(|s| match s {
+        self.log.extend(who.player().window.iter().map(|window| match window.at {
             Screen::Workbench(p) => format!("open workbench {}", at(p)),
             Screen::Furnace(p) => format!("open furnace {}", at(p)),
             Screen::Dispenser(p) => format!("open dispenser {}", at(p)),
             Screen::Chest(p) => format!("open chest {}", at(p)),
             Screen::LargeChest(a, b) => format!("open chest {} {}", at(a), at(b)),
+            // No block opens these.
+            Screen::Inventory | Screen::Cart(_) => "open something else".into(),
         }));
     }
 
@@ -273,12 +275,14 @@ impl Probe {
             "place" => self.place(x, y, z, n(4) as u8, n(5) as u8, n(6) as f32),
             "use" | "hit" | "dig" if here == 0 => {}
             "use" => {
-                block::on_activated(w, x, y, z, here, &mut hand(n(4)));
-                self.after_click();
+                let mut who = hand(n(4));
+                block::on_activated(w, x, y, z, here, &mut who);
+                self.after_click(&who);
             }
             "hit" => {
-                block::on_clicked(w, x, y, z, here, &mut hand(n(4)));
-                self.after_click();
+                let mut who = hand(n(4));
+                block::on_clicked(w, x, y, z, here, &mut who);
+                self.after_click(&who);
             }
             "dig" => {
                 let meta = w.block_meta(x, y, z);

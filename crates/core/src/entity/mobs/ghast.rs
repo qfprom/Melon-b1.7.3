@@ -117,7 +117,7 @@ impl Ghast {
     }
 
     fn aim(&self, e: &mut Entity, world: &mut World) {
-        let target = peek!(e, Ghast).target.and_then(|t| world.entity(t)).filter(|t| t.distance_sq(e.x, e.y, e.z) < 4096.0);
+        let target = peek!(e, Ghast).target.and_then(|t| world.entity_or_departed(t)).filter(|t| t.distance_sq(e.x, e.y, e.z) < 4096.0);
         let mut charging = false;
         if let Some(t) = target {
             let (dx, dz) = (t.x - e.x, t.z - e.z);

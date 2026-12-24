@@ -5,10 +5,12 @@
 
 use crate::dimension::{evaporate_pitch, Dimension, EVAPORATE_VOLUME};
 use crate::entity::Entity;
+use crate::item::MapStore;
 use crate::events::Event;
 use crate::java_random::JavaRandom;
 use crate::lighting::LightQueue;
 use crate::weather::{Bolt, Weather};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, LazyLock};
@@ -74,7 +76,8 @@ pub struct World {
     pub spawn: (i32, i32, i32),
     pub entities: Vec<Entity>,
     // SWARM-STUB: added by agent 5 for agent 2 to take over.
-    /// Players who died and vanished but have not respawned. Beta still finds them as the closest player.
+    /// Players who died and vanished but have not respawned: Beta still finds them as the closest player.
+    /// Also whoever left while something they shot is still around: they still get the blame.
     pub departed: Vec<Entity>,
     /// Lightning bolts. They tick before `entities`.
     pub bolts: Vec<Bolt>,
@@ -97,6 +100,9 @@ pub struct World {
     pub tick_seed: i32,
     /// Ticks until the next cave noise may play.
     pub cave_sound_wait: i32,
+    /// The random all items share.
+    pub item_rand: JavaRandom,
+    pub maps: MapStore,
     pub generator: Option<Arc<dyn Generator>>,
     pub store: Option<Box<dyn ChunkStore>>,
     /// For harnesses and tests: when set, gets the callbacks the world makes instead of the blocks.
@@ -110,6 +116,9 @@ pub struct World {
     entity_index: HashMap<i32, usize>,
     /// Entity ID to the chunk section that lists it.
     entity_home: HashMap<i32, (i32, i32, i32)>,
+    /// Where shared reads found no chunk although Beta would have made one. See [`World::reach`].
+    missed: Cell<(u32, (i32, i32))>,
+    first_missed: Cell<Option<(i32, i32)>>,
 }
 
 impl Default for World {
@@ -142,9 +151,10 @@ impl World {
             entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: TileEntities::default(), events: Vec::new(),
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
+            item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
             ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
-            entity_index: HashMap::new(), entity_home: HashMap::new(),
+            entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
 
@@ -186,17 +196,56 @@ impl World {
 
     // --- reading blocks ---
 
+    /// Make sure the chunk of a column is there. Beta makes a missing chunk whenever a block in it is read or
+    /// changed, wherever that is. Changing does so here too, but reading borrows the world and cannot, so code
+    /// that may read past the loaded area calls this first.
+    pub fn reach(&mut self, x: i32, z: i32) {
+        if in_bounds(x, 0, z) && !self.remote { self.load_chunk(x >> 4, z >> 4); }
+    }
+
+    /// How many reads found no chunk that [`World::reach`] should have made, and where the last one was.
+    pub fn missed_reads(&self) -> (u32, (i32, i32)) { self.missed.get() }
+
+    /// Work something out from the world, making the chunks it looks at as Beta does. `f` must only look: it
+    /// starts again after a chunk was missing.
+    pub fn look<R>(&mut self, f: impl Fn(&World) -> R) -> R {
+        let before = self.missed.get();
+        loop {
+            self.missed.set((0, before.1));
+            self.first_missed.set(None);
+            let found = f(self);
+            let missing = self.first_missed.take();
+            if let Some((cx, cz)) = missing.filter(|_| !self.remote) {
+                self.missed.set(before);
+                self.load_chunk(cx, cz);
+                if self.has_chunk(cx, cz) { continue; }
+            }
+            self.missed.set(before);
+            return found;
+        }
+    }
+
+    /// The chunk for a read that would make it in Beta.
+    fn chunk_read(&self, at: (i32, i32)) -> Option<&Chunk> {
+        let chunk = self.chunks.get(&at);
+        if chunk.is_none() && self.generator.is_some() {
+            self.missed.set((self.missed.get().0 + 1, at));
+            if self.first_missed.get().is_none() { self.first_missed.set(Some(at)); }
+        }
+        chunk
+    }
+
     /// Block ID, or 0 outside the world or in a chunk that is not loaded.
     pub fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
         if !in_bounds(x, y, z) { return 0; }
         let (key, lx, lz) = split(x, z);
-        self.chunks.get(&key).map_or(0, |c| c.blocks[cell(lx, y as usize, lz)])
+        self.chunk_read(key).map_or(0, |c| c.blocks[cell(lx, y as usize, lz)])
     }
 
     pub fn block_meta(&self, x: i32, y: i32, z: i32) -> u8 {
         if !in_bounds(x, y, z) { return 0; }
         let (key, lx, lz) = split(x, z);
-        self.chunks.get(&key).map_or(0, |c| c.data.get(lx, y as usize, lz))
+        self.chunk_read(key).map_or(0, |c| c.data.get(lx, y as usize, lz))
     }
 
     pub fn is_air(&self, x: i32, y: i32, z: i32) -> bool { self.block_id(x, y, z) == 0 }
@@ -219,7 +268,10 @@ impl World {
         self.chunks.get(&key).map_or(0, |c| c.height_map[lz << 4 | lx] as i32)
     }
 
-    pub fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool { y >= self.height(x, z) }
+    pub fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool {
+        self.chunk_read((x >> 4, z >> 4));
+        y >= self.height(x, z)
+    }
 
     /// Full cube of an opaque material: conducts power, carries torches, suffocates.
     pub fn is_normal_cube(&self, x: i32, y: i32, z: i32) -> bool { tables::is_normal_cube(self.block_id(x, y, z)) }
@@ -229,6 +281,7 @@ impl World {
     /// Store a block and metadata: heights, light and the placed/removed callbacks run, but the
     /// neighbours are not told. Returns false when nothing changed.
     pub fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool {
+        self.reach(x, z);
         if self.block_id(x, y, z) == id && self.block_meta(x, y, z) == meta { return false; }
         // On a joined client the old block is not told, but the new one is.
         self.store_block(x, y, z, id, meta, !self.remote, true, self.has_sky())
@@ -237,6 +290,7 @@ impl World {
     /// Like [`set_block_raw`](Self::set_block_raw) with metadata 0, except that a cell already
     /// holding this ID is left alone, metadata included.
     pub fn set_block_id(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool {
+        self.reach(x, z);
         if self.block_id(x, y, z) == id { return false; }
         // The two Beta setters disagree on who is told on a joined client, and on whether heights
         // are kept up to date without a sky.
@@ -297,6 +351,7 @@ impl World {
     /// cell.
     pub fn set_meta_raw(&mut self, x: i32, y: i32, z: i32, meta: u8) -> bool {
         if !in_bounds(x, y, z) { return false; }
+        self.reach(x, z);
         let (key, lx, lz) = split(x, z);
         let Some(c) = self.chunks.get_mut(&key) else { return false; };
         c.data.set(lx, y as usize, lz, meta);
@@ -322,6 +377,7 @@ impl World {
     /// Tell one block that a neighbour is now `id`.
     pub fn notify_block(&mut self, x: i32, y: i32, z: i32, id: u8) {
         if self.editing_blocks || self.remote { return; }
+        if (0..128).contains(&y) { self.reach(x, z); }
         let here = self.block_id(x, y, z);
         if here != 0 { self.call_block(BlockCall::Neighbor(id), x, y, z, here); }
     }

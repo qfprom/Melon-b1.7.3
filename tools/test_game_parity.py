@@ -74,14 +74,14 @@ def other_worlds(script, more):
     return [script] + [f"case {name}+{n} {int(seed) + 1000003 * n}\n{body}" for n in range(1, more + 1)]
 
 
-def main():
+def main(name="game"):
     verbose = "-v" in sys.argv
     wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
     scripts = [c for c in cases() if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
     more = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--seeds=")), 0)
     scripts = [w for s in scripts for w in other_worlds(s, more)]
     if not scripts:
-        sys.exit("game: no case matches")
+        sys.exit(f"{name}: no case matches")
     build()
     jobs = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--jobs=")), 2)
     failed = total = 0
@@ -92,7 +92,7 @@ def main():
             print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""), flush=True)
             if verbose and tick is not None:
                 explain(script, tick)
-    print(f"game: {len(scripts) - failed}/{len(scripts)} games identical, {total} lines compared")
+    print(f"{name}: {len(scripts) - failed}/{len(scripts)} games identical, {total} lines compared")
     sys.exit(bool(failed))
 
 

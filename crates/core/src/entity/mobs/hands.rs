@@ -22,8 +22,5 @@ pub fn replace(player: &mut Entity, item: i32) { put(player, Some(stack(item, 1,
 
 /// One use of a tool.
 pub fn wear(player: &mut Entity) {
-    let Some(mut s) = held(player) else { return };
-    let broke = s.wear(1);
-    put(player, Some(s));
-    if let (true, EntityKind::Player(p)) = (broke, &mut player.kind) { p.stats.items_broken.push((s.id, 1)); }
+    if let EntityKind::Player(p) = &mut player.kind { p.use_held(|s, count| crate::item::usage::wear(count, s, 1)); }
 }

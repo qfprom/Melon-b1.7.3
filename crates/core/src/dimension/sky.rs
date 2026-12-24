@@ -4,17 +4,17 @@
 
 use super::blocks::*;
 use super::nether::{chunk_seed, index, mix};
-use super::perlin::{Fractal, Grid};
 use crate::caves::MapGenCaves;
 use crate::java_random::JavaRandom;
+use crate::noise::{Grid, OctaveNoise};
 
 pub struct SkyGenerator {
     seed: i64,
     rand: JavaRandom,
-    low: Fractal,
-    high: Fractal,
-    blend: Fractal,
-    depth: Fractal,
+    low: OctaveNoise,
+    high: OctaveNoise,
+    blend: OctaveNoise,
+    depth: OctaveNoise,
 }
 
 /// Density samples per chunk: 3x3 columns 8 blocks apart, 33 levels 4 blocks apart.
@@ -24,11 +24,11 @@ const LEVELS: usize = 33;
 impl SkyGenerator {
     pub fn new(seed: i64) -> Self {
         let mut r = JavaRandom::new(seed);
-        let low = Fractal::new(&mut r, 16);
-        let high = Fractal::new(&mut r, 16);
-        let blend = Fractal::new(&mut r, 8);
-        Fractal::new(&mut r, 4); // beach noise, sampled by the real generator but never used
-        let depth = Fractal::new(&mut r, 4);
+        let low = OctaveNoise::new(&mut r, 16);
+        let high = OctaveNoise::new(&mut r, 16);
+        let blend = OctaveNoise::new(&mut r, 8);
+        OctaveNoise::new(&mut r, 4); // beach noise, sampled by the real generator but never used
+        let depth = OctaveNoise::new(&mut r, 4);
         Self { seed, rand: r, low, high, blend, depth }
     }
 

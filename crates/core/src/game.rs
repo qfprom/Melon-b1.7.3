@@ -67,7 +67,8 @@ pub struct Game {
     pub unlocked: Vec<&'static Achievement>,
     clicks: player::Clicks,
     source: Source,
-    /// Dimensions the player left. Only kept when there is no save to load them from again.
+    /// Dimensions the player left. Only kept when there is no save to load them from again, or when writing to it
+    /// failed.
     left_behind: HashMap<Dimension, World>,
     workers: Option<ChunkWorkers>,
     /// Called as the player leaves a dimension, with what happened there and was not picked up yet.
@@ -250,9 +251,9 @@ impl Game {
         // Items and maps belong to the whole game, not to one dimension.
         (self.world.maps, self.world.item_rand) = (std::mem::take(&mut left.maps), left.item_rand.clone());
         watch(Stage::SavingChunks, None);
-        if left.store.is_some() {
-            left.save_chunks(true);
-        } else {
+        let saved = left.store.is_some() && left.save_chunks(true);
+        self.world.events.extend(left.events.drain(..).filter(|e| matches!(e, Event::SaveFailed { .. } | Event::SaveConflict)));
+        if !saved {
             left.forget_scheduled_ticks();
             self.left_behind.insert(from, left);
         }
@@ -334,7 +335,16 @@ impl Game {
     }
 
     /// Write the level, the player and every changed chunk to the save. Returns false on failure.
-    pub fn save(&mut self) -> bool { self.world.save_chunks(true) }
+    pub fn save(&mut self) -> bool {
+        // What could not be saved on leaving a dimension gets another chance.
+        self.left_behind.retain(|_, left| {
+            let kept = left.store.is_some() && !left.save_land();
+            self.world.events.extend(left.events.drain(..).filter(|e| matches!(e, Event::SaveFailed { .. } | Event::SaveConflict)));
+            kept || left.store.is_none()
+        });
+        let left_unsaved = self.left_behind.values().any(|w| w.store.is_some());
+        self.world.save_chunks(true) && !left_unsaved
+    }
 
     /// Save everything on quitting, behind a loading screen.
     pub fn save_watched(&mut self, watch: Watch) -> bool {
@@ -661,6 +671,35 @@ mod tests {
         assert_eq!(world.chunks.len(), 9, "only the square is loaded");
         world.load_chunk(3, 0);
         assert_eq!(world.block_id(48, 0, 0), 41);
+    }
+
+    #[test]
+    fn land_that_could_not_be_saved_on_leaving_is_saved_later() {
+        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+        #[derive(Clone, Default)]
+        struct Disk { broken: Arc<AtomicBool>, saved: Arc<Mutex<Vec<(i32, i32, i32)>>> }
+        impl ChunkStore for Disk {
+            fn load(&mut self, _: i32, _: i32) -> Result<Option<crate::world::ChunkBundle>> { Ok(None) }
+            fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()> {
+                if self.broken.load(Relaxed) { return Err(crate::MelonError::Message("disk full".into())); }
+                self.saved.lock().unwrap().push((world.dimension, cx, cz));
+                Ok(())
+            }
+            fn save_level(&mut self, _: &World) -> Result<()> { Ok(()) }
+        }
+        let disk = Disk::default();
+        let (given, land) = (disk.clone(), flat());
+        let mut game = Game::with_source(5, Arc::new(move |seed, d| (land(seed, d).0, Some(Box::new(given.clone())))));
+        game.world.set_block_raw(1, 100, 1, 41, 0);
+        disk.broken.store(true, Relaxed);
+        game.travel();
+        assert!(game.world.drain_events().contains(&Event::SaveFailed { error: "disk full".into() }));
+        assert!(!game.save());
+        assert!(disk.saved.lock().unwrap().is_empty());
+        disk.broken.store(false, Relaxed);
+        assert!(game.save());
+        assert!(disk.saved.lock().unwrap().contains(&(0, 0, 0)));
+        assert!(game.left_behind.is_empty(), "and it is loaded from there again");
     }
 
     #[test]

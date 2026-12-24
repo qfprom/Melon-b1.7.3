@@ -157,7 +157,8 @@ impl Probe {
             "select" => game.act(Action::Select(i(p[1]) as usize)),
             "drop" => game.act(Action::Drop),
             "inventory" => game.act(Action::OpenInventory),
-            "turn" => game.turn(d(p[1]) as f32, d(p[2]) as f32),
+            // The real client frees the mouse when the player dies, so only a script can turn a dead body.
+            "turn" => if let Some(e) = me(game) { e.turn(d(p[1]) as f32, d(p[2]) as f32); },
             "click" => { with_entity(&mut game.world, id, |e, w| using::click_window(w, e, i(p[1]), i(p[2]) as u8, p[3] == "1")); }
             "write" => {
                 let Some(at) = game.player().and_then(|e| e.player().editing_sign) else { panic!("no sign is being edited") };

@@ -52,8 +52,10 @@ public class GameOracle {
                 mc = new Mc();
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
                 Det.reset(seed);
+                blockRandoms(seed);
                 fd world = new fd(new NoSave(), "w", seed, (xa) null);
                 mc.a(world, "Generating level", null);
+                uu.L.a(true); // The renderer does this when it gets the world, after the land around the spawn is made.
                 set(sn.class, mc.h, "bs", new Random(seed + 77));
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
                 dump(true);
@@ -92,8 +94,12 @@ public class GameOracle {
     static void reset() throws Exception {
         long s = seed * 31 + count;
         Det.reset(s);
-        for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
+        blockRandoms(s);
         if (mc.f != null) for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
+    }
+
+    static void blockRandoms(long s) throws Exception {
+        for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
     }
 
     static void tick() throws Exception {
@@ -182,6 +188,11 @@ public class GameOracle {
             StringBuilder s = new StringBuilder("  chunk ").append(c.j).append(' ').append(c.k).append(' ').append(c.n ? 1 : 0);
             for (int n = 0; n < 5; n++) { int v = Arrays.hashCode(parts[n]); h[n].i(v); s.append(' ').append(Integer.toHexString(v)); }
             if (detail) out.println(s);
+            if (detail && (c.j + "," + c.k).equals(System.getenv("MELON_CELLS"))) for (int n = 0; n < 256; n++) {
+                StringBuilder column = new StringBuilder("  cells " + n / 16 + " " + n % 16);
+                for (int y = 0; y < 128; y++) column.append(' ').append(c.b[n * 128 + y]);
+                out.println(column);
+            }
         }
         StringBuilder s = new StringBuilder("  land");
         for (Hash x : h) s.append(' ').append(x);

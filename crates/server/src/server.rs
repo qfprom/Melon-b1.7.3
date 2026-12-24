@@ -11,7 +11,7 @@ use melon_core::entity::{obstacles, player as body, unseeded, using, Entity};
 use melon_core::events::Event;
 use melon_core::game::{load_near, load_square, start_workers};
 use melon_core::item::{def, ItemKind, ItemStack};
-use melon_core::net::connection::Connection;
+use melon_core::net::connection::{Connection, LINGER_TICKS};
 use melon_core::net::entity::{fixed, EntityView};
 use melon_core::packets::{Packet, Side, PROTOCOL_VERSION};
 use melon_core::stats;
@@ -45,6 +45,8 @@ pub struct Server {
     pub(crate) properties: Properties,
     listener: TcpListener,
     newcomers: Vec<Newcomer>,
+    /// Connections that have their last packet, with the ticks they may still take to read it.
+    closing: Vec<(Connection, u32)>,
     pub(crate) players: Vec<Seat>,
     pub(crate) worlds: Worlds,
     pub(crate) ops: NameList,
@@ -79,6 +81,7 @@ impl Server {
             properties,
             listener,
             newcomers: Vec::new(),
+            closing: Vec::new(),
             players: Vec::new(),
             worlds,
             outbox: Vec::new(),
@@ -134,6 +137,7 @@ impl Server {
     pub fn pump(&mut self) {
         self.newcomers.iter_mut().for_each(|n| n.conn.pump());
         self.players.iter_mut().for_each(|p| p.conn.pump());
+        self.closing.iter_mut().for_each(|(conn, _)| conn.pump());
     }
 
     /// One tick in the order of the original: worlds, network, block changes, entities, console.
@@ -154,6 +158,10 @@ impl Server {
             self.sync_window(i, false);
         }
 
+        self.closing.retain_mut(|(conn, ticks)| {
+            *ticks -= 1;
+            *ticks > 0 && conn.closed().is_none()
+        });
         self.accept();
         self.pump();
         self.log_in();
@@ -224,6 +232,7 @@ impl Server {
             if let Some(reason) = refusal {
                 log_info!("server", "Disconnecting {}: {reason}", newcomer.conn.peer());
                 newcomer.conn.finish(Packet::Disconnect { reason });
+                self.closing.push((newcomer.conn, LINGER_TICKS));
             } else if let Some(name) = name {
                 self.join(newcomer.conn, name);
             } else if !newcomer.conn.is_over() {
@@ -341,6 +350,7 @@ impl Server {
             self.worlds.with(player.world, |world| take_out(world, player.id));
             log_info!("server", "{} {}", player.name, player.leaving.as_deref().unwrap_or_default());
             self.broadcast(&format!("\u{a7}e{} left the game.", player.name));
+            self.closing.push((player.conn, LINGER_TICKS));
         }
         self.deliver();
     }

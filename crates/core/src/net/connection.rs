@@ -9,6 +9,10 @@ use std::net::{SocketAddr, TcpStream};
 
 /// Ticks without any received packet before the game gives up.
 pub const TIMEOUT_TICKS: u32 = 1200;
+/// How long a connection stays after its last packet. The game waits two seconds.
+pub const LINGER_TICKS: u32 = 40;
+/// Reads per pump of a connection that nobody listens to any more.
+const DRAIN_READS: usize = 16;
 /// Estimated bytes in the send queue before the game gives up.
 pub const OVERFLOW_BYTES: usize = 1 << 20;
 /// Packets handled per tick at most.
@@ -61,6 +65,8 @@ pub struct Connection {
     sent: usize,
     silent_ticks: u32,
     finishing: bool,
+    /// Everything is written and our half of the socket is closed.
+    said_all: bool,
     closed: Option<CloseReason>,
 }
 
@@ -82,6 +88,7 @@ impl Connection {
             sent: 0,
             silent_ticks: 0,
             finishing: false,
+            said_all: false,
             closed: None,
         })
     }
@@ -109,7 +116,9 @@ impl Connection {
         self.next_order += 1;
     }
 
-    /// Send a last packet, flush everything and close.
+    /// Send a last packet and flush everything. Then only our half closes: a socket that goes away with unread data in
+    /// it takes the last packet along. The connection counts as closed when the other end closes, so keep pumping it
+    /// for [`LINGER_TICKS`] at most.
     pub fn finish(&mut self, last: Packet) {
         self.send(last);
         self.finishing = true;
@@ -135,10 +144,19 @@ impl Connection {
 
     fn receive(&mut self) -> Result<(), CloseReason> {
         let mut chunk = [0u8; 16384];
+        let mut drained = 0;
         // Leave data in the socket while the inbox is far behind, so that a flood cannot fill the memory.
         while self.inbox.len() < PACKETS_PER_TICK * 10 {
             let ended = match self.stream.read(&mut chunk) {
                 Ok(0) => true,
+                // Nobody asks for what still comes in.
+                Ok(_) if self.finishing => {
+                    drained += 1;
+                    if drained == DRAIN_READS {
+                        return Ok(());
+                    }
+                    continue;
+                }
                 Ok(n) => {
                     self.decoder.feed(&chunk[..n]);
                     false
@@ -151,7 +169,7 @@ impl Connection {
                 self.inbox.push_back(packet);
             }
             if ended {
-                return Err(CloseReason::EndOfStream);
+                return Err(if self.said_all { CloseReason::Closed } else { CloseReason::EndOfStream });
             }
         }
         Ok(())
@@ -163,8 +181,9 @@ impl Connection {
                 self.outgoing.clear();
                 self.sent = 0;
                 if !self.fill()? {
-                    if self.finishing {
-                        self.close(CloseReason::Closed);
+                    if self.finishing && !self.said_all {
+                        self.said_all = true;
+                        let _ = self.stream.shutdown(std::net::Shutdown::Write);
                     }
                     return Ok(());
                 }

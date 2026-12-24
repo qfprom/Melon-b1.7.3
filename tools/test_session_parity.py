@@ -34,7 +34,7 @@ def main():
     port = free_port()
     with open(os.path.join(folder, "server.properties"), "w") as f:
         f.write(f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nview-distance=3\nspawn-protection=0\n"
-                "save-interval=200\n")
+                "save-interval=200\nspawn-monsters=false\n")
     for name, text in (("ops.txt", "alice\n"), ("banned-players.txt", "eve\n")):
         with open(os.path.join(folder, name), "w") as f:
             f.write(text)

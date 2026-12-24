@@ -266,6 +266,44 @@ fn corrections_death_and_kicks() {
 }
 
 #[test]
+fn food_beds_and_the_portal() {
+    let mut t = Table::new("beds", "spawn-monsters=false\n");
+    // Monsters would wake whoever sleeps in the open.
+    let a = t.enter("alice");
+    let b = t.enter("bob");
+    t.ticks(60);
+    let id = t.seats[a].net.entity_id;
+    t.seats[b].net.attack(id);
+    // A server ticks its players with gravity, so a hit always counts as one from a fall.
+    t.until("hit", 20, |s| s[a].net.health == Some(9));
+    t.ticks(5);
+    t.seats[a].net.select_slot(8);
+    t.seats[a].net.use_item();
+    t.until("eating", 20, |s| s[a].net.health == Some(17) && s[a].count(320) == 0);
+
+    t.walk(a, 5.5, 3.5);
+    t.walk(b, 13.5, 3.5);
+    t.seats[a].net.use_on_block((4, 64, 4), 1);
+    t.until("no sleep by day", 20, |s| s[a].heard("You can only sleep at night"));
+    t.console.send("time set 13500".into()).unwrap();
+    t.ticks(25);
+    t.seats[a].net.use_on_block((4, 64, 4), 1);
+    t.seats[b].net.use_on_block((14, 64, 4), 1);
+    t.until("morning", 200, |s| s[a].net.time >= 24000 && s[b].net.time >= 24000);
+
+    t.ticks(10);
+    let to = |seat: &Seat| [seat.body.x, seat.body.z];
+    println!("alice {:?} bob {:?}", to(&t.seats[a]), to(&t.seats[b]));
+    t.walk(b, 20.9, -7.5);
+    // Up onto the frame, and into the portal.
+    t.seats[b].body.feet = 65.0;
+    t.walk(b, 20.9, -9.5);
+    t.until("the Nether", 200, |s| s[b].saw(|e| matches!(e, ClientEvent::Respawned { world_changed: true, .. })));
+    t.ticks(100);
+    assert!(!t.seats[b].net.is_over());
+}
+
+#[test]
 fn a_server_that_asks_for_authentication_is_refused() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut net = NetClient::connect(listener.local_addr().unwrap(), "alice").unwrap();

@@ -60,6 +60,14 @@ def fixed():
     for lost in ((5, 63, 5), (6, 64, 5)):  # losing the ground, and the block a slope leans on
         c = ground(f"lost_{lost[0]}").add("set", 6, 64, 5, 1, 0).add("set", 6, 65, 5, RAIL, 0).add("set", 5, 64, 5, RAIL, 0)
         out.append(c.add("tick", 1).add("set", *lost, 0, 0).add("tick", 1))
+
+    # On a joined client a rail keeps the shape the server gave it, and does not bend the track beside it.
+    for client in (False, True):
+        c = ground("booster_beside_track" + "_joined" * client)
+        if client:
+            c.add("remote")
+        c.add("set", 7, 64, 5, RAIL, 1).add("set", 6, 64, 5, RAIL, 1).add("set", 5, 64, 5, POWERED, 0).add("tick", 2)
+        out.append(c.add("set", 5, 64, 4, LEVER, 13).add("tick", 2))
     return out
 
 

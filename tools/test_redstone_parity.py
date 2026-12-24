@@ -79,6 +79,14 @@ def fixed():
                .add("set", 5, 64, 5, 46, 0).add("tick", 3))
     out.append(board("dispenser").add("set", 5, 64, 5, 23, 0).add("set", 5, 66, 5, 1, 0).add("place", 5, 67, 5, LEVER, 1, 0)
                .add("set", 5, 65, 6, 1, 0).add("place", 5, 66, 6, LEVER, 1, 0).add("use", 5, 66, 6).add("tick", 6).add("use", 5, 67, 5).add("tick", 6))
+
+    # On a joined client wire keeps the strength the server sent, with no source near it.
+    for client in (False, True):
+        c = board("strength_sent" + "_joined" * client)
+        if client:
+            c.add("remote")
+        c.add("set", 5, 64, 5, WIRE, 9).add("set", 6, 64, 5, WIRE, 8).add("tick", 3)
+        out.append(c.add("set", 4, 64, 5, LEVER, 13).add("tick", 3).add("set", 6, 64, 5, 0, 0).add("tick", 3))
     return out
 
 

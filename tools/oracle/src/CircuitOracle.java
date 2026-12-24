@@ -400,6 +400,7 @@ public class CircuitOracle {
 
     public static void main(String[] args) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false);
+        System.setOut(System.err); // Beta prints warnings, which would land in the middle of a report
         // Some classes draw a random number the first time they are used. Get that over with.
         uu.m[1].getClass();
         uu.L.a(true); // see-through leaves, which the client turns on with fancy graphics, its default

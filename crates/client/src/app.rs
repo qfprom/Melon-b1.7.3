@@ -16,6 +16,7 @@ use crate::screenshot;
 use crate::timer::{Now, Timer};
 use melon_core::block;
 use melon_core::java_random::JavaRandom;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -70,6 +71,10 @@ struct FrameGraph {
     last_ns: Option<i64>,
 }
 
+/// Shown when a world could not be written.
+pub const NOT_SAVED: &str = "The world could not be saved";
+pub const NOT_SAVED_WHY: &str = "Is the disk full, or the folder read-only?";
+
 pub struct App {
     pub options: Options,
     options_file: OptionsFile,
@@ -111,6 +116,8 @@ pub struct App {
     /// Stands in for `Math.random`, which decides between the two door sounds.
     dice: JavaRandom,
     pub driver: Driver,
+    /// The game stopped at an error. Nothing is drawn any more.
+    crashed: bool,
 }
 
 impl App {
@@ -162,6 +169,7 @@ impl App {
             packs: (Vec::new(), 0),
             dice: JavaRandom::new(now.mono_ns),
             driver: Driver::default(),
+            crashed: false,
             config,
         };
         app.parts.audio.options_changed(&app.options);
@@ -418,13 +426,17 @@ impl App {
     fn with_waiting<R>(&mut self, call: impl FnOnce(&mut dyn Session, &Options, Show) -> R) -> Option<R> {
         let mut session = self.session.take()?;
         let options = self.options.clone();
-        let result = call(session.as_mut(), &options, &mut |p| self.show_progress(p));
+        // The session must survive a panic, because the world is saved after it.
+        let result = catch_unwind(AssertUnwindSafe(|| call(session.as_mut(), &options, &mut |p| self.show_progress(p))));
         self.session = Some(session);
-        Some(result)
+        Some(result.unwrap_or_else(|panic| resume_unwind(panic)))
     }
 
     /// A new stage shows at once, its progress only so often.
     fn show_progress(&mut self, progress: &Progress) {
+        if self.crashed {
+            return;
+        }
         const PERIOD_MS: i64 = 20;
         let now = (self.clock)().wall_ms;
         let is_new = progress.percent < 0;
@@ -528,20 +540,27 @@ impl App {
         self.pick = None;
     }
 
-    fn leave_world(&mut self) {
+    /// Returns false when not everything could be saved.
+    fn leave_world(&mut self) -> bool {
         self.loader = None;
-        if self.with_waiting(|s, _, show| s.close(show)).is_some() {
-            self.session = None;
-            self.parts.audio.play_record(None, [0.0; 3], 0.0);
-            self.parts.renderer.world_changed();
-            self.new_player();
-            self.paused = false;
-        }
+        let Some(is_saved) = self.with_waiting(|s, _, show| s.close(show)) else { return true };
+        self.session = None;
+        self.parts.audio.play_record(None, [0.0; 3], 0.0);
+        self.parts.renderer.world_changed();
+        self.new_player();
+        self.paused = false;
+        is_saved
     }
 
-    /// Save everything. Called by the host when the client ends.
-    pub fn shutdown(&mut self) {
-        self.leave_world();
+    /// Save everything. Called by the host when the client ends. Returns false when not everything could be saved.
+    pub fn shutdown(&mut self) -> bool {
+        self.leave_world()
+    }
+
+    /// Save what can be saved after an error, without drawing.
+    pub fn crash(&mut self) -> bool {
+        self.crashed = true;
+        self.shutdown()
     }
 
     // ------------------------------------------------------------------ screens and focus
@@ -625,7 +644,12 @@ impl App {
             }
             GuiAction::Open(screen) => self.open_screen(Some(screen)),
             GuiAction::Start(request) => self.start(request),
-            GuiAction::LeaveWorld | GuiAction::CancelLoading => self.leave_world(),
+            GuiAction::LeaveWorld | GuiAction::CancelLoading => {
+                if !self.leave_world() {
+                    // Beta only prints this. Losing a world without a word is too much of a surprise.
+                    self.open_screen(Some(Screen::Disconnected { title: NOT_SAVED.into(), reason: NOT_SAVED_WHY.into() }));
+                }
+            }
             GuiAction::Respawn => {
                 if self.with_waiting(|s, _, show| s.respawn(show)).is_some() {
                     self.new_player();

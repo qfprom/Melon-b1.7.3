@@ -174,7 +174,8 @@ pub trait Session {
     /// Chat text or a `/command`.
     fn chat(&mut self, text: &str);
     /// Save the world, or tell the server the player left.
-    fn close(&mut self, show: Show);
+    /// Returns false when not everything could be saved.
+    fn close(&mut self, show: Show) -> bool;
     /// The pause menu asks this in every frame, with `first` in the one it opens in. Saves a little of the world.
     /// False while there is more to save.
     fn save_step(&mut self, _first: bool) -> bool {

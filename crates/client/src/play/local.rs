@@ -213,23 +213,21 @@ impl Session for Local {
     }
 
     fn respawn(&mut self, show: Show) {
-        let had_bed = self.e().is_some_and(|e| e.player().spawn.is_some());
         // Nobody respawns in the Nether, so that takes a journey first.
         let first = if self.dimension == NETHER { LEAVING } else { RESPAWNING };
         self.game.respawn_watched(&mut on_screen([first, RESPAWNING], show));
-        if had_bed && self.e().is_some_and(|e| e.player().spawn.is_none()) {
-            self.hands.out.push(WorldEvent::Translated("tile.bed.notValid".into()));
-        }
         self.check_dimension();
     }
     fn chat(&mut self, _text: &str) {}
 
-    fn close(&mut self, show: Show) {
+    fn close(&mut self, show: Show) -> bool {
         if !std::mem::replace(&mut self.closed, true) {
             self.close_window();
-            self.game.save_watched(&mut on_screen([""; 2], show));
+            let is_saved = self.game.save_watched(&mut on_screen([""; 2], show));
             self.hands.records.borrow_mut().save();
+            return is_saved;
         }
+        true
     }
     fn save_step(&mut self, first: bool) -> bool {
         self.game.save_step(first)

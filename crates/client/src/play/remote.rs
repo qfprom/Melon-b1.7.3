@@ -777,9 +777,10 @@ impl Session for Remote {
         self.net.chat(text);
     }
 
-    fn close(&mut self, _show: Show) {
+    fn close(&mut self, _show: Show) -> bool {
         self.net.disconnect();
         self.hands.records.borrow_mut().save();
+        true
     }
 
     fn player_entity(&self) -> Option<&Entity> {

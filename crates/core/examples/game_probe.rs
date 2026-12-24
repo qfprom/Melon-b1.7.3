@@ -184,6 +184,7 @@ impl Probe {
                 if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(seed)); }
                 self.dump(true);
             }
+            "revive" => if game.player().is_none_or(|e| e.living.health <= 0) { self.run(&["respawn"], "respawn") },
             other => panic!("unknown command {other}"),
         }
     }

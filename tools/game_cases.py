@@ -12,6 +12,7 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     click <slot> <button> <shift> click in the open window
     close                         close the window
     respawn                       the button of the game over screen
+    revive                        the same, if the player is dead
 
     look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>, hurt <n>
     give <slot> <id> <count> <damage>, wear <0 boots..3 helmet> <id>

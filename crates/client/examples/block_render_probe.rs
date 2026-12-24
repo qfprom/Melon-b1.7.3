@@ -51,7 +51,8 @@ fn main() {
             0 => drop(mesher.block(x, y, z)),
             1 => drop(mesher.block_with_tile(x, y, z, n[5] as u8)),
             2 => mesher.moving_piston(id, meta, x, y, z, true),
-            _ => mesher.moving_piston(id, meta, x, y, z, n[5] == 1),
+            3 => mesher.moving_piston(id, meta, x, y, z, n[5] == 1),
+            _ => mesher.moving_block(id, meta, x, y, z),
         }
         let mut s = String::from("[");
         for (i, v) in mesher.out.iter().enumerate() {

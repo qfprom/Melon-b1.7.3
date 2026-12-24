@@ -125,6 +125,7 @@ public class BlockRenderOracle {
                     case 1: r.a(block, x, y, z, arg); break;
                     case 2: r.d(block, x, y, z); break;
                     case 3: r.a(block, x, y, z, arg == 1); break;
+                    case 4: r.a(block, x, y, z); break;
                 }
                 int n = count.getInt(tess);
                 for (int i = 0; i < n; i++) {

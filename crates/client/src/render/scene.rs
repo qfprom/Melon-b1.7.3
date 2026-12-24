@@ -135,7 +135,10 @@ impl Scene<Renderer> {
         let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
         let builtin = |name: &str| r.builtin_image(name).unwrap_or(Image { width: 0, height: 0, rgba: Vec::new() });
         let animated = Animated::new(seed, &builtin("gui/items.png"), &builtin("misc/dial.png"));
-        Self::from_parts(maps, animated, seed)
+        let mut scene = Self::from_parts(maps, animated, seed);
+        // Beta runs each of these once when it registers them. This also covers the jar's placeholder tiles.
+        scene.tick_textures(r, None);
+        scene
     }
 
     /// Ticks the animated textures. Runs every client tick, with or without a world.

@@ -15,7 +15,7 @@ public class GuiOracle {
     static Map<String, String> p;
     static da screen;
     static File dir;
-    static boolean follow;
+    static Object defaultPack;
 
     @SuppressWarnings("unchecked")
     static <T> T alloc(Class<T> c) {
@@ -62,7 +62,8 @@ public class GuiOracle {
 
     static final String[][] SCREENS = { { "fu", "title" }, { "rq", "worlds" }, { "fj", "create" }, { "jk", "rename" }, { "qt", "confirm" }, { "lq", "multiplayer" },
         { "vx", "connecting" }, { "gg", "downloading" }, { "ex", "disconnected" }, { "co", "options" }, { "nj", "video" }, { "up", "controls" }, { "ft", "packs" },
-        { "oz", "pause" }, { "gc", "chat" }, { "gh", "sleep" }, { "ch", "death" }, { "yc", "sign" }, { "xm", "achievements" }, { "dv", "stats" }, { "ue", "inventory" } };
+        { "oz", "pause" }, { "gc", "chat" }, { "gh", "sleep" }, { "ch", "death" }, { "yc", "sign" }, { "xm", "achievements" }, { "dv", "stats" }, { "ue", "inventory" },
+        { "oo", "workbench" }, { "hp", "chest" }, { "ov", "furnace" }, { "gq", "dispenser" }, { "qh", "conflict" }, { "x", "memory" }, { "ce", "error" }, { "GuiOracle$ParentStub", "parent" } };
     static String name(da d) {
         for (String[] s : SCREENS) if (s[0].equals(d.getClass().getName())) return s[1];
         return d.getClass().getName();
@@ -76,20 +77,22 @@ public class GuiOracle {
         public nl c() { return saves; }
         public boolean l() { return multiplayer; }
         public void a(da d) {
+            // Starting a world from a menu closes the menu before the world exists; that title flash is not compared.
+            if (d == null && f == null && (r instanceof rq || r instanceof fj)) return;
+            if (r != null) r.h();
+            if (d == null && f == null) d = new fu();
+            else if (d == null && h.Y <= 0) d = new ch();
+            screen = r = d;
             if (d == null) { log("close"); return; }
-            if (d instanceof vx) { log("connect:" + enc(host) + ":" + port); return; }
+            if (d instanceof fu) set(d, fu.class, "j", str("splash", ""));
+            if (d instanceof rq) dates((rq) d);
             log("open:" + name(d));
-            if (follow) {
-                if (r != null) r.h();
-                screen = r = d;
-                init(d);
-            }
+            init(d);
         }
-        static String host = "";
-        static int port;
-        public void a(String folder, String title, long seed) { log("play:" + enc(folder) + ":" + enc(title) + ":" + (GuiOracle.p.containsKey("seedless") ? "?" : seed)); }
-        public void g() { log("grab"); }
-        public void h() { log("ungrab"); }
+        public void a(fd w) { f = w; if (w == null) log("leave"); }
+        public void a(String folder, String title, long seed) { log("play:" + enc(folder) + ":" + enc(title) + ":" + (GuiOracle.p.containsKey("seedless") ? "?" : seed)); f = alloc(WorldStub.class); }
+        public void g() { }
+        public void h() { }
         public void f() { log("quit"); }
         public boolean b(String s) { return false; }
         public String o() { return str("dbg1", ""); }
@@ -104,15 +107,19 @@ public class GuiOracle {
         public void a() { log("net.tick"); }
         public void b() { log("net.close"); }
     }
-    public static class PlayerStub extends dc {
-        PlayerStub() { super(null, null, null, 0); }
+    public static class SoundStub extends yo {
+        public void a(String n, float v, float p) { log("sound:" + n); }
+        public void a() { log("volume"); }
+    }
+    public static class PlayerStub extends tk {
+        PlayerStub() { super(null, null, null, null); }
         public boolean a(ln m) { return num("water", 0) == 1; }
         public int s() { return num("armor", 0); }
         public int C() { return num("score", 0); }
         public int P() { return num("sleep", 0); }
         public float a(float f) { return flt("bright", 1); }
         public void r() { log("closecontainer"); }
-        public void p_() { log("respawn"); }
+        public void p_() { log("respawn"); Y = Math.max(Y, 1); }
         public void a(String s) { log("chat:" + enc(s)); }
         public void a(vr s, int n) { }
         public void a(ls e, float a, double b, double c) { }
@@ -151,7 +158,7 @@ public class GuiOracle {
         public void b(sn e, double x, double y, double z, float yaw, float partial) { }
     }
     public static class ParentStub extends da {
-        public void a(boolean yes, int n) { log("confirmed:" + (yes ? 1 : 0) + ":" + n); }
+        public void a(boolean yes, int n) { log("confirmed:" + (yes ? 1 : 0) + ":" + n); mc.a(this); }
     }
 
     static void init(da d) {
@@ -220,13 +227,16 @@ public class GuiOracle {
         mc.multiplayer = num("remote", 0) == 1;
         mc.c = alloc(ControllerStub.class);
         mc.g = alloc(RendererStub.class);
-        mc.B = alloc(yo.class);
+        mc.t = alloc(px.class);
+        set(mc.t, px.class, "j", net.minecraft.client.Minecraft.class, mc);
+        mc.B = alloc(SoundStub.class);
         mc.K = str("fps_text", "");
         mc.n = num("applet", 0) == 1;
         mc.k = num("nosession", 0) == 1 ? null : alloc(gr.class);
         set(null, net.minecraft.client.Minecraft.class, "a", net.minecraft.client.Minecraft.class, mc);
         set(null, net.minecraft.client.Minecraft.class, "H", (long) num("demo", 0));
         PlayerStub h = alloc(PlayerStub.class);
+        h.bN = alloc(NetStub.class);
         h.aI = mc.f;
         h.c = new ix(h);
         h.d = new aa(h.c, true);
@@ -243,8 +253,8 @@ public class GuiOracle {
         h.B = flt("portal", 0);
         h.C = flt("pportal", 0);
         h.c.c = num("sel", 0);
-        fill(h.c.a, str("inv", ""));
-        fill(h.c.b, str("worn", ""));
+        fill(h.c.a, p.getOrDefault("inv", ""));
+        fill(h.c.b, p.getOrDefault("worn", ""));
         if (p.containsKey("cursor")) h.c.b(stack(str("cursor", "")));
         mc.h = h;
         mc.i = h;
@@ -285,7 +295,7 @@ public class GuiOracle {
         mc.v = new uq(mc);
         mc.u = new vu(mc);
         List<Object> packs = new ArrayList<>();
-        packs.add(field(ik.class, "c", null).get(mc.D));
+        packs.add(defaultPack);
         if (p.containsKey("packs") && !p.get("packs").isEmpty())
             for (String w : p.get("packs").split("!")) {
                 String[] a = w.split("~", -1);
@@ -300,7 +310,6 @@ public class GuiOracle {
         mc.D = d;
         org.lwjgl.input.Mouse.down = false;
         Keyboard.shift = false;
-        follow = num("follow", 0) == 1;
     }
     public static class CjStub extends cj {
         CjStub() { super(null, null, null); }
@@ -337,6 +346,14 @@ public class GuiOracle {
         });
     }
 
+    /** Pins the world list to the short US date Java 5 to 8 print, in UTC. Newer Java versions add a comma. */
+    static rq dates(rq r) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("M/d/yy h:mm a", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        set(r, rq.class, "j", f);
+        return r;
+    }
+
     static da make(String kind) throws Exception {
         da parent = new ParentStub();
         ix inv = mc.h.c;
@@ -344,10 +361,7 @@ public class GuiOracle {
             case "title": return new fu();
             case "worlds": {
                 rq r = new rq(parent);
-                java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("M/d/yy h:mm a", Locale.US);
-                f.setTimeZone(TimeZone.getTimeZone("UTC"));
-                set(r, rq.class, "j", f);
-                return r;
+                return dates(r);
             }
             case "create": return new fj(parent);
             case "rename": return new jk(parent, str("folder", ""));
@@ -383,7 +397,7 @@ public class GuiOracle {
             case "stats": return new dv(parent, mc.I);
             case "inventory": {
                 iz[] grid = new iz[4];
-                fill(grid, str("grid", ""));
+                fill(grid, p.getOrDefault("grid", ""));
                 ue u = new ue(mc.h);
                 for (int i = 0; i < 4; i++) if (grid[i] != null) ((aa) mc.h.d).a.a(i, grid[i]);
                 return u;
@@ -391,19 +405,19 @@ public class GuiOracle {
             case "workbench": {
                 oo w = new oo(inv, mc.f, 0, 0, 0);
                 iz[] grid = new iz[9];
-                fill(grid, str("grid", ""));
+                fill(grid, p.getOrDefault("grid", ""));
                 for (int i = 0; i < 9; i++) if (grid[i] != null) ((it) w.j).a.a(i, grid[i]);
                 return w;
             }
             case "chest": {
                 iz[] c = new iz[num("rows", 3) * 9];
-                fill(c, str("box", ""));
+                fill(c, p.getOrDefault("box", ""));
                 return new hp(inv, chest(str("title", "Chest"), c));
             }
             case "furnace": {
                 sk k = new sk();
                 iz[] c = new iz[3];
-                fill(c, str("box", ""));
+                fill(c, p.getOrDefault("box", ""));
                 set(k, sk.class, "i", c);
                 k.a = num("burn", 0); k.b = num("burnmax", 0); k.c = num("cook", 0);
                 return new ov(inv, k);
@@ -411,7 +425,7 @@ public class GuiOracle {
             case "dispenser": {
                 az k = new az();
                 iz[] c = new iz[9];
-                fill(c, str("box", ""));
+                fill(c, p.getOrDefault("box", ""));
                 set(k, az.class, "a", iz[].class, c);
                 return new gq(inv, k);
             }
@@ -444,13 +458,14 @@ public class GuiOracle {
         screen = kind.equals("hud") || kind.equals("toast") || kind.equals("loading") ? null : make(kind);
         if (screen != null) {
             mc.r = screen;
+            if (kind.equals("title")) set(screen, fu.class, "j", str("splash", ""));
             init(screen);
-            if (kind.equals("title") && p.containsKey("splash")) set(screen, fu.class, "j", str("splash", ""));
             GL11.log.clear();
         }
         for (String ev : part[3].split(";")) {
             if (ev.isEmpty()) continue;
             String[] a = ev.split(":");
+            if (screen == null && "DMRKX".contains(a[0]) && !kind.equals("hud") && !kind.equals("toast")) continue;
             switch (a[0]) {
                 case "D": {
                     if (a.length > 4) OracleSys.millis = Long.parseLong(a[4]);
@@ -467,7 +482,7 @@ public class GuiOracle {
                 }
                 case "L": {
                     OracleSys.millis += 1000;
-                    loading.b(dec(a[1]));
+                    loading.a(dec(a[1]));
                     loading.d(dec(a[2]));
                     OracleSys.millis += 1000;
                     GL11.reset();
@@ -511,6 +526,7 @@ public class GuiOracle {
         mc.z = new kv();
         set(mc.z, kv.class, "N", new File(dir, "options.txt"));
         mc.D = new ik(mc, dir);
+        defaultPack = field(ik.class, "c", null).get(mc.D);
         mc.p = new ji(mc.D, mc.z);
         plain = new sj(new kv(), "/font/default.png", mc.p);
         GL11.names.put(plain.a, "/font/default.png");

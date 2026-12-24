@@ -42,6 +42,8 @@ def build():
                     renames = dict(RENAMES)
                     if name == "fu.class":
                         renames[b"java/util/Date"] = b"OracleDate"
+                    if name == "vx.class":
+                        renames[b"wz"] = b"OracleWz"
                     data = patch_class(data, renames)
                 dst.writestr(name, data)
     out = os.path.join(LOCAL, "classes")

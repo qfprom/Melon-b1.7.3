@@ -73,7 +73,7 @@ pub fn run(world: &mut World, id: i32, clicks: &mut Clicks, input: &mut Input) {
         clicks.pause();
         for a in &actions { if let Action::Window(a) = a { world.with_entity(id, |e, w| use_window(e, w, a)); } }
         if on_screen(world) {
-            world.with_entity(id, |e, _| e.player_mut().controls = Controls::default());
+            let_go(world, id);
             return;
         }
     }
@@ -96,7 +96,7 @@ pub fn run(world: &mut World, id: i32, clicks: &mut Clicks, input: &mut Input) {
     }
     clicks.tick();
     // Opening a window lets go of all keys. Those pressed after that count again.
-    if on_screen(world) { world.with_entity(id, |e, _| e.player_mut().controls = Controls::default()); }
+    if on_screen(world) { let_go(world, id); }
     for a in &actions {
         let shut = on_screen(world);
         world.with_entity(id, |e, w| match a {
@@ -113,7 +113,10 @@ pub fn run(world: &mut World, id: i32, clicks: &mut Clicks, input: &mut Input) {
 
     let free = !on_screen(world);
     for (button, held) in [(Button::Left, input.left_held), (Button::Right, input.right_held)] {
-        if held && !on_screen(world) && clicks.repeats() { click(world, id, clicks, button, target); }
+        if held && !on_screen(world) && clicks.repeats() {
+            click(world, id, clicks, button, target);
+            if on_screen(world) { let_go(world, id); }
+        }
     }
     let digs = free && input.left_held && !on_screen(world);
     if !digs { clicks.release(); }
@@ -123,6 +126,9 @@ pub fn run(world: &mut World, id: i32, clicks: &mut Clicks, input: &mut Input) {
         _ => player::stop_digging(e),
     });
 }
+
+/// A screen that opens lets go of all movement keys.
+fn let_go(world: &mut World, id: i32) { world.with_entity(id, |e, _| e.player_mut().controls = Controls::default()); }
 
 fn click(world: &mut World, id: i32, clicks: &mut Clicks, button: Button, target: Option<Target>) {
     match button {

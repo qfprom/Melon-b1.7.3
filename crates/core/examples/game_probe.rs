@@ -3,7 +3,7 @@
 use melon_core::block::{set_fancy_leaves, glue::seed_block_rand, Screen};
 use melon_core::entity::{mobs, unseeded, using, with_entity, Entity, EntityKind};
 use melon_core::game::{unsaved_terrain, Game};
-use melon_core::input::{Action, Button, MoveKey};
+use melon_core::input::{Action, Button, MoveKey, WindowAction};
 use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
 use melon_core::stats::Stats;
@@ -141,7 +141,11 @@ impl Probe {
             }
             "select" => game.act(Action::Select(i(p[1]) as usize)),
             "drop" => game.act(Action::Drop),
-            "inventory" => game.act(Action::OpenInventory),
+            // The inventory key: an open window takes it and closes.
+            "inventory" => {
+                let open = game.player().is_some_and(|e| e.player().window.is_some());
+                game.act(if open { Action::Window(WindowAction::Close) } else { Action::OpenInventory });
+            }
             "turn" => game.turn(d(p[1]) as f32, d(p[2]) as f32),
             "click" => { with_entity(&mut game.world, id, |e, w| using::click_window(w, e, i(p[1]), i(p[2]) as u8, p[3] == "1")); }
             "write" => {

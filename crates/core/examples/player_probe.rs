@@ -1,4 +1,4 @@
-//! Rust side of tools/test_player_parity.py: reads the script of tools/player_cases.py on stdin, steps the
+//! Rust side of tools/player_harness.py: reads the script of tools/player_cases.py on stdin, steps the
 //! player and a plain living entity, and prints every field as raw bits. Twin of tools/oracle/src/PlayerOracle.java.
 use melon_core::entity::player::*;
 use melon_core::entity::{living, unseeded, with_entity, Attacker, Entity, EntityKind};
@@ -95,7 +95,6 @@ impl Probe {
             }
             "turn" => self.me(|e, _| e.turn(f(w[1]), f(w[2]))),
             "tick" => for _ in 0..i(w[1]) { self.tick(); },
-            "live" => for _ in 0..i(w[1]) { if self.world.entity(self.known[0]).is_none() { break; } self.tick(); },
             "quiet" => self.quiet = w[1] == "1",
             "hit" => {
                 let by = attacker(w[2], d(w[3]), d(w[4]));
@@ -256,8 +255,8 @@ impl Probe {
         if let EntityKind::Player(p) = &e.kind {
             s.push_str(" bob"); floats(s, &[p.prev_bob, p.bob]);
             put!(s, " swing {} sleep {} {}", p.swing_ticks, p.sleeping as u8, p.sleep_timer); floats(s, &[p.bed_shift.0, p.bed_shift.1]);
-            put!(s, " bed {} spawn {} portal", cell(p.bed), cell(p.spawn)); floats(s, &[p.portal_time, p.prev_portal_time]);
-            put!(s, " {} armour {} {} cape", p.portal_cooldown, p.armor_remainder, p.inventory.armor_value());
+            put!(s, " bed {} spawn {} portal", cell(p.bed), cell(p.spawn)); floats(s, &[p.portal.charge, p.portal.prev_charge]);
+            put!(s, " {} armour {} {} cape", p.portal.cooldown, p.armor_remainder, p.inventory.armor_value());
             doubles(s, &p.prev_cape); doubles(s, &p.cape);
         }
         put!(s, " rng {:x}\n", e.rand.seed_state());

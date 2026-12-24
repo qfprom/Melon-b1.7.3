@@ -134,7 +134,7 @@ pub fn is_occupied(world: &World, area: &Aabb) -> bool {
 
 /// The closest player within `range`, or at any distance when `range` is negative.
 pub fn closest_player(world: &World, x: f64, y: f64, z: f64, range: f64) -> Option<&Entity> {
-    world.closest_player(x, y, z, range).and_then(|id| world.entity(id))
+    world.closest_player(x, y, z, range).and_then(|id| world.entity_or_departed(id))
 }
 
 /// Is the straight line free of blocks?

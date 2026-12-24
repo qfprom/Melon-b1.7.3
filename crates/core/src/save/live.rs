@@ -2,9 +2,10 @@
 //!
 //! The live structs belong to other modules. When they change, only this file has to follow.
 
-use super::{is_known_item, ChunkRecord, EntityRecord, LevelRecord, LoadedChunk, PlayerRecord, TileEntityRecord, WorldStorage};
+use super::{is_known_item, ChunkRecord, EntityRecord, ItemRecord, LevelRecord, LivingRecord, LoadedChunk, PlayerRecord, TileEntityRecord, WorldStorage};
 use crate::dimension::Dimension;
-use crate::entity::{Entity, EntityKind};
+use crate::entity::{new_player, Entity};
+use crate::item::ItemStack;
 use crate::nbt::Compound;
 use crate::tile_entity::TileEntity;
 use crate::world::{Chunk, ChunkBundle, ChunkStore, NibbleArray, World};
@@ -25,7 +26,7 @@ pub struct KeptRecords {
 
 // --- single things ---
 // SWARM-STUB: these four know no kinds yet, so everything saved stays in `KeptRecords`. Fill them in
-// as agents 5, 6, 7 and 9 bring their structs: a record turned live here is saved from its live form.
+// as agents 6, 7 and 9 bring their structs: a record turned live here is saved from its live form.
 
 fn entity_from_record(_record: &EntityRecord) -> Option<Entity> { None }
 fn entity_to_record(_entity: &Entity) -> Option<EntityRecord> { None }
@@ -33,23 +34,43 @@ fn tile_from_record(_record: &TileEntityRecord) -> Option<TileEntity> { None }
 fn tile_to_record(_at: (i32, i32, i32), _tile: &TileEntity) -> Option<TileEntityRecord> { None }
 
 /// Player as saved. `old` is the tag of the last save: what the live player lacks is taken from it.
-// SWARM-STUB: health, inventory and the rest follow with the structs of agents 5 and 9.
 fn player_to_record(player: &Entity, dimension: i32, old: Option<&Compound>) -> Result<PlayerRecord> {
     let mut record = old.map_or(Ok(PlayerRecord::default()), |tag| PlayerRecord::from_nbt(tag, is_known_item))?;
-    record.base.pos = [player.x, player.y, player.z];
+    let (p, l) = (player.player(), &player.living);
+    record.base.pos = [player.x, player.y + player.y_slide as f64, player.z];
     record.base.motion = [player.motion_x, player.motion_y, player.motion_z];
-    (record.base.yaw, record.base.pitch) = (player.yaw, player.pitch);
+    (record.base.yaw, record.base.pitch, record.base.fall_distance) = (player.yaw, player.pitch, player.fall_distance);
+    (record.base.fire, record.base.air, record.base.on_ground) = (player.fire as i16, player.air as i16, player.on_ground);
+    record.living = LivingRecord { health: l.health as i16, hurt_time: l.hurt_time as i16, death_time: l.death_time as i16, attack_time: l.attack_time as i16 };
+    let item = |s: &Option<ItemStack>| s.map(|s| ItemRecord::new(s.id, s.count, s.damage));
+    record.main = p.inventory.slots.iter().map(item).collect();
+    record.armor = p.inventory.armor.iter().map(item).collect();
     record.dimension = dimension;
+    (record.sleeping, record.sleep_timer) = (p.sleeping, p.sleep_timer as i16);
+    record.spawn = p.spawn.map(|(x, y, z)| [x, y, z]);
+    record.score = p.score;
     Ok(record)
 }
 
+/// The player of a record. One who was asleep still is; `player::wake_up` gets him out of bed.
 pub fn player_from_record(record: &PlayerRecord) -> Entity {
-    let [motion_x, motion_y, motion_z] = record.base.motion;
-    let mut player = Entity {
-        motion_x, motion_y, motion_z, yaw: record.base.yaw, pitch: record.base.pitch, ..crate::entity::new_player("Player")
-    };
-    let [x, y, z] = record.base.pos;
-    player.set_position(x, y, z);
+    let mut player = new_player("Player");
+    let (base, living) = (&record.base, &record.living);
+    [player.motion_x, player.motion_y, player.motion_z] = base.motion;
+    let [x, y, z] = base.pos;
+    player.place_exactly(x, y, z, base.yaw, base.pitch);
+    (player.fall_distance, player.fire, player.air, player.on_ground) = (base.fall_distance, base.fire as i32, base.air as i32, base.on_ground);
+    let l = &mut player.living;
+    (l.health, l.hurt_time) = (living.health as i32, living.hurt_time as i32);
+    (l.death_time, l.attack_time) = (living.death_time as i32, living.attack_time as i32);
+    let p = player.player_mut();
+    let stack = |r: &Option<ItemRecord>| r.as_ref().map(|r| ItemStack::new(r.id, r.count, r.damage));
+    for (slot, r) in p.inventory.slots.iter_mut().zip(&record.main) { *slot = stack(r); }
+    for (slot, r) in p.inventory.armor.iter_mut().zip(&record.armor) { *slot = stack(r); }
+    (p.dimension, p.sleeping, p.sleep_timer) = (record.dimension, record.sleeping, record.sleep_timer as i32);
+    if p.sleeping { p.bed = Some((x.floor() as i32, y.floor() as i32, z.floor() as i32)); }
+    p.spawn = record.spawn.map(|[x, y, z]| (x, y, z));
+    p.score = record.score;
     player
 }
 

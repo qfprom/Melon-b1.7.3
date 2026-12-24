@@ -8,7 +8,7 @@ use melon_core::java_random::JavaRandom;
 use melon_core::lighting::LightKind;
 use melon_core::save::{chunk_from_record, chunk_to_record, ChunkRecord, LoadedChunk};
 use melon_core::tile_entity::TileEntity;
-use melon_core::world::{Chunk, ChunkBundle, World};
+use melon_core::world::{Chunk, ChunkBundle, NibbleArray, World};
 use melon_core::{BlockPos, Vec3d};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -233,10 +233,20 @@ impl Probe {
     fn light(&mut self) {
         self.full = true;
         let mut old: BTreeMap<(i32, i32), Chunk> = self.world.chunks.drain().collect();
-        for x in -12..12 { for z in -12..12 {
-            let mut chunk = old.remove(&(x, z)).unwrap_or_else(|| Chunk::new(x, z));
+        let mut add = |mut chunk: Chunk, needs_sky_light| {
             chunk.populated = true;
-            self.world.insert_loaded(ChunkBundle { chunk, entities: Vec::new(), tile_entities: Vec::new(), needs_sky_light: true });
+            self.world.insert_loaded(ChunkBundle { chunk, entities: Vec::new(), tile_entities: Vec::new(), needs_sky_light });
+        };
+        for x in -9..11 { for z in -9..11 {
+            if old.contains_key(&(x, z)) { continue; }
+            // Empty and bright, and there because random ticks reach nine chunks out.
+            let mut chunk = Chunk::new(x, z);
+            chunk.sky_light = NibbleArray::from_raw(vec![255; 16384]);
+            chunk.height_map.fill(0);
+            add(chunk, false);
+        } }
+        for x in -4..8 { for z in -4..8 {
+            if let Some(chunk) = old.remove(&(x, z)) { add(chunk, true); }
         } }
         self.world.finish_lighting();
         self.world.drain_events();

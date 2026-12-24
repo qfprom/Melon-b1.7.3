@@ -89,7 +89,7 @@ public class CircuitOracle {
     static class Chunks implements cl {
         final fd world;
         final Map<Long, lm> map = new HashMap<>();
-        /** With `full`: chunks -12 to 11, and only those already lit. */
+        /** With `full`: only chunks already lit. */
         boolean wide;
         lm outside;
         Chunks(fd world) { this.world = world; }
@@ -101,7 +101,7 @@ public class CircuitOracle {
         public lm b(int x, int z) {
             long k = key(x, z);
             if (wide && !map.containsKey(k) || away.containsKey(k)) {
-                if (outside == null) outside = new li(world, 0, 0);
+                if (outside == null) outside = new li(world, new byte[32768], 0, 0);
                 return outside;
             }
             lm c = map.get(k);
@@ -204,16 +204,10 @@ public class CircuitOracle {
         return e;
     }
 
-    /** Every block has the same climate, and it never freezes. */
-    static class Climate extends xv {
-        @Override public kd a(int x, int z) { return kd.c; }
-    }
-
     static void fresh() throws Exception {
         full = false;
         away.clear();
         w = new OWorld();
-        w.t.b = new Climate();
         w.q = 2;
         w.g = new SRand(0).nextInt();
         java.lang.reflect.Field q = fd.class.getDeclaredField("Q");
@@ -273,6 +267,7 @@ public class CircuitOracle {
         s.append("],\"r\":\"").append(((SRand) w.r).mark()).append("\",\"e\":[");
         first = true;
         for (Object o : log) {
+            if (o instanceof sn && !w.b.contains(o)) continue; // came and went within the tick
             if (!first) s.append(',');
             first = false;
             s.append('"').append(o instanceof sn ? describe((sn) o) : (String) o).append('"');
@@ -338,6 +333,7 @@ public class CircuitOracle {
     static void unload(int x, int z) {
         if (away.containsKey(Chunks.key(x, z))) return;
         lm c = ((Chunks) w.v).map.remove(Chunks.key(x, z));
+        log.replaceAll(o -> o instanceof sn ? describe((sn) o) : o);
         nu tag = new nu();
         to.a(c, w, tag);
         c.f();
@@ -359,7 +355,16 @@ public class CircuitOracle {
         Map<Long, lm> old = new HashMap<>(land.map);
         land.map.clear();
         land.wide = true;
-        for (int x = -12; x < 12; x++) for (int z = -12; z < 12; z++) {
+        for (int x = -9; x < 11; x++) for (int z = -9; z < 11; z++) {
+            if (x >= -4 && x < 8 && z >= -4 && z < 8) continue;
+            // empty and bright, and there because random ticks reach nine chunks out
+            lm c = new lm(w, new byte[32768], x, z);
+            c.c = c.n = true;
+            Arrays.fill(c.f.a, (byte) -1);
+            Arrays.fill(c.h, (byte) 0);
+            land.map.put(Chunks.key(x, z), c);
+        }
+        for (int x = -4; x < 8; x++) for (int z = -4; z < 8; z++) {
             lm c = old.get(Chunks.key(x, z));
             if (c == null) { c = new lm(w, new byte[32768], x, z); c.c = true; }
             c.n = true;

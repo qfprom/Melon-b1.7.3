@@ -14,6 +14,9 @@ use std::collections::{HashMap, HashSet};
 
 type Pos = (i32, i32, i32);
 
+/// Never the key of a record: fills a cell of the map that is spoken for.
+const NOBODY: u32 = u32::MAX;
+
 fn chunk_of(p: &Pos) -> (i32, i32) { (p.0 >> 4, p.2 >> 4) }
 
 #[derive(Debug, Clone)]
@@ -137,6 +140,9 @@ impl TileEntities {
         self.chunks.insert((cx, cz), listed);
     }
 
+    /// Was the tile entity of this cell taken away during the pass that is running?
+    pub fn just_taken(&self, p: &Pos) -> bool { self.ticking && !self.contains_key(p) }
+
     // --- ticking, driven by `World::tick_tile_entities` ---
 
     pub(super) fn start_pass(&mut self) -> bool {
@@ -164,23 +170,31 @@ impl TileEntities {
         self.ticking = false;
         let new: Vec<_> = std::mem::take(&mut self.late).into_iter()
             .filter_map(|k| self.records.get(&k).filter(|r| !r.done).map(|r| (k, r.pos))).collect();
-        self.order.extend(new.iter().map(|n| n.0));
+        for (k, _) in &new { if !self.order.contains(k) { self.order.push(*k); } }
         new
     }
     pub(super) fn place(&mut self, k: u32, p: Pos) { self.map(p, k); }
 
     pub(super) fn lift(&mut self, k: u32) -> Option<TileEntity> { self.records.get_mut(&k)?.tile.take() }
-    /// Put a lifted tile entity back. If its block was swapped meanwhile, this undoes the removal and drops
-    /// the fresh one the new block made.
+    /// Put a lifted tile entity back.
     pub(super) fn put_back(&mut self, k: u32, tile: TileEntity) {
+        if let Some(r) = self.records.get_mut(&k) { r.tile = Some(tile); }
+    }
+    /// Put a furnace back that swapped its own block to go on or off. That undoes its removal and drops the
+    /// fresh one the new block made. It keeps its turn, but until the pass is over its cell looks empty, so
+    /// a piston can push the block away. It then goes on in the cell all the same.
+    pub(super) fn put_back_swapped(&mut self, k: u32, tile: TileEntity) {
         let Some(r) = self.records.get_mut(&k) else { return };
-        let (p, was_removed) = (r.pos, std::mem::replace(&mut r.done, false));
-        r.tile = Some(tile);
-        if was_removed {
-            let Self { late, records, .. } = self;
-            late.retain(|l| records.get(l).is_some_and(|r| r.pos != p) || { records.remove(l); false });
-        }
-        self.map(p, k);
+        (r.tile, r.done) = (Some(tile), false);
+        let p = r.pos;
+        let Self { late, records, .. } = self;
+        late.retain(|l| {
+            let fresh = records.get(l).is_some_and(|r| r.pos == p && matches!(r.tile, Some(TileEntity::Furnace(_))));
+            if fresh { records.remove(l); }
+            !fresh
+        });
+        self.late.push(k);
+        self.map(p, NOBODY);
     }
 
     // --- records, for pistons, which hold on to one while the world changes ---

@@ -194,7 +194,9 @@ fn mobility(id: u8) -> Mobility {
 }
 
 fn can_push(world: &World, p: Pos, id: u8, may_break: bool) -> bool {
-    if id == OBSIDIAN || info(id).has_tile_entity { return false; }
+    if id == OBSIDIAN { return false; }
+    // A furnace that is just going on or off has no tile entity for a moment, and moves.
+    if info(id).has_tile_entity && !world.tile_entities.just_taken(&p) { return false; }
     if is_piston(id) { return !is_extended(meta_at(world, p)); }
     match mobility(id) { Mobility::Moves => true, Mobility::Breaks => may_break, Mobility::Fixed => false }
 }

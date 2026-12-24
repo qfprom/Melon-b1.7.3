@@ -87,7 +87,7 @@ public class ObjectsOracle {
         try { var x = c.getDeclaredField(field); x.setAccessible(true); x.set(o, v); }
         catch (Exception e) { throw new RuntimeException(e); }
     }
-    static int ref(sn e) { return refs.indexOf(e); }
+    static int ref(sn e) { return e == null ? -1 : refs.indexOf(e); }
 
     /** Kind name and the fields that only this kind has. */
     static String kind(sn e) {
@@ -177,7 +177,12 @@ public class ObjectsOracle {
 
     static void add(sn e) { refs.add(e); w.b(e); }
 
+    /** Has the entity a command refers to left the world? Such commands do nothing. */
+    static boolean gone(String ref) { sn e = refs.get(Integer.parseInt(ref)); return e == null || e.be; }
+
     static void run(String[] p) {
+        if (p[0].equals("shoot") && gone(p[2])) { refs.add(null); return; }
+        if (p[0].equals("strike") && (gone(p[1]) || gone(p[3]))) return;
         switch (p[0]) {
             case "case" -> {
                 name = p[1];

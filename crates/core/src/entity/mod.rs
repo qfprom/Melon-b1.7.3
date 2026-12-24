@@ -451,7 +451,7 @@ impl Entity {
         self.walked = (self.walked as f64 + sqrt_d(dx * dx + dz * dz) as f64 * 0.6) as f32;
         let (x, y, z) = (floor(self.x), floor(self.y - 0.20000000298023224 - self.y_offset as f64), floor(self.z));
         let id = if world.block_id(x, y - 1, z) == FENCE { FENCE } else { world.block_id(x, y, z) };
-        if self.walked <= self.next_step as f32 || id == 0 { return; }
+        if self.walked.is_nan() || self.walked <= self.next_step as f32 || id == 0 { return; }
         self.next_step += 1;
         let snowy = world.block_id(x, y + 1, z) == SNOW_LAYER;
         if snowy || !is_liquid(id) {
@@ -500,7 +500,7 @@ impl Entity {
         if other.rider == Some(self.id) || other.vehicle == Some(self.id) { return; }
         let (dx, dz) = (other.x - self.x, other.z - self.z);
         let far = abs_max(dx, dz);
-        if far < 0.009999999776482582 { return; }
+        if far < 0.009999999776482582 || far.is_nan() { return; }
         let root = sqrt_d(far) as f64;
         let near = (1.0 / root).min(1.0);
         let give = (1.0 - self.push_resistance) as f64;

@@ -4,7 +4,7 @@
 //! An [`Entity`] carries position and movement; the data in its [`EntityKind`] carries the rest. While an
 //! entity ticks it is out of `World::entities`, so everything here refers to other entities by ID.
 
-use super::{unseeded, Entity, EntityKind, Lerp};
+use super::{unseeded, Attacker, Entity, EntityKind, Lerp};
 use crate::item::ItemStack;
 use crate::world::World;
 use crate::Vec3d;
@@ -87,8 +87,8 @@ pub fn tick(e: &mut Entity, world: &mut World) {
     }
 }
 
-/// Hurt the object. `attacker` is an entity ID. Returns whether the blow counts as a hit.
-pub fn attack(e: &mut Entity, world: &mut World, attacker: Option<i32>, damage: i32) -> bool {
+/// Hurt the object. Returns whether the blow counts as a hit.
+pub fn attack(e: &mut Entity, world: &mut World, attacker: Option<&Attacker>, damage: i32) -> bool {
     use EntityKind::*;
     match &mut e.kind {
         Item(i) => {
@@ -101,7 +101,7 @@ pub fn attack(e: &mut Entity, world: &mut World, attacker: Option<i32>, damage: 
         Boat(_) => boat::attack(e, world, damage),
         Minecart(_) => minecart::attack(e, world, damage),
         Painting(_) => painting::attack(e, world),
-        Fireball(_) => projectile::deflect(e, world, attacker),
+        Fireball(_) => projectile::deflect(e, attacker),
         _ => { e.velocity_changed = true; false }
     }
 }

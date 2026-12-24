@@ -153,6 +153,10 @@ impl Bench {
         let int = |i: usize| p[i].parse::<f64>().unwrap() as i32;
         let num = |i: usize| p[i].parse::<f64>().unwrap();
         let touching = p[0] == "touch";
+        // Commands about entities that have left the world do nothing.
+        let gone = |i: usize| self.world.entity(self.refs[p[i].parse::<usize>().unwrap()]).is_none_or(|e| e.dead);
+        if p[0] == "shoot" && gone(2) { self.refs.push(-1); return; }
+        if p[0] == "strike" && (gone(1) || gone(3)) { return; }
         match p[0] {
             "case" => {
                 let seed: i64 = p[2].parse().unwrap();

@@ -787,8 +787,8 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     let p = e.player_mut();
     (p.local, p.controls, p.dimension) = (was.local, was.controls, was.dimension);
     p.stats = was.stats.clone();
-    // The hand on the mouse outlives the body.
-    p.digging = was.digging;
+    // The hand on the mouse outlives the body, and so does its picture.
+    (p.digging, p.hand_dips) = (was.digging, was.hand_dips);
     let (x, y, z) = world.spawn;
     e.place(x as f64 + 0.5, (y + 1) as f64, z as f64 + 0.5, 0.0, 0.0);
     e.rise_clear(world);

@@ -29,15 +29,20 @@ pub fn right_click(world: &mut World, player: i32, target: Option<Target>) {
         None => {}
         Some(Target::Entity(id)) => { world.with_entity(player, |e, w| super::player::interact(e, w, id)); }
         Some(Target::Block(hit)) => {
-            let held = held(world, player);
-            if use_block(world, player, (hit.x, hit.y, hit.z), hit.face) {
-                if let Some(e) = world.entity_mut(player) { swing_arm(e); }
-                return;
-            }
-            if held.is_none() { return; }
+            let before = held(world, player);
+            let used = use_block(world, player, (hit.x, hit.y, hit.z), hit.face);
+            if used { if let Some(e) = world.entity_mut(player) { swing_arm(e); } }
+            let Some(before) = before else { return };
+            // Used on a block, the hand dips only while some of the stack is left.
+            if held(world, player).is_some_and(|now| now.count != before.count) { dip_hand(world, player); }
+            if used { return; }
         }
     }
-    use_item(world, player);
+    if use_item(world, player) { dip_hand(world, player); }
+}
+
+fn dip_hand(world: &mut World, player: i32) {
+    if let Some(e) = world.entity_mut(player) { let dips = &mut e.player_mut().hand_dips; *dips = dips.wrapping_add(1); }
 }
 
 fn held(world: &World, player: i32) -> Option<ItemStack> { world.entity(player).and_then(|e| e.player().held()) }

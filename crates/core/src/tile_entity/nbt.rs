@@ -3,7 +3,7 @@
 use super::{Chest, Dispenser, MobSpawner, Piston, Sign, TileEntity, LINE_CHARS};
 use crate::container::Storage;
 use crate::furnace::{fuel_ticks, Furnace, FUEL};
-use crate::item::{Inventory, ItemStack, MAIN_SLOTS};
+use crate::item::{def, Inventory, ItemStack, MAIN_SLOTS};
 use crate::nbt::NbtTag;
 use std::collections::BTreeMap;
 
@@ -71,7 +71,9 @@ impl Inventory {
 
     pub fn from_nbt(tag: Option<&NbtTag>) -> Self {
         let mut inv = Self::new();
+        // Unlike block storages, the player drops items the game does not know.
         read_slots(tag, |slot, stack| match slot {
+            _ if def(stack.id).is_none() => {}
             0..MAIN_SLOTS => inv.slots[slot] = Some(stack),
             ARMOR_BASE..=103 => inv.armor[slot - ARMOR_BASE] = Some(stack),
             _ => {}

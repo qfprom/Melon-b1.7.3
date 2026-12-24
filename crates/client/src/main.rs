@@ -2,7 +2,8 @@ mod assets;
 mod gpu;
 mod mesher;
 
-use melon_core::game::{Game, Input};
+mod legacy_game; // SWARM-STUB: see that file
+use legacy_game::{Game, Input};
 use melon_core::world::Chunk;
 use std::collections::HashSet;
 use std::sync::mpsc::{self, TryRecvError};

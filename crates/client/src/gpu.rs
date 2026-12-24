@@ -1,6 +1,6 @@
 use crate::assets::RuntimeAssets;
 use crate::mesher::{self, Vertex};
-use melon_core::game::Game;
+use crate::legacy_game::Game;
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 

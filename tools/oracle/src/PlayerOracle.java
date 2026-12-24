@@ -81,10 +81,12 @@ public class PlayerOracle {
             case "keys" -> { String k = p.length > 1 ? p[1] : ""; int[] codes = {17, 31, 30, 32, 57, 42}; for (int n = 0; n < 6; n++) mc.h.a(codes[n], k.indexOf("fblrjs".charAt(n)) >= 0); }
             case "turn" -> mc.h.d((float) d(p[1]), (float) d(p[2]));
             case "tick" -> { for (int n = 0; n < i(p[1]); n++) tick(); }
+            // live <ticks>: the same, but only while the player is in the world
+            case "live" -> { for (int n = 0; n < i(p[1]) && world.b.contains(mc.h); n++) tick(); }
             case "quiet" -> quiet = p[1].equals("1");
             // hit <entity> <none|mob|monster|arrow|arrowof|player> x z damage
             case "hit" -> { sn by = attacker(p[2], d(p[3]), d(p[4])); boolean r = known.get(i(p[1])).a(by, i(p[5])); out.println("hit " + r); dump(); }
-            case "attack" -> { mc.h.d(known.get(i(p[1]))); out.println("attack"); dump(); }
+            case "attack" -> { sn e = known.get(i(p[1])); if (!world.b.contains(e)) return; mc.h.d(e); out.println("attack"); dump(); }
             case "mount" -> { mc.h.i(p[1].equals("-1") ? null : known.get(i(p[1]))); dump(); }
             case "strength" -> {
                 StringBuilder s = new StringBuilder("strength");
@@ -113,7 +115,7 @@ public class PlayerOracle {
             case "heal" -> { ((ls) known.get(i(p[1]))).c(i(p[2])); dump(); }
             case "aim" -> aim((float) d(p[1]));
             case "inventory" -> inventory();
-            case "stats" -> { StringBuilder s = new StringBuilder("stats"); for (vr v : Me.WATCHED) s.append(' ').append(((Me) mc.h).stats.getOrDefault(v, 0)); out.println(s); }
+            case "stats" -> { if (!world.b.contains(mc.h)) return; StringBuilder s = new StringBuilder("stats"); for (vr v : Me.WATCHED) s.append(' ').append(((Me) mc.h).stats.getOrDefault(v, 0)); out.println(s); }
             case "math" -> math(i(p[1]), Long.parseLong(p[2]));
             default -> throw new IllegalArgumentException(p[0]);
         }
@@ -124,12 +126,9 @@ public class PlayerOracle {
     static void block(int x, int y, int z) { out.println("block " + world.a(x, y, z) + " " + world.e(x, y, z)); }
 
     static void tick() throws Exception {
-        for (Object o : new ArrayList<Object>(world.b)) {
-            sn e = (sn) o;
-            if (e.aH != null && !e.aH.be && e.aH.aG == e) continue;
-            if (!e.be) world.a(e, true);
-            if (e.be) { world.b.remove(e); drop(e); out.println("gone " + known.indexOf(e)); }
-        }
+        List<Object> before = new ArrayList<Object>(world.b);
+        world.g();
+        for (Object o : before) if (!world.b.contains(o)) out.println("gone " + known.indexOf(o));
         dump();
     }
 
@@ -234,7 +233,7 @@ public class PlayerOracle {
             float f = (r.nextFloat() - 0.5f) * 5000f;
             double x = (r.nextDouble() - 0.5) * Math.pow(10, r.nextInt(8) - 3), y = (r.nextDouble() - 0.5) * Math.pow(10, r.nextInt(8) - 3);
             StringBuilder s = new StringBuilder("math");
-            floats(s, in.a(f), in.b(f), in.a(x), in.c((float) Math.abs(x)));
+            floats(s, in.a(f), in.b(f), in.a(Math.abs(x)), in.c((float) Math.abs(x)));
             doubles(s, Math.atan2(y, x), Math.atan(x), in.a(x, y));
             s.append(' ').append(in.b(x)).append(' ').append(in.d((float) x));
             out.println(s);

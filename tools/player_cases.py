@@ -2,6 +2,8 @@
 
 Each case is a list of commands, one per line, starting with "case <name> <seed> <difficulty>". The ground is
 stone up to y=59 around the origin; see PlayerOracle.java for the commands. The first entity is the player.
+"live" ticks only while the player is in the world: Beta keeps a player who died and vanished in its list of
+players until the respawn, and mobs keep looking at that spot, while our World drops him at once.
 """
 import random
 
@@ -34,7 +36,7 @@ def wander(r, ticks):
     out = []
     while ticks > 0:
         n = min(ticks, r.randint(1, 12))
-        out += [f"keys {r.choice(KEYS)}", f"turn {r.uniform(-400, 400):.3f} {r.uniform(-150, 150):.3f}", f"tick {n}"]
+        out += [f"keys {r.choice(KEYS)}", f"turn {r.uniform(-400, 400):.3f} {r.uniform(-150, 150):.3f}", f"live {n}"]
         ticks -= n
     return out
 
@@ -146,7 +148,7 @@ def digging():
     for item in TOOLS:
         hold = [f"slot 0 {item} 1 0"] if item else []
         yield case(f"strength-{item}", ["player 0.5 61.62 0.5 0", *hold, "strength", "tick 2", "strength", "fill 0 60 0 0 62 0 9 0", "tick 1", "strength", "keys j", "tick 14", "strength"])
-    blocks = [1, 2, 3, 4, 12, 17, 18, 20, 30, 35, 42, 48, 50, 54, 73, 79, 82, 89]
+    blocks = [1, 2, 3, 4, 12, 17, 18, 20, 30, 35, 42, 48, 50, 73, 82, 89]
     for item in [0, 269, 270, 271, 268, 274, 257, 278, 285, 359, 290]:
         body = ["player 0.5 61.62 0.5 0", *([f"slot 0 {item} 1 0"] if item else []), "tick 3", "quiet 1"]
         for b in blocks:

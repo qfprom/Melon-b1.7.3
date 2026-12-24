@@ -3,7 +3,8 @@
 
     python tools/test_player_parity.py [-v] [name regex ...]
 
-Both sides run the scripts of player_cases.py. Any difference, crash or missing output fails.
+Both sides run the scripts of player_cases.py. Any difference, crash or missing output fails. The one change to the game's
+code besides fixed seeds: Math.sin and Math.cos run as StrictMath, because their last bit depends on the JVM.
 """
 import collections, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -49,7 +50,7 @@ def main():
         sys.exit("player: no case matches")
     os.makedirs(OUT, exist_ok=True)
     subprocess.run(["javac", "-nowarn", "-cp", JAR, "-d", OUT, *(os.path.join(ROOT, "tools/oracle/src", f"{n}.java") for n in SOURCES)], check=True)
-    java = subprocess.run(["java", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-cp", os.pathsep.join([JAR, LWJGL, OUT]), "DetLoader", "PlayerOracle"],
+    java = subprocess.run(["java", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", "-cp", os.pathsep.join([JAR, LWJGL, OUT]), "DetLoader", "PlayerOracle"],
                           input="".join(scripts), capture_output=True, text=True, timeout=600)
     if java.returncode:
         sys.exit(f"player: oracle failed\n{java.stderr[-3000:]}")

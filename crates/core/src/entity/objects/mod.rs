@@ -2,6 +2,8 @@
 //! Each object is a unit struct implementing [`Behavior`] with only its differences from the defaults.
 use super::*;
 
+pub mod trig;
+
 struct DefaultObject;
 impl Behavior for DefaultObject {}
 

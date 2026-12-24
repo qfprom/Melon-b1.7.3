@@ -15,7 +15,11 @@ pub fn on_removed(_world: &mut World, _x: i32, _y: i32, _z: i32, _id: u8) {}
 /// A lone block action (note block, piston) reached the world.
 pub fn on_block_action(_world: &mut World, _x: i32, _y: i32, _z: i32, _id: u8, _a: i32, _b: i32) {}
 pub fn random_display_tick(_world: &mut World, _x: i32, _y: i32, _z: i32, _id: u8) {}
-pub fn can_place_at(_world: &World, _x: i32, _y: i32, _z: i32, _id: u8) -> bool { true }
+pub fn can_place_at(world: &World, x: i32, y: i32, z: i32, id: u8) -> bool {
+    // Snow needs a full opaque block below; leaves count while drawn fancy, ice does not.
+    let below = world.block_id(x, y - 1, z);
+    id != 78 || crate::world::tables::blocks_movement(below) && crate::lighting::opacity(below) == 255
+}
 /// Does this block ask for random ticks?
 pub fn ticks_randomly(_id: u8) -> bool { false }
 
@@ -59,7 +63,7 @@ pub fn collision_boxes(world: &World, x: i32, y: i32, z: i32, area: &Aabb, out: 
 
 /// World-space outline box used by the crosshair and by ray tracing.
 pub fn selection_box(world: &World, x: i32, y: i32, z: i32) -> Aabb {
-    let height = match world.block_id(x, y, z) { 44 => 0.5, 26 => 0.5625, _ => 1.0 };
+    let height = match world.block_id(x, y, z) { 44 => 0.5, 26 => 0.5625, 60 => 0.9375, _ => 1.0 };
     let (x, y, z) = (x as f64, y as f64, z as f64);
     Aabb::new(x, y, z, x + 1.0, y + height, z + 1.0)
 }

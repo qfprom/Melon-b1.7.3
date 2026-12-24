@@ -134,12 +134,7 @@ pub fn is_occupied(world: &World, area: &Aabb) -> bool {
 
 /// The closest player within `range`, or at any distance when `range` is negative.
 pub fn closest_player(world: &World, x: f64, y: f64, z: f64, range: f64) -> Option<&Entity> {
-    let mut best: Option<(&Entity, f64)> = None;
-    for p in world.entities.iter().filter(|e| e.is_player()) {
-        let d = p.distance_sq(x, y, z);
-        if (range < 0.0 || d < range * range) && best.is_none_or(|(_, b)| d < b) { best = Some((p, d)); }
-    }
-    best.map(|(p, _)| p)
+    world.closest_player(x, y, z, range).and_then(|id| world.entity(id))
 }
 
 /// Is the straight line free of blocks?
@@ -149,44 +144,24 @@ pub fn clear_line(world: &World, from: Vec3, to: Vec3) -> bool {
 
 /// First block with an outline between two points. `liquids` also stops at source liquid blocks.
 pub fn trace_blocks(world: &World, from: Vec3, to: Vec3, liquids: bool) -> Option<BlockHit> {
-    trace_cells(from, to, |x, y, z, from, to| {
-        let id = world.block_id(x, y, z);
-        if id == 0 || id == 51 || id == 90 || is_liquid(id) && !(liquids && world.block_meta(x, y, z) == 0) { return None; }
-        crate::block::selection_box(world, x, y, z).ray_hit(from, to).map(|(face, pos)| BlockHit { x, y, z, face, pos })
-    })
+    let [from, to] = [from, to].map(|v| crate::Vec3d::new(v.x, v.y, v.z));
+    let hit = world.ray_trace(from, to, liquids, false)?;
+    Some(BlockHit { x: hit.x, y: hit.y, z: hit.z, face: hit.face, pos: Vec3::new(hit.pos.x, hit.pos.y, hit.pos.z) })
 }
 
 // --- light and weather ---
 
-pub fn brightness_at(world: &World, x: i32, y: i32, z: i32) -> f32 {
-    let dark = 1.0 - world.light_value(x, y, z) as f32 / 15.0;
-    (1.0 - dark) / (dark * 3.0 + 1.0) * 0.95 + 0.05
-}
-/// SWARM-STUB: becomes `World::is_rained_on` (agent 2).
-pub fn raining_at(_world: &World, _x: i32, _y: i32, _z: i32) -> bool { false }
-/// SWARM-STUB: becomes `World::is_day` (agent 2).
-pub fn is_day(world: &World) -> bool { world.sky_darkening < 4 }
+pub fn brightness_at(world: &World, x: i32, y: i32, z: i32) -> f32 { world.brightness(x, y, z, 0) }
+pub fn raining_at(world: &World, x: i32, y: i32, z: i32) -> bool { world.is_rained_on(x, y, z) }
+pub fn is_day(world: &World) -> bool { world.is_day() }
 
 // --- acting on other entities ---
 
-/// Take an entity out of the world, let `f` change both, and put it back. A stand-in with the same ID and
-/// box holds its place. `None` when there is no such entity or it is already taken out.
-///
-/// SWARM-STUB: becomes `World::with_entity` (agent 2).
+/// Run `f` with another entity lifted out of the world, so it can change both. `None` when there is no such
+/// entity or it is already lifted out, which includes the one being ticked.
 pub fn with_entity<R>(world: &mut World, id: i32, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
-    let i = world.entities.iter().position(|e| e.id == id && e.kind != EntityKind::None)?;
-    let real = &world.entities[i];
-    let stand_in = Entity {
-        id, x: real.x, y: real.y, z: real.z, width: real.width, height: real.height, y_offset: real.y_offset,
-        aabb: real.aabb, rider: real.rider, vehicle: real.vehicle, ..Entity::default()
-    };
-    let mut e = std::mem::replace(&mut world.entities[i], stand_in);
-    let result = f(&mut e, world);
-    if let Some(i) = world.entities.iter().position(|e| e.id == id) {
-        e.dead |= world.entities[i].dead;
-        world.entities[i] = e;
-    }
-    Some(result)
+    if world.entity(id)?.kind == EntityKind::None { return None; }
+    world.with_entity(id, f)
 }
 
 /// Pass a fall on to whoever rides `e`.

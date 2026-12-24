@@ -95,6 +95,7 @@ impl Probe {
             }
             "turn" => self.me(|e, _| e.turn(f(w[1]), f(w[2]))),
             "tick" => for _ in 0..i(w[1]) { self.tick(); },
+            "live" => for _ in 0..i(w[1]) { if self.world.entity(self.known[0]).is_none() { break; } self.tick(); },
             "quiet" => self.quiet = w[1] == "1",
             "hit" => {
                 let by = attacker(w[2], d(w[3]), d(w[4]));
@@ -102,7 +103,7 @@ impl Probe {
                 put!(self.out, "hit {r}\n");
                 self.dump();
             }
-            "attack" => { let id = self.known[i(w[1]) as usize]; self.me(|e, world| attack(e, world, id)); put!(self.out, "attack\n"); self.dump(); }
+            "attack" => { let id = self.known[i(w[1]) as usize]; if self.world.entity(id).is_none() { return; } self.me(|e, world| attack(e, world, id)); put!(self.out, "attack\n"); self.dump(); }
             "mount" => { let id = (w[1] != "-1").then(|| self.known[i(w[1]) as usize]); self.me(|e, world| e.mount(world, id)); self.dump(); }
             "strength" => {
                 let mut s = String::from("strength");
@@ -136,8 +137,8 @@ impl Probe {
                 self.dump();
             }
             "block" => self.block((i(w[1]), i(w[2]), i(w[3]))),
-            "slept" => { let r = everyone_slept(&self.world); put!(self.out, "slept {r}\n"); }
-            "wakeall" => { wake_everyone(&mut self.world); self.dump(); }
+            "slept" => { let r = self.me(|e, _| e.is_fully_asleep()); put!(self.out, "slept {r}\n"); }
+            "wakeall" => { self.me(|e, w| if e.is_sleeping() { e.wake_up(w) }); self.dump(); }
             "beside" => {
                 let r = beside_bed(&self.world, (i(w[1]), i(w[2]), i(w[3])), i(w[4]) as usize);
                 put!(self.out, "beside {}\n", r.map_or("none".into(), |(x, y, z)| format!("{x} {y} {z}")));
@@ -165,6 +166,7 @@ impl Probe {
                 put!(self.out, "inventory{s}\n");
             }
             "stats" => {
+                if self.world.entity(self.known[0]).is_none() { return; }
                 use Stat::*;
                 let all = [TicksPlayed, Walked, Swum, Fallen, Climbed, Flown, Dived, ByMinecart, ByBoat, ByPig, Jumps, ItemsDropped, DamageDealt, DamageTaken, Deaths, MobKills, PlayerKills, LongRide, MonsterKill];
                 let s: String = self.me(|e, _| all.iter().map(|&k| format!(" {}", e.player().stats.get(k))).collect());
@@ -183,16 +185,13 @@ impl Probe {
     fn block(&mut self, (x, y, z): BlockAt) { let l = format!("block {} {}\n", self.world.block_id(x, y, z), self.world.block_meta(x, y, z)); self.out += &l; }
 
     fn tick(&mut self) {
-        for id in self.world.entities.iter().map(|e| e.id).collect::<Vec<_>>() {
-            let Some(e) = self.world.entity(id) else { continue };
-            if e.vehicle.and_then(|v| self.world.entity(v)).is_some_and(|v| !v.dead && v.rider == Some(id)) { continue; }
-            if !e.dead { update(&mut self.world, id); }
-            if self.world.entity(id).unwrap().dead {
-                let k = self.world.entities.iter().position(|e| e.id == id).unwrap();
-                self.gone.push(self.world.entities.remove(k));
-                let n = self.index(Some(id));
-                put!(self.out, "gone {n}\n");
-            }
+        let before: Vec<Entity> = self.world.entities.clone();
+        self.world.update_entities();
+        for e in before {
+            if self.world.entity(e.id).is_some() { continue; }
+            let n = self.index(Some(e.id));
+            put!(self.out, "gone {n}\n");
+            self.gone.push(e);
         }
         self.dump();
     }
@@ -272,25 +271,12 @@ impl Probe {
             let mut wide = || { let v = r.next_f64() - 0.5; v * 10f64.powi(r.next_i32_bound(8) - 3) };
             let (x, y) = (wide(), wide());
             let mut s = String::from("math");
-            floats(&mut s, &[math::sin(a), math::cos(a), math::sqrt_d(x), math::sqrt_f(x.abs() as f32)]);
+            floats(&mut s, &[math::sin(a), math::cos(a), math::sqrt_d(x.abs()), math::sqrt_f(x.abs() as f32)]);
             doubles(&mut s, &[math::atan2(y, x), math::atan(x), math::abs_max(x, y)]);
             put!(s, " {} {}\n", math::floor_d(x), math::floor_f(x as f32));
             self.out += &s;
         }
     }
-}
-
-/// The world's tick of one entity and whoever rides it.
-fn update(world: &mut World, id: i32) {
-    let rider = with_entity(world, id, |e, w| {
-        (e.prev_x, e.prev_y, e.prev_z, e.prev_yaw, e.prev_pitch) = (e.x, e.y, e.z, e.yaw, e.pitch);
-        if e.vehicle.is_some() { e.tick_ridden(w) } else { e.tick(w) }
-        e.rider
-    }).flatten();
-    let Some(rider) = rider else { return };
-    if world.entity(rider).is_some_and(|r| !r.dead && r.vehicle == Some(id)) { return update(world, rider); }
-    if let Some(r) = world.entity_mut(rider) { r.vehicle = None; }
-    if let Some(e) = world.entity_mut(id) { e.rider = None; }
 }
 
 fn attacker(kind: &str, x: f64, z: f64) -> Option<Attacker> {

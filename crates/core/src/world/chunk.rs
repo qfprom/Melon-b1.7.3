@@ -1,7 +1,12 @@
 //! One 16x128x16 column of blocks, metadata, light and heights.
+//!
+//! Cells are stored column first: index = x << 11 | z << 7 | y, the layout of the save files and of
+//! the chunk packet. The height map holds, per column, the y above the highest block that dims light.
+
+use super::World;
+use crate::lighting::opacity;
 use crate::nbt::{NamedTag, NbtTag};
 use crate::{MelonError, Result};
-use super::World;
 use std::collections::BTreeMap;
 
 pub const CHUNK_SIZE_X: usize = 16;
@@ -9,194 +14,196 @@ pub const CHUNK_SIZE_Y: usize = 128;
 pub const CHUNK_SIZE_Z: usize = 16;
 pub const CHUNK_BLOCK_COUNT: usize = CHUNK_SIZE_X * CHUNK_SIZE_Y * CHUNK_SIZE_Z; // 32768
 
+/// Position of a cell inside a chunk's arrays.
+#[inline]
+pub const fn cell(x: usize, y: usize, z: usize) -> usize { x << 11 | z << 7 | y }
+
+/// Four bits per cell, two cells per byte, low half first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NibbleArray {
     data: Vec<u8>,
 }
 
 impl NibbleArray {
-    pub fn new(size: usize) -> Self {
-        Self { data: vec![0; (size + 1) / 2] }
-    }
-
+    pub fn new(size: usize) -> Self { Self { data: vec![0; size.div_ceil(2)] } }
     pub fn from_raw(data: Vec<u8>) -> Self { Self { data } }
     pub fn as_raw(&self) -> &[u8] { &self.data }
 
-    fn index(x: usize, y: usize, z: usize) -> usize {
-        (y + (z << 7) + (x << 11)) as usize
+    #[inline]
+    pub fn at(&self, i: usize) -> u8 { self.data[i >> 1] >> ((i & 1) * 4) & 15 }
+
+    #[inline]
+    pub fn put(&mut self, i: usize, value: u8) {
+        let shift = (i & 1) * 4;
+        let byte = &mut self.data[i >> 1];
+        *byte = *byte & !(15 << shift) | (value & 15) << shift;
     }
 
-    pub fn get(&self, x: usize, y: usize, z: usize) -> u8 {
-        let i = Self::index(x, y, z);
-        let byte = self.data[i >> 1];
-        if i & 1 == 0 { byte & 0x0F } else { (byte >> 4) & 0x0F }
-    }
-
-    pub fn set(&mut self, x: usize, y: usize, z: usize, value: u8) {
-        let i = Self::index(x, y, z);
-        let byte_index = i >> 1;
-        let v = value & 0x0F;
-        let cur = self.data[byte_index];
-        self.data[byte_index] = if i & 1 == 0 {
-            (cur & 0xF0) | v
-        } else {
-            (cur & 0x0F) | (v << 4)
-        };
-    }
+    pub fn get(&self, x: usize, y: usize, z: usize) -> u8 { self.at(cell(x, y, z)) }
+    pub fn set(&mut self, x: usize, y: usize, z: usize, value: u8) { self.put(cell(x, y, z), value) }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Chunk {
     pub x: i32,
     pub z: i32,
-    pub blocks: Vec<u8>,      // 32768
-    pub data: NibbleArray,    // metadata
+    pub blocks: Vec<u8>,
+    pub data: NibbleArray,
     pub sky_light: NibbleArray,
     pub block_light: NibbleArray,
     pub height_map: [u8; 256],
+    /// Lowest value in `height_map` seen so far; the renderer skips cells below it.
+    pub lowest_height: u8,
+    /// Ores, trees and other features have been placed.
+    pub populated: bool,
+    /// Changed since it was last saved.
+    pub modified: bool,
+    /// World time of the last save.
+    pub last_save: i64,
+    /// IDs of the entities inside, per 16-block layer, in the order they came in.
+    pub sections: [Vec<i32>; 8],
 }
 
+/// Equality of saved content. Bookkeeping such as `modified` does not count.
+impl PartialEq for Chunk {
+    fn eq(&self, o: &Self) -> bool {
+        self.x == o.x && self.z == o.z && self.blocks == o.blocks && self.data == o.data
+            && self.sky_light == o.sky_light && self.block_light == o.block_light && self.height_map == o.height_map
+    }
+}
+impl Eq for Chunk {}
+
 impl Chunk {
-    pub fn new(x: i32, z: i32) -> Self {
+    pub fn new(x: i32, z: i32) -> Self { Self::from_blocks(x, z, vec![0; CHUNK_BLOCK_COUNT]) }
+
+    /// A chunk straight from a terrain generator. Heights and light are still empty:
+    /// `World::insert_generated` fills them in.
+    pub fn from_blocks(x: i32, z: i32, blocks: Vec<u8>) -> Self {
+        assert_eq!(blocks.len(), CHUNK_BLOCK_COUNT);
+        let nibbles = NibbleArray::new(CHUNK_BLOCK_COUNT);
         Self {
-            x,
-            z,
-            blocks: vec![0; CHUNK_BLOCK_COUNT],
-            data: NibbleArray::new(CHUNK_BLOCK_COUNT),
-            sky_light: NibbleArray::new(CHUNK_BLOCK_COUNT),
-            block_light: NibbleArray::new(CHUNK_BLOCK_COUNT),
-            height_map: [0; 256],
+            x, z, blocks, data: nibbles.clone(), sky_light: nibbles.clone(), block_light: nibbles,
+            height_map: [0; 256], lowest_height: 0, populated: false, modified: false, last_save: 0,
+            sections: Default::default(),
         }
     }
 
-    fn block_index(x: usize, y: usize, z: usize) -> Result<usize> {
+    /// The y above the highest light-dimming block at or below `from`, scanning down.
+    pub(crate) fn scan_height(&self, x: usize, z: usize, from: usize) -> usize {
+        let column = &self.blocks[cell(x, 0, z)..];
+        (0..from).rev().find(|&y| opacity(column[y]) != 0).map_or(0, |y| y + 1)
+    }
+
+    /// Recompute the whole height map. The top layer (y 127) is never looked at, as in Beta.
+    pub fn rebuild_heights(&mut self) {
+        for x in 0..16 {
+            for z in 0..16 { self.height_map[z << 4 | x] = self.scan_height(x, z, 127) as u8; }
+        }
+        self.lowest_height = self.height_map.iter().copied().min().unwrap_or(0).min(127);
+    }
+
+    /// First light for fresh terrain: heights, and sky light falling straight down each column.
+    /// Sideways spread is not part of it; the world queues that only where chunks meet.
+    pub fn init_sky_light(&mut self) {
+        self.rebuild_heights();
+        for x in 0..16 {
+            for z in 0..16 {
+                let base = cell(x, 0, z);
+                let mut light = 15;
+                for y in (1..128).rev() {
+                    light -= opacity(self.blocks[base + y]) as i32;
+                    if light <= 0 { break; }
+                    self.sky_light.put(base + y, light as u8);
+                }
+            }
+        }
+        self.modified = true;
+    }
+
+    // --- checked access for code that works on a single chunk ---
+
+    fn checked(x: usize, y: usize, z: usize) -> Result<usize> {
         if x >= CHUNK_SIZE_X || y >= CHUNK_SIZE_Y || z >= CHUNK_SIZE_Z {
             return Err(MelonError::Parse(format!("block out of chunk bounds: {x},{y},{z}")));
         }
-        Ok(y + (z << 7) + (x << 11))
+        Ok(cell(x, y, z))
     }
 
-    fn hm_index(x: usize, z: usize) -> Result<usize> {
-        if x >= CHUNK_SIZE_X || z >= CHUNK_SIZE_Z {
-            return Err(MelonError::Parse(format!("heightmap out of bounds: {x},{z}")));
-        }
-        Ok(z << 4 | x)
-    }
+    pub fn get_block_id(&self, x: usize, y: usize, z: usize) -> Result<u8> { Ok(self.blocks[Self::checked(x, y, z)?]) }
 
-    pub fn get_block_id(&self, x: usize, y: usize, z: usize) -> Result<u8> {
-        Ok(self.blocks[Self::block_index(x, y, z)?])
-    }
-
-    fn heightmap_blocks_light(id: u8) -> bool {
-        // Approx Beta opacity for heightmap: air/leaves/saplings/flowers/torches etc do not raise heightmap like solids.
-        // Leaves (18) are special in Beta (they block skylight propagation differently) but heightmap usually treats them as blocking.
-        // For now treat non-air, non-transparent-decor as blocking.
-        !matches!(id, 0|6|8|9|10|11|20|37|38|39|40|50|51|59|63|64|65|66|71|72|76|77|78|83|90)
-    }
-
+    /// Store an ID and keep the height map right. No light, no callbacks: a loaded world uses
+    /// `World::set_block_raw`.
     pub fn set_block_id(&mut self, x: usize, y: usize, z: usize, id: u8) -> Result<()> {
-        let i = Self::block_index(x, y, z)?;
-        let old = self.blocks[i];
+        let i = Self::checked(x, y, z)?;
         self.blocks[i] = id;
-        let hm_i = Self::hm_index(x, z)?;
-        let hm = self.height_map[hm_i] as usize;
-        if Self::heightmap_blocks_light(id) {
-            if y >= hm {
-                self.height_map[hm_i] = (y + 1) as u8;
-            }
-        } else if old != id && y == hm.saturating_sub(1) {
-            // recompute downward
-            let mut top = y as i32;
-            while top > 0 {
-                let bid = self.blocks[Self::block_index(x, top as usize, z)?];
-                if Self::heightmap_blocks_light(bid) { break; }
-                top -= 1;
-            }
-            // if top is 0 and block at 0 doesn't block, heightmap is 0
-            let new_hm = if top == 0 && !Self::heightmap_blocks_light(self.blocks[Self::block_index(x,0,z)?]) { 0 } else { (top + 1) as u8 as usize };
-            self.height_map[hm_i] = new_hm as u8;
+        let h = self.height_map[z << 4 | x] as usize;
+        if opacity(id) != 0 {
+            if y >= h { self.height_map[z << 4 | x] = y as u8 + 1; }
+        } else if y + 1 == h {
+            self.height_map[z << 4 | x] = self.scan_height(x, z, y) as u8;
         }
         Ok(())
     }
-
-    pub fn get_block_meta(&self, x: usize, y: usize, z: usize) -> Result<u8> {
-        Self::block_index(x, y, z)?; // bounds check
-        Ok(self.data.get(x, y, z))
-    }
-
+    pub fn get_block_meta(&self, x: usize, y: usize, z: usize) -> Result<u8> { Ok(self.data.at(Self::checked(x, y, z)?)) }
     pub fn set_block_meta(&mut self, x: usize, y: usize, z: usize, meta: u8) -> Result<()> {
-        Self::block_index(x, y, z)?;
-        self.data.set(x, y, z, meta);
+        self.data.put(Self::checked(x, y, z)?, meta);
         Ok(())
     }
-
-    pub fn get_sky_light(&self, x: usize, y: usize, z: usize) -> Result<u8> {
-        Self::block_index(x, y, z)?; Ok(self.sky_light.get(x, y, z))
-    }
+    pub fn get_sky_light(&self, x: usize, y: usize, z: usize) -> Result<u8> { Ok(self.sky_light.at(Self::checked(x, y, z)?)) }
     pub fn set_sky_light(&mut self, x: usize, y: usize, z: usize, v: u8) -> Result<()> {
-        Self::block_index(x, y, z)?; self.sky_light.set(x, y, z, v); Ok(())
+        self.sky_light.put(Self::checked(x, y, z)?, v);
+        Ok(())
     }
-    pub fn get_block_light(&self, x: usize, y: usize, z: usize) -> Result<u8> {
-        Self::block_index(x, y, z)?; Ok(self.block_light.get(x, y, z))
-    }
+    pub fn get_block_light(&self, x: usize, y: usize, z: usize) -> Result<u8> { Ok(self.block_light.at(Self::checked(x, y, z)?)) }
     pub fn set_block_light(&mut self, x: usize, y: usize, z: usize, v: u8) -> Result<()> {
-        Self::block_index(x, y, z)?; self.block_light.set(x, y, z, v); Ok(())
+        self.block_light.put(Self::checked(x, y, z)?, v);
+        Ok(())
     }
-
-    pub fn get_height(&self, x: usize, z: usize) -> Result<u8> {
-        Ok(self.height_map[Self::hm_index(x, z)?])
-    }
+    pub fn get_height(&self, x: usize, z: usize) -> Result<u8> { Ok(self.height_map[Self::checked(x, 0, z).map(|_| z << 4 | x)?]) }
     pub fn set_height(&mut self, x: usize, z: usize, h: u8) -> Result<()> {
-        let i = Self::hm_index(x, z)?; self.height_map[i] = h; Ok(())
-    }
-
-    /// Minimal heightmap recompute (Beta-like top solid scan from top down).
-    /// This is a placeholder; real opacity table comes later.
-    pub fn recalc_heightmap(&mut self) -> Result<()> {
-        for x in 0..CHUNK_SIZE_X {
-            for z in 0..CHUNK_SIZE_Z {
-                self.recalc_heightmap_column(x,z)?;
-            }
-        }
+        Self::checked(x, 0, z)?;
+        self.height_map[z << 4 | x] = h;
         Ok(())
     }
+    pub fn recalc_heightmap(&mut self) -> Result<()> { self.rebuild_heights(); Ok(()) }
+    pub fn recalc_basic_lighting(&mut self) -> Result<()> { self.init_sky_light(); Ok(()) }
 
-    pub fn recalc_heightmap_column(&mut self, x: usize, z: usize) -> Result<()> {
-        let mut y: i32 = CHUNK_SIZE_Y as i32 - 1;
-        while y >= 0 {
-            let id = self.get_block_id(x, y as usize, z)?;
-            if Self::heightmap_blocks_light(id) {
-                return self.set_height(x, z, (y + 1) as u8);
-            }
-            y -= 1;
-        }
-        self.set_height(x, z, 0)
-    }
-
-    /// Build raw Beta chunk payload: block IDs + metadata + block light + sky light.
-    /// This matches the inflated layout used by MapChunk packet (ef) for a full chunk.
+    /// Raw arrays in packet order: blocks, metadata, block light, sky light.
     pub fn build_raw_payload(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(CHUNK_BLOCK_COUNT * 5 / 2);
-        out.extend_from_slice(&self.blocks);
-        out.extend_from_slice(self.data.as_raw());
-        out.extend_from_slice(self.block_light.as_raw());
-        out.extend_from_slice(self.sky_light.as_raw());
-        out
+        [&self.blocks[..], self.data.as_raw(), self.block_light.as_raw(), self.sky_light.as_raw()].concat()
     }
 
-    pub fn apply_raw_payload(&mut self, data: &[u8]) -> Result<()> {
-        let expected = CHUNK_BLOCK_COUNT * 5 / 2;
-        if data.len() != expected {
-            return Err(MelonError::Parse(format!("bad chunk payload size: {} (expected {})", data.len(), expected)));
+    /// Inverse of [`build_raw_payload`](Self::build_raw_payload).
+    pub fn apply_raw_payload(&mut self, raw: &[u8]) -> Result<()> {
+        self.apply_region(raw, (0, 0, 0), (16, 128, 16)).map(|_| ())
+    }
+
+    /// Read one chunk's part of a map packet: the box from `lo` (inclusive) to `hi` (exclusive),
+    /// all blocks first, then the three nibble arrays. Returns the number of bytes used.
+    pub fn apply_region(&mut self, raw: &[u8], lo: (usize, usize, usize), hi: (usize, usize, usize)) -> Result<usize> {
+        let height = hi.1 - lo.1;
+        let columns = (hi.0 - lo.0) * (hi.2 - lo.2);
+        let used = columns * (height + 3 * (height / 2));
+        if raw.len() < used {
+            return Err(MelonError::Parse(format!("bad chunk payload size: {} (expected {used})", raw.len())));
         }
-        let n = CHUNK_BLOCK_COUNT;
-        let n2 = n / 2;
-        self.blocks.copy_from_slice(&data[0..n]);
-        self.data = NibbleArray::from_raw(data[n..n+n2].to_vec());
-        self.block_light = NibbleArray::from_raw(data[n+n2..n+n2*2].to_vec());
-        self.sky_light = NibbleArray::from_raw(data[n+n2*2..n+n2*3].to_vec());
-        self.recalc_heightmap()?;
-        Ok(())
+        let mut at = 0;
+        let mut copy = |to: &mut [u8], div: usize| {
+            for x in lo.0..hi.0 {
+                for z in lo.2..hi.2 {
+                    let start = cell(x, lo.1, z) / div;
+                    let len = height / div;
+                    to[start..start + len].copy_from_slice(&raw[at..at + len]);
+                    at += len;
+                }
+            }
+        };
+        copy(&mut self.blocks, 1);
+        copy(&mut self.data.data, 2);
+        copy(&mut self.block_light.data, 2);
+        copy(&mut self.sky_light.data, 2);
+        self.rebuild_heights();
+        Ok(used)
     }
 }
 
@@ -277,6 +284,7 @@ impl Chunk {
         Ok(())
     }
 
+    // SWARM-STUB: belongs to agent 1 (worldgen); goes away once `worldgen` has its own chunk entry point.
     /// Deterministic Beta-shaped terrain slice (density+shape+surface pass, NOT full Beta parity).
     /// Missing: real biome noise (xv/kd temp/humidity map), caves, ores, trees/features, lighting propagation.
     pub fn generate_beta_shape(&mut self, seed: i64) -> Result<()> {
@@ -343,53 +351,8 @@ impl Chunk {
             }
         }
         self.blocks = blocks;
-        for x in 0..CHUNK_SIZE_X {
-            for z in 0..CHUNK_SIZE_Z {
-                for y in 0..CHUNK_SIZE_Y {
-                    let idx = ((z * CHUNK_SIZE_X + x) * CHUNK_SIZE_Y + y);
-                    self.set_block_meta(x,y,z,metas[idx])?;
-                    self.set_block_light(x,y,z,0)?;
-                    let id = self.get_block_id(x,y,z)?;
-                    let sky = if id == 0 { 15 } else { 0 };
-                    self.set_sky_light(x,y,z,sky)?;
-                }
-                self.recalc_heightmap_column(x,z)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Simple lighting pass (NOT full Beta parity).
-    /// Top-down sky light and basic block-light flood fill.
-    pub fn recalc_basic_lighting(&mut self) -> Result<()> {
-        // sky light top-down
-        for x in 0..CHUNK_SIZE_X {
-            for z in 0..CHUNK_SIZE_Z {
-                let mut sky: u8 = 15;
-                for y in (0..CHUNK_SIZE_Y).rev() {
-                    let id = self.get_block_id(x,y,z)?;
-                    let opacity = match id { 0 => 0, 18 => 1, 8|9|79 => 2, _ => 15 }; // rough
-                    if opacity >= 15 { sky = 0; }
-                    else if opacity > 0 { sky = sky.saturating_sub(opacity); }
-                    self.set_sky_light(x,y,z,sky)?;
-                    let emit = match id { 10|11|50|51|89 => 14, 62 => 13, 76 => 7, 74 => 9, _ => 0u8 };
-                    self.set_block_light(x,y,z,emit)?;
-                }
-            }
-        }
-        // simple block light flood (few iterations)
-        for _ in 0..8 {
-            for x in 0..CHUNK_SIZE_X { for z in 0..CHUNK_SIZE_Z { for y in 0..CHUNK_SIZE_Y {
-                let mut best = self.get_block_light(x,y,z)?;
-                for (dx,dy,dz) in [(-1i32,0i32,0i32),(1,0,0),(0,-1,0),(0,1,0),(0,0,-1),(0,0,1)] {
-                    let nx=x as i32+dx; let ny=y as i32+dy; let nz=z as i32+dz;
-                    if nx<0||nx>=16||ny<0||ny>=128||nz<0||nz>=16 { continue; }
-                    let n = self.get_block_light(nx as usize,ny as usize,nz as usize)?;
-                    if n>0 { let v=n-1; if v>best { best=v; } }
-                }
-                self.set_block_light(x,y,z,best)?;
-            }}}
-        }
+        for (i, meta) in metas.into_iter().enumerate() { self.data.put(i, meta); }
+        self.init_sky_light();
         Ok(())
     }
 
@@ -448,6 +411,9 @@ impl Chunk {
         chunk.sky_light = NibbleArray::from_raw(sky);
         chunk.block_light = NibbleArray::from_raw(block);
         chunk.height_map.copy_from_slice(&hm);
+        chunk.lowest_height = chunk.height_map.iter().copied().min().unwrap_or(0).min(127);
+        chunk.populated = matches!(level.get("TerrainPopulated"), Some(NbtTag::Byte(b)) if *b != 0);
+        chunk.last_save = match level.get("LastUpdate") { Some(NbtTag::Long(t)) => *t, _ => 0 };
         Ok(chunk)
     }
 }
@@ -507,7 +473,7 @@ mod tests {
     fn chunk_heightmap_recalc_simple() {
         let mut c = Chunk::new(0,0);
         c.set_block_id(5, 40, 6, 3).unwrap(); // dirt
-        c.recalc_heightmap_column(5,6).unwrap();
+        c.recalc_heightmap().unwrap();
         assert_eq!(c.get_height(5,6).unwrap(), 41);
     }
 
@@ -522,6 +488,7 @@ mod tests {
         let raw = c.build_raw_payload();
         assert_eq!(raw.len(), CHUNK_BLOCK_COUNT * 5 / 2);
         let mut c2 = Chunk::new(1,-2);
+        c.recalc_heightmap().unwrap();
         c2.apply_raw_payload(&raw).unwrap();
         assert_eq!(c2, c);
     }

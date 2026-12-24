@@ -13,6 +13,7 @@ use melon_core::tile_entity::TileEntity;
 use melon_core::world::{Generator, World};
 use melon_core::Result;
 use std::collections::{HashMap, HashSet};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -109,9 +110,9 @@ impl Worlds {
             std::mem::swap(&mut home.item_rand, &mut world.item_rand);
         };
         lend(&mut place.world);
-        let out = f(&mut place.world);
+        let out = catch_unwind(AssertUnwindSafe(|| f(&mut place.world)));
         lend(&mut place.world);
-        out
+        out.unwrap_or_else(|fault| resume_unwind(fault))
     }
 
     /// One tick of a world: weather, time, blocks, light, then everything that moves by itself.

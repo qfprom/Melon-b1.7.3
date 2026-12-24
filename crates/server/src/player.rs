@@ -3,7 +3,7 @@
 use crate::worlds::Pos;
 use melon_core::block::Screen;
 use melon_core::container::{Container, ContainerKind};
-use melon_core::entity::using::{self, Window};
+use melon_core::entity::using::Window;
 use melon_core::entity::Entity;
 use melon_core::item::ItemStack;
 use melon_core::net::connection::Connection;

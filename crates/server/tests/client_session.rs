@@ -318,9 +318,8 @@ fn redstone_fire_charges_and_items() {
 
     // An item walks into the inventory, and both see who took it.
     let item = t.seats[a].net.entities().find(|e| matches!(&e.kind, EntityKind::Item(i) if i.id == 264)).expect("diamonds").id;
-    println!("item {:?}", t.seats[a].net.entity(item));
-    t.walk(b, 0.5, 20.0);
-    println!("bob {:?} item {:?} {:?}", t.seats[b].body, t.seats[a].net.entity(item), t.seats[b].net.inventory());
+    t.walk(b, -0.5, 10.0);
+    t.walk(b, -0.5, 20.8);
     t.until("pick-up", 60, |s| s[b].count(264) == 7);
     for seat in &t.seats {
         let id = t.seats[b].net.entity_id;
@@ -331,7 +330,9 @@ fn redstone_fire_charges_and_items() {
     }
 
     // A piston out and in again. Its action comes before the blocks that it moves.
-    t.walk(b, 25.5, 14.5);
+    t.walk(b, -0.5, 22.5);
+    t.walk(b, 20.5, 22.5);
+    t.walk(b, 25.5, 15.5);
     t.seats[b].net.use_on_block((27, 64, 12), 1);
     t.until("piston out", 40, |s| both(s, (28, 66, 12), 1) && both(s, (28, 65, 12), 34));
     t.seats[b].net.use_on_block((27, 64, 12), 1);
@@ -343,6 +344,9 @@ fn redstone_fire_charges_and_items() {
     t.seats[b].net.dig_packet(0, (30, 63, 14), 1);
     t.until("fire out", 20, |s| both(s, (30, 64, 14), 0));
     t.seats[b].net.select_slot(3);
+    // It is thrown to where he looks: at his feet.
+    t.seats[b].body.pitch = 90.0;
+    t.ticks(2);
     t.console.send("give bob 259 1".into()).unwrap();
     t.until("a lighter", 60, |s| s[b].count(259) == 1);
     let net = &mut t.seats[b].net;
@@ -353,6 +357,7 @@ fn redstone_fire_charges_and_items() {
     }
     t.seats[b].net.use_on_block((30, 63, 14), 1);
     t.until("fire", 20, |s| both(s, (30, 64, 14), 51));
+    t.walk(b, 30.5, 15.5);
     t.walk(b, 30.5, 14.5);
     let id = t.seats[b].net.entity_id;
     t.until("burns", 60, |s| s[b].net.health.is_some_and(|h| h < 20) && s[a].net.entity(id).is_some_and(|e| e.flag(0)));
@@ -361,6 +366,7 @@ fn redstone_fire_charges_and_items() {
     // One charge sets off the next.
     t.walk(b, 33.5, -3.5);
     t.seats[b].net.use_on_block((33, 64, 0), 1);
+    t.walk(b, 33.5, -12.0);
     let bangs = |p: &Packet| matches!(p, Packet::Explosion { .. });
     t.until("two explosions", 200, |s| effects(&s[a], bangs) == 2 && effects(&s[b], bangs) == 2);
     t.until("both charges gone", 20, |s| both(s, (36, 64, 0), 0) && both(s, (38, 64, 0), 0));

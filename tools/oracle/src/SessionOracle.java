@@ -824,9 +824,11 @@ public class SessionOracle {
         near(a, 6.5, -3.6);
         a.hold(0);
         gi wolf = b.find(gi.class);
+        // As the server said, whatever the game did to its copy since.
+        wolf.b(true);
         a.click(a.find(gi.class));
-        ticks(10);
-        check("wolf stands up", wolf.ad().a(16) == 4, wolf.ad().a(16));
+        // At once, before it walks to where the fence hides it.
+        check("wolf stands up", until(20, () -> wolf.ad().a(16) == 4) >= 0, wolf.ad().a(16));
         a.click(a.find(gi.class));
         check("wolf sits down", until(20, () -> wolf.ad().a(16) == 5) >= 0, wolf.ad().a(16));
         near(a, -1.0, -3.6);
@@ -869,10 +871,23 @@ public class SessionOracle {
         // Until it lies still.
         ticks(120);
         fz seen = b.find(fz.class);
-        check("the boat moves", a.h.aM - from > 0.3 && seen != null && Math.abs(seen.aM - a.h.aM) < 0.3, from + " to " + a.h.aM + " seen " + (seen == null ? "none" : seen.aM));
+        check("the boat moves", a.h.aM - from > 0.3 && seen != null && apart(boat, seen) < 0.3, from + " to " + a.h.aM + ", boat " + boat.aM + " seen " + (seen == null ? "none" : seen.aM));
         a.click(boat);
         check("leaves the boat", until(20, () -> a.h.aH == null) >= 0, a.h.aH);
         ticks(5);
+        // Nobody steers further than a step, or the server would look for walls forever.
+        Game c = join("carol");
+        until(200, () -> c.net.positions > 0 && c.filled() >= 9);
+        a.say("/tp carol alice");
+        ticks(20);
+        fz hers = c.find(fz.class);
+        if (hers == null) check("DBG", false, c.place() + " " + a.place() + " a sees " + a.find(fz.class) + " b sees " + b.find(fz.class) + " c " + c.f.b);
+        c.click(hers);
+        check("another gets into the boat", until(20, () -> c.h.aH == hers) >= 0, c.h.aH);
+        c.net.b(new af(1e300, -999, -999, 1e300, true));
+        check("impossible steering", until(20, () -> c.kicked != null) >= 0 && c.kicked.equals("You moved too quickly :( (Hacking?)"), c.kicked);
+        games.remove(c);
+        check("others stay", a.kicked == null && b.kicked == null, a.kicked + " " + b.kicked);
         a.say("/tp alice bob");
         ticks(20);
 
@@ -966,6 +981,28 @@ public class SessionOracle {
         check("no login in 30 seconds", silent[0] != null && silent[0].matches("Took too long to log in after (5|6)00 ticks"), silent[0]);
         check("silent player is dropped after a minute", silent[1] != null && silent[1].matches("end of stream after 1[123]00 ticks"), silent[1]);
         check("others stay", a.kicked == null, a.kicked);
+        // Packets that no real client sends must not stop the server.
+        Game odd = join("bob");
+        until(200, () -> odd.net.positions > 0 && odd.filled() >= 9);
+        int most = Integer.MAX_VALUE, least = Integer.MIN_VALUE;
+        for (int face = -2; face < 9; face++) {
+            for (int at : new int[] {most, least}) {
+                odd.net.b(new gx(at, 255, at, face, null));
+                odd.net.b(new gx(at, 0, at, face, new iz(1, 1, 0)));
+                for (int status = 0; status < 5; status++) odd.net.b(new jv(status, at, 255, at, face));
+            }
+            ticks(1);
+        }
+        for (float turn : new float[] {Float.MAX_VALUE, -Float.MAX_VALUE, 1e10f, -1e10f}) {
+            odd.net.b(new vh(turn, turn, true));
+            ticks(3);
+        }
+        check("odd places and angles", odd.kicked == null && a.kicked == null, odd.kicked + " " + a.kicked);
+        odd.net.b(new vh(Float.NaN, 0, true));
+        check("no number", until(20, () -> odd.kicked != null) >= 0 && odd.kicked.equals("Illegal position"), odd.kicked);
+        games.remove(odd);
+        ticks(20);
+        check("the server goes on", a.kicked == null && control != null, a.kicked);
         a.say("/stop");
         t = until(60, () -> a.kicked != null);
         check("stop", t >= 0 && a.kicked.equals("Server closed"), a.kicked);
@@ -1059,7 +1096,8 @@ public class SessionOracle {
         for (Object o : ((Map<?, ?>) field(uv.class, "b").get(g.f.w())).values()) {
             lm c = (lm) o;
             if (c.b[0] == 0) continue;
-            sb.append(sb.length() > 0 ? "," : "").append("\"" + c.j + "," + c.k + "\":\"" + Arrays.hashCode(c.b) + " " + Arrays.hashCode(c.e.a) + "\"");
+            sb.append(sb.length() > 0 ? "," : "").append("\"" + c.j + "," + c.k + "\":\"" + Arrays.hashCode(c.b) + " " + Arrays.hashCode(c.e.a)
+                + " " + Arrays.hashCode(c.f.a) + " " + Arrays.hashCode(c.g.a) + "\"");
         }
         OUT.println("{\"hashes\":\"" + when + "\",\"chunks\":{" + sb + "}}");
         OUT.flush();

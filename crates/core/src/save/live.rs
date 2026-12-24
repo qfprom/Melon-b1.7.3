@@ -12,7 +12,7 @@ use crate::tile_entity::{Chest, Dispenser, MobSpawner, Piston, Sign, TileEntity}
 use crate::world::{Chunk, ChunkBundle, ChunkStore, NibbleArray, World};
 use crate::{MelonError, Result};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What a saved chunk held that has no live form here. Travels with the chunk and is written back with it.
@@ -228,6 +228,9 @@ impl WorldSave {
         player.set_position(x, y, z);
         Ok(Some(player))
     }
+
+    /// Move a file that [`WorldSave::load_player`] could not read out of the way.
+    pub fn set_aside_player(&self, name: &str) -> Result<PathBuf> { self.lock().storage.set_aside_player(name) }
 
     pub fn save_player(&self, name: &str, player: &Entity) -> Result<()> {
         let open = self.lock();

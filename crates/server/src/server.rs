@@ -15,11 +15,13 @@ use melon_core::net::connection::{Connection, LINGER_TICKS};
 use melon_core::net::entity::{fixed, EntityView};
 use melon_core::packets::{Packet, Side, PROTOCOL_VERSION};
 use melon_core::stats;
-use melon_core::world::World;
+use melon_core::world::{World, AUTOSAVE_PERIOD};
 use melon_core::{log_error, log_info};
 use std::io;
 use std::net::{SocketAddr, TcpListener};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -108,11 +110,16 @@ impl Server {
         self.stopping
     }
 
-    /// Run until a stop command or, with a limit, for that many ticks. Saves at the end.
-    pub fn run(&mut self, limit: Option<u64>) {
+    /// Run until a stop command, until `interrupted` or, with a limit, for that many ticks. Saves at the end.
+    /// False when a fault in the program ended it.
+    pub fn run(&mut self, limit: Option<u64>, interrupted: &AtomicBool) -> bool {
         let mut next = Instant::now();
-        while !self.stopping && limit.is_none_or(|n| self.ticks < n) {
-            self.tick();
+        while !self.stopping && !interrupted.load(Ordering::SeqCst) && limit.is_none_or(|n| self.ticks < n) {
+            if catch_unwind(AssertUnwindSafe(|| self.tick())).is_err() {
+                log_error!("server", "Encountered an unexpected fault. Saving and stopping.");
+                let _ = catch_unwind(AssertUnwindSafe(|| self.shut_down()));
+                return false;
+            }
             next += TICK;
             let now = Instant::now();
             if now > next + Duration::from_secs(2) {
@@ -125,11 +132,23 @@ impl Server {
             }
         }
         self.shut_down();
+        true
+    }
+
+    /// Do something for one player. When the program fails at it, only he has to go.
+    fn guard(&mut self, i: usize, f: impl FnOnce(&mut Self)) {
+        if catch_unwind(AssertUnwindSafe(|| f(self))).is_err() {
+            log_error!("server", "Something went wrong with {}", self.players[i].name);
+            self.kick(i, "Internal server error");
+            if self.saving {
+                self.save_all();
+            }
+        }
     }
 
     pub fn shut_down(&mut self) {
         for i in 0..self.players.len() {
-            self.let_go(i);
+            self.guard(i, |server| server.let_go(i));
             self.players[i].conn.finish(Packet::Disconnect { reason: "Server closed".into() });
         }
         self.save_all();
@@ -158,11 +177,18 @@ impl Server {
             self.worlds.tick(index);
             self.settle(index, None);
         }
+        // Together with the chunks that the worlds have just saved. A server that gets killed must not have written
+        // a chest without the items that someone took out of it.
+        if self.saving && self.worlds.world(0).time % AUTOSAVE_PERIOD == 0 {
+            (0..self.players.len()).for_each(|i| self.save_player(i));
+        }
         self.tell_weather();
         for i in 0..self.players.len() {
-            self.observe(i);
-            self.finish_delayed_dig(i);
-            self.sync_window(i, false);
+            self.guard(i, |server| {
+                server.observe(i);
+                server.finish_delayed_dig(i);
+                server.sync_window(i, false);
+            });
         }
 
         self.closing.retain_mut(|(conn, ticks)| {
@@ -175,7 +201,7 @@ impl Server {
         for i in 0..self.players.len() {
             for packet in self.players[i].conn.tick() {
                 if self.players[i].leaving.is_none() {
-                    self.handle(i, packet);
+                    self.guard(i, |server| server.handle(i, packet));
                 }
             }
             let seat = &mut self.players[i];
@@ -276,16 +302,29 @@ impl Server {
         Ok(())
     }
 
-    fn join(&mut self, conn: Connection, name: String) {
+    fn join(&mut self, mut conn: Connection, name: String) {
         if let Some(i) = self.find_player(&name) {
             self.kick(i, "You logged in from another location");
             self.remove_leavers();
         }
+        let saved = match self.worlds.save.load_player(&name) {
+            Ok(saved) => saved,
+            Err(e) => {
+                log_error!("server", "Failed to load player data for {name}: {e}");
+                // The next save would write over a file that someone can still repair.
+                match self.worlds.save.set_aside_player(&name) {
+                    Ok(path) => log_info!("server", "{name} starts anew. The damaged file is now {}", path.display()),
+                    Err(e) => {
+                        log_error!("server", "The damaged file cannot be moved away: {e}");
+                        conn.finish(Packet::Disconnect { reason: "Your player data cannot be read".into() });
+                        self.closing.push((conn, LINGER_TICKS));
+                        return;
+                    }
+                }
+                None
+            }
+        };
         let mut seat = Seat::new(conn, name.clone());
-        let saved = self.worlds.save.load_player(&name).unwrap_or_else(|e| {
-            log_error!("server", "Failed to load player data for {name}: {e}");
-            None
-        });
         let pvp = self.properties.flag("pvp");
         let is_known = saved.is_some();
         let mut e = saved.unwrap_or_else(|| body::new_player(&name));
@@ -353,7 +392,7 @@ impl Server {
             }
         }
         while let Some(i) = self.players.iter().position(|p| p.leaving.is_some()) {
-            self.let_go(i);
+            self.guard(i, |server| server.let_go(i));
             let player = self.players.remove(i);
             self.worlds.tracker(player.world).remove(player.id, &mut self.outbox);
             self.worlds.with(player.world, |world| take_out(world, player.id));
@@ -722,6 +761,8 @@ impl Server {
                 load_near(world, x, z, 3);
             }
             let mut e = body::respawn(world, &old);
+            // The seat and every client know him by this number.
+            e.id = id;
             if e.player().spawn.is_none() {
                 let [x, y, z] = spawn_place(world);
                 e.place(x, y, z, 0.0, 0.0);
@@ -818,5 +859,69 @@ fn send_time(seat: &mut Seat, world: &World) {
     seat.send(Packet::TimeUpdate { time: world.time });
     if world.weather.is_raining() {
         seat.send(Packet::GameState { reason: 1 });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpStream;
+    use std::path::PathBuf;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("melon_server_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("server.properties"), "server-port=0\nlevel-seed=1\nallow-nether=false\n").unwrap();
+        dir
+    }
+
+    fn enter(server: &mut Server, name: &str) -> TcpStream {
+        let client = TcpStream::connect(server.address().unwrap()).unwrap();
+        server.listener.set_nonblocking(false).unwrap();
+        let (stream, _) = server.listener.accept().unwrap();
+        server.listener.set_nonblocking(true).unwrap();
+        server.join(Connection::new(stream, Side::Server).unwrap(), name.into());
+        client
+    }
+
+    #[test]
+    fn a_fault_costs_only_the_player_who_caused_it() {
+        let dir = folder("fault");
+        let mut server = Server::start(&dir).unwrap();
+        let _a = enter(&mut server, "alice");
+        let _b = enter(&mut server, "bob");
+        server.guard(1, |s| {
+            s.act(1, |e, _| {
+                e.living.health = 7;
+                panic!("on purpose")
+            });
+        });
+        assert_eq!(server.entity(1).unwrap().living.health, 7, "the body is back in the world");
+        assert!(server.players[1].leaving.is_some() && server.players[0].leaving.is_none());
+        server.tick();
+        assert_eq!(server.players.len(), 1);
+        assert_eq!(server.worlds.save.load_player("bob").unwrap().unwrap().living.health, 7);
+        drop(server);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn players_are_saved_along_with_the_chunks_and_damaged_files_are_kept() {
+        let dir = folder("files");
+        let players = dir.join("world").join("players");
+        let mut server = Server::start(&dir).unwrap();
+        std::fs::write(players.join("alice.dat"), "damaged").unwrap();
+        let _a = enter(&mut server, "alice");
+        assert_eq!(std::fs::read(players.join("alice.dat_broken1")).unwrap(), b"damaged");
+        for _ in 0..AUTOSAVE_PERIOD {
+            server.tick();
+        }
+        // Killed: nothing else gets written.
+        drop(server);
+        let server = Server::start(&dir).unwrap();
+        assert!(server.worlds.save.load_player("alice").unwrap().is_some());
+        drop(server);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

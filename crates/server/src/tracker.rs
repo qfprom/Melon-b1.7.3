@@ -106,10 +106,10 @@ impl Tracked {
         let entity_id = view.id;
         let at = view.pos.map(fixed);
         let (yaw, pitch) = (angle_floor(view.yaw), angle_floor(view.pitch));
-        let delta: [i32; 3] = std::array::from_fn(|i| at[i] - self.at[i]);
+        let delta: [i32; 3] = std::array::from_fn(|i| at[i].wrapping_sub(self.at[i]));
         // The original tests the position here and not the step, so nearly every report counts as a move.
-        let moved = at.iter().any(|v| v.abs() >= 8);
-        let turned = (yaw - self.yaw).abs() >= 8 || (pitch - self.pitch).abs() >= 8;
+        let moved = at.iter().any(|v| v.unsigned_abs() >= 8);
+        let turned = yaw.abs_diff(self.yaw) >= 8 || pitch.abs_diff(self.pitch) >= 8;
         let [dx, dy, dz] = delta.map(|v| v as i8);
         let mut out = Vec::new();
         let short = delta.iter().all(|v| (-128..128).contains(v));

@@ -5,7 +5,7 @@ holds must equal the blocks in the server's save. The server's inner rules have 
 holds no server classes. This checks what the client sees of them.
 Exit 0 when every check passes. Usage: python tools/test_server_session_parity.py [-v] [play|zoo|gate ...]
 """
-import glob, json, os, shutil, subprocess, sys, tempfile, threading
+import glob, json, os, shutil, signal, subprocess, sys, tempfile, threading
 from oracle_lib import JAR, OUT, ROOT, compile_oracles
 
 TICKS = 8000
@@ -74,10 +74,11 @@ def play(script, world, properties, lists, verbose):
         checks.append({"check": "server stopped by command", "ok": code == 0, "detail": code})
         saved = os.path.join(folder, "world")
         if "chunks" in found:
-            blocks = dict(l.split(" ", 1) for l in world_tool("hash", saved).splitlines())
-            wrong = [c for c, h in found["chunks"].items() if blocks.get(c) != h]
-            checks.append({"check": "client and save hold the same blocks", "ok": len(found["chunks"]) >= 25 and not wrong,
-                           "detail": f"{len(found['chunks'])} chunks, different: {wrong}"})
+            ours = {c: h for c, *h in (line.split() for line in world_tool("hash", saved).splitlines())}
+            for name, part in (("blocks", slice(0, 2)), ("sky light", slice(2, 3)), ("block light", slice(3, 4))):
+                wrong = [c for c, h in found["chunks"].items() if c not in ours or ours[c][part] != h.split()[part]]
+                checks.append({"check": f"client and save hold the same {name}", "ok": len(found["chunks"]) >= 25 and not wrong,
+                               "detail": f"{len(found['chunks'])} chunks, different: {wrong}"})
         if "map" in found:
             colors = world_tool("map", saved).split()
             checks.append({"check": "client and save hold the same map", "ok": int(colors[0]) == found["map"] and int(colors[1]) > 500,
@@ -110,21 +111,34 @@ SESSIONS = {
 
 
 def program():
-    """The server program itself: start, a stop command from the console, and the end."""
-    folder = tempfile.mkdtemp(prefix="melon_session_")
-    try:
-        with open(os.path.join(folder, "server.properties"), "w") as f:
-            f.write("server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\n")
-        run = subprocess.run([os.path.join(ROOT, "target", "debug", "melon-server"), "--dir", folder, "--ticks", "2000"],
-                             input="stop\n", capture_output=True, text=True, encoding="utf-8", timeout=LIMIT)
-        saved = os.path.exists(os.path.join(folder, "world", "level.dat"))
-        ok = run.returncode == 0 and "Listening on 127.0.0.1" in run.stderr and "Stopped" in run.stderr and saved
-        print(f"server program: 1 check, {int(not ok)} failed", flush=True)
-        if not ok:
-            print(f"  BAD exit {run.returncode}, saved {saved}: {run.stderr[-500:]}")
-        return ok
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+    """The server program itself: it saves and stops on the command and on Ctrl+C (Ctrl+Break, which can go to one program)."""
+    failed = 0
+    for way in ("command", "interrupt"):
+        folder = tempfile.mkdtemp(prefix="melon_session_")
+        try:
+            with open(os.path.join(folder, "server.properties"), "w") as f:
+                f.write("server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\n")
+            server = subprocess.Popen([os.path.join(ROOT, "target", "debug", "melon-server"), "--dir", folder, "--ticks", "6000"],
+                                      stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                      creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            log = ""
+            while "Listening on 127.0.0.1" not in log and (line := server.stderr.readline()):
+                log += line
+            if way == "interrupt":
+                server.send_signal(getattr(signal, "CTRL_BREAK_EVENT", signal.SIGINT))
+            try:
+                log += server.communicate("stop\n" if way == "command" else None, timeout=LIMIT)[1]
+            except subprocess.TimeoutExpired:
+                server.kill()
+                log += server.communicate()[1]
+            saved = os.path.exists(os.path.join(folder, "world", "level.dat"))
+            if server.returncode != 0 or "Listening on" not in log or "Stopped" not in log or not saved:
+                failed += 1
+                print(f"  BAD stop by {way}: exit {server.returncode}, saved {saved}: {log[-500:]}")
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+    print(f"server program: 2 checks, {failed} failed", flush=True)
+    return not failed
 
 
 def main():

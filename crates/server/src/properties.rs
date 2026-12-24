@@ -1,5 +1,6 @@
 //! `server.properties`.
 
+use melon_core::save::replace_file;
 use std::fs;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -52,7 +53,7 @@ impl Properties {
 
     pub fn save(&self) -> io::Result<()> {
         let body: String = self.pairs.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
-        fs::write(&self.path, format!("#Minecraft server properties\n{body}"))
+        replace_file(&self.path, format!("#Minecraft server properties\n{body}").as_bytes())
     }
 
     fn get(&self, key: &str) -> Option<&str> {

@@ -31,7 +31,7 @@ pub use chunk::*;
 pub use coord_set::{chunk_key, ChunkCoordSet};
 use entities::distance_sq;
 pub use provider::*;
-pub use ticks::{ScheduledTick, TickQueue};
+pub use ticks::{ScheduledTick, TickQueue, AUTOSAVE_PERIOD};
 pub use trace::{clip_box, RayHit};
 
 /// Multiply-mix hasher for chunk coordinates. Block access goes through this map all the time.

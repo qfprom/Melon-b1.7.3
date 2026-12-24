@@ -15,7 +15,8 @@ const TICK_RADIUS: i32 = 9;
 const RANDOM_TICKS_PER_CHUNK: usize = 80;
 /// Blocks must have loaded chunks this far around to be ticked.
 const TICK_MARGIN: i32 = 8;
-const AUTOSAVE_PERIOD: i64 = 40;
+/// Some of the changed chunks are written whenever this many ticks have passed.
+pub const AUTOSAVE_PERIOD: i64 = 40;
 
 /// A block update waiting in the queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

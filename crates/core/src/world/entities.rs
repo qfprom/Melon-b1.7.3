@@ -7,6 +7,7 @@ use crate::entity::{Entity, EntityKind, PlayerData};
 use crate::events::Event;
 use crate::physics::Aabb;
 use crate::tile_entity::TileEntity;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 /// Entities stand still unless chunks this many blocks around them are loaded.
 const ACTIVE_MARGIN: i32 = 32;
@@ -112,10 +113,11 @@ impl World {
         };
         let seats = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
-        let out = f(&mut e, self);
+        // A server that fails at one player goes on without him, so not even then may the entity get lost.
+        let out = catch_unwind(AssertUnwindSafe(|| f(&mut e, self)));
         self.follow_stand_in(&mut e, seats);
         if let Some(i) = self.index_of(id) { self.entities[i] = e; }
-        Some(out)
+        Some(out.unwrap_or_else(|fault| resume_unwind(fault)))
     }
 
     /// Pass on what happened to the stand-in of a lifted entity since it had this `(rider, vehicle)`: it died,

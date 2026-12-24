@@ -13,6 +13,9 @@ use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 
 const MAX_COORDINATE: f64 = 3.2e7;
+/// The longest way that one movement packet may go.
+const MAX_STEP: f64 = 10.0;
+const TOO_QUICK: &str = "You moved too quickly :( (Hacking?)";
 /// How far a body may stick into a block before it counts.
 const SKIN: f64 = 0.0625;
 
@@ -39,7 +42,7 @@ enum Verdict {
 /// The block next to `at` on the given face.
 fn beside((x, y, z): Pos, face: u8) -> Pos {
     let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
-    (x + dx, y + dy, z + dz)
+    (x.wrapping_add(dx), y.wrapping_add(dy), z.wrapping_add(dz))
 }
 
 fn is_clear(e: &Entity, world: &World) -> bool {
@@ -68,9 +71,9 @@ fn take_step(e: &mut Entity, world: &mut World, step: &Move, portals: bool, may_
     }
     e.place_exactly(start[0], start[1], start[2], yaw, pitch);
     let wanted: [f64; 3] = std::array::from_fn(|k| goal[k] - start[k]);
-    if wanted.iter().map(|d| d * d).sum::<f64>() > 100.0 {
+    if wanted.iter().map(|d| d * d).sum::<f64>() > MAX_STEP * MAX_STEP {
         log_info!("server", "{} moved too quickly!", e.player().name);
-        return Verdict::Kick("You moved too quickly :( (Hacking?)");
+        return Verdict::Kick(TOO_QUICK);
     }
     let was_clear = is_clear(e, world);
     e.move_entity(world, wanted[0], wanted[1], wanted[2]);
@@ -169,6 +172,12 @@ impl Server {
         }
         // A rider reports where he steers in the place of a position.
         let steering = step.place.take_if(|p| p[1] == -999.0 && p[2] == -999.0);
+        if steering.is_some_and(|p| p[0].hypot(p[3]) > MAX_STEP) {
+            // The search for walls on the way would never end.
+            log_info!("server", "{} steered too quickly!", self.players[i].name);
+            self.kick(i, TOO_QUICK);
+            return;
+        }
         let portals = self.properties.flag("allow-nether");
         let may_fly = self.properties.flag("allow-flight");
         let Some((vehicle, asleep)) = self.entity(i).map(|e| (e.vehicle, e.is_sleeping())) else { return };
@@ -249,7 +258,7 @@ impl Server {
         let player = &self.players[i];
         let world = self.worlds.world(player.world);
         let (x, _, z) = world.spawn;
-        let distance = (at.0 - x).abs().max((at.2 - z).abs()) as i64;
+        let distance = (at.0 as i64 - x as i64).abs().max((at.2 as i64 - z as i64).abs());
         world.dimension != 0 || distance > self.properties.number("spawn-protection") || self.ops.contains(&player.name)
     }
 

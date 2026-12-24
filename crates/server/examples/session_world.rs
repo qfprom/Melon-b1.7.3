@@ -186,7 +186,10 @@ pub fn zoo(dir: &Path) {
     if let EntityKind::Minecart(c) = &mut chest.kind { c.cargo[0] = stack(264, 5); }
     world.spawn_entity(chest);
     world.spawn_entity(minecart(10.5, 64.0, 18.5, 2));
-    world.spawn_entity(dropped_item(0.5, 64.2, 20.5, ItemStack::new(264, 7, 0)));
+    let mut item = dropped_item(0.5, 64.2, 20.5, ItemStack::new(264, 7, 0));
+    // It would roll away by chance.
+    (item.motion_x, item.motion_y, item.motion_z) = (0.0, 0.0, 0.0);
+    world.spawn_entity(item);
     // A wall for paintings.
     (12..=15).flat_map(|x| (64..=66).map(move |y| (x, y))).for_each(|(x, y)| { world.set_block(x, y, 20, 1, 0); });
     // A piston that lifts a stone, a note block, a fire that does not go out, and two charges at the end of a wire.
@@ -230,7 +233,8 @@ fn hash(dir: &Path) {
         for cz in -RADIUS..=RADIUS {
             assert!(world.load_saved_chunk(cx, cz), "chunk {cx},{cz} is not in the save");
             let c = &world.chunks[&(cx, cz)];
-            println!("{cx},{cz} {} {}", java(&c.blocks), java(c.data.as_raw()));
+            let hashes = [&c.blocks[..], c.data.as_raw(), c.sky_light.as_raw(), c.block_light.as_raw()].map(java);
+            println!("{cx},{cz} {}", hashes.map(|h| h.to_string()).join(" "));
         }
     }
 }

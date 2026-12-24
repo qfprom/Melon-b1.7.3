@@ -56,11 +56,12 @@ def fixed():
             c.add("use", *lever).add("tick", wait)
         out.append(c.add("tick", 30))
 
-    for near in (True, False):  # a spawner stops without a player
-        c = board(f"spawner_{near}")
+    # A spawner stops when the player has left, but not when he died and has not respawned.
+    for player in ("here", "none", "body"):
+        c = board(f"spawner_{player}")
         spawner(c, (10, 64, 10), "Zombie", 5)
-        if not near:
-            c.add("ent", 1, "none")
+        if player != "here":
+            c.add("ent", 1, player)
         out.append(c.add("tick", 60))
     for mob in MOBS + ("Squid", "Ghast", "Wolf", "Nothing"):
         c = board(f"mob_{mob}")

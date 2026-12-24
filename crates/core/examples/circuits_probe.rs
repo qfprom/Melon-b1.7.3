@@ -196,7 +196,7 @@ impl Probe {
 
     fn put_entity(&mut self, n: i32, kind: &str, at: (f64, f64, f64)) {
         if let Some(id) = self.entities.remove(&n) {
-            self.world.remove_entity(id);
+            if kind == "body" { self.world.entity_mut(id).unwrap().dead = true; } else { self.world.remove_entity(id); }
             self.world.sweep_dead_entities();
         }
         let e = match kind {

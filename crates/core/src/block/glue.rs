@@ -8,10 +8,9 @@ use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
 use crate::populate::{GenWorld, TreeKind};
 use crate::tile_entity::TileEntity;
-use crate::world::{BlockCall, BlockHook, World};
+use crate::world::World;
 use crate::BlockPos;
 use std::cell::RefCell;
-use std::sync::{Arc, Mutex};
 
 /// Items leaving a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,30 +156,12 @@ impl GenWorld for LiveWorld<'_> {
     fn height(&self, x: i32, z: i32) -> i32 { self.0.height(x, z) }
     // Beta's flag only matters while springs run their ticks at once, and `immediate_ticks` covers that.
     fn set_instant_fall(&mut self, _: bool) {}
-    fn tick_immediately(&mut self, id: u8, x: i32, y: i32, z: i32, rand: &mut JavaRandom) {
-        let w = &mut *self.0;
-        // The first tick draws from `rand`, the ticks it sets off draw from the world. A hook sees them start.
-        let own = Arc::new(Mutex::new(std::mem::replace(&mut w.rand, rand.clone())));
-        let shared = own.clone();
-        let nested: BlockHook = Arc::new(move |w, call, x, y, z, id| match call {
-            BlockCall::Placed => super::on_placed(w, x, y, z, id),
-            BlockCall::Removed => super::on_removed(w, x, y, z, id),
-            BlockCall::Neighbor(from) => super::on_neighbor_change(w, x, y, z, id, from),
-            BlockCall::Tick => {
-                let hook = w.block_hook.take();
-                std::mem::swap(&mut w.rand, &mut shared.lock().unwrap());
-                super::update_tick(w, x, y, z, id);
-                std::mem::swap(&mut w.rand, &mut shared.lock().unwrap());
-                w.block_hook = hook;
-            }
-        });
-        let outer = w.block_hook.replace(nested);
-        w.immediate_ticks = true;
-        super::update_tick(w, x, y, z, id);
-        w.immediate_ticks = false;
-        w.block_hook = outer;
-        std::mem::swap(&mut w.rand, &mut own.lock().unwrap());
-        *rand = own.lock().unwrap().clone();
+    /// Beta hands the populating random to this first tick, but only thinning lava would draw from it and a
+    /// spring starts as a source. Everything the tick sets off draws from the world.
+    fn tick_immediately(&mut self, id: u8, x: i32, y: i32, z: i32, _: &mut JavaRandom) {
+        self.0.immediate_ticks = true;
+        super::update_tick(self.0, x, y, z, id);
+        self.0.immediate_ticks = false;
     }
     fn set_chest_slot(&mut self, x: i32, y: i32, z: i32, slot: i32, item: i16, count: i8, damage: i16) {
         if let Some(store) = self.0.tile_entities.get_mut(&(x, y, z)).and_then(|t| t.storage_mut()) {

@@ -198,7 +198,7 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
         "display" => { block::random_display_tick(&mut b.w, x, y, z, here); return Some(b.delta()); }
         "notify" => { block::on_neighbor_change(&mut b.w, x, y, z, here, a(4) as u8); return Some(b.delta()); }
         "dropid" => { block::drop_items(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, p[6].parse().unwrap()); return Some(b.delta()); }
-        "harvest" => { block::harvest(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, n(6) as i16); return Some(b.delta()); }
+        "harvest" => { block::harvest(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, &mut player(0.0, n(6) as i16, 20)); return Some(b.delta()); }
         "broken" => {
             let meta = b.w.block_meta(x, y, z);
             b.w.set_block_notify(x, y, z, 0, 0);

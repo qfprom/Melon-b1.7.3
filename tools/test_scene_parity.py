@@ -15,6 +15,9 @@ SCRATCH = os.path.join(ROOT, ".local", "scene")
 # Colours are compared as the GPU receives them.
 POSITION, TEXTURE, COLOR = 3e-5, 2e-6, 2e-6
 
+# Scenes per run, to bound memory.
+BATCH = 60
+
 NAMES = ["smoke", "largesmoke", "bubble", "note", "portal", "explode", "flame", "lava", "footstep", "splash", "reddust", "snowballpoof",
          "slime", "snowshovel", "heart"]
 
@@ -218,6 +221,29 @@ def compare(beta, ours):
     return None if len(beta["textures"]) == len(ours["textures"]) else "texture count"
 
 
+def play(todo, pictures):
+    """Runs the scripts through both renderers. Returns the answers of Beta and ours."""
+    script = "\n".join(l for c in todo for l in c.lines) + "\n"
+    want, got = os.path.join(SCRATCH, "beta.bin"), os.path.join(SCRATCH, "ours.bin")
+    lines, stderr = scene_oracle.run(script, want)
+    if "Exception" in stderr:
+        raise SystemExit("Beta's renderer threw:\n" + stderr[-3000:])
+    cmd = ["cargo", "run", "--release", "--offline", "-q", "-p", "melon-client", "--example", "scene_probe", "--", got]
+    if pictures:
+        os.makedirs(pictures, exist_ok=True)
+        cmd.append(pictures)
+    probe = subprocess.run(cmd, cwd=ROOT, input=script, capture_output=True, text=True, encoding="utf-8", timeout=1800)
+    if probe.returncode:
+        raise SystemExit("probe failed:\n" + probe.stderr[-1500:])
+    beta, ours = [json.loads(l) for l in lines], [json.loads(l) for l in probe.stdout.splitlines() if l.startswith("{")]
+    asked = sum(l.split()[0] in ("frame", "tick", "texture") for c in todo for l in c.lines)
+    if not asked == len(beta) == len(ours):
+        raise SystemExit(f"{asked} answers expected, Beta gave {len(beta)}, ours {len(ours)}")
+    read_frames(beta, want)
+    read_frames(ours, got)
+    return beta, ours
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rounds", type=int, default=10)
@@ -230,44 +256,30 @@ def main():
     if not todo:
         raise SystemExit("no cases")
     os.makedirs(SCRATCH, exist_ok=True)
-    script = "\n".join(l for c in todo for l in c.lines) + "\n"
-    want, got = os.path.join(SCRATCH, "beta.bin"), os.path.join(SCRATCH, "ours.bin")
-    lines, stderr = scene_oracle.run(script, want)
-    if "Exception" in stderr:
-        raise SystemExit("Beta's renderer threw:\n" + stderr[-3000:])
-    cmd = ["cargo", "run", "--release", "--offline", "-q", "-p", "melon-client", "--example", "scene_probe", "--", got]
-    if opt.pictures:
-        os.makedirs(opt.pictures, exist_ok=True)
-        cmd.append(opt.pictures)
-    probe = subprocess.run(cmd, cwd=ROOT, input=script, capture_output=True, text=True, encoding="utf-8", timeout=1800)
-    if probe.returncode:
-        raise SystemExit("probe failed:\n" + probe.stderr[-1500:])
-    beta, ours = [json.loads(l) for l in lines], [json.loads(l) for l in probe.stdout.splitlines() if l.startswith("{")]
-    if len(beta) != len(ours):
-        raise SystemExit(f"Beta gave {len(beta)} answers, ours {len(ours)}")
-    read_frames(beta, want)
-    read_frames(ours, got)
-
-    total, bad, at, vertices, frames = collections.Counter(), collections.defaultdict(list), 0, 0, 0
-    for c in todo:
-        total[c.name] += 1
-        error, n = None, 0
-        for line in c.lines:
-            if line.split()[0] not in ("frame", "tick", "texture"):
-                continue
-            b, o = beta[at], ours[at]
-            at += 1
-            n += 1
-            if "draws" in b:
-                frames += 1
-                vertices += sum(len(v) for _, v in b["draws"])
-            problem = compare(b, o)
-            if problem and not error:
-                error = f"answer {n}: {problem}"
-        if error:
-            bad[c.name].append((c, error))
-    if at != len(beta):
-        raise SystemExit("answers and script do not line up")
+    total, bad, vertices, frames = collections.Counter(), collections.defaultdict(list), 0, 0
+    if opt.pictures and len(todo) > BATCH:
+        raise SystemExit(f"pictures: choose at most {BATCH} scenes with --only and --rounds")
+    for start in range(0, len(todo), BATCH):
+        part = todo[start:start + BATCH]
+        beta, ours = play(part, opt.pictures)
+        at = 0
+        for c in part:
+            total[c.name] += 1
+            error, n = None, 0
+            for line in c.lines:
+                if line.split()[0] not in ("frame", "tick", "texture"):
+                    continue
+                b, o = beta[at], ours[at]
+                at += 1
+                n += 1
+                if "draws" in b:
+                    frames += 1
+                    vertices += sum(len(v) for _, v in b["draws"])
+                problem = compare(b, o)
+                if problem and not error:
+                    error = f"answer {n}: {problem}"
+            if error:
+                bad[c.name].append((c, error))
     for name in total:
         print(f"{'FAIL' if bad[name] else 'ok  '} {name:22} {total[name] - len(bad[name])}/{total[name]}")
         for c, error in bad[name][:opt.show]:

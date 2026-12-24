@@ -123,7 +123,6 @@ impl Entity {
 
     pub fn behavior(&self) -> &'static dyn Behavior { behavior::of(&self.kind) }
     pub fn is_player(&self) -> bool { matches!(self.kind, EntityKind::Player(_)) }
-    pub fn is_minecart(&self) -> bool { matches!(self.kind, EntityKind::Minecart(_)) }
     pub fn is_living(&self) -> bool { self.kind.is_living() }
     /// Neither removed nor dying.
     pub fn is_alive(&self) -> bool { !self.dead && (!self.is_living() || self.living.health > 0) }
@@ -320,11 +319,6 @@ impl Entity {
         let volume = (sqrt_d(mx * mx * 0.20000000298023224 + my * my + mz * mz * 0.20000000298023224) * 0.2).min(1.0);
         let pitch = 1.0 + self.spread() * 0.4;
         self.play_sound(world, "random.splash", volume, pitch);
-        self.splash_particles(world);
-    }
-
-    pub fn splash_particles(&mut self, world: &mut World) {
-        let (mx, my, mz) = (self.motion_x, self.motion_y, self.motion_z);
         let y = (floor(self.aabb.min_y) as f32 + 1.0) as f64;
         let drops = (1.0 + self.width * 20.0).ceil() as i32;
         for name in ["bubble", "splash"] {

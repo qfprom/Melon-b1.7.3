@@ -84,7 +84,7 @@ pub fn set_art(e: &mut Entity, art: usize) {
 pub fn fits(e: &Entity, world: &World) -> bool {
     let EntityKind::Painting(p) = &e.kind else { return false };
     let art = &ARTS[p.art];
-    if !e.colliders(world, &e.aabb).is_empty() { return false; }
+    if !crate::entity::obstacles(world, e, &e.aabb).is_empty() { return false; }
     let half_w = (art.width as f32 / 32.0) as f64;
     let bottom = floor(e.y - (art.height as f32 / 32.0) as f64);
     for i in 0..art.width / 16 {
@@ -102,7 +102,7 @@ pub fn fits(e: &Entity, world: &World) -> bool {
 }
 
 pub(super) fn fall(e: &mut Entity, world: &mut World) {
-    e.set_dead(world);
+    e.remove(world);
     let item = super::dropped_item(e.x, e.y, e.z, crate::item::ItemStack::new(PAINTING_ITEM, 1, 0));
     world.spawn_entity(item);
 }

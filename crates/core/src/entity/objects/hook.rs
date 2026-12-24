@@ -2,12 +2,13 @@
 
 use super::geom::sqrt_f;
 use super::projectile::{launch, lodged, scan, turn_to_motion, Hit};
-use super::{dropped_item, follow_server, new_entity, submerged};
+use super::{dropped_item, follow_server, new_entity, strike, submerged};
 use crate::entity::{floor, Entity, EntityKind, FishingHookData, ProjectileData};
 use crate::item::ItemStack;
 use crate::world::World;
 
 const RAW_FISH: i16 = 349;
+const FISHING_ROD: i16 = 346;
 
 /// A hook thrown by `angler`. The caller remembers its ID as the player's hook once it is spawned.
 pub fn cast_hook(angler: &Entity) -> Entity {
@@ -35,7 +36,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
             let (dx, dy, dz) = (e.x - p.x, e.y - p.y, e.z - p.z);
             dx * dx + dy * dy + dz * dz <= 1024.0
         };
-        if !angler.is_some_and(|p| !p.dead && p.holds_fishing_rod() && near(p)) { e.set_dead(world); return; }
+        if !angler.is_some_and(|p| !p.dead && p.behavior().held_item(p).is_some_and(|s| s.id == FISHING_ROD) && near(p)) { e.remove(world); return; }
         if let Some(id) = hook_mut(e).hooked {
             match world.entity(id).filter(|c| !c.dead) {
                 Some(c) => {
@@ -50,7 +51,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
     let grace = hook_mut(e).projectile.ticks_in_air < 5;
     match scan(e, world, angler_id, grace, false) {
         Some(Hit::Entity(id)) => {
-            if world.with_entity(id, |other, world| other.attack(world, angler_id, 0)) == Some(true) { hook_mut(e).hooked = Some(id); }
+            if world.with_entity(id, |other, world| strike(other, world, angler_id, 0)) == Some(true) { hook_mut(e).hooked = Some(id); }
         }
         // Which block it was is not remembered, so the hook stays put even if that block goes away.
         Some(Hit::Block(_)) => hook_mut(e).projectile.in_ground = true,
@@ -86,7 +87,21 @@ fn wait_for_bite(e: &mut Entity, world: &mut World) {
     e.motion_y -= 0.2f32 as f64;
     let pitch = 1.0 + (e.rand.next_f32() - e.rand.next_f32()) * 0.4;
     world.play_sound(e.x, e.y - e.y_offset as f64, e.z, "random.splash", 0.25, pitch);
-    e.splash_particles(world);
+    splash(e, world);
+}
+
+/// Bubbles and drops where a bite pulls the hook under.
+fn splash(e: &mut Entity, world: &mut World) {
+    let y = (floor(e.aabb.min_y) as f32 + 1.0) as f64;
+    let drops = (1.0 + e.width * 20.0).ceil() as i32;
+    for name in ["bubble", "splash"] {
+        for _ in 0..drops {
+            let mut off = || ((e.rand.next_f32() * 2.0 - 1.0) * e.width) as f64;
+            let (x, z) = (e.x + off(), e.z + off());
+            let sink = if name == "bubble" { (e.rand.next_f32() * 0.2) as f64 } else { 0.0 };
+            world.spawn_particle(name, x, y, z, e.motion_x, e.motion_y - sink, e.motion_z);
+        }
+    }
 }
 
 /// What came out of reeling in.
@@ -104,12 +119,12 @@ pub fn reel_in(e: &mut Entity, world: &mut World) -> Reeled {
     let mut out = Reeled { wear: 0, fish: false };
     let h = hook_mut(e);
     let (hooked, bite, grounded) = (h.hooked, h.ticks_catchable > 0, h.projectile.in_ground);
-    let Some(angler) = h.projectile.shooter.and_then(|id| world.entity(id)) else { e.set_dead(world); return out };
+    let Some(angler) = h.projectile.shooter.and_then(|id| world.entity(id)) else { e.remove(world); return out };
     let (dx, dy, dz) = (angler.x - e.x, angler.y - e.y, angler.z - e.z);
     let far = sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
     let pull = (dx * 0.1, dy * 0.1 + sqrt_f(far) as f64 * 0.08, dz * 0.1);
     if let Some(id) = hooked {
-        if let Some(c) = world.entity_mut(id) { c.push(pull.0, pull.1, pull.2); }
+        if let Some(c) = world.entity_mut(id) { c.behavior().add_velocity(c, pull.0, pull.1, pull.2); }
         out.wear = 3;
     } else if bite {
         let mut fish = dropped_item(e.x, e.y, e.z, ItemStack::new(RAW_FISH, 1, 0));
@@ -118,6 +133,6 @@ pub fn reel_in(e: &mut Entity, world: &mut World) -> Reeled {
         out = Reeled { wear: 1, fish: true };
     }
     if grounded { out.wear = 2; }
-    e.set_dead(world);
+    e.remove(world);
     out
 }

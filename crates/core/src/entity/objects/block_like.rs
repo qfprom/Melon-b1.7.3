@@ -51,7 +51,7 @@ pub(super) fn tick_tnt(e: &mut Entity, world: &mut World) {
         world.spawn_particle("smoke", e.x, e.y + 0.5, e.z, 0.0, 0.0, 0.0);
         return;
     }
-    e.set_dead(world);
+    e.remove(world);
     if !world.remote { crate::explosion::explode(world, None, e.x, e.y, e.z, 4.0, false); }
 }
 
@@ -65,7 +65,7 @@ fn gives_way(id: u8) -> bool { matches!(id, 0 | 8 | 9 | 10 | 11 | 51 | 78) }
 
 pub(super) fn tick_falling(e: &mut Entity, world: &mut World) {
     let EntityKind::FallingSand(sand) = &mut e.kind else { return };
-    if sand.block_id == 0 { e.set_dead(world); return; }
+    if sand.block_id == 0 { e.remove(world); return; }
     sand.fall_time += 1;
     let (block, ticks) = (sand.block_id, sand.fall_time);
     fall(e, world);
@@ -74,11 +74,11 @@ pub(super) fn tick_falling(e: &mut Entity, world: &mut World) {
     if world.block_id(x, y, z) == block { world.set_block_notify(x, y, z, 0, 0); }
     if e.on_ground {
         bounce(e);
-        e.set_dead(world);
+        e.remove(world);
         let lands = gives_way(world.block_id(x, y, z)) && !falls_through(world, x, y - 1, z) && world.set_block_notify(x, y, z, block, 0);
         if !lands && !world.remote { drop_item(e, world, block as i16); }
     } else if ticks > 100 && !world.remote {
         drop_item(e, world, block as i16);
-        e.set_dead(world);
+        e.remove(world);
     }
 }

@@ -9,10 +9,10 @@ use crate::item::ItemStack;
 use crate::world::World;
 use crate::Vec3d;
 
+mod behavior;
 pub mod block_like;
 pub mod boat;
 pub mod geom;
-mod glue;
 pub mod hook;
 pub mod item;
 pub mod minecart;
@@ -20,9 +20,10 @@ pub mod painting;
 pub mod projectile;
 pub mod trig;
 
+pub(crate) use behavior::strike;
+pub use behavior::behavior;
 pub use block_like::{falling_block, primed_tnt};
 pub use boat::boat;
-pub use glue::behavior;
 pub use hook::{cast_hook, reel_in, Reeled};
 pub use item::dropped_item;
 pub use minecart::{minecart, CHEST_CART, EMPTY_CART, FURNACE_CART};
@@ -94,7 +95,7 @@ pub fn attack(e: &mut Entity, world: &mut World, attacker: Option<i32>, damage: 
             i.health -= damage;
             let gone = i.health <= 0;
             e.velocity_changed = true;
-            if gone { e.set_dead(world); }
+            if gone { e.remove(world); }
             false
         }
         Boat(_) => boat::attack(e, world, damage),
@@ -117,12 +118,6 @@ pub fn can_be_hit(e: &Entity) -> bool {
 
 /// Boats and carts are shoved by whoever walks into them.
 pub fn is_vehicle(e: &Entity) -> bool { matches!(e.kind, EntityKind::Boat(_) | EntityKind::Minecart(_)) }
-
-/// Does moving count as walking (step sounds, trampling)? Beta switched it off for these only.
-pub fn makes_steps(e: &Entity) -> bool {
-    use EntityKind::*;
-    !matches!(e.kind, Item(_) | PrimedTnt(_) | FallingSand(_) | Boat(_) | Minecart(_))
-}
 
 /// How far around its box an object can still be targeted by the crosshair.
 pub fn target_margin(e: &Entity) -> f32 { if matches!(e.kind, EntityKind::Fireball(_)) { 1.0 } else { 0.1 } }
@@ -170,7 +165,7 @@ pub fn touched_by_player(e: &mut Entity, world: &mut World, player: i32, take: &
     };
     let pitch = ((e.rand.next_f32() - e.rand.next_f32()) * 0.7 + 1.0) * 2.0;
     world.play_sound(e.x, e.y - e.y_offset as f64, e.z, "random.pop", 0.2, pitch);
-    if emptied { e.set_dead(world); }
+    if emptied { e.remove(world); }
     picked
 }
 
@@ -210,24 +205,6 @@ pub fn interact(e: &mut Entity, world: &World, player: i32, from: Vec3d, held: O
     }
 }
 
-/// `rider` gets on `vehicle`, or off if it already sits there. Whoever sat there before falls out.
-pub fn ride(world: &mut World, rider: i32, vehicle: i32) {
-    let Some(r) = world.entity_mut(rider) else { return };
-    (r.ride_yaw, r.ride_pitch) = (0.0, 0.0);
-    let old = r.vehicle.take();
-    if let Some(v) = old.and_then(|v| world.entity_mut(v)) { v.rider = None; }
-    if old == Some(vehicle) {
-        let Some(v) = world.entity(vehicle) else { return };
-        let (x, y, z) = (v.x, v.aabb.min_y + v.height as f64, v.z);
-        if let Some(r) = world.entity_mut(rider) { r.place(x, y, z, r.yaw, r.pitch); }
-        return;
-    }
-    let Some(v) = world.entity_mut(vehicle) else { return };
-    let before = v.rider.replace(rider);
-    if let Some(b) = before.and_then(|b| world.entity_mut(b)) { b.vehicle = None; }
-    if let Some(r) = world.entity_mut(rider) { r.vehicle = Some(vehicle); }
-}
-
 /// Drop one stack where the entity is, as broken vehicles do.
 fn drop_item(e: &Entity, world: &mut World, id: i16) {
     let mut item = dropped_item(e.x, e.y, e.z, ItemStack::new(id, 1, 0));
@@ -242,7 +219,7 @@ fn submerged(e: &Entity, world: &World, slices: impl Fn(f64) -> f64) -> f64 {
     let mut part = 0.0;
     for i in 0..5 {
         let slice = crate::physics::Aabb::new(b.min_x, level(i), b.min_z, b.max_x, level(i + 1), b.max_z);
-        if glue::in_water_level(world, &slice) { part += 1.0 / 5.0; }
+        if behavior::in_water_level(world, &slice) { part += 1.0 / 5.0; }
     }
     part
 }

@@ -313,6 +313,101 @@ def pickup(s):
     s.run(2)
 
 
+ANIMALS = ["Pig", "Sheep", "Cow", "Chicken", "Zombie", "Skeleton", "Spider", "Creeper"]
+
+
+def mob(s, pos):
+    return s.entity("mob:" + s.r.choice(ANIMALS), pos)
+
+
+def tough_player(s, pos, **kw):
+    """Beta keeps a dead player's body in its player list, where mobs still look at it. Not what is tested here."""
+    who = s.entity("player", pos, **kw)
+    s.add("health", who, 1000)
+    return who
+
+
+def fights(s):
+    """Projectiles, blasts and blows against things that can be hurt."""
+    terrain(s, 0.05)
+    s.add("ready")
+    who = [tough_player(s, spot(s, 5.0, 66.0, 66.5), pitch=s.r.uniform(-10, 20)) for _ in range(2)]
+    crowd = [mob(s, spot(s, 5.0, 65.0, 66.0)) for _ in range(4)]
+    shots = []
+    for _ in range(4):
+        for kind in s.r.sample(["arrow", "snowball", "egg", "fireball"], 3):
+            s.add("shoot", kind, s.r.choice(who + crowd), *(map(float, push(s, 10.0, 3.0)) if kind == "fireball" else ()))
+            shots.append(s.track())
+        s.run(2)
+        for target in s.r.sample(shots, 2):
+            s.add("strike", target, 1, s.r.choice(who))
+        s.run(8)
+    s.add("boom", *spot(s, 5.0, 64.0, 66.0), s.r.choice([2.0, 3.0]), s.r.randint(0, 1))
+    s.run(25)
+
+
+def hatching(s):
+    s.fill(-6, 60, -6, 6, 63, 6, 1)
+    s.add("ready")
+    for _ in range(25):
+        s.entity("egg", spot(s, 4.0, 64.5, 66.0), push(s, 0.2, 0.2))
+    s.run(30)
+
+
+def carts_mobs(s):
+    """Rolling carts scoop up mobs and carry them over every kind of rail."""
+    rails(s, [66, 27, 28], list(range(6)))
+    s.add("ready")
+    carts(s, (0, 0, 1, 2), n=4)
+    for _ in range(4):
+        mob(s, spot(s, 5.0, 64.5, 65.0))
+    s.run(80)
+
+
+def boats_mobs(s):
+    s.fill(-10, 58, -10, 10, 63, 10, 1)
+    pool(s, 9, 8, 3)
+    s.add("ready")
+    fleet = [s.entity("boat", spot(s, 5.0, 63.5, 65.0), push(s, 0.4, 0.2)) for _ in range(3)]
+    for _ in range(3):
+        mob(s, spot(s, 5.0, 64.5, 66.0))
+    s.entity("cart", spot(s, 5.0, 64.5, 66.0), extra=(0, 0, 0.0, 0.0))
+    who = rider(s, fleet[0], (0.0, 66.0, 0.0))
+    s.run(40)
+    s.add("use", fleet[0], who)
+    s.add("use", fleet[1], who)
+    s.add("strike", fleet[2], 5, who)
+    s.run(20)
+
+
+def hooks_mobs(s):
+    terrain(s, 0.03)
+    s.add("ready")
+    who = s.entity("player", (0.5, 66.0, 7.5), yaw=180.0 + s.r.uniform(-15, 15), pitch=s.r.uniform(0, 30))
+    s.add("hold", who, 346)
+    for _ in range(5):
+        mob(s, (s.r.uniform(-3, 4), 64.5, s.r.uniform(-4, 4)))
+    s.add("shoot", "hook", who)
+    hook = s.track()
+    s.run(s.r.choice([10, 25]))
+    s.add("reel", hook)
+    s.run(20)
+
+
+def booms_near(s):
+    """Damage and knockback behind partial cover."""
+    terrain(s, 0.25, SOLID + [20, 44, 53, 85])
+    s.add("ready")
+    for _ in range(2):
+        tough_player(s, spot(s, 6.0, 66.0, 67.0))
+    for _ in range(5):
+        mob(s, spot(s, 6.0, 64.5, 66.0))
+    for _ in range(2):
+        s.add("boom", *spot(s, 5.0, 64.0, 67.0), s.r.choice([1.0, 3.0, 4.0]), s.r.randint(0, 1))
+        s.run(12)
+
+
 ALL = {f.__name__: f for f in (
     items, currents, flights, shots, hooks, falling, tnt, booms, paintings, boats, carts_plain, carts_powered,
-    carts_furnace, carts_line, carts_loose, bolts, pickup)}
+    carts_furnace, carts_line, carts_loose, bolts, pickup, fights, hatching,
+    carts_mobs, boats_mobs, hooks_mobs, booms_near)}

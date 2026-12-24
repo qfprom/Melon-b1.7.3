@@ -45,7 +45,7 @@ pub(super) fn attack(e: &mut Entity, world: &mut World, damage: i32) -> bool {
     if broken {
         super::eject_rider(e, world);
         break_up(e, world);
-        e.set_dead(world);
+        e.remove(world);
     }
     true
 }
@@ -77,7 +77,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
     let speed = (e.motion_x * e.motion_x + e.motion_z * e.motion_z).sqrt();
     if speed > 0.15 { wake(e, world, speed); }
     if e.collided_horizontally && speed > 0.15 {
-        e.set_dead(world);
+        e.remove(world);
         break_up(e, world);
     } else {
         scale(e, 0.99f32 as f64, 0.95f32 as f64);
@@ -96,7 +96,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
     for id in world.entities_in_aabb(&grow(&e.aabb, 0.2f32 as f64, 0.0, 0.2f32 as f64)) {
         if id == e.id || Some(id) == e.rider { continue; }
         if !world.entity(id).is_some_and(|o| matches!(o.kind, EntityKind::Boat(_))) { continue; }
-        world.with_entity(id, |other, world| other.collide_with(world, e));
+        world.with_entity(id, |other, world| other.behavior().push(other, world, e));
     }
     // The hull clears thin snow at its four corners.
     for i in 0..4 {

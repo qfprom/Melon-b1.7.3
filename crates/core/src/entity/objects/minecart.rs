@@ -63,7 +63,7 @@ pub(super) fn attack(e: &mut Entity, world: &mut World, damage: i32) -> bool {
     e.velocity_changed = true;
     if broken {
         super::eject_rider(e, world);
-        e.set_dead(world);
+        e.remove(world);
         drop_item(e, world, 328);
         if let Some(block) = extra { drop_item(e, world, block); }
     }
@@ -348,7 +348,7 @@ fn face_travel(e: &mut Entity) {
 pub fn collide(cart: &mut Entity, world: &World, other: &mut Entity) {
     if world.remote || cart.rider == Some(other.id) { return; }
     let rolling = cart.motion_x * cart.motion_x + cart.motion_z * cart.motion_z > 0.01;
-    if rolling && other.is_mob() && cart_mut(cart).cart_type == EMPTY_CART && cart.rider.is_none() && other.vehicle.is_none() {
+    if rolling && other.kind.is_mob() && cart_mut(cart).cart_type == EMPTY_CART && cart.rider.is_none() && other.vehicle.is_none() {
         cart.rider = Some(other.id);
         other.vehicle = Some(cart.id);
         (other.ride_yaw, other.ride_pitch) = (0.0, 0.0);
@@ -361,8 +361,8 @@ pub fn collide(cart: &mut Entity, world: &World, other: &mut Entity) {
     let push = |gap: f64| gap / far * near * 0.1f32 as f64 * (1.0 - cart.push_resistance) as f64 * 0.5;
     let (px, pz) = (push(gap_x), push(gap_z));
     if !matches!(other.kind, EntityKind::Minecart(_)) {
-        cart.push(-px, 0.0, -pz);
-        other.push(px / 4.0, 0.0, pz / 4.0);
+        cart.behavior().add_velocity(cart, -px, 0.0, -pz);
+        other.behavior().add_velocity(other, px / 4.0, 0.0, pz / 4.0);
         return;
     }
     // Beta mixes the other cart's motion with its previous x here. Far from the origin this makes
@@ -374,19 +374,19 @@ pub fn collide(cart: &mut Entity, world: &World, other: &mut Entity) {
     match (is_furnace(other), is_furnace(cart)) {
         (true, false) => {
             damp(cart, 0.2);
-            cart.push(other.motion_x - px, 0.0, other.motion_z - pz);
+            cart.behavior().add_velocity(cart, other.motion_x - px, 0.0, other.motion_z - pz);
             damp(other, 0.7);
         }
         (false, true) => {
             damp(other, 0.2);
-            other.push(cart.motion_x + px, 0.0, cart.motion_z + pz);
+            other.behavior().add_velocity(other, cart.motion_x + px, 0.0, cart.motion_z + pz);
             damp(cart, 0.7);
         }
         _ => {
             damp(cart, 0.2);
-            cart.push(sum_x / 2.0 - px, 0.0, sum_z / 2.0 - pz);
+            cart.behavior().add_velocity(cart, sum_x / 2.0 - px, 0.0, sum_z / 2.0 - pz);
             damp(other, 0.2);
-            other.push(sum_x / 2.0 + px, 0.0, sum_z / 2.0 + pz);
+            other.behavior().add_velocity(other, sum_x / 2.0 + px, 0.0, sum_z / 2.0 + pz);
         }
     }
 }

@@ -1,7 +1,6 @@
 //! Our side of tools/test_objects_parity.py. Same commands and output as tools/oracle/src/ObjectsOracle.java.
 use melon_core::entity::objects::{self, geom, trig};
-use melon_core::entity::player::PlayerData;
-use melon_core::entity::{unseeded, Entity, EntityKind};
+use melon_core::entity::{mobs, new_player, Attacker, unseeded, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
@@ -35,7 +34,8 @@ impl Bench {
             ),
             EntityKind::Painting(p) => format!("\"painting\",\"{}\",{},{},{},{}", objects::ARTS[p.art].name, p.direction, p.x, p.y, p.z),
             EntityKind::FishingHook(h) => format!("\"hook\",{},{},{},{}", h.projectile.in_ground, h.projectile.ticks_in_air, h.ticks_catchable, self.index(h.hooked)),
-            EntityKind::Player(_) => "\"player\"".into(),
+            EntityKind::Player(_) => format!("\"player\",{}", e.living.health),
+            k if k.is_mob() => format!("\"mob\",\"{}\",{}", k.save_name().unwrap(), e.living.health),
             k => format!("\"{k:?}\""),
         }
     }
@@ -124,17 +124,16 @@ impl Bench {
                 e
             }
             "player" => {
-                // The constructor of anything alive draws four numbers.
-                for _ in 0..4 { unseeded::math_random(); }
-                let mut e = Entity {
-                    kind: EntityKind::Player(Box::<PlayerData>::default()), y_offset: 1.62, step_height: 0.5,
-                    rand: unseeded::new_random(), ..Entity::default()
-                };
+                let mut e = new_player("p");
                 e.set_position(x, y, z);
                 (e.prev_x, e.prev_y, e.prev_z) = (x, y, z);
                 e
             }
-            k => panic!("unknown entity {k}"),
+            k => {
+                let mut e = mobs::new_by_name(k.trim_start_matches("mob:")).unwrap_or_else(|| panic!("unknown entity {k}"));
+                e.set_position(x, y, z);
+                e
+            }
         };
         (e.motion_x, e.motion_y, e.motion_z) = (a[3], a[4], a[5]);
         (e.yaw, e.pitch) = (a[6] as f32, a[7] as f32);
@@ -153,6 +152,7 @@ impl Bench {
     fn run(&mut self, p: &[&str]) {
         let int = |i: usize| p[i].parse::<f64>().unwrap() as i32;
         let num = |i: usize| p[i].parse::<f64>().unwrap();
+        let touching = p[0] == "touch";
         match p[0] {
             "case" => {
                 let seed: i64 = p[2].parse().unwrap();
@@ -192,27 +192,22 @@ impl Bench {
                 });
             }
             "ride" => {
-                let (r, v) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);
-                self.world.entity_mut(r).unwrap().vehicle = Some(v);
-                self.world.entity_mut(v).unwrap().rider = Some(r);
+                let vehicle = self.refs[int(2) as usize];
+                self.world.with_entity(self.refs[int(1) as usize], |r, w| r.mount(w, Some(vehicle)));
             }
-            "hit" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.attack(w, None, int(2))); }
-            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, _| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
-            "touch" => {
-                let player = self.refs[int(2) as usize];
-                self.world.with_entity(self.refs[int(1) as usize], |e, w| {
-                    let Some(mut data) = w.entity(player).and_then(|q| if let EntityKind::Player(d) = &q.kind { Some(d.clone()) } else { None }) else { return };
-                    objects::touched_by_player(e, w, player, &mut |s| data.inventory.add_stack(s));
-                    if let Some(EntityKind::Player(d)) = w.entity_mut(player).map(|q| &mut q.kind) { *d = data; }
-                });
+            "hit" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, None, int(2))); }
+            "strike" => {
+                let by = self.world.entity(self.refs[int(3) as usize]).map(Attacker::of);
+                self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, by.as_ref(), int(2)));
             }
-            "use" => {
+            "health" => self.world.entity_mut(self.refs[int(1) as usize]).unwrap().living.health = int(2),
+            "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
+            "touch" | "use" => {
                 let (id, player) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);
-                let q = self.world.entity(player).unwrap();
-                let from = Vec3d::new(q.x, q.y, q.z);
-                let held = if let EntityKind::Player(d) = &q.kind { d.inventory.selected_stack().map(|s| s.id) } else { None };
-                let what = self.world.with_entity(id, |e, w| objects::interact(e, w, player, from, held));
-                if what == Some(objects::Interaction::Ride) { objects::ride(&mut self.world, player, id); }
+                self.world.with_entity(id, |e, w| w.with_entity(player, |p, w| {
+                    if e.kind == EntityKind::None || p.kind == EntityKind::None { return; }
+                    if touching { e.behavior().touched_by_player(e, w, p); } else { e.behavior().interact(e, w, p); }
+                }));
             }
             "reel" => {
                 let id = self.refs[int(1) as usize];

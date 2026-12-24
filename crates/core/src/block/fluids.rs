@@ -153,7 +153,7 @@ fn display<T>(f: impl FnOnce(&mut JavaRandom) -> T) -> T { DISPLAY_RAND.with(|r|
 
 fn flow(world: &mut World, x: i32, y: i32, z: i32, id: u8, fluid: Fluid) {
     // Lava thins twice as fast, except in the Nether.
-    let step = if fluid == Fluid::Lava && !world_is_hot(world) { 2 } else { 1 };
+    let step = if fluid == Fluid::Lava && world.dimension != -1 { 2 } else { 1 };
     let mut level = level_at(world, x, y, z, fluid).unwrap_or(-1);
 
     if level > 0 {
@@ -285,9 +285,6 @@ fn is_flammable(id: u8) -> bool {
     matches!(id, 5 | 17 | 18 | 25 | 26 | 35 | 46 | 47 | 53 | 54 | 58 | 63 | 64 | 68 | 72 | 84 | 85 | 95 | 96)
 }
 
-/// In the Nether lava runs as far and as fast as water does elsewhere.
-fn world_is_hot(world: &World) -> bool { world.rules().lava_step() == 1 }
-
 // --- current ---
 
 /// Is the face at (x,y,z) looking towards `side` solid as seen from the fluid?
@@ -343,7 +340,7 @@ pub fn flow_angle(world: &World, x: i32, y: i32, z: i32, fluid: Fluid) -> f64 {
 pub fn face_visible(world: &World, x: i32, y: i32, z: i32, id: u8, face: u8) -> bool {
     let there = world.block_id(x, y, z);
     if Fluid::of(there) == Fluid::of(id) || there == ICE { return false; }
-    face == 1 || !crate::block::redstone::is_opaque_cube(there)
+    face == 1 || !crate::block::is_opaque_cube(there)
 }
 
 /// Bubbling and lava sparks near the player. Uses `world.rand`: the caller puts a throwaway generator there first.

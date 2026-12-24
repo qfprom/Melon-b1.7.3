@@ -213,13 +213,9 @@ impl Session for Local {
     }
 
     fn respawn(&mut self, show: Show) {
-        let had_bed = self.e().is_some_and(|e| e.player().spawn.is_some());
         // Nobody respawns in the Nether, so that takes a journey first.
         let first = if self.dimension == NETHER { LEAVING } else { RESPAWNING };
         self.game.respawn_watched(&mut on_screen([first, RESPAWNING], show));
-        if had_bed && self.e().is_some_and(|e| e.player().spawn.is_none()) {
-            self.hands.out.push(WorldEvent::Translated("tile.bed.notValid".into()));
-        }
         self.check_dimension();
     }
     fn chat(&mut self, _text: &str) {}

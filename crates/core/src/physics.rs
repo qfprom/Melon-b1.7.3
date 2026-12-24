@@ -44,11 +44,12 @@ impl Aabb {
                   self.max_x - x, self.max_y - y, self.max_z - z)
     }
 
-    /// Overlap test. Touching faces do not count.
+    /// Overlap test. Touching faces do not count. Written as "not apart" because a blast at an entity's very
+    /// position leaves it with a NaN box, and in Beta such a box overlaps everything.
     pub fn intersects(&self, o: &Aabb) -> bool {
-        o.max_x > self.min_x && o.min_x < self.max_x
-            && o.max_y > self.min_y && o.min_y < self.max_y
-            && o.max_z > self.min_z && o.min_z < self.max_z
+        !(o.max_x <= self.min_x || o.min_x >= self.max_x
+            || o.max_y <= self.min_y || o.min_y >= self.max_y
+            || o.max_z <= self.min_z || o.min_z >= self.max_z)
     }
 
     pub fn contains(&self, p: Vec3) -> bool {

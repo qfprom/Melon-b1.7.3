@@ -81,7 +81,9 @@ impl World {
         if solid_only && self.block_boxes(x, y, z).is_empty() { return None; }
         // Work relative to the block, as Beta does, so rounding comes out the same.
         let (dx, dy, dz) = (x as f64, y as f64, z as f64);
-        let bounds = block::selection_box(self, x, y, z).offset(-dx, -dy, -dz);
+        // The cactus outline is a pixel narrower than what rays hit.
+        const CACTUS: u8 = 81;
+        let bounds = if id == CACTUS { Aabb::new(0.0, 0.0, 0.0, 1.0, 1.0, 1.0) } else { block::selection_box(self, x, y, z).offset(-dx, -dy, -dz) };
         let a = Vec3d::new(from[0] - dx, from[1] - dy, from[2] - dz);
         let b = Vec3d::new(to.x - dx, to.y - dy, to.z - dz);
         let (p, face) = clip_box(a, b, &bounds)?;

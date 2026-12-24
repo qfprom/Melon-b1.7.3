@@ -49,5 +49,5 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
     if e.on_ground { e.motion_y *= -0.5; }
     let EntityKind::Item(item) = &mut e.kind else { return };
     item.age += 1;
-    if item.age >= 6000 { e.set_dead(world); }
+    if item.age >= 6000 { e.remove(world); }
 }

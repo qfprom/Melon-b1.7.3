@@ -4,8 +4,8 @@
 //! react to the first hit, move, turn towards the motion, slow down.
 
 use super::geom::{clip, contains, degrees, distance, grow, solid_box, sqrt_f, stretch, unwrap_angle};
-use super::{new_entity};
-use crate::entity::{Entity, EntityKind, FireballData, ProjectileData};
+use super::{new_entity, strike};
+use crate::entity::{living, Attacker, Entity, EntityKind, FireballData, ProjectileData};
 use crate::math_helper::{cos, sin};
 use crate::world::{RayHit, World};
 use crate::Vec3d;
@@ -125,7 +125,7 @@ pub(super) fn scan(e: &Entity, world: &World, owner: Option<i32>, in_grace: bool
     for id in world.entities_in_aabb(&area) {
         if id == e.id || (in_grace && owner == Some(id)) { continue; }
         let Some(other) = world.entity(id) else { continue };
-        if !other.can_be_hit() { continue; }
+        if !other.behavior().is_target(other) { continue; }
         let margin = 0.3f32 as f64;
         let Some((point, _)) = clip(&grow(&other.aabb, margin, margin, margin), from, to) else { continue };
         let far = distance(from, point);
@@ -190,7 +190,7 @@ pub(super) fn tick_arrow(e: &mut Entity, world: &mut World) {
     if a.in_ground {
         if (world.block_id(x, y, z) as i32, world.block_meta(x, y, z) as i32) == (a.in_tile, a.in_data) {
             a.ticks_in_ground += 1;
-            if a.ticks_in_ground == STUCK_TICKS { e.set_dead(world); }
+            if a.ticks_in_ground == STUCK_TICKS { e.remove(world); }
         } else {
             a.in_ground = false;
             (a.ticks_in_ground, a.ticks_in_air) = (0, 0);
@@ -202,9 +202,9 @@ pub(super) fn tick_arrow(e: &mut Entity, world: &mut World) {
     let (owner, grace) = (a.shooter, a.ticks_in_air < 5);
     match scan(e, world, owner, grace, true) {
         Some(Hit::Entity(id)) => {
-            if world.with_entity(id, |other, world| other.attack(world, owner, 4)) == Some(true) {
+            if world.with_entity(id, |other, world| strike(other, world, owner, 4)) == Some(true) {
                 hit_sound(e, world);
-                e.set_dead(world);
+                e.remove(world);
             } else {
                 slow(e, -0.1f32 as f64);
                 e.yaw += 180.0;
@@ -251,7 +251,7 @@ pub(super) fn lodged(e: &mut Entity, world: &mut World) -> bool {
     if !p.in_ground { p.ticks_in_air += 1; return false; }
     if world.block_id(p.tile.0, p.tile.1, p.tile.2) as i32 == p.in_tile {
         p.ticks_in_ground += 1;
-        if p.ticks_in_ground == STUCK_TICKS { e.set_dead(world); }
+        if p.ticks_in_ground == STUCK_TICKS { e.remove(world); }
         return true;
     }
     p.in_ground = false;
@@ -265,13 +265,13 @@ pub(super) fn tick_thrown(e: &mut Entity, world: &mut World) {
     if lodged(e, world) { return; }
     let Some((owner, grace)) = flight(e).map(|p| (p.shooter, p.ticks_in_air < 5)) else { return };
     if let Some(hit) = scan(e, world, owner, grace, false) {
-        if let Hit::Entity(id) = hit { world.with_entity(id, |other, world| other.attack(world, owner, 0)); }
+        if let Hit::Entity(id) = hit { world.with_entity(id, |other, world| strike(other, world, owner, 0)); }
         if matches!(e.kind, EntityKind::Egg(_)) && !world.remote && e.rand.next_i32_bound(8) == 0 {
             let chicks = if e.rand.next_i32_bound(32) == 0 { 4 } else { 1 };
             for _ in 0..chicks { hatch(e, world); }
         }
         for _ in 0..8 { world.spawn_particle("snowballpoof", e.x, e.y, e.z, 0.0, 0.0, 0.0); }
-        e.set_dead(world);
+        e.remove(world);
     }
     advance(e);
     let drag = drag_with_bubbles(e, world, 0.99);
@@ -294,12 +294,12 @@ pub(super) fn tick_fireball(e: &mut Entity, world: &mut World) {
     let (owner, grace, push) = (f.projectile.shooter, f.projectile.ticks_in_air < 25, (f.accel_x, f.accel_y, f.accel_z));
     if let Some(hit) = scan(e, world, owner, grace, false) {
         if !world.remote {
-            if let Hit::Entity(id) = hit { world.with_entity(id, |other, world| other.attack(world, owner, 0)); }
+            if let Hit::Entity(id) = hit { world.with_entity(id, |other, world| strike(other, world, owner, 0)); }
             crate::explosion::explode(world, None, e.x, e.y, e.z, 1.0, true);
             // The blast also throws the fireball itself. It has no distance to the centre, so Beta divides by zero.
             (e.motion_x, e.motion_y, e.motion_z) = (f64::NAN, f64::NAN, f64::NAN);
         }
-        e.set_dead(world);
+        e.remove(world);
     }
     advance(e);
     let drag = drag_with_bubbles(e, world, 0.95);
@@ -311,10 +311,11 @@ pub(super) fn tick_fireball(e: &mut Entity, world: &mut World) {
 }
 
 /// A fireball that is hit flies off where the attacker looks.
-pub(super) fn deflect(e: &mut Entity, world: &World, attacker: Option<i32>) -> bool {
+pub(super) fn deflect(e: &mut Entity, attacker: Option<&Attacker>) -> bool {
     e.velocity_changed = true;
-    let Some(by) = attacker.and_then(|id| world.entity(id)) else { return false };
-    if let Some(look) = by.look_vector() {
+    let Some(by) = attacker else { return false };
+    if by.kind.is_living() {
+        let look = living::look(by.yaw, by.pitch);
         (e.motion_x, e.motion_y, e.motion_z) = (look.x, look.y, look.z);
         accelerate(e, Vec3d::new(look.x * 0.1, look.y * 0.1, look.z * 0.1));
     }

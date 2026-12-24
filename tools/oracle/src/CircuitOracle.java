@@ -91,9 +91,7 @@ public class CircuitOracle {
                 event("item " + i.a.c + " " + i.a.a + " " + i.a.i() + " " + hex(e.aM) + " " + hex(e.aN) + " " + hex(e.aO));
             } else if (e instanceof qw) event("tnt " + ((qw) e).a + " " + hex(e.aM) + " " + hex(e.aN) + " " + hex(e.aO));
             else event("entity " + e.getClass().getName());
-            // A stand-in that holds still but can lie on plates and be pushed.
-            if (e instanceof hl) add(new TItem(this, e.aM, e.aN, e.aO));
-            else if (e instanceof qw) add(new TTnt(this, e.aM, e.aN, e.aO));
+            add(e);
             return true;
         }
         void add(sn e) { super.b(e); }
@@ -131,27 +129,11 @@ public class CircuitOracle {
         public void a(gs p, int k, int x, int y, int z, int d) { event("aux " + k + " " + x + " " + y + " " + z + " " + d); }
     }
 
-    // Test entities move freely: pushing them is about the piston, not about entity collision.
-    static void shift(sn e, double x, double y, double z) {
-        w.c(e.bG, e.bI).b(e);
-        e.e(e.aM + x, e.aN + y, e.aO + z);
-        w.c(in.b(e.aM / 16.0D), in.b(e.aO / 16.0D)).a(e);
-    }
-    static class TTnt extends qw {
-        TTnt(fd w, double x, double y, double z) { super(w, x, y, z); }
-        public void b(double x, double y, double z) { shift(this, x, y, z); }
-    }
-    static class TItem extends hl {
-        TItem(fd w, double x, double y, double z) { super(w, x, y, z, new iz(1, 1, 0)); }
-        public void b(double x, double y, double z) { shift(this, x, y, z); }
-    }
-    static class TCart extends yl {
-        TCart(fd w, double x, double y, double z) { super(w); e(x, y, z); }
-        public void b(double x, double y, double z) { shift(this, x, y, z); }
-    }
-    static class TMob extends wh {
-        TMob(fd w, double x, double y, double z) { super(w); e(x, y, z); }
-        public void b(double x, double y, double z) { shift(this, x, y, z); }
+    /** Test entities do not tick, so all that moves them is a piston. */
+    static sn spawnTest(String kind, double x, double y, double z) {
+        sn e = kind.equals("item") ? new hl(w, x, y, z, new iz(1, 1, 0)) : kind.equals("mob") ? new wh(w) : new yl(w);
+        e.e(x, y, z);
+        return e;
     }
 
     static void fresh() throws Exception {
@@ -295,7 +277,7 @@ public class CircuitOracle {
             case "set": w.b(a[1], a[2], a[3], a[4], a[5]); break;
             case "place":
                 if (w.a(a[4], a[1], a[2], a[3], true, a[5]) && w.f(a[1], a[2], a[3], a[4])) {
-                    TMob m = new TMob(w, a[1] + 0.5D, a[2], a[3] + 0.5D);
+                    ls m = (ls) spawnTest("mob", a[1] + 0.5D, a[2], a[3] + 0.5D);
                     m.aS = a[6];
                     uu.m[a[4]].e(w, a[1], a[2], a[3], a[5]);
                     if (uu.m[a[4]] instanceof jq) w.d(a[1], a[2], a[3], a[5]);
@@ -311,7 +293,7 @@ public class CircuitOracle {
                 if (old != null) w.drop(old);
                 if (p[2].equals("none")) break;
                 double x = Double.parseDouble(p[3]), y = Double.parseDouble(p[4]), z = Double.parseDouble(p[5]);
-                sn e = p[2].equals("item") ? new TItem(w, x, y, z) : p[2].equals("mob") ? new TMob(w, x, y, z) : new TCart(w, x, y, z);
+                sn e = spawnTest(p[2], x, y, z);
                 ents.put(a[1], e);
                 w.add(e);
                 break;

@@ -1,37 +1,29 @@
-//! Redstone: power queries, wire, torches, repeaters, levers, buttons and pressure plates, plus how
-//! doors, trapdoors, note blocks, dispensers and TNT answer to power.
+//! Redstone: power queries, wire, torches, repeaters, levers, buttons, pressure plates and ore.
 //!
 //! Sides are numbered 0 down, 1 up, 2 -z, 3 +z, 4 -x, 5 +x. Asking a block whether it powers side `s`
 //! means: does it power the block that sees it when looking in direction `s`.
 
-use crate::block::Behavior;
+use crate::block::attached::{flame_position, Torch};
+use crate::block::{info, is_opaque_cube, Behavior};
 use crate::entity::Entity;
 use crate::events::Event;
 use crate::physics::Aabb;
-use crate::tile_entity::TileEntity;
 use crate::world::World;
 use crate::BlockPos;
 use std::cell::{Cell, RefCell};
 
-pub const DISPENSER: u8 = 23;
-pub const NOTE_BLOCK: u8 = 25;
-pub const TNT: u8 = 46;
 pub const WIRE: u8 = 55;
-pub const WOODEN_DOOR: u8 = 64;
 pub const ORE: u8 = 73;
 pub const ORE_LIT: u8 = 74;
 pub const LEVER: u8 = 69;
 pub const STONE_PLATE: u8 = 70;
-pub const IRON_DOOR: u8 = 71;
 pub const WOODEN_PLATE: u8 = 72;
 pub const TORCH_OFF: u8 = 75;
 pub const TORCH_ON: u8 = 76;
 pub const BUTTON: u8 = 77;
 pub const REPEATER_OFF: u8 = 93;
 pub const REPEATER_ON: u8 = 94;
-pub const TRAPDOOR: u8 = 96;
 
-const FENCE: u8 = 85;
 const DETECTOR_RAIL: u8 = 28;
 
 type Pos = (i32, i32, i32);
@@ -42,29 +34,19 @@ const AROUND: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 /// Which horizontal neighbour a wall-mounted block hangs on, by metadata 1..=4.
 const WALLS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 
-/// Blocks owned elsewhere whose reaction to power lives here: see [`power_response`].
-pub fn responds_to_power(id: u8) -> bool {
-    matches!(id, DISPENSER | NOTE_BLOCK | TNT | WOODEN_DOOR | IRON_DOOR | TRAPDOOR)
-}
-
 pub fn tick_rate(id: u8) -> i32 {
-    match id { TORCH_OFF | TORCH_ON => 2, BUTTON | STONE_PLATE | WOODEN_PLATE => 20, DISPENSER => 4, _ => 10 }
+    match id { TORCH_OFF | TORCH_ON => 2, BUTTON | STONE_PLATE | WOODEN_PLATE => 20, _ => 10 }
 }
 
 // --- block facts the circuits need ---
 
 /// A full solid cube. Only these carry power through and hold wire, torches and rails.
-pub fn is_normal_cube(id: u8) -> bool {
-    matches!(id, 1..=5 | 7 | 12..=17 | 19 | 21..=25 | 35 | 41..=43 | 45 | 47..=49 | 52 | 54 | 56..=58 | 61 | 62 | 73 | 74
-        | 80 | 82 | 84 | 86..=89 | 91 | 95)
-}
-
-pub(crate) fn is_opaque_cube(id: u8) -> bool { id == 18 || id == 46 || (id != 52 && is_normal_cube(id)) }
+pub fn is_normal_cube(id: u8) -> bool { info(id).solid_cube() }
 
 pub(crate) fn normal_at(world: &World, x: i32, y: i32, z: i32) -> bool { is_normal_cube(world.block_id(x, y, z)) }
 
 /// Can a new block replace this one without breaking it (air, fluids, fire, snow layer)?
-pub(crate) fn is_replaceable(id: u8) -> bool { matches!(id, 0 | 8..=11 | 51 | 78) }
+pub(crate) fn is_replaceable(id: u8) -> bool { info(id).material.is_replaceable() }
 
 /// Set to air and tell the neighbours. Air stays untouched whatever its metadata says.
 pub(crate) fn clear(world: &mut World, x: i32, y: i32, z: i32) -> bool {
@@ -105,9 +87,7 @@ pub(crate) fn block_action(world: &mut World, x: i32, y: i32, z: i32, a: i32, b:
 // --- power queries ---
 
 /// Can this block type give power at all? Its neighbours only re-check their power for such blocks.
-pub fn can_provide_power(id: u8) -> bool {
-    matches!(id, DETECTOR_RAIL | WIRE | LEVER | STONE_PLATE | WOODEN_PLATE | TORCH_OFF | TORCH_ON | BUTTON)
-}
+pub fn can_provide_power(id: u8) -> bool { info(id).provides_power }
 
 /// Power given straight to a neighbour (wire or a device) that looks at this block along `side`.
 pub fn is_providing_weak_power(world: &World, x: i32, y: i32, z: i32, id: u8, side: u8) -> bool {
@@ -330,11 +310,7 @@ fn notify_connected_wires(world: &mut World, x: i32, y: i32, z: i32) {
 
 // --- mounting on walls and floors ---
 
-fn torch_floor(world: &World, x: i32, y: i32, z: i32) -> bool {
-    normal_at(world, x, y, z) || world.block_id(x, y, z) == FENCE
-}
-
-/// Metadata of the first wall that can hold a torch or button.
+/// Metadata of the first wall that can hold a button or lever.
 fn first_wall(world: &World, x: i32, y: i32, z: i32) -> Option<u8> {
     WALLS.iter().position(|(dx, dz)| normal_at(world, x + dx, y, z + dz)).map(|i| i as u8 + 1)
 }
@@ -355,21 +331,6 @@ fn still_held(world: &World, x: i32, y: i32, z: i32, hold: u8, floor: bool) -> b
     }
 }
 
-/// Attach a freshly stored torch (also the plain one, block 50) to the first thing that holds it.
-pub fn attach_torch(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    let hold = first_wall(world, x, y, z).or_else(|| torch_floor(world, x, y - 1, z).then_some(5));
-    if let Some(hold) = hold { world.set_meta_notify(x, y, z, hold); }
-    if !can_place_at(world, x, y, z, id) { pop_off(world, x, y, z, id); }
-}
-
-/// Drop a torch (also block 50) that lost its support.
-pub fn check_torch(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    let floor = torch_floor(world, x, y - 1, z);
-    if !can_place_at(world, x, y, z, id) || !still_held(world, x, y, z, world.block_meta(x, y, z), floor) {
-        pop_off(world, x, y, z, id);
-    }
-}
-
 pub fn can_place_at(world: &World, x: i32, y: i32, z: i32, id: u8) -> bool {
     let floor = normal_at(world, x, y - 1, z);
     match id {
@@ -378,7 +339,7 @@ pub fn can_place_at(world: &World, x: i32, y: i32, z: i32, id: u8) -> bool {
         LEVER => floor || first_wall(world, x, y, z).is_some(),
         BUTTON => first_wall(world, x, y, z).is_some(),
         ORE | ORE_LIT => is_replaceable(world.block_id(x, y, z)),
-        _ => torch_floor(world, x, y - 1, z) || first_wall(world, x, y, z).is_some(),
+        _ => Torch.can_place_at(world, BlockPos::new(x, y, z), id),
     }
 }
 
@@ -403,7 +364,7 @@ pub fn on_placed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
             notify_connected_wires(world, x, y, z);
         }
         TORCH_OFF | TORCH_ON => {
-            if world.block_meta(x, y, z) == 0 { attach_torch(world, x, y, z, id); }
+            if world.block_meta(x, y, z) == 0 { Torch.on_placed(world, BlockPos::new(x, y, z), id); }
             if id == TORCH_ON { notify_around(world, x, y, z, id); }
         }
         REPEATER_OFF | REPEATER_ON => {
@@ -456,7 +417,7 @@ fn notify_mount(world: &mut World, x: i32, y: i32, z: i32, id: u8, meta: u8) {
 pub fn on_placed_face(world: &mut World, x: i32, y: i32, z: i32, id: u8, face: u8) {
     let meta = world.block_meta(x, y, z);
     match id {
-        TORCH_OFF | TORCH_ON => place_torch(world, x, y, z, face),
+        TORCH_OFF | TORCH_ON => Torch.on_placed_on_face(world, BlockPos::new(x, y, z), id, face),
         LEVER => {
             let hold = if face == 1 && normal_at(world, x, y - 1, z) {
                 Some(5 + world.rand.next_i32_bound(2) as u8)
@@ -476,13 +437,6 @@ pub fn on_placed_face(world: &mut World, x: i32, y: i32, z: i32, id: u8, face: u
     }
 }
 
-/// Turn a placed torch (also block 50) towards the clicked face, if that side holds it.
-pub fn place_torch(world: &mut World, x: i32, y: i32, z: i32, face: u8) {
-    let hold = if face == 1 && torch_floor(world, x, y - 1, z) { Some(5) } else { wall_for_face(world, x, y, z, face) };
-    let meta = hold.unwrap_or_else(|| world.block_meta(x, y, z));
-    world.set_meta_notify(x, y, z, meta);
-}
-
 /// Quarter turn (0..=3) a player with this yaw looks towards.
 pub(crate) fn quarter(yaw: f32) -> i32 { ((yaw * 4.0 / 360.0) as f64 + 0.5).floor() as i32 & 3 }
 
@@ -500,7 +454,7 @@ pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, fro
         STONE_PLATE | WOODEN_PLATE if can_place_at(world, x, y, z, id) => {}
         WIRE | STONE_PLATE | WOODEN_PLATE => pop_off(world, x, y, z, id),
         TORCH_OFF | TORCH_ON => {
-            check_torch(world, x, y, z, id);
+            Torch.on_neighbor_change(world, BlockPos::new(x, y, z), id, from);
             world.schedule_tick(x, y, z, id, tick_rate(id));
         }
         LEVER | BUTTON => {
@@ -516,7 +470,6 @@ pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, fro
                 world.schedule_tick(x, y, z, id, repeater_delay(meta));
             }
         }
-        _ if responds_to_power(id) => power_response(world, x, y, z, id, from),
         _ => {}
     }
 }
@@ -541,11 +494,8 @@ pub fn update_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
             click(world, x, y, z, 0.5, false);
             mark_changed(world, x, y, z);
         }
-        STONE_PLATE | WOODEN_PLATE if meta != 0 => update_plate(world, x, y, z, id),
+        STONE_PLATE | WOODEN_PLATE if meta != 0 => update_plate(world, x, y, z, id, None),
         ORE_LIT => { set_id(world, x, y, z, ORE); }
-        DISPENSER if is_powered(world, x, y, z) || is_powered(world, x, y + 1, z) => {
-            crate::block::dispense(world, x, y, z);
-        }
         _ => {}
     }
 }
@@ -578,8 +528,8 @@ pub fn on_clicked(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     }
 }
 
-pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if matches!(id, STONE_PLATE | WOODEN_PLATE) && world.block_meta(x, y, z) != 1 { update_plate(world, x, y, z, id); }
+pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8, entity: &Entity) {
+    if matches!(id, STONE_PLATE | WOODEN_PLATE) && world.block_meta(x, y, z) != 1 { update_plate(world, x, y, z, id, Some(entity)); }
 }
 
 // --- redstone ore ---
@@ -683,10 +633,14 @@ pub(crate) fn plate_area(x: i32, y: i32, z: i32) -> Aabb {
 /// Stone plates feel living things, wooden ones feel everything.
 fn presses(id: u8, entity: &Entity) -> bool { id == WOODEN_PLATE || entity.is_living() }
 
-fn update_plate(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
+/// `moving` is the entity that steps on the plate: it is lifted out of the world while it moves, so the search
+/// does not see it.
+fn update_plate(world: &mut World, x: i32, y: i32, z: i32, id: u8, moving: Option<&Entity>) {
     let was = world.block_meta(x, y, z) == 1;
     let area = plate_area(x, y, z);
-    let now = world.entities.iter().any(|e| presses(id, e) && e.bounding_box().intersects(&area));
+    let now = world.entities_in_aabb(&area).into_iter().filter_map(|e| world.entity(e))
+        .chain(moving.filter(|e| e.bounding_box().intersects(&area)))
+        .any(|e| presses(id, e));
     if now != was {
         world.set_meta_notify(x, y, z, now as u8);
         world.notify_neighbors(x, y, z, id);
@@ -697,155 +651,6 @@ fn update_plate(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     if now { world.schedule_tick(x, y, z, id, tick_rate(id)); }
 }
 
-// --- things that answer to power ---
-
-/// Neighbour change for a dispenser, note block, TNT, door or trapdoor.
-pub fn power_response(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u8) {
-    let power_changed = can_provide_power(from);
-    match id {
-        DISPENSER if power_changed && (is_powered(world, x, y, z) || is_powered(world, x, y + 1, z)) => {
-            world.schedule_tick(x, y, z, id, tick_rate(id));
-        }
-        TNT if power_changed && is_powered(world, x, y, z) => prime_and_clear(world, x, y, z),
-        NOTE_BLOCK if power_changed => {
-            let on = is_strongly_powered(world, x, y, z);
-            let Some((_, powered)) = note_state(world, x, y, z) else { return };
-            let was = std::mem::replace(powered, on);
-            if on && !was { play_note(world, x, y, z); }
-        }
-        WOODEN_DOOR | IRON_DOOR => door_neighbor(world, x, y, z, id, from),
-        TRAPDOOR => {
-            let meta = world.block_meta(x, y, z);
-            let (dx, dz) = [(0, 1), (0, -1), (1, 0), (-1, 0)][(meta & 3) as usize];
-            if !normal_at(world, x + dx, y, z + dz) {
-                clear(world, x, y, z);
-                drop_block(world, x, y, z, id, meta);
-            }
-            if power_changed {
-                let open = is_powered(world, x, y, z);
-                set_trapdoor_open(world, x, y, z, open);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// TNT stored next to power goes off at once.
-pub fn on_tnt_placed(world: &mut World, x: i32, y: i32, z: i32) {
-    if is_powered(world, x, y, z) { prime_and_clear(world, x, y, z); }
-}
-
-fn prime_and_clear(world: &mut World, x: i32, y: i32, z: i32) {
-    crate::block::prime_tnt(world, x, y, z);
-    clear(world, x, y, z);
-}
-
-/// Pitch and last power of a note block. The state is made on the first look, as Beta does: a note block
-/// that replaces a lit torch hears the torch go out before it is fully placed.
-fn note_state(world: &mut World, x: i32, y: i32, z: i32) -> Option<(&mut u8, &mut bool)> {
-    let fresh = TileEntity::Note { note: 0, powered: false };
-    match world.tile_entities.entry((x, y, z)).or_insert(fresh) {
-        TileEntity::Note { note, powered } => Some((note, powered)),
-        _ => None,
-    }
-}
-
-/// Play a note block if there is air above it. What stands below picks the instrument.
-pub fn play_note(world: &mut World, x: i32, y: i32, z: i32) {
-    if world.block_id(x, y + 1, z) != 0 { return; }
-    let Some((note, _)) = note_state(world, x, y, z) else { return };
-    let note = *note as i32;
-    let instrument = match world.block_id(x, y - 1, z) {
-        1 | 4 | 7 | 14..=16 | 21..=24 | 43..=45 | 48 | 49 | 52 | 56 | 61 | 62 | 67 | 70 | 73 | 74 | 87 | 89 => 1,
-        12 | 13 | 88 => 2,
-        20 => 3,
-        5 | 17 | 25 | 47 | 53 | 54 | 58 | 63 | 64 | 68 | 72 | 84 | 85 | 95 | 96 => 4,
-        _ => 0,
-    };
-    block_action(world, x, y, z, instrument, note);
-}
-
-/// Right click on a note block: one semitone up, back to the lowest after 24, then play it.
-pub fn tune_note(world: &mut World, x: i32, y: i32, z: i32) {
-    if let Some((note, _)) = note_state(world, x, y, z) { *note = (*note + 1) % 25; }
-    play_note(world, x, y, z);
-}
-
-/// The note block action arrived: make the sound and the particle.
-pub fn on_note_action(world: &mut World, x: i32, y: i32, z: i32, instrument: i32, note: i32) {
-    let name = match instrument { 1 => "note.bd", 2 => "note.snare", 3 => "note.hat", 4 => "note.bassattack", _ => "note.harp" };
-    let pitch = 2f64.powf((note - 12) as f64 / 12.0) as f32;
-    let (cx, cz) = (x as f64 + 0.5, z as f64 + 0.5);
-    world.play_sound(cx, y as f64 + 0.5, cz, name, 3.0, pitch);
-    world.spawn_particle("note", cx, y as f64 + 1.2, cz, note as f64 / 24.0, 0.0, 0.0);
-}
-
-fn door_neighbor(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u8) {
-    let meta = world.block_meta(x, y, z);
-    if meta & 8 != 0 {
-        // Upper half: goes with the lower half and passes power news down.
-        if world.block_id(x, y - 1, z) != id { clear(world, x, y, z); }
-        if can_provide_power(from) { door_neighbor(world, x, y - 1, z, id, from); }
-        return;
-    }
-    let mut broken = false;
-    if world.block_id(x, y + 1, z) != id {
-        clear(world, x, y, z);
-        broken = true;
-    }
-    if !normal_at(world, x, y - 1, z) {
-        clear(world, x, y, z);
-        broken = true;
-        if world.block_id(x, y + 1, z) == id { clear(world, x, y + 1, z); }
-    }
-    if broken {
-        drop_block(world, x, y, z, id, meta);
-    } else if can_provide_power(from) {
-        let open = is_powered(world, x, y, z) || is_powered(world, x, y + 1, z);
-        set_door_open(world, x, y, z, id, open);
-    }
-}
-
-/// Open or close a door by power. Either half may be given.
-pub fn set_door_open(world: &mut World, x: i32, y: i32, z: i32, id: u8, open: bool) {
-    let meta = world.block_meta(x, y, z);
-    if meta & 8 != 0 {
-        if world.block_id(x, y - 1, z) == id { set_door_open(world, x, y - 1, z, id, open); }
-        return;
-    }
-    if (meta & 4 != 0) != open { swing_door(world, x, y, z, id, meta); }
-}
-
-/// Right click on a door. Iron doors ignore it but still use up the click.
-pub fn use_door(world: &mut World, x: i32, y: i32, z: i32, id: u8) -> bool {
-    if id == IRON_DOOR { return true; }
-    let meta = world.block_meta(x, y, z);
-    if meta & 8 == 0 {
-        swing_door(world, x, y, z, id, meta);
-    } else if world.block_id(x, y - 1, z) == id {
-        use_door(world, x, y - 1, z, id);
-    }
-    true
-}
-
-fn swing_door(world: &mut World, x: i32, y: i32, z: i32, id: u8, meta: u8) {
-    if world.block_id(x, y + 1, z) == id { world.set_meta_notify(x, y + 1, z, ((meta ^ 4) + 8) & 15); }
-    world.set_meta_notify(x, y, z, meta ^ 4);
-    world.events.push(Event::AreaDirty { x0: x, y0: y - 1, z0: z, x1: x, y1: y, z1: z });
-    world.play_aux(1003, x, y, z, 0);
-}
-
-pub fn set_trapdoor_open(world: &mut World, x: i32, y: i32, z: i32, open: bool) {
-    if (world.block_meta(x, y, z) & 4 != 0) != open { swing_trapdoor(world, x, y, z); }
-}
-
-/// Flip a trapdoor, as a right click does.
-pub fn swing_trapdoor(world: &mut World, x: i32, y: i32, z: i32) {
-    let meta = world.block_meta(x, y, z);
-    world.set_meta_notify(x, y, z, meta ^ 4);
-    world.play_aux(1003, x, y, z, 0);
-}
-
 // --- sparks ---
 
 /// Sparks near the player. Uses `world.rand`: the caller puts a throwaway generator there first.
@@ -853,7 +658,6 @@ pub fn random_display_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     if id == ORE_LIT { return ore_sparks(world, x, y, z); }
     let meta = world.block_meta(x, y, z);
     let mut rand = world.rand.clone();
-    let mut jitter = |v: i32, up: f32| (v as f32 + up) as f64 + (rand.next_f32() - 0.5) as f64 * 0.2;
     match id {
         WIRE if meta > 0 => {
             let px = x as f64 + 0.5 + (rand.next_f32() as f64 - 0.5) * 0.2;
@@ -866,12 +670,12 @@ pub fn random_display_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
             world.spawn_particle("reddust", px, (y as f32 + 0.0625) as f64, pz, red as f64, green as f64, blue as f64);
         }
         TORCH_ON => {
-            let (px, py, pz) = (jitter(x, 0.5), jitter(y, 0.7), jitter(z, 0.5));
-            let (dx, dy, dz) = torch_tip(meta);
-            world.spawn_particle("reddust", px + dx, py + dy, pz + dz, 0.0, 0.0, 0.0);
+            let tip = flame_position(BlockPos::new(x, y, z), meta);
+            let [px, py, pz] = [tip.0, tip.1, tip.2].map(|v| v + (rand.next_f32() - 0.5) as f64 * 0.2);
+            world.spawn_particle("reddust", px, py, pz, 0.0, 0.0, 0.0);
         }
         REPEATER_ON => {
-            let (px, py, pz) = (jitter(x, 0.5), jitter(y, 0.4), jitter(z, 0.5));
+            let [px, py, pz] = [(x, 0.5f32), (y, 0.4), (z, 0.5)].map(|(v, up)| (v as f32 + up) as f64 + (rand.next_f32() - 0.5) as f64 * 0.2);
             // Alternate between the fixed torch and the one that slides with the delay.
             let along = if rand.next_i32_bound(2) == 0 { -0.3125 } else { [-0.0625, 0.0625, 0.1875, 0.3125][(meta >> 2 & 3) as usize] };
             let (dx, dz) = [(0.0, along), (-along, 0.0), (0.0, -along), (along, 0.0)][(meta & 3) as usize];
@@ -880,12 +684,6 @@ pub fn random_display_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
         _ => {}
     }
     world.rand = rand;
-}
-
-/// Offset of the flame of a leaning torch.
-pub fn torch_tip(meta: u8) -> (f64, f64, f64) {
-    let (out, up) = (0.27000001072883606, 0.2199999988079071);
-    match meta { 1 => (-out, up, 0.0), 2 => (out, up, 0.0), 3 => (0.0, up, -out), 4 => (0.0, up, out), _ => (0.0, 0.0, 0.0) }
 }
 
 // --- dispatch ---
@@ -902,7 +700,7 @@ impl Behavior for Redstone {
     fn on_removed(&self, w: &mut World, p: BlockPos, id: u8) { on_removed(w, p.x, p.y, p.z, id) }
     fn on_activated(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) -> bool { on_activated(w, p.x, p.y, p.z, id) }
     fn on_clicked(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) { on_clicked(w, p.x, p.y, p.z, id) }
-    fn on_entity_collide(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) { on_entity_collide(w, p.x, p.y, p.z, id) }
+    fn on_entity_collide(&self, w: &mut World, p: BlockPos, id: u8, e: &mut Entity) { on_entity_collide(w, p.x, p.y, p.z, id, e) }
     fn on_entity_walk(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) {
         if matches!(id, ORE | ORE_LIT) { light_ore(w, p.x, p.y, p.z, id); }
     }

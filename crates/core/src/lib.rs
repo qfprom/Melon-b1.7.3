@@ -32,10 +32,10 @@ pub mod dimension;
 pub mod events;
 pub mod block; // SWARM-STUB: agent 3
 pub mod entity; // SWARM-STUB: agent 5
+pub mod explosion;
 pub mod tile_entity;
 pub mod item;
 pub mod container;
-pub mod explosion;
 pub mod stats;
 
 /// Project identity constants.

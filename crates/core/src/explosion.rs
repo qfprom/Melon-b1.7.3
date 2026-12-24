@@ -1,7 +1,7 @@
 //! Explosions: which blocks give way, who gets hurt and thrown, fire and drops.
 
 use crate::entity::objects::geom::sqrt_f;
-use crate::entity::{floor, unseeded};
+use crate::entity::{floor, unseeded, Attacker, Entity};
 use crate::physics::Aabb;
 use crate::world::World;
 use crate::{BlockPos, Vec3d};
@@ -36,14 +36,14 @@ pub struct Explosion {
 /// `exploder` is the entity that blew up; it is not hurt and gets the blame.
 ///
 /// Sizes in Beta: ghast fireball 1, creeper 3, TNT 4, bed outside the overworld 5, charged creeper 6.
-pub fn explode(world: &mut World, exploder: Option<i32>, x: f64, y: f64, z: f64, size: f32, fire: bool) -> Explosion {
+pub fn explode(world: &mut World, exploder: Option<&Entity>, x: f64, y: f64, z: f64, size: f32, fire: bool) -> Explosion {
     let blast = detonate(world, exploder, x, y, z, size, fire);
     break_blocks(world, &blast, true);
     blast
 }
 
 /// First half of [`explode`]: everything but breaking the blocks.
-pub fn detonate(world: &mut World, exploder: Option<i32>, x: f64, y: f64, z: f64, size: f32, fire: bool) -> Explosion {
+pub fn detonate(world: &mut World, exploder: Option<&Entity>, x: f64, y: f64, z: f64, size: f32, fire: bool) -> Explosion {
     let mut fire_rand = unseeded::new_random();
     let cells = cast_rays(world, x, y, z, size);
     push_entities(world, exploder, Vec3d::new(x, y, z), size * 2.0);
@@ -94,19 +94,20 @@ fn cast_rays(world: &mut World, x: f64, y: f64, z: f64, size: f32) -> Vec<BlockP
 }
 
 /// Hurt and throw everything within `radius`, less so far away or behind cover.
-fn push_entities(world: &mut World, exploder: Option<i32>, center: Vec3d, radius: f32) {
+fn push_entities(world: &mut World, exploder: Option<&Entity>, center: Vec3d, radius: f32) {
     let r = radius as f64;
     let lo = |v: f64| floor(v - r - 1.0) as f64;
     let hi = |v: f64| floor(v + r + 1.0) as f64;
     let area = Aabb::new(lo(center.x), lo(center.y), lo(center.z), hi(center.x), hi(center.y), hi(center.z));
+    let blame = exploder.map(Attacker::of);
     for id in world.entities_in_aabb(&area) {
-        if Some(id) == exploder { continue; }
+        if exploder.is_some_and(|e| e.id == id) { continue; }
         world.with_entity(id, |e, world| {
             let (dx, dy, dz) = (e.x - center.x, e.y - center.y, e.z - center.z);
             let far = sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
             if far / r > 1.0 { return; }
             let hit = (1.0 - far / r) * world.exposure(center, &e.aabb) as f64;
-            e.attack(world, exploder, ((hit * hit + hit) / 2.0 * 8.0 * r + 1.0) as i32);
+            e.hurt(world, blame.as_ref(), ((hit * hit + hit) / 2.0 * 8.0 * r + 1.0) as i32);
             e.motion_x += dx / far * hit;
             e.motion_y += dy / far * hit;
             e.motion_z += dz / far * hit;

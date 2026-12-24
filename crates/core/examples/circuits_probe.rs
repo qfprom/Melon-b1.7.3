@@ -2,8 +2,8 @@
 //! Input and output match tools/oracle/src/CircuitOracle.java, which documents both.
 use melon_core::block::{self, fluids, pistons, redstone};
 use melon_core::entity::{Entity, EntityKind, ItemData};
-use melon_core::item::ItemStack;
 use melon_core::events::Event;
+use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
 use melon_core::world::{Chunk, World};
 use std::collections::BTreeMap;
@@ -23,17 +23,18 @@ struct Probe {
 fn bits(v: f64) -> String { format!("{:x}", v.to_bits()) }
 fn bits32(v: f32) -> String { format!("{:x}", v.to_bits()) }
 
-fn entity(kind: EntityKind, size: (f32, f32, f32), at: (f64, f64, f64)) -> Entity {
-    let mut e = Entity { width: size.0, height: size.1, y_offset: size.2, kind, ..Entity::default() };
+fn entity(kind: EntityKind, at: (f64, f64, f64)) -> Entity {
+    let mut e = Entity::new(kind);
     e.set_position(at.0, at.1, at.2);
     e
 }
 
-fn mob(at: (f64, f64, f64)) -> Entity { entity(EntityKind::Pig(Default::default()), (0.9, 0.9, 0.0), at) }
+fn mob(at: (f64, f64, f64)) -> Entity { entity(EntityKind::Pig(Default::default()), at) }
 
 impl Probe {
     fn new(name: &str) -> Self {
         let mut world = World::with_seed(0);
+        world.rand = JavaRandom::new(0);
         for cx in -4..8 { for cz in -4..8 { world.put_chunk(Chunk::new(cx, cz)); } }
         world.rand = JavaRandom::new(0);
         redstone::reset_shared_state();
@@ -141,11 +142,14 @@ impl Probe {
     }
 
     fn put_entity(&mut self, n: i32, kind: &str, at: (f64, f64, f64)) {
-        if let Some(id) = self.entities.remove(&n) { self.world.entities.retain(|e| e.id != id); }
+        if let Some(id) = self.entities.remove(&n) { 
+            self.world.remove_entity(id);
+            self.world.sweep_dead_entities();
+ }
         let e = match kind {
-            "item" => entity(EntityKind::Item(ItemData::new(ItemStack::new(1, 1, 0))), (0.25, 0.25, 0.125), at),
+            "item" => entity(EntityKind::Item(ItemData::new(ItemStack::new(1, 1, 0))), at),
             "mob" => mob(at),
-            "cart" => entity(EntityKind::Minecart(Default::default()), (0.98, 0.7, 0.35), at),
+            "cart" => entity(EntityKind::Minecart(Default::default()), at),
             _ => return,
         };
         let id = self.world.spawn_entity(e);

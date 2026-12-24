@@ -45,7 +45,6 @@ public class ObjectsOracle {
 
     static class Player extends gs {
         Player(fd w) { super(w); l = "p"; }
-        public void w_() {}
         public void v() {}
     }
 
@@ -88,7 +87,7 @@ public class ObjectsOracle {
         try { var x = c.getDeclaredField(field); x.setAccessible(true); x.set(o, v); }
         catch (Exception e) { throw new RuntimeException(e); }
     }
-    static int ref(sn e) { return refs.indexOf(e); }
+    static int ref(sn e) { return e == null ? -1 : refs.indexOf(e); }
 
     /** Kind name and the fields that only this kind has. */
     static String kind(sn e) {
@@ -104,7 +103,8 @@ public class ObjectsOracle {
         if (e instanceof qv p) return "\"painting\",\"" + p.e.A + "\"," + p.a + "," + p.b + "," + p.c + "," + p.d;
         if (e instanceof lx h) return "\"hook\"," + get(h, lx.class, "h") + "," + get(h, lx.class, "j") + "," + get(h, lx.class, "k") + "," + ref(h.c);
         if (e instanceof c b) return "\"bolt\"," + get(b, c.class, "b") + "," + get(b, c.class, "c") + ",\"" + b.a + "\"";
-        if (e instanceof gs) return "\"player\"";
+        if (e instanceof gs p) return "\"player\"," + p.Y;
+        if (e instanceof ls m) return "\"mob\",\"" + jc.b(m) + "\"," + m.Y;
         return "\"" + e.getClass().getName() + "\"";
     }
 
@@ -167,7 +167,7 @@ public class ObjectsOracle {
             case "boat" -> new fz(w, x, y, z);
             case "cart" -> { yl c = new yl(w, x, y, z, (int) a[k]); c.e = (int) a[k + 1]; c.f = a[k + 2]; c.g = a[k + 3]; yield c; }
             case "player" -> { Player q = new Player(w); q.e(x, y, z); yield q; }
-            default -> throw new IllegalArgumentException(p[1]);
+            default -> { sn m = jc.a(p[1].replace("mob:", ""), w); m.e(x, y, z); yield m; }
         };
         e.aP = a[3]; e.aQ = a[4]; e.aR = a[5];
         e.aS = e.aU = (float) a[6]; e.aT = e.aV = (float) a[7];
@@ -177,7 +177,13 @@ public class ObjectsOracle {
 
     static void add(sn e) { refs.add(e); w.b(e); }
 
+    /** Has the entity a command refers to left the world? Such commands do nothing. */
+    static boolean gone(String ref) { sn e = refs.get(Integer.parseInt(ref)); return e == null || e.be; }
+
     static void run(String[] p) {
+        if (p[0].equals("shoot") && gone(p[2])) { refs.add(null); return; }
+        if ((p[0].equals("moveto") || p[0].equals("motion")) && gone(p[1])) return;
+        if (p[0].equals("strike") && (gone(p[1]) || gone(p[3]))) return;
         switch (p[0]) {
             case "case" -> {
                 name = p[1];
@@ -218,6 +224,12 @@ public class ObjectsOracle {
             }
             case "ride" -> refs.get(Integer.parseInt(p[1])).i(refs.get(Integer.parseInt(p[2])));
             case "hit" -> refs.get(Integer.parseInt(p[1])).a((sn) null, Integer.parseInt(p[2]));
+            case "strike" -> refs.get(Integer.parseInt(p[1])).a(refs.get(Integer.parseInt(p[3])), Integer.parseInt(p[2]));
+            // What a client does with the server's packets.
+            case "remote" -> set(w, fd.class, "B", true);
+            case "moveto" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).a(a[0], a[1], a[2], (float) a[3], (float) a[4], (int) a[5]); }
+            case "motion" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).a(a[0], a[1], a[2]); }
+            case "health" -> ((ls) refs.get(Integer.parseInt(p[1]))).Y = Integer.parseInt(p[2]);
             case "use" -> refs.get(Integer.parseInt(p[1])).a((gs) refs.get(Integer.parseInt(p[2])));
             case "touch" -> refs.get(Integer.parseInt(p[1])).b((gs) refs.get(Integer.parseInt(p[2])));
             case "push" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).d(a[0], a[1], a[2]); }

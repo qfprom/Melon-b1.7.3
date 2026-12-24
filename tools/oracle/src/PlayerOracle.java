@@ -81,8 +81,6 @@ public class PlayerOracle {
             case "keys" -> { String k = p.length > 1 ? p[1] : ""; int[] codes = {17, 31, 30, 32, 57, 42}; for (int n = 0; n < 6; n++) mc.h.a(codes[n], k.indexOf("fblrjs".charAt(n)) >= 0); }
             case "turn" -> mc.h.d((float) d(p[1]), (float) d(p[2]));
             case "tick" -> { for (int n = 0; n < i(p[1]); n++) tick(); }
-            // live <ticks>: the same, but only while the player is in the world
-            case "live" -> { for (int n = 0; n < i(p[1]) && world.b.contains(mc.h); n++) tick(); }
             case "quiet" -> quiet = p[1].equals("1");
             // hit <entity> <none|mob|monster|arrow|arrowof|player> x z damage
             case "hit" -> { sn by = attacker(p[2], d(p[3]), d(p[4])); boolean r = known.get(i(p[1])).a(by, i(p[5])); out.println("hit " + r); dump(); }

@@ -172,6 +172,11 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
         "light" => { b.light(); b.delta(); }
         "seed" => b.w.rand = JavaRandom::new(a(1)),
         "motion" => b.show_motion = a(1) != 0,
+        "rain" => {
+            // Rain asks the climate, so the world gets the terrain the oracle's world has: seed 0.
+            b.w.generator = Some(std::sync::Arc::new(melon_core::game::Overworld::new(0)));
+            (b.w.weather.rain_strength, b.w.weather.prev_rain_strength) = (a(1) as f32, a(1) as f32);
+        }
         "hold" => b.held = a(1) as i16,
         "note" => glue::set_note(&mut b.w, pos, a(4) as u8, a(5) != 0),
         "record" => glue::set_record(&mut b.w, pos, n(4)),
@@ -237,6 +242,8 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             if here == 0 { return air(); }
             let mut who = Entity { motion_x: 0.3, motion_y: -0.1, motion_z: -0.2, ..player(0.0, 0, 20) };
             block::on_entity_collide(&mut b.w, x, y, z, here, &mut who);
+            // The entity's own random sets the pitch of its cry; tools/test_player_parity.py covers that.
+            b.w.events.retain(|e| !matches!(e, Event::Sound { name: "random.hurt", .. }));
             return Some(format!("{:?} {:?} {:?} hp{} web{}{}", who.motion_x, who.motion_y, who.motion_z, glue::health(&who), who.in_web, b.delta()));
         }
         "run" => {

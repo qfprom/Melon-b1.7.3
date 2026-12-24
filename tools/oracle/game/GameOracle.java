@@ -264,6 +264,11 @@ public class GameOracle {
         List<lm> all = new ArrayList<>();
         for (Object o : ((Map<?, ?>) get(ok.class, get(fd.class, mc.f, "v"), "e")).values()) all.add((lm) o);
         all.sort((a, b) -> a.j != b.j ? Integer.compare(a.j, b.j) : Integer.compare(a.k, b.k));
+        if (detail) {
+            StringBuilder order = new StringBuilder("  loaded");
+            for (Object o : (List<?>) get(ok.class, get(fd.class, mc.f, "v"), "f")) order.append(' ').append(((lm) o).j).append(',').append(((lm) o).k);
+            out.println(order);
+        }
         Hash[] h = new Hash[5];
         for (int n = 0; n < 5; n++) h[n] = new Hash();
         for (lm c : all) {

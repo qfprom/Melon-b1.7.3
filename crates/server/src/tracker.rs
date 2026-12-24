@@ -18,6 +18,8 @@ pub type Outbox = Vec<(i32, Packet)>;
 struct Tracked {
     rules: Tracking,
     is_player: bool,
+    /// The spawn packet carries the watched values.
+    has_values: bool,
     /// State that the viewers know.
     at: [i32; 3],
     yaw: i32,
@@ -52,6 +54,7 @@ impl Tracked {
         Self {
             rules: view.kind.tracking(),
             is_player: matches!(view.kind, EntityKind::Player { .. }),
+            has_values: is_mob,
             at: view.pos.map(fixed),
             yaw: angle_floor(view.yaw),
             pitch: angle_floor(view.pitch),
@@ -82,6 +85,11 @@ impl Tracked {
             // The viewer starts from the state that the other viewers have, so that relative moves fit.
             let known = EntityView { pos: self.at.map(|v| v as f64 / 32.0), ..view.clone() };
             out.push((watcher.id, known.spawn_packet()));
+            // The spawn packet of a mob holds its values. For the others, tell what is not as at the start.
+            let is_plain = |v: &(u8, MetaValue)| *v == (0, MetaValue::Byte(0));
+            if !self.has_values && !self.seen.metadata.iter().all(is_plain) {
+                out.push((watcher.id, Packet::EntityMetadata { entity_id: view.id, metadata: self.seen.metadata.clone() }));
+            }
             if self.rules.velocity {
                 out.push((watcher.id, view.velocity_packet()));
             }

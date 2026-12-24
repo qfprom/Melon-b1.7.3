@@ -24,6 +24,8 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(50);
+/// Connections that may be busy with their login at the same time.
+const MAX_NEWCOMERS: usize = 100;
 /// Ticks that a new connection has for its login.
 const LOGIN_TICKS: u32 = 600;
 /// Chunk data packets that may wait in a connection before the server holds back chunks, and maps.
@@ -99,6 +101,11 @@ impl Server {
     /// Take console commands from this channel, one per line.
     pub fn listen_to(&mut self, console: Receiver<String>) {
         self.console = Some(console);
+    }
+
+    /// Has someone given the stop command?
+    pub fn is_stopping(&self) -> bool {
+        self.stopping
     }
 
     /// Run until a stop command or, with a limit, for that many ticks. Saves at the end.
@@ -198,7 +205,9 @@ impl Server {
     // Login
 
     fn accept(&mut self) {
-        while let Ok((stream, peer)) = self.listener.accept() {
+        // The others wait in the queue of the system.
+        while self.newcomers.len() < MAX_NEWCOMERS {
+            let Ok((stream, peer)) = self.listener.accept() else { break };
             // Accepted sockets do not inherit the mode on every system. `Connection::new` sets it.
             match Connection::new(stream, Side::Server) {
                 Ok(conn) => self.newcomers.push(Newcomer { conn, ticks: 0 }),

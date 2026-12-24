@@ -50,12 +50,17 @@ struct Table {
 
 impl Table {
     fn new(name: &str, properties: &str) -> Self {
+        Self::on(name, properties, session_world::make)
+    }
+
+    /// A server on a world of the harness.
+    fn on(name: &str, properties: &str, make: fn(&std::path::Path)) -> Self {
         let dir = std::env::temp_dir().join(format!("melon_client_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!("server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nview-distance=3\nspawn-protection=0\n{properties}");
         std::fs::write(dir.join("server.properties"), text).unwrap();
-        session_world::make(&dir.join("world"));
+        make(&dir.join("world"));
         let mut server = Server::start(&dir).unwrap();
         let (console, lines) = mpsc::channel();
         server.listen_to(lines);
@@ -301,6 +306,63 @@ fn food_beds_and_the_portal() {
     t.until("the Nether", 200, |s| s[b].saw(|e| matches!(e, ClientEvent::Respawned { world_changed: true, .. })));
     t.ticks(100);
     assert!(!t.seats[b].net.is_over());
+}
+
+#[test]
+fn redstone_fire_charges_and_items() {
+    let mut t = Table::on("machines", "", session_world::zoo);
+    let a = t.enter("alice");
+    let b = t.enter("bob");
+    let both = |s: &[Seat], at: (i32, i32, i32), id: u8| [a, b].iter().all(|&i| s[i].block(at.0, at.1, at.2) == id);
+    let effects = |s: &Seat, test: fn(&Packet) -> bool| s.log.iter().filter(|e| matches!(e, ClientEvent::Effect(p) if test(p))).count();
+
+    // An item walks into the inventory, and both see who took it.
+    let item = t.seats[a].net.entities().find(|e| matches!(&e.kind, EntityKind::Item(i) if i.id == 264)).expect("diamonds").id;
+    t.walk(b, 0.5, 20.0);
+    t.until("pick-up", 60, |s| s[b].count(264) == 7);
+    for seat in &t.seats {
+        let id = t.seats[b].net.entity_id;
+        let taken = |e: &ClientEvent| {
+            matches!(e, ClientEvent::Effect(Packet::CollectItem { item_entity_id, collector_id }) if (*item_entity_id, *collector_id) == (item, id))
+        };
+        assert!(seat.saw(taken) && seat.net.entity(item).is_none());
+    }
+
+    // A piston out and in again. Its action comes before the blocks that it moves.
+    t.walk(b, 25.5, 14.5);
+    t.seats[b].net.use_on_block((27, 64, 12), 1);
+    t.until("piston out", 40, |s| both(s, (28, 66, 12), 1) && both(s, (28, 65, 12), 34));
+    t.seats[b].net.use_on_block((27, 64, 12), 1);
+    t.until("piston in", 40, |s| both(s, (28, 66, 12), 1) && both(s, (28, 65, 12), 0));
+    let moves = |p: &Packet| matches!(p, Packet::BlockAction { x: 28, y: 64, z: 12, .. });
+    assert_eq!((effects(&t.seats[a], moves), effects(&t.seats[b], moves)), (2, 2));
+
+    // Put out a fire, and burn in one.
+    t.seats[b].net.dig_packet(0, (30, 63, 14), 1);
+    t.until("fire out", 20, |s| both(s, (30, 64, 14), 0));
+    t.seats[b].net.select_slot(3);
+    t.console.send("give bob 259 1".into()).unwrap();
+    t.until("a lighter", 60, |s| s[b].count(259) == 1);
+    let net = &mut t.seats[b].net;
+    let slot = net.window().slots.iter().position(|s| s.is_some_and(|i| i.id == 259)).expect("a lighter") as i16;
+    if slot != 39 {
+        net.click(slot, 0, false);
+        net.click(39, 0, false);
+    }
+    t.seats[b].net.use_on_block((30, 63, 14), 1);
+    t.until("fire", 20, |s| both(s, (30, 64, 14), 51));
+    t.walk(b, 30.5, 14.5);
+    let id = t.seats[b].net.entity_id;
+    t.until("burns", 60, |s| s[b].net.health.is_some_and(|h| h < 20) && s[a].net.entity(id).is_some_and(|e| e.flag(0)));
+    t.walk(b, 33.5, 14.5);
+
+    // One charge sets off the next.
+    t.walk(b, 33.5, -3.5);
+    t.seats[b].net.use_on_block((33, 64, 0), 1);
+    let bangs = |p: &Packet| matches!(p, Packet::Explosion { .. });
+    t.until("two explosions", 200, |s| effects(&s[a], bangs) == 2 && effects(&s[b], bangs) == 2);
+    t.until("both charges gone", 20, |s| both(s, (36, 64, 0), 0) && both(s, (38, 64, 0), 0));
+    assert!(t.seats.iter().all(|s| !s.net.entities().any(|e| e.kind == EntityKind::PrimedTnt)));
 }
 
 #[test]

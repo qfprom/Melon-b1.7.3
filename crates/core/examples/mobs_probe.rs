@@ -6,7 +6,7 @@ use melon_core::entity::pathfinding::{self, Path};
 use melon_core::entity::spawner::{ambush_sleepers, spawn_tick, MobSpawner};
 use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
 use melon_core::events::Event;
-use melon_core::game::Overworld;
+use melon_core::game::{Nether, Overworld};
 use melon_core::java_random::JavaRandom;
 use melon_core::lighting::{block_emission, opacity};
 use melon_core::math_helper;
@@ -184,6 +184,7 @@ impl Probe {
         self.world.generator = Some(Arc::new(Overworld::new(self.world.seed))); // only for its biomes
         if p[6] == "1" {
             self.world.set_dimension(-1);
+            self.world.generator = Some(Arc::new(Nether::new(self.world.seed)));
         }
         let height = int(p[5]);
         let r = self.radius;

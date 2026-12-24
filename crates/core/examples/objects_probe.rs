@@ -13,7 +13,7 @@ use std::io::{BufRead, Write};
 fn d(v: f64) -> String { format!("\"{:x}\"", if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() }) }
 fn f(v: f32) -> String { format!("\"f{:x}\"", if v.is_nan() { 0x7fc0_0000 } else { v.to_bits() }) }
 
-struct Bench { name: String, world: World, refs: Vec<i32>, before: Vec<(Vec<u8>, Vec<u8>)>, out: String, list: bool, me: i32, turn: i64 }
+struct Bench { name: String, world: World, refs: Vec<i32>, before: Vec<(Vec<u8>, Vec<u8>)>, out: String, list: bool, me: i32, turn: i64, origin: (i32, i32) }
 
 impl Bench {
     fn index(&self, id: Option<i32>) -> i32 {
@@ -52,7 +52,7 @@ impl Bench {
 
     fn snapshot(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
         (0..16).map(|i| {
-            let c = self.world.get_chunk(i % 4 - 2, i / 4 - 2).unwrap();
+            let c = self.world.get_chunk(self.origin.0 + i % 4 - 2, self.origin.1 + i / 4 - 2).unwrap();
             let meta = (0..32768).map(|j| c.data.get(j >> 11, j & 127, j >> 7 & 15)).collect();
             (c.blocks.to_vec(), meta)
         }).collect()
@@ -95,7 +95,7 @@ impl Bench {
         for (i, (new, old)) in now.iter().zip(&self.before).enumerate() {
             for j in 0..32768 {
                 if new.0[j] == old.0[j] && new.1[j] == old.1[j] { continue; }
-                let (x, z) = ((i as i32 % 4 - 2) * 16 + (j as i32 >> 11), (i as i32 / 4 - 2) * 16 + (j as i32 >> 7 & 15));
+                let (x, z) = ((self.origin.0 + i as i32 % 4 - 2) * 16 + (j as i32 >> 11), (self.origin.1 + i as i32 / 4 - 2) * 16 + (j as i32 >> 7 & 15));
                 blocks.push(format!("[{x},{},{z},{},{}]", j & 127, new.0[j], new.1[j]));
             }
         }
@@ -235,6 +235,13 @@ impl Bench {
         c.data.set((x & 15) as usize, y as usize, (z & 15) as usize, meta);
     }
 
+    /// The world is 16 by 16 chunks of air around this one.
+    fn place_chunks(&mut self, middle: (i32, i32)) {
+        self.origin = middle;
+        self.world.chunks.drain().for_each(drop);
+        for x in -8..8 { for z in -8..8 { self.world.put_chunk(Chunk::new(middle.0 + x, middle.1 + z)); } }
+    }
+
     fn run(&mut self, p: &[&str]) {
         let int = |i: usize| p[i].parse::<f64>().unwrap() as i32;
         let num = |i: usize| p[i].parse::<f64>().unwrap();
@@ -248,13 +255,14 @@ impl Bench {
                 let seed: i64 = p[2].parse().unwrap();
                 self.name = p[1].into();
                 self.world = World::with_seed(seed);
-                for x in -8..8 { for z in -8..8 { self.world.put_chunk(Chunk::new(x, z)); } }
+                self.place_chunks((0, 0));
                 self.world.rand = JavaRandom::new(seed);
                 self.world.item_rand = JavaRandom::new(seed);
                 (self.refs, self.me, self.turn) = (vec![], -1, seed);
                 self.list = false;
                 unseeded::reset(seed);
             }
+            "origin" => self.place_chunks((int(1), int(2))),
             "fill" => {
                 for x in int(1)..=int(4) { for y in int(2)..=int(5) { for z in int(3)..=int(6) {
                     self.put(x, y, z, int(7) as u8, int(8) as u8);
@@ -263,7 +271,7 @@ impl Bench {
             "b" => self.put(int(1), int(2), int(3), int(4) as u8, int(5) as u8),
             "set" => { self.next_turn(); self.world.set_block_notify(int(1), int(2), int(3), int(4) as u8, int(5) as u8); }
             "ready" => {
-                for x in -2..2 { for z in -2..2 { self.world.get_or_create_chunk(x, z).init_sky_light(); } }
+                for x in -2..2 { for z in -2..2 { self.world.get_or_create_chunk(self.origin.0 + x, self.origin.1 + z).init_sky_light(); } }
                 self.world.drain_events();
                 self.before = self.snapshot();
             }
@@ -357,7 +365,7 @@ fn main() {
         print!("{out}");
         return;
     }
-    let mut bench = Bench { name: String::new(), world: World::new(), refs: vec![], before: vec![], out: String::new(), list: false, me: -1, turn: 0 };
+    let mut bench = Bench { name: String::new(), world: World::new(), refs: vec![], before: vec![], out: String::new(), list: false, me: -1, turn: 0, origin: (0, 0) };
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let p: Vec<&str> = line.split_whitespace().collect();
         if !p.is_empty() { bench.run(&p); }

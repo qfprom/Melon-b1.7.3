@@ -12,13 +12,6 @@ AGAIN = ("move f 0", "tick 5", "move b 1", "tick 8", "move b 0", "tick 20", "mov
 
 
 def cases():
-    yield lines("nether-both-ways", 201, "difficulty 0", *HALL, *PORTAL, *INTO, *AGAIN, "move f 0", "tick 60")
-    yield lines("nether-hunted", 202, "difficulty 2", "time 14000", *HALL, "summon Zombie 6 0 6", "summon Skeleton -7 0 6", "summon Pig 5 0 -6",
-                *PORTAL, *INTO, "move f 0", "summon PigZombie 2 0 2", "summon Ghast 9 6 9", "tick 150", "move f 1", "tick 130", "move f 0", "tick 100")
-    # The place across is often rock, lava or the edge of the roof.
-    for n, (x, z) in enumerate(((-267, 12), (900, -700), (-1500, 1500))):
-        yield lines(f"nether-far-{n}", 203 + n, "difficulty 1", f"tp {x} 40 {z}", *HALL, *PORTAL, *INTO, "move f 0", "tick 40")
-
     yield lines("sleep", 211, "difficulty 0", *HALL, "block 0 0 2 26 0", "block 0 0 3 26 8", "time 13500", "look 0 40", "tick 5", "press r",
                 "tick 130", "press r", "tick 40")
     # Nothing lights the floor, so something comes to the bed.
@@ -33,9 +26,10 @@ def cases():
     for turn in (0, 300, -200, 500, -700, 100, 0, 400):
         trek += [f"turn {turn} 0", "tick 180"]
     yield lines("trek", 231, "difficulty 1", *trek)
-    flight = ["difficulty 1"]
+    # 3,200 blocks through the air, faster than the land behind can settle.
+    flight = ["difficulty 1", "tp 0 30 0"]
     for n in range(80):
-        flight += [f"tp 40 {6 if n % 5 == 0 else 1} {n % 3 * 7}", "tick 8"]
+        flight += [f"tp 40 3 {n % 3 * 7}", "health 20", "tick 8"]
     yield lines("flight", 232, *flight, "tick 100")
 
 
@@ -47,6 +41,14 @@ QUIT = ("quit", "open")
 
 
 def sessions():
+    # Beta only finds the land it left again in a save.
+    yield saved("nether-both-ways", 201, "difficulty 0", *HALL, *PORTAL, *INTO, *AGAIN, "move f 0", "tick 60", "quit")
+    yield saved("nether-hunted", 202, "difficulty 2", "time 14000", *HALL, "summon Zombie 6 0 6", "summon Skeleton -7 0 6", "summon Pig 5 0 -6",
+                *PORTAL, *INTO, "move f 0", "summon PigZombie 2 0 2", "summon Ghast 9 6 9", "tick 150", "move f 1", "tick 130", "move f 0", "tick 100", "quit")
+    # The place across is often rock, lava or the edge of the roof.
+    for n, (x, z) in enumerate(((-267, 12), (900, -700), (-1500, 1500))):
+        yield saved(f"nether-far-{n}", 203 + n, "difficulty 1", f"tp {x} 40 {z}", *HALL, *PORTAL, *INTO, "move f 0", "tick 40", "quit")
+
     # The block next to a sticky piston is powered and let go; the quits fall into each stage of the movement.
     push = []
     for wait in range(1, 5):

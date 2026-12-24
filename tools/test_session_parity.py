@@ -151,24 +151,23 @@ def main():
     if not scripts:
         sys.exit("session: no case matches")
     game.build()
-    with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(check, scripts))
     failed = 0
-    for script, (count, problem, tick, entries, found, saves) in zip(scripts, results):
-        bad = bool(problem or found)
-        failed += bad
-        print(f"{'FAIL' if bad else 'ok  '} {script.split()[1]:16} {count:6} lines, {script.split().count('quit')} saves with {entries} files and chunks")
-        if problem:
-            print(f"     {problem}")
-        for f in found[:None if verbose else 6]:
-            print(f"     {f}")
-        if len(found) > 6 and not verbose:
-            print(f"     and {len(found) - 6} more in the saves")
-        if verbose and tick is not None:
-            for s in saves:
-                shutil.rmtree(s)
-                os.makedirs(s)
-            game.explain(script, tick, saves)
+    with ThreadPoolExecutor(2) as pool:
+        for script, (count, problem, tick, entries, found, saves) in zip(scripts, pool.map(check, scripts)):
+            bad = bool(problem or found)
+            failed += bad
+            print(f"{'FAIL' if bad else 'ok  '} {script.split()[1]:16} {count:6} lines, {script.split().count('quit')} saves with {entries} files and chunks", flush=True)
+            if problem:
+                print(f"     {problem}")
+            for f in found[:None if verbose else 6]:
+                print(f"     {f}")
+            if len(found) > 6 and not verbose:
+                print(f"     and {len(found) - 6} more in the saves")
+            if verbose and tick is not None:
+                for s in saves:
+                    shutil.rmtree(s)
+                    os.makedirs(s)
+                game.explain(script, tick, saves)
     print(f"session: {len(scripts) - failed}/{len(scripts)} sessions identical")
     sys.exit(bool(failed))
 

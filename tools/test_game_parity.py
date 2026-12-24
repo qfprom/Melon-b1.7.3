@@ -87,15 +87,14 @@ def main():
     if not scripts:
         sys.exit("game: no case matches")
     build()
+    failed = total = 0
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(check, scripts))
-    failed = 0
-    for script, (lines, problem, tick) in zip(scripts, results):
-        failed += bool(problem)
-        print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""))
-        if verbose and tick is not None:
-            explain(script, tick)
-    print(f"game: {len(scripts) - failed}/{len(scripts)} games identical, {sum(r[0] for r in results)} lines compared")
+        for script, (lines, problem, tick) in zip(scripts, pool.map(check, scripts)):
+            (failed, total) = (failed + bool(problem), total + lines)
+            print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""), flush=True)
+            if verbose and tick is not None:
+                explain(script, tick)
+    print(f"game: {len(scripts) - failed}/{len(scripts)} games identical, {total} lines compared")
     sys.exit(bool(failed))
 
 

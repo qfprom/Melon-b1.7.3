@@ -1,6 +1,6 @@
 # Screenshots
 
-Real output of our own game, drawn without a window at 1920x1080 and saved as JPEG. Nothing in the pictures was changed
+Real output of our own game, drawn without a window at 1920x1080 and saved as JPEG at full size. Nothing in the pictures was changed
 afterwards, except that the comparisons are put together and labelled. The textures in them belong to Mojang: the
 repository has none, and the game reads them from the player's own copy of Beta 1.7.3.
 
@@ -23,6 +23,7 @@ typed into the seed field. A position is x, y (feet), z, then yaw and pitch.
 | `inventory.jpg` | Inventory with armour, items and a recipe | The same place |
 | `crafting.jpg` | A crafting table with the recipe of the diamond pickaxe | Inside the house |
 | `title.jpg` | Title screen on 24 December, which has its own splash text | No world |
+| `walk.gif` | A walk through the valley to the house: 4 seconds, 12.5 pictures a second, scaled down and reduced to 120 colours | 1772835215 (`Glacier`), from 30.5 66 44.6, 268, 0 |
 | `side-by-side.jpg` | Left the real Beta 1.7.3, right our game: the same worlds, clock and random numbers, played by `tools/visual_parity.py` of the branch `swarm/capture`. Build: that branch on the same afternoon (62e884b or its successor c6a3e56) | Test scenes `far_land_noon` (404) and `snow` (7) |
 | `side-by-side-inventory.jpg` | The same comparison for the inventory | Test scene `inventory` (404) |
 

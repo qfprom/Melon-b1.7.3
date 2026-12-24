@@ -41,10 +41,15 @@ You need your own copy of Beta 1.7.3.
 
 All drawn by our game, nothing retouched ([where and how](assets/screenshots/README.md)). The textures belong to Mojang: the game reads
 them from the player's own copy of Beta, and they are not in this repository as files.
-The house was built for the pictures.
+The house, its field, animals and monsters, the torches in the cave and the walk were set up for the pictures.
 
 <p align="center">
   <img src="assets/screenshots/hud.jpg" width="100%" alt="What a player sees: a house in the valley, a diamond pickaxe in hand, hearts, armour and the hotbar" />
+</p>
+
+<!-- Scaled down and reduced in colours, so shown at its own size and not wider. -->
+<p align="center">
+  <img src="assets/screenshots/walk.gif" width="560" alt="A walk across the grass to the house, past a torch and a sitting wolf" />
 </p>
 
 <!-- Two pictures to a row. A new one is one more <td>. -->
@@ -58,7 +63,7 @@ The house was built for the pictures.
     <td width="50%"><img src="assets/screenshots/night.jpg" alt="The same house at night, lit by torches, with two zombies and a spider outside" /></td>
   </tr>
   <tr>
-    <td width="50%"><img src="assets/screenshots/sunset.jpg" alt="An orange sunset behind low hills, with sand and shallow water in front" /></td>
+    <td width="50%"><img src="assets/screenshots/sunset.jpg" alt="The square sun sets behind a lake, under an orange sky" /></td>
     <td width="50%"><img src="assets/screenshots/forest.jpg" alt="A grassy ridge between tall trees" /></td>
   </tr>
   <tr>
@@ -66,7 +71,7 @@ The house was built for the pictures.
     <td width="50%"><img src="assets/screenshots/nether.jpg" alt="The Nether: a sea of lava with lava falls, fires and glowstone" /></td>
   </tr>
   <tr>
-    <td width="50%"><img src="assets/screenshots/inventory.jpg" alt="The inventory: a player in mixed armour, and planks being made into sticks" /></td>
+    <td width="50%"><img src="assets/screenshots/beach.jpg" alt="A sandy shore with tall grass in front and small islands in blue water" /></td>
     <td width="50%"><img src="assets/screenshots/crafting.jpg" alt="A crafting table: diamonds and sticks make a diamond pickaxe" /></td>
   </tr>
 </table>
@@ -83,6 +88,8 @@ picture. Left is the real Beta 1.7.3, right is our game, which the code calls Me
 
 So we do not ask the agents whether it is right. We feed the same inputs to the real Beta 1.7.3 jar and to our Rust, and
 compare what comes out: every block, every number, every random draw, every pixel. Any difference is a failure.
+
+The results below hold for the seeds and cases that were run. Other seeds still turn up differences now and then.
 
 <!--
 Where the numbers come from. Harness = tools/test_<name>_parity.py. Times are 2026-12-24, local.

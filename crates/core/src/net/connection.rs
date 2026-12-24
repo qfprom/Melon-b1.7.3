@@ -6,13 +6,17 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
 
 /// Ticks without any received packet before the game gives up.
 pub const TIMEOUT_TICKS: u32 = 1200;
 /// Estimated bytes in the send queue before the game gives up.
 pub const OVERFLOW_BYTES: usize = 1 << 20;
+/// The socket itself gives up after this long without a byte.
+pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub const READ_TIMED_OUT: &str = "Read timed out";
 /// Packets handled per tick at most.
-pub const PACKETS_PER_TICK: usize = 100;
+pub const PACKETS_PER_TICK: usize = 101;
 
 /// Why a connection ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +64,7 @@ pub struct Connection {
     outgoing: Vec<u8>,
     sent: usize,
     silent_ticks: u32,
+    last_read: Instant,
     finishing: bool,
     closed: Option<CloseReason>,
 }
@@ -81,6 +86,7 @@ impl Connection {
             outgoing: Vec::new(),
             sent: 0,
             silent_ticks: 0,
+            last_read: Instant::now(),
             finishing: false,
             closed: None,
         })
@@ -140,11 +146,15 @@ impl Connection {
             let ended = match self.stream.read(&mut chunk) {
                 Ok(0) => true,
                 Ok(n) => {
+                    self.last_read = Instant::now();
                     self.decoder.feed(&chunk[..n]);
                     false
                 }
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    let silent = self.last_read.elapsed() >= READ_TIMEOUT;
+                    return if silent { Err(CloseReason::Error(READ_TIMED_OUT.into())) } else { Ok(()) };
+                }
                 Err(e) => return Err(CloseReason::Error(e.to_string())),
             };
             while let Some(packet) = self.decoder.next_packet().map_err(|e| CloseReason::Error(e.to_string()))? {
@@ -197,7 +207,7 @@ impl Connection {
         Ok(!self.outgoing.is_empty())
     }
 
-    /// Once per game tick, after `pump`: up to 100 received packets, plus the overflow and timeout checks.
+    /// Once per game tick, after `pump`: up to 101 received packets, plus the overflow and timeout checks.
     pub fn tick(&mut self) -> Vec<Packet> {
         if self.queued_bytes > OVERFLOW_BYTES {
             self.close(CloseReason::Overflow);

@@ -628,7 +628,9 @@ public class SessionOracle {
         games.remove(c);
         check("leaving is announced", until(40, () -> a.chat().contains("\u00a7ecarol left the game.")) >= 0, "");
 
-        // A fight.
+        // A fight, away from the hole.
+        near(a, 6.5, 14.5);
+        near(a, 2.5, 14.5);
         b.hold(0);
         a.say("/tp bob alice");
         t = until(40, () -> Math.abs(b.h.aM - a.h.aM) < 0.1 && Math.abs(b.h.aO - a.h.aO) < 0.1);
@@ -636,13 +638,13 @@ public class SessionOracle {
         ticks(10);
         walk(b, 90, 5);
         ticks(5);
-        double before = a.h.aM;
+        double before = a.h.aM, beforeZ = a.h.aO;
         b.c.b(b.h, b.other(a));
         t = until(20, () -> a.h.Y < 20);
         check("attack", a.h.Y == 11 || a.h.Y == 12, a.h.Y + " after " + t);
         ticks(10);
         check("hurt status", a.net.status.contains(2), a.net.status);
-        check("knockback", Math.abs(a.h.aM - before) > 0.2, a.h.aM - before);
+        check("knockback", Math.hypot(a.h.aM - before, a.h.aO - beforeZ) > 0.5, (a.h.aM - before) + " " + (a.h.aO - beforeZ));
         a.hold(8);
         a.c.a(a.h, a.f, a.h.c.b());
         ticks(5);

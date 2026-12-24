@@ -318,7 +318,9 @@ fn redstone_fire_charges_and_items() {
 
     // An item walks into the inventory, and both see who took it.
     let item = t.seats[a].net.entities().find(|e| matches!(&e.kind, EntityKind::Item(i) if i.id == 264)).expect("diamonds").id;
+    println!("item {:?}", t.seats[a].net.entity(item));
     t.walk(b, 0.5, 20.0);
+    println!("bob {:?} item {:?} {:?}", t.seats[b].body, t.seats[a].net.entity(item), t.seats[b].net.inventory());
     t.until("pick-up", 60, |s| s[b].count(264) == 7);
     for seat in &t.seats {
         let id = t.seats[b].net.entity_id;

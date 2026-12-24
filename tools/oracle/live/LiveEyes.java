@@ -28,7 +28,7 @@ public class LiveEyes implements GameOracle.Eyes {
         name(t, "font/default.png");
         mc.q = new sj(mc.z, "/font/default.png", t);
         name(t, "dynamic/map");
-        mc.t.c = new GameOracle.Arm(mc);
+        mc.t.c = th.a.f = new GameOracle.Arm(mc);
         GameOracle.set(px.class, mc.t, "t", 4f);
         GameOracle.set(px.class, mc.t, "u", 4f);
         GameOracle.set(px.class, mc.t, "E", 1.0);
@@ -104,9 +104,13 @@ public class LiveEyes implements GameOracle.Eyes {
 
     static void layers(String stage, int skip, List<String> out) {
         String state = null;
+        GL11.Draw last = null;
         List<double[]> vertices = new ArrayList<>();
         for (GL11.Draw d : GL11.draws) {
             if (d.vert.length == 0 || skip-- > 0) continue;
+            // Beta draws the block around the head twice in a row, which leaves the same picture as once.
+            if (last != null && last.state.equals(d.state) && d.state.contains("|off|") && Arrays.equals(last.vert, d.vert)) continue;
+            last = d;
             String next = d.mode == 4 || d.mode == 5 ? d.state.replace("|770,772|", "|770,1|") : "line";
             if (!next.equals(state) || state.equals("line")) { layer(stage, state, vertices, out); vertices.clear(); state = next; }
             List<double[]> all = new ArrayList<>();

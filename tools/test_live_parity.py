@@ -59,6 +59,8 @@ def as_events(script):
             out += ["point button 1", "mouse 0 1", "mouse 0 0", "tick 1"]
         elif w[0] == "tap":
             out += tap(w[1])
+        elif w[0] == "type":
+            out += [e for c in w[1] for e in (f"key 30 1 {c}", f"key 30 0")]  # Only the character counts.
         else:
             out.append(line)
     return "\n".join(out) + "\n"

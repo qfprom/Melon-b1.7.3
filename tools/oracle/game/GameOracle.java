@@ -103,10 +103,10 @@ public class GameOracle {
             case "select" -> Keyboard.events.add(new int[]{2 + i(p[1]), 1});
             case "drop" -> Keyboard.events.add(new int[]{16, 1});
             case "inventory" -> Keyboard.events.add(new int[]{18, 1});
-            // The same as single events, for tools/test_live_parity.py: mouse <button> <down>, key <code> <down>,
+            // The same as single events, for tools/test_live_parity.py: mouse <button> <down>, key <code> <down> [character],
             // point slot|button <number> on the open screen, and a known generator for a new player.
             case "mouse" -> { int b = i(p[1]); Mouse.events.add(new int[]{b, i(p[2]), 0, pointer[0], pointer[1]}); Mouse.down[b] = p[2].equals("1"); }
-            case "key" -> { Keyboard.events.add(new int[]{i(p[1]), i(p[2])}); if (p[2].equals("1")) Keyboard.down.add(i(p[1])); else Keyboard.down.remove(i(p[1])); }
+            case "key" -> { Keyboard.events.add(new int[]{i(p[1]), i(p[2]), p.length > 3 ? p[3].charAt(0) : 0}); if (p[2].equals("1")) Keyboard.down.add(i(p[1])); else Keyboard.down.remove(i(p[1])); }
             case "point" -> point(p[1], i(p[2]));
             case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
             // Windows: click <slot> <button> <shift>, close
@@ -367,7 +367,7 @@ public class GameOracle {
         public void a(String n, float v, float p) { hear("interface " + n, p, Math.min(v, 1) * 0.25f); }
         static void hear(String n, float... v) { if (LIVE) { StringBuilder s = new StringBuilder(n); floats(s, v); heard.add(s.toString()); } }
     }
-    static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { } public void c() { } }
+    static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { pointer[0] = mc.d / 2; pointer[1] = mc.e / 2; } public void c() { } }
     static class Pictures extends ji { Pictures() { super(null, null); } public int b(String n) { return 0; } public void a() { } }
     /** Listens to the world, and passes on its sounds, but shows nothing. */
     static class Scenery extends n {

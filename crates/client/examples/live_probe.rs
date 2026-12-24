@@ -7,11 +7,11 @@
 mod game_probe;
 
 use game_probe::{seed_of_player, Probe};
-use melon_client::app::{App, Config, Parts};
+use melon_client::app::{App, Config, HostRequest, Parts};
 use melon_client::audio::{self, AudioBackend, Listener, Seeds, SoundManager};
-use melon_client::entity_render::{world_blocks::WorldBlocks, Canvas};
+use melon_client::entity_render::{world_blocks::WorldBlocks, Canvas, Surroundings};
 use melon_client::figures::Figures;
-use melon_client::gui::{font::Font, lang, Lang, Resources};
+use melon_client::gui::{font::Font, lang, EntityView, Lang, Resources};
 use melon_client::input::KeyEvent;
 use melon_client::menus::Menus;
 use melon_client::options::Options;
@@ -153,6 +153,40 @@ impl Renderer for Onlooker {
     }
     fn take_chunk_updates(&mut self) -> u32 {
         0
+    }
+}
+
+/// The real entity drawing, with a count of how often the hand was made to dip.
+struct Watching {
+    figures: Figures,
+    dips: Rc<Cell<u32>>,
+}
+
+impl EntityModels for Watching {
+    fn before_hand(&mut self, session: &mut dyn Session) {
+        self.figures.before_hand(session);
+    }
+    fn draw(&mut self, stage: Stage, world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas) {
+        self.figures.draw(stage, world, options, sight, out);
+    }
+    fn picked_up(&mut self, item: &PickedUp, at: [f64; 3], world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas) {
+        self.figures.picked_up(item, at, world, options, sight, out);
+    }
+    fn figure(&mut self, figure: &EntityView, world: &WorldFrame, options: &Options, light: &dyn Surroundings, out: &mut Canvas) {
+        self.figures.figure(figure, world, options, light, out);
+    }
+    fn take_textures(&mut self) -> Vec<(String, Image)> {
+        self.figures.take_textures()
+    }
+    fn hand(&mut self, action: HandAction) {
+        self.dips.set(self.dips.get() + 1);
+        self.figures.hand(action);
+    }
+    fn tick(&mut self, session: &dyn Session) {
+        self.figures.tick(session);
+    }
+    fn drawn(&self) -> usize {
+        self.figures.drawn()
     }
 }
 
@@ -319,6 +353,7 @@ struct Live {
     records: SharedRecords,
     heard: Rc<RefCell<Vec<String>>>,
     seen: Rc<RefCell<Option<Vec<String>>>>,
+    dips: Rc<Cell<u32>>,
     now: Rc<Cell<Now>>,
 }
 
@@ -347,9 +382,10 @@ impl Live {
         let image = |name: &str| jar.image(name).expect("a picture in the jar");
         let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
         let seen = Rc::new(RefCell::new(None));
+        let dips = Rc::new(Cell::new(0));
         let resources = resources();
         let parts = Parts {
-            models: Box::new(Figures::new(resources.font.clone())),
+            models: Box::new(Watching { figures: Figures::new(resources.font.clone()), dips: dips.clone() }),
             renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0 }),
             gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves")), player_seed, player }),
             sessions: Box::new(Starter { game, records: records.clone() }),
@@ -364,7 +400,7 @@ impl Live {
         // Trades places with the session's game while the script looks at or changes that one.
         probe.game = Some(Game::from_world(World::new(), unsaved_terrain(), spawn_player));
         heard.borrow_mut().clear();
-        Self { app, probe, records, heard, seen, now }
+        Self { app, probe, records, heard, seen, dips, now }
     }
 
     /// Let the script work on the game that the client plays.
@@ -376,6 +412,7 @@ impl Live {
         let ours = self.probe.game.as_mut().unwrap();
         self.records.borrow_mut().swap(&mut ours.stats);
         if let Some(e) = ours.player_mut() {
+            e.player_mut().hand_dips = self.dips.get();
             let digging = &mut e.player_mut().digging;
             (digging.progress, digging.prev_progress) = (progress, prev_progress);
         }
@@ -390,6 +427,12 @@ impl Live {
         let t = self.now.get();
         self.now.set(Now { wall_ms: t.wall_ms + ms, mono_ns: t.mono_ns + ms * 1_000_000 });
         self.app.frame();
+        for request in self.app.take_requests() {
+            // Letting go of the pointer puts it in the middle of the window.
+            if let HostRequest::Grab(false) = request {
+                self.app.input.move_pointer(SIZE.0 / 2, SIZE.1 / 2 - 1);
+            }
+        }
     }
 
     fn tick(&mut self) {
@@ -456,7 +499,7 @@ impl Live {
             "tick" => (0..n(1)).for_each(|_| self.tick()),
             "mouse" => input.push_button(n(1), n(2) == 1),
             "wheel" => input.push_wheel(n(1)),
-            "key" => input.push_key(KeyEvent { code: n(1), down: n(2) == 1, ch: '\0' }, false),
+            "key" => input.push_key(KeyEvent { code: n(1), down: n(2) == 1, ch: words.get(3).and_then(|w| w.chars().next()).unwrap_or('\0') }, false),
             "point" => {
                 let (x, y) = self.point(words[1], n(2));
                 self.app.input.move_pointer(x, y);

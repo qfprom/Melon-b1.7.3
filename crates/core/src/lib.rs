@@ -35,7 +35,9 @@ pub mod pistons;
 pub mod events;
 pub mod block; // SWARM-STUB: agent 3
 pub mod entity; // SWARM-STUB: agent 5
-pub mod tile_entity; // SWARM-STUB: agent 9
+pub mod tile_entity;
+pub mod item;
+pub mod container;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

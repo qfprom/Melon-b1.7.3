@@ -83,7 +83,7 @@ pub struct Game {
     pub player: Player,
     pub inventory: crate::items::Inventory,
     pub item_entities: Vec<crate::items::ItemEntity>,
-    pub furnaces: std::collections::HashMap<(i32,i32,i32), crate::furnace::FurnaceState>,
+    pub furnaces: std::collections::HashMap<(i32,i32,i32), crate::furnace::Furnace>,
     pub mobs: Vec<crate::mobs::Mob>,
     pub next_mob_id: u32,
     pub seed: i64,
@@ -210,8 +210,8 @@ impl Game {
         let mut drops = Vec::new();
         for m in &self.mobs { if m.dead { if let Some((id,n)) = crate::mobs::mob_drop(m.kind) { drops.push((m.x,m.y,m.z,id,n)); } } }
         for (x,y,z,id,n) in drops {
-            let next_id = self.item_entities.len() as u32 + 1000;
-            self.item_entities.push(crate::items::ItemEntity { id: next_id, x, y, z, vx:0.0, vy:0.1, vz:0.0, stack: crate::items::ItemStack::new(id,n,0), age:0 });
+            let next_id = self.item_entities.len() as i32 + 1000;
+            self.item_entities.push(crate::items::ItemEntity { id: next_id, x, y, z, vx:0.0, vy:0.1, vz:0.0, stack: crate::items::ItemStack::new(id as i16,n as i8,0), age:0 });
         }
         self.mobs.retain(|m| !m.dead);
     }
@@ -266,14 +266,14 @@ impl Game {
         if id == 0 { self.cancel_breaking(); return None; }
         let def = crate::blocks::def(id);
         let tool = self.inventory.selected_stack().map(|s| s.id).unwrap_or(0);
-        let mut speed = crate::tools::tool_speed(tool, id);
+        let mut speed = crate::tools::tool_speed(tool as u16, id);
         let in_water = self.is_player_in_water();
         if in_water { speed /= 5.0; }
         if !self.player.on_ground { speed /= 5.0; }
         let hardness = def.hardness;
         let damage = if hardness < 0.0 { 0.0 }
             else if hardness == 0.0 { 1.0 }
-            else { (speed / hardness) / if crate::tools::can_harvest(tool, id) { 30.0 } else { 100.0 } };
+            else { (speed / hardness) / if crate::tools::can_harvest(tool as u16, id) { 30.0 } else { 100.0 } };
         self.player.break_progress += damage;
         if self.player.break_progress >= 1.0 {
             self.cancel_breaking();
@@ -302,7 +302,7 @@ impl Game {
         if let Some(slot) = self.inventory.slots.get_mut(self.inventory.selected) {
             if let Some(st) = slot {
                 if st.is_tool() {
-                    if st.damage_one() { *slot = None; }
+                    if st.wear(1) && st.count == 0 { *slot = None; }
                 }
             }
         }
@@ -324,14 +324,14 @@ impl Game {
             }
         } else { (0u16, 0u8, 0u16) };
         if drop != 0 {
-            let stack = crate::items::ItemStack::new(drop, drop_count, drop_meta);
-            let next_id = self.item_entities.len() as u32 + 1;
+            let stack = crate::items::ItemStack::new(drop as i16, drop_count as i8, drop_meta as i16);
+            let next_id = self.item_entities.len() as i32 + 1;
             self.item_entities.push(crate::items::ItemEntity { id: next_id, x: x as f64 + 0.5, y: y as f64 + 0.5, z: z as f64 + 0.5, vx:0.0, vy:0.1, vz:0.0, stack, age:0 });
         }
         if id == 61 || id == 62 {
             if let Some(f) = self.furnaces.remove(&(x,y,z)) {
-                for st in [f.input, f.fuel, f.output].into_iter().flatten() {
-                    let next_id = self.item_entities.len() as u32 + 1;
+                for st in [f.slots[0], f.slots[1], f.slots[2]].into_iter().flatten() {
+                    let next_id = self.item_entities.len() as i32 + 1;
                     self.item_entities.push(crate::items::ItemEntity { id: next_id, x: x as f64 + 0.5, y: y as f64 + 0.5, z: z as f64 + 0.5, vx:0.0, vy:0.1, vz:0.0, stack: st, age:0 });
                 }
             }
@@ -379,7 +379,7 @@ impl Game {
         crate::lighting::recalc_sky_light(&mut self.world, cx, cz);
         crate::lighting::recalc_block_light_simple(&mut self.world, cx, cz);
         if id == 61 || id == 62 {
-            self.furnaces.entry((x,y,z)).or_insert_with(crate::furnace::FurnaceState::default);
+            self.furnaces.entry((x,y,z)).or_insert_with(crate::furnace::Furnace::default);
         }
         true
     }
@@ -466,17 +466,17 @@ impl Game {
         Ok(game)
     }
 
-    pub fn craft_grid(&mut self, grid:&[Option<u16>], w:usize, h:usize) -> Option<crate::items::ItemStack> {
-        crate::crafting::craft(grid,w,h)
+    pub fn craft_grid(&mut self, grid:&[Option<u16>], w:usize, _h:usize) -> Option<crate::items::ItemStack> {
+        crate::crafting::craft(&grid.iter().map(|c| c.map(|id| crate::items::ItemStack::one(id as i16))).collect::<Vec<_>>(), w)
     }
 
     pub fn tick_furnaces(&mut self) {
-        for f in self.furnaces.values_mut() { f.tick(); }
+        for f in self.furnaces.values_mut() { f.step(false); } // SWARM-STUB: tile entities replace this map
     }
 
     pub fn mine_progress_per_tick(&self, block_id: u8) -> f32 {
         let tool = self.inventory.selected_stack().map(|s| s.id).unwrap_or(0);
-        let speed = crate::tools::tool_speed(tool, block_id);
+        let speed = crate::tools::tool_speed(tool as u16, block_id);
         let hardness = crate::blocks::def(block_id).hardness.max(0.0);
         if hardness <= 0.0 { return 1.0; }
         speed / (hardness * 30.0)
@@ -496,7 +496,7 @@ impl Game {
 
     fn craft_by_name(&mut self, name:&str) -> bool {
         let out_id = match name {
-            "planks"=>5u16,"sticks"=>280,"torch"=>50,"table"=>58,"crafting_table"=>58,"chest"=>54,"furnace"=>61,
+            "planks"=>5i16,"sticks"=>280,"torch"=>50,"table"=>58,"crafting_table"=>58,"chest"=>54,"furnace"=>61,
             "ladder"=>65,"fence"=>85,"door"=>324,"bucket"=>325,"sign"=>323,"bread"=>297,"slab"=>44,"bed"=>355,
             "stone_pickaxe"=>274,"wood_pickaxe"=>270,"iron_pickaxe"=>257,"diamond_pickaxe"=>278,
             "stone_sword"=>272,"wood_sword"=>268,"iron_sword"=>267,"diamond_sword"=>276,
@@ -506,11 +506,15 @@ impl Game {
             _ => return false,
         };
         // try to satisfy a recipe from recipe_book
-        for r in crate::crafting::recipe_book() {
-            if r.out.id != out_id { continue; }
+        for r in crate::crafting::recipes() {
+            if r.output.id != out_id { continue; }
             // gather needed inputs
-            let mut needed: std::collections::HashMap<u16,u8> = std::collections::HashMap::new();
-            for p in &r.pattern { if let Some((id,_dmg))=p { *needed.entry(*id).or_insert(0)+=1; } }
+            let mut needed: std::collections::HashMap<i16,i8> = std::collections::HashMap::new();
+            let parts: Vec<(i16, i16)> = match &r.pattern {
+                crate::crafting::Pattern::Shaped { cells, .. } => cells.iter().flatten().copied().collect(),
+                crate::crafting::Pattern::Shapeless(parts) => parts.clone(),
+            };
+            for (id, _damage) in parts { *needed.entry(id).or_insert(0) += 1; }
             let mut ok = true;
             for (id,n) in &needed {
                 let have = self.inventory.slots.iter().filter_map(|s|*s).filter(|st|st.id==*id).map(|st|st.count as i32).sum::<i32>();
@@ -518,7 +522,7 @@ impl Game {
             }
             if !ok { continue; }
             for (id,n) in &needed { let _ = self.take_item(*id,*n); }
-            self.inventory.add(r.out);
+            self.inventory.add(r.output);
             self.chat.push(format!("Crafted {}", name));
             return true;
         }
@@ -547,10 +551,10 @@ impl Game {
             }
         }
         if let Some(name) = msg.strip_prefix("/smelt ") {
-            let inp = match name.trim() { "cobble"=>4u16,"sand"=>12,"iron"=>15,"gold"=>14,"log"=>17,"pork"=>319,"fish"=>349,"cactus"=>81, _=>0 };
+            let inp = match name.trim() { "cobble"=>4i16,"sand"=>12,"iron"=>15,"gold"=>14,"log"=>17,"pork"=>319,"fish"=>349,"cactus"=>81, _=>0 };
             if inp==0 { self.chat.push("Unknown smelt".into()); }
-            else if let Some((out,dmg)) = crate::furnace::smelt_result(inp) {
-                if self.take_item(inp,1) && self.take_item(263,1) { self.inventory.add(crate::items::ItemStack::new(out,1,dmg)); self.chat.push("Smelted".into()); }
+            else if let Some(out) = crate::furnace::smelt_result(inp) {
+                if self.take_item(inp,1) && self.take_item(263,1) { self.inventory.add(out); self.chat.push("Smelted".into()); }
                 else { self.chat.push("Missing input or coal".into()); }
             }
         }
@@ -560,13 +564,13 @@ impl Game {
             let b = parts.next();
             if a == "starter" { /* handled above */ }
             else {
-                let (id, n) = if let (Ok(id), Some(n_s)) = (a.parse::<u16>(), b) {
-                    (Some(id), n_s.parse::<u8>().unwrap_or(1))
+                let (id, n) = if let (Ok(id), Some(n_s)) = (a.parse::<i16>(), b) {
+                    (Some(id), n_s.parse::<i8>().unwrap_or(1))
                 } else {
                     let name = a;
-                    let n = b.and_then(|x| x.parse::<u8>().ok()).unwrap_or(64);
+                    let n = b.and_then(|x| x.parse::<i8>().ok()).unwrap_or(64);
                     let id = match name {
-                        "dirt"=>Some(3u16),"stone"=>Some(1),"cobble"=>Some(4),"planks"=>Some(5),"log"=>Some(17),"sand"=>Some(12),"gravel"=>Some(13),"glass"=>Some(20),
+                        "dirt"=>Some(3i16),"stone"=>Some(1),"cobble"=>Some(4),"planks"=>Some(5),"log"=>Some(17),"sand"=>Some(12),"gravel"=>Some(13),"glass"=>Some(20),
                         "torch"=>Some(50),"coal"=>Some(263),"iron"=>Some(265),"gold"=>Some(266),"diamond"=>Some(264),"stick"=>Some(280),"iron_ore"=>Some(15),"gold_ore"=>Some(14),"diamond_ore"=>Some(56),"sapling"=>Some(6),"sugar"=>Some(353),"redstone"=>Some(331),"redstone_torch"=>Some(76),
                         "pork"=>Some(319),"beef"=>Some(363),"bread"=>Some(297),"apple"=>Some(260),"furnace"=>Some(61),"crafting_table"=>Some(58),"chest"=>Some(54),
                         "wood_pickaxe"=>Some(270),"stone_pickaxe"=>Some(274),"iron_pickaxe"=>Some(257),"diamond_pickaxe"=>Some(278),
@@ -598,7 +602,7 @@ impl Game {
             let k = self.active_furnace.filter(|k| self.furnaces.contains_key(k));
             if let Some(k)=k {
                 if let Some(f)=self.furnaces.get(&k) {
-                    self.chat.push(format!("Furnace {:?} in={:?} fuel={:?} out={:?} burn={}/{} cook={}", k, f.input.map(|s|s.id), f.fuel.map(|s|s.id), f.output.map(|s|(s.id,s.count)), f.burn_time, f.burn_total, f.cook_time));
+                    self.chat.push(format!("Furnace {:?} in={:?} fuel={:?} out={:?} burn={}/{} cook={}", k, f.slots[0].map(|s|s.id), f.slots[1].map(|s|s.id), f.slots[2].map(|s|(s.id,s.count)), f.burn, f.burn_total, f.cook));
                 }
             } else { self.chat.push("No active furnace".into()); }
         }
@@ -611,19 +615,19 @@ impl Game {
             if let Some(k)=found {
                 let sel = self.inventory.selected;
                 if msg == "/ftake" {
-                    if let Some(f)=self.furnaces.get_mut(&k) { if let Some(out)=f.output.take() { self.inventory.add(out); self.chat.push("Took furnace output".into()); } }
+                    if let Some(f)=self.furnaces.get_mut(&k) { if let Some(out)=f.slots[2].take() { self.inventory.add(out); self.chat.push("Took furnace output".into()); } }
                 } else if let Some(st) = self.inventory.slots.get(sel).and_then(|s| *s) {
                     if let Some(slot)=self.inventory.slots.get_mut(sel) { *slot=None; }
                     if let Some(f)=self.furnaces.get_mut(&k) {
-                        if msg == "/fput" { f.input = Some(st); self.chat.push("Put furnace input".into()); }
-                        else { f.fuel = Some(st); self.chat.push("Put furnace fuel".into()); }
+                        if msg == "/fput" { f.slots[0] = Some(st); self.chat.push("Put furnace input".into()); }
+                        else { f.slots[1] = Some(st); self.chat.push("Put furnace fuel".into()); }
                     }
                 }
             } else { self.chat.push("No furnace nearby".into()); }
         }
     }
 
-    fn take_item(&mut self, id:u16, count:u8) -> bool {
+    fn take_item(&mut self, id:i16, count:i8) -> bool {
         // check total
         let mut total: u16 = 0;
         for s in &self.inventory.slots { if let Some(st)=s { if st.id==id { total += st.count as u16; } } }
@@ -646,7 +650,7 @@ impl Game {
         let id = self.world.get_block(x,y,z).unwrap_or(0);
         if id == 61 || id == 62 {
             self.active_furnace = Some((x,y,z));
-            self.furnaces.entry((x,y,z)).or_insert_with(crate::furnace::FurnaceState::default);
+            self.furnaces.entry((x,y,z)).or_insert_with(crate::furnace::Furnace::default);
             self.chat.push(format!("Furnace selected at {},{},{}", x,y,z));
             return true;
         }
@@ -893,12 +897,12 @@ mod tests {
         g.inventory.slots[0] = None;
         let slow = g.mine_progress_per_tick(1);
         assert!(fast > slow);
-        g.furnaces.insert((0,0,0), crate::furnace::FurnaceState::default());
+        g.furnaces.insert((0,0,0), crate::furnace::Furnace::default());
         let f = g.furnaces.get_mut(&(0,0,0)).unwrap();
-        f.input = Some(crate::items::ItemStack::new(15,1,0));
-        f.fuel = Some(crate::items::ItemStack::new(263,1,0));
+        f.slots[0] = Some(crate::items::ItemStack::new(15,1,0));
+        f.slots[1] = Some(crate::items::ItemStack::new(263,1,0));
         for _ in 0..300 { g.tick_furnaces(); }
-        assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().output.unwrap().id, 265);
+        assert_eq!(g.furnaces.get(&(0,0,0)).unwrap().slots[2].unwrap().id, 265);
     }
 
     #[test]

@@ -286,7 +286,9 @@ public class GameOracle {
         for (Object o : mc.f.b) {
             sn e = (sn) o;
             if (Math.abs(e.aM - X) > 8 || Math.abs(e.aN - Y) > 8 || Math.abs(e.aO - Z) > 8) continue;
-            String l = entity(e); things.text(l); number++;
+            StringBuilder body = new StringBuilder(entity(e)).append(" box");
+            doubles(body, e.aW.a, e.aW.b, e.aW.c, e.aW.d, e.aW.e, e.aW.f);
+            String l = body.toString(); things.text(l); number++;
             if (detail) out.println("  " + l);
         }
         for (int x = X - 5; x <= X + 5; x++) for (int y = Y - 4; y <= Y + 4; y++) for (int z = Z - 5; z <= Z + 5; z++) {

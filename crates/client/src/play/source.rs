@@ -77,6 +77,10 @@ impl WorldSource for Source<'_> {
         self.world.has_chunk(cx, cz)
     }
 
+    fn counts_as_loaded(&self, cx: i32, cz: i32) -> bool {
+        self.world.counts_as_loaded(cx, cz)
+    }
+
     fn climate(&self, x: i32, z: i32) -> Climate {
         // The Nether is one hot and dry biome.
         if self.dimension() == Dimension::Nether {

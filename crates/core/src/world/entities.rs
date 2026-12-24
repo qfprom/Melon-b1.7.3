@@ -49,6 +49,11 @@ impl World {
         self.entity_home.entry(id).or_insert(home);
     }
 
+    /// Will this entity do something in the next [`World::update_entities`]? A new one in a missing chunk will not.
+    pub fn has_turn(&self, id: i32) -> bool {
+        self.entity_home.contains_key(&id) && self.entity(id).is_some_and(|e| !e.dead)
+    }
+
     fn index_of(&self, id: i32) -> Option<usize> {
         match self.entity_index.get(&id) {
             Some(&i) if self.entities.get(i).is_some_and(|e| e.id == id) => Some(i),

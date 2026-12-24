@@ -196,7 +196,7 @@ pub fn put_out_fire(world: &mut World, (x, y, z): At, face: i32) {
     let (x, y, z) = (x + dx, y + dy, z + dz);
     if world.block_id(x, y, z) == block::ids::FIRE {
         world.play_aux(1004, x, y, z, 0);
-        world.set_block_notify(x, y, z, 0, 0);
+        world.set_block_id_notify(x, y, z, 0);
     }
 }
 

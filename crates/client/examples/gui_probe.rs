@@ -668,6 +668,8 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
 }
 
 fn main() {
+    // The oracle draws leaves in item form as with fancy graphics. The flag itself starts as fast.
+    melon_core::block::set_fancy_leaves(true);
     let args: Vec<String> = std::env::args().collect();
     let [_, mode, cases, other] = &args[..] else { panic!("usage: gui_probe check|png <cases> <oracle.bin|dir>") };
     let mut r = Renderer::new_offscreen(854, 480);

@@ -146,7 +146,7 @@ impl Splashes {
             if below.id == 0 {
                 continue;
             }
-            let bottom = w.selection_box(x, y - 1, z)[1] - f64::from(y - 1);
+            let bottom = w.block_bounds(x, y - 1, z)[1];
             let at = [
                 f64::from(x as f32 + fx),
                 f64::from(y as f32 + 0.1) - bottom,

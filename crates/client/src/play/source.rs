@@ -4,11 +4,11 @@ use crate::entity_render::Surroundings;
 use crate::render::environment::Dimension;
 use crate::render::snapshot::{brightness_table, Cell};
 use crate::render::source::{light_level, Climate, WorldSource};
-use melon_core::block::selection_box;
+use melon_core::block::{render_bounds, selection_box};
 use melon_core::physics::Aabb;
 use melon_core::world::World;
 use melon_core::worldgen::BiomeSource;
-use melon_core::Vec3d;
+use melon_core::{BlockPos, Vec3d};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -126,6 +126,10 @@ impl WorldSource for Source<'_> {
         corners(&selection_box(self.world, x, y, z))
     }
 
+    fn block_bounds(&self, x: i32, y: i32, z: i32) -> [f64; 6] {
+        corners(&render_bounds(self.world, BlockPos::new(x, y, z)))
+    }
+
     fn ray_hit(&self, from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
         self.world.ray_trace(vector(from), vector(to), false, false).map(|h| [h.pos.x, h.pos.y, h.pos.z])
     }
@@ -179,6 +183,7 @@ mod tests {
         let direct = BiomeSource::new(7).climate(-3, 5, 1, 1);
         assert_eq!((at.temperature, at.humidity), (direct.temps[0], direct.hums[0]));
         assert_eq!(w.selection_box(-3, 100, 5), [-3.0, 100.0, 5.0, -2.0, 101.0, 6.0]);
+        assert_eq!(w.block_bounds(-3, 100, 5), [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
         assert_eq!(w.ray_hit([-2.5, 110.0, 5.5], [-2.5, 90.0, 5.5]), Some([-2.5, 101.0, 5.5]));
     }
 }

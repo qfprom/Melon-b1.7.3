@@ -170,12 +170,13 @@ fn run(args: Args) -> Result<i32, String> {
         let saves = dir.join("saves");
         let mut painter = Painter::new(surface, &dir, &options, args.stepped.unwrap_or(Now::read().mono_ns));
         painter.fixed_seed = args.stepped;
-        let mut menus = Menus::new(resources.clone(), saves.clone(), clock()().wall_ms);
+        let font = resources.font.clone();
+        let mut menus = Menus::new(resources, saves.clone(), clock()().wall_ms);
         if args.stepped.is_some() {
             menus.memory = || Memory { max: 1, total: 0, free: 0 };
         }
         Ok(Parts {
-            models: Box::new(Figures::new(resources.font.clone())),
+            models: Box::new(Figures::new(font)),
             gui: Box::new(menus),
             renderer: Box::new(painter),
             sessions: Box::new(Worlds { saves, records: Rc::new(RefCell::new(records)) }),

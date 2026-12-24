@@ -190,7 +190,7 @@ pub fn stays_put(e: &Entity) -> bool { matches!(&e.kind, EntityKind::Wolf(w) if 
 
 fn owner<'a>(e: &Entity, world: &'a World) -> Option<&'a Entity> {
     let name = &peek!(e, Wolf).owner;
-    world.entities.iter().chain(&world.departed).find(|o| matches!(&o.kind, EntityKind::Player(p) if p.name == *name))
+    world.players().find(|o| matches!(&o.kind, EntityKind::Player(p) if p.name == *name))
 }
 
 /// Walk to the owner. When there is no way and it is far, appear on the ring of blocks around them.

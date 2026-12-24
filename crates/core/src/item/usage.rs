@@ -168,7 +168,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
             block_sound(w, x, y, z, FARMLAND);
             if w.remote() { return true; }
             w.set_block(x, y, z, FARMLAND, 0);
-            wear(w, stack, 1);
+            wear_in(w, stack, 1);
             true
         }
         ItemKind::FlintAndSteel => {
@@ -178,7 +178,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
                 w.sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, "fire.ignite", 1.0, pitch);
                 w.set_block(x, y, z, FIRE, 0);
             }
-            wear(w, stack, 1);
+            wear_in(w, stack, 1);
             true
         }
         ItemKind::Sign => {
@@ -305,9 +305,12 @@ fn scatter_plants(w: &mut dyn ItemWorld, x: i32, y: i32, z: i32) {
     }
 }
 
-fn wear(w: &mut dyn ItemWorld, stack: &mut ItemStack, amount: i16) {
-    if stack.wear(amount) { if let Some(stat) = stats::broken(stack.id) { w.add_stat(stat, 1); } }
+/// Wear a tool. `count` hears of it when the tool breaks; the caller clears a stack of count 0.
+pub fn wear(count: &mut dyn FnMut(StatId), stack: &mut ItemStack, amount: i16) {
+    if stack.wear(amount) { if let Some(stat) = stats::broken(stack.id) { count(stat); } }
 }
+
+fn wear_in(w: &mut dyn ItemWorld, stack: &mut ItemStack, amount: i16) { wear(&mut |stat| w.add_stat(stat, 1), stack, amount); }
 
 /// Right-click without a block taking the click. Changes the selected slot and returns true when the item did
 /// something visible, which makes the hand dip.
@@ -347,7 +350,7 @@ fn apply_to_air(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack, i
         }
         ItemKind::FishingRod => {
             match w.reel_in() {
-                Some(amount) => wear(w, stack, amount),
+                Some(amount) => wear_in(w, stack, amount),
                 None => throw(w, user, ItemSpawn::FishHook),
             }
             w.swing();
@@ -454,7 +457,7 @@ pub fn use_on_entity(stack: &mut ItemStack, target: UseTarget) -> Option<UseTarg
 }
 
 /// Hit a living entity with the item in hand: wear and statistics. A saddle also saddles a pig that is hit.
-pub fn hit_entity(w: &mut dyn ItemWorld, stack: &mut ItemStack, target: UseTarget) -> Option<UseTarget> {
+pub fn hit_entity(count: &mut dyn FnMut(StatId), stack: &mut ItemStack, target: UseTarget) -> Option<UseTarget> {
     let id = stack.id;
     let amount = match def(id)?.kind {
         ItemKind::Sword(_) => 1,
@@ -463,21 +466,21 @@ pub fn hit_entity(w: &mut dyn ItemWorld, stack: &mut ItemStack, target: UseTarge
         _ => return None,
     };
     let new = if amount == 0 { use_on_entity(stack, target) } else { None };
-    wear(w, stack, amount);
-    if let Some(stat) = stats::used(id) { w.add_stat(stat, 1); }
+    wear(count, stack, amount);
+    if let Some(stat) = stats::used(id) { count(stat); }
     new
 }
 
 /// The item in hand finished digging `block`.
-pub fn hit_block(w: &mut dyn ItemWorld, stack: &mut ItemStack, block: u8) {
+pub fn hit_block(count: &mut dyn FnMut(StatId), stack: &mut ItemStack, block: u8) {
     let id = stack.id;
     let amount = match def(id).map(|d| d.kind) {
         Some(ItemKind::Sword(_)) => 2,
         Some(ItemKind::Tool(..)) => 1,
         // Shears wear on leaves and webs, but the game does not count that as a use.
-        Some(ItemKind::Shears) if matches!(block, 18 | 30) => return wear(w, stack, 1),
+        Some(ItemKind::Shears) if matches!(block, 18 | 30) => return wear(count, stack, 1),
         _ => return,
     };
-    wear(w, stack, amount);
-    if let Some(stat) = stats::used(id) { w.add_stat(stat, 1); }
+    wear(count, stack, amount);
+    if let Some(stat) = stats::used(id) { count(stat); }
 }

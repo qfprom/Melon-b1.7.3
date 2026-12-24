@@ -151,6 +151,7 @@ pub fn chunk_from_record(loaded: LoadedChunk) -> ChunkBundle {
     chunk.height_map.copy_from_slice(&record.height_map);
     chunk.populated = record.terrain_populated;
     chunk.last_save = record.last_update;
+    chunk.had_entities = !(record.entities.is_empty() && record.other_entities.is_empty());
     (chunk.kept.other_entities, chunk.kept.other_tile_entities) = (record.other_entities, record.other_tile_entities);
     let (mut entities, mut tile_entities) = (Vec::new(), Vec::new());
     for (place, e) in record.entities.into_iter().enumerate() {
@@ -410,6 +411,9 @@ mod tests {
         game.world.finish_lighting();
         let near = game.player_chunk();
         let chunk = game.world.chunks[&near].clone();
+        assert!(!game.save_step(true));
+        while !game.save_step(false) {}
+        assert!(game.save_step(false), "nothing is left");
         assert!(game.save());
         drop(game);
         assert!(saves.join("w/DIM-1/region").is_dir());

@@ -1,6 +1,6 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
-use super::{tables, tiles::java_map_order, Chunk, World};
+use super::{tables, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
 use crate::events::Event;
 use crate::item::MapData;
@@ -120,11 +120,10 @@ impl World {
         if needs_sky_light { self.light_new_chunk(&mut chunk); }
         chunk.last_save = self.time;
         chunk.sections = Default::default();
-        self.chunks.insert(at, chunk);
+        self.put_chunk(chunk);
         // Like Beta, drop what has lost its block.
         tile_entities.retain(|((x, y, z), _)| tables::has_tile_entity(self.block_id(*x, *y, *z)));
-        java_map_order(&mut tile_entities);
-        for (at, tile) in tile_entities { self.tile_entities.add(at, tile, true); }
+        self.tile_entities.put_chunk(at.0, at.1, tile_entities);
         for e in entities { self.spawn_entity(e); }
         self.events.push(Event::ChunkLoaded { cx: at.0, cz: at.1 });
         self.populate_around(at.0, at.1);
@@ -132,7 +131,7 @@ impl World {
 
     fn insert_chunk(&mut self, chunk: Chunk) {
         let (cx, cz) = (chunk.x, chunk.z);
-        self.chunks.insert((cx, cz), chunk);
+        self.put_chunk(chunk);
         self.events.push(Event::ChunkLoaded { cx, cz });
         self.populate_around(cx, cz);
     }
@@ -199,7 +198,10 @@ impl World {
         self.store = Some(store);
         match done {
             Ok(()) => {
-                if let Some(c) = self.chunks.get_mut(&(cx, cz)) { (c.modified, c.last_save) = (false, self.time); }
+                if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+                    (c.modified, c.last_save) = (false, self.time);
+                    c.had_entities = c.sections.iter().any(|s| !s.is_empty());
+                }
                 true
             }
             Err(e) => { crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"); false }
@@ -209,6 +211,23 @@ impl World {
     /// Save the level, then the chunks that need it: a few of them during play, or all when leaving.
     /// Returns false if something could not be written.
     pub fn save_chunks(&mut self, all: bool) -> bool {
+        if self.store.is_none() { return true; }
+        if !self.save_level() { return false; }
+        self.chunks_to_save(all).into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+    }
+
+    /// Save a little, for a menu that calls this in every frame: the level and the maps if this is the `first`
+    /// call, then the next chunks a routine autosave would write. True once it had fewer than its share to do.
+    pub fn save_step(&mut self, first: bool) -> bool {
+        if self.store.is_none() { return true; }
+        if first { self.save_level(); }
+        let chunks = self.chunks_to_save(false);
+        for &(cx, cz) in &chunks { self.save_chunk(cx, cz); }
+        chunks.len() < CHUNKS_PER_AUTOSAVE
+    }
+
+    /// Write what belongs to the whole world: the level with the player, and the maps.
+    fn save_level(&mut self) -> bool {
         let Some(mut store) = self.store.take() else { return true; };
         let level = store.save_level(self);
         self.store = Some(store);
@@ -217,14 +236,18 @@ impl World {
             return false;
         }
         self.save_maps();
+        true
+    }
+
+    /// Chunks that need saving: all of them, or as many as a routine autosave writes.
+    fn chunks_to_save(&self, all: bool) -> Vec<(i32, i32)> {
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
-            let alive = c.sections.iter().any(|s| !s.is_empty());
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
-            c.modified || alive && self.time >= c.last_save + wait
-        }).map(|(&at, _)| at).collect();
+            c.modified || c.had_entities && self.time >= c.last_save + wait
+        }).map(|(&at, c)| (c.order, at)).collect();
         wanted.sort_unstable();
         if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }
-        wanted.into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+        wanted.into_iter().map(|(_, at)| at).collect()
     }
 
     // --- maps ---

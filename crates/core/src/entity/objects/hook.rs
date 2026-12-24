@@ -24,11 +24,20 @@ fn hook_mut(e: &mut Entity) -> &mut FishingHookData {
 }
 
 pub(super) fn tick(e: &mut Entity, world: &mut World) {
+    let held = fly(e, world);
+    let line = outcome(hook_mut(e));
+    let Some(angler) = hook_mut(e).projectile.shooter.and_then(|id| world.player_or_departed_mut(id)) else { return };
+    if angler.fishing_hook != Some(e.id) { return; }
+    if held { angler.line = line } else { angler.fishing_hook = None }
+}
+
+/// One tick of the hook itself. False when the angler let go of it: he died, put the rod away or left.
+fn fly(e: &mut Entity, world: &mut World) -> bool {
     e.base_tick(world);
     let mut lerp = std::mem::take(&mut hook_mut(e).lerp);
     let moved = follow_server(e, &mut lerp);
     hook_mut(e).lerp = lerp;
-    if moved { return; }
+    if moved { return true; }
     let angler_id = hook_mut(e).projectile.shooter;
     if !world.remote {
         let angler = angler_id.and_then(|id| world.entity(id));
@@ -36,18 +45,18 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
             let (dx, dy, dz) = (e.x - p.x, e.y - p.y, e.z - p.z);
             dx * dx + dy * dy + dz * dz <= 1024.0
         };
-        if !angler.is_some_and(|p| !p.dead && p.behavior().held_item(p).is_some_and(|s| s.id == FISHING_ROD) && near(p)) { e.remove(world); return; }
+        if !angler.is_some_and(|p| p.is_alive() && p.behavior().held_item(p).is_some_and(|s| s.id == FISHING_ROD) && near(p)) { e.remove(world); return false; }
         if let Some(id) = hook_mut(e).hooked {
             match world.entity(id).filter(|c| !c.dead) {
                 Some(c) => {
                     (e.x, e.y, e.z) = (c.x, c.aabb.min_y + c.height as f64 * 0.8, c.z);
-                    return;
+                    return true;
                 }
                 None => hook_mut(e).hooked = None,
             }
         }
     }
-    if lodged(e, world) { return; }
+    if lodged(e, world) { return true; }
     let grace = hook_mut(e).projectile.ticks_in_air < 5;
     match scan(e, world, angler_id, grace, false) {
         Some(Hit::Entity(id)) => {
@@ -57,7 +66,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
         Some(Hit::Block(_)) => hook_mut(e).projectile.in_ground = true,
         None => {}
     }
-    if hook_mut(e).projectile.in_ground { return; }
+    if hook_mut(e).projectile.in_ground { return true; }
     e.move_entity(world, e.motion_x, e.motion_y, e.motion_z);
     turn_to_motion(e);
     let mut drag = if e.on_ground || e.collided_horizontally { 0.5 } else { 0.92f32 };
@@ -76,6 +85,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
     e.motion_y *= drag as f64;
     e.motion_z *= drag as f64;
     e.set_position(e.x, e.y, e.z);
+    true
 }
 
 /// One tick in the water: 1 chance in 500 for a bite, 1 in 300 when rain falls on the spot.
@@ -105,7 +115,7 @@ fn splash(e: &mut Entity, world: &mut World) {
 }
 
 /// What came out of reeling in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Reeled {
     /// Wear on the rod.
     pub wear: i32,
@@ -113,26 +123,28 @@ pub struct Reeled {
     pub fish: bool,
 }
 
+fn outcome(h: &FishingHookData) -> Reeled {
+    let fish = h.hooked.is_none() && h.ticks_catchable > 0;
+    let wear = if h.projectile.in_ground { 2 } else if h.hooked.is_some() { 3 } else { fish as i32 };
+    Reeled { wear, fish }
+}
+
 /// Pull the hook back in: drags a hooked entity along, or throws the biting fish to the player.
 /// The caller forgets the player's hook.
 pub fn reel_in(e: &mut Entity, world: &mut World) -> Reeled {
-    let mut out = Reeled { wear: 0, fish: false };
     let h = hook_mut(e);
-    let (hooked, bite, grounded) = (h.hooked, h.ticks_catchable > 0, h.projectile.in_ground);
+    let (out, hooked) = (outcome(h), h.hooked);
     let Some(angler) = h.projectile.shooter.and_then(|id| world.entity(id)) else { e.remove(world); return out };
     let (dx, dy, dz) = (angler.x - e.x, angler.y - e.y, angler.z - e.z);
     let far = sqrt_d(dx * dx + dy * dy + dz * dz) as f64;
     let pull = (dx * 0.1, dy * 0.1 + sqrt_d(far) as f64 * 0.08, dz * 0.1);
     if let Some(id) = hooked {
         if let Some(c) = world.entity_mut(id) { c.behavior().add_velocity(c, pull.0, pull.1, pull.2); }
-        out.wear = 3;
-    } else if bite {
+    } else if out.fish {
         let mut fish = dropped_item(e.x, e.y, e.z, ItemStack::new(RAW_FISH, 1, 0));
         (fish.motion_x, fish.motion_y, fish.motion_z) = pull;
         world.spawn_entity(fish);
-        out = Reeled { wear: 1, fish: true };
     }
-    if grounded { out.wear = 2; }
     e.remove(world);
     out
 }

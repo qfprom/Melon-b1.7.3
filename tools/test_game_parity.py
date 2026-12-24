@@ -1,13 +1,15 @@
 #!/usr/bin/env python
 """Harness: whole games. The real client's tick and ours, same seed, same script, compared after every tick.
 
-    python tools/test_game_parity.py [-v] [case name regex ...]
+    python tools/test_game_parity.py [-v] [--seeds=N] [case name regex ...]
 
 The oracle runs Beta's own Minecraft.k(): mouse, keyboard, windows, digging, the real terrain, world, mobs and
 player. Only drawing, sound and the hardware are left out. Compared as raw bits: time, weather, both world
 randoms, scheduled ticks, all entities, tile entities, the player with inventory and statistics, and every 20
 ticks each block, metadata, light and height of every loaded chunk. Reading a chunk Beta would have made but
 we have not is a failure as well.
+
+With --seeds=N each game is also played on N more worlds.
 
 With -v the first tick that differs is run again and its differing lines are printed.
 
@@ -65,10 +67,19 @@ def explain(script, tick):
         print(*(f"    {name:5} {l[:1200]}" for l in side[:12]), sep="\n")
 
 
+def other_worlds(script, more):
+    """The script itself, then the same in `more` other worlds."""
+    head, body = script.split("\n", 1)
+    _, name, seed = head.split()
+    return [script] + [f"case {name}+{n} {int(seed) + 1000003 * n}\n{body}" for n in range(1, more + 1)]
+
+
 def main():
     verbose = "-v" in sys.argv
     wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
     scripts = [c for c in cases() if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
+    more = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--seeds=")), 0)
+    scripts = [w for s in scripts for w in other_worlds(s, more)]
     if not scripts:
         sys.exit("game: no case matches")
     build()

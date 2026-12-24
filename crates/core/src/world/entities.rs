@@ -1,0 +1,257 @@
+//! Entities and tile entities inside the world: adding, finding, ticking, removing.
+
+use super::{tables, World};
+use crate::entity::Entity;
+use crate::events::Event;
+use crate::physics::Aabb;
+use crate::tile_entity::TileEntity;
+
+/// Entities stand still unless chunks this many blocks around them are loaded.
+const ACTIVE_MARGIN: i32 = 32;
+
+pub(super) fn distance_sq(e: &Entity, x: f64, y: f64, z: f64) -> f64 {
+    let (dx, dy, dz) = (e.x - x, e.y - y, e.z - z);
+    dx * dx + dy * dy + dz * dz
+}
+
+fn layer(y: f64) -> i32 { (y / 16.0).floor() as i32 }
+
+impl World {
+    pub(crate) fn take_entity_id(&mut self) -> i32 {
+        self.next_entity_id += 1;
+        self.next_entity_id - 1
+    }
+
+    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter).
+    /// An ID of 0 asks the world to pick one.
+    pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
+        let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
+        if !e.is_player() && !self.has_chunk(cx, cz) { return -1; }
+        if e.id == 0 { e.id = self.take_entity_id(); }
+        self.next_entity_id = self.next_entity_id.max(e.id + 1);
+        self.departed.retain(|p| p.id != e.id);
+        let id = e.id;
+        self.enter_section(id, cx, layer(e.y), cz);
+        self.entity_index.insert(id, self.entities.len());
+        self.entities.push(e);
+        self.events.push(Event::EntityAdded { id });
+        id
+    }
+
+    fn index_of(&self, id: i32) -> Option<usize> {
+        match self.entity_index.get(&id) {
+            Some(&i) if self.entities.get(i).is_some_and(|e| e.id == id) => Some(i),
+            _ => self.entities.iter().position(|e| e.id == id),
+        }
+    }
+
+    pub fn entity(&self, id: i32) -> Option<&Entity> { self.index_of(id).map(|i| &self.entities[i]) }
+    pub fn entity_mut(&mut self, id: i32) -> Option<&mut Entity> { self.index_of(id).map(|i| &mut self.entities[i]) }
+
+    /// An entity, or a dead player who is waiting to respawn.
+    pub fn entity_or_departed(&self, id: i32) -> Option<&Entity> { self.entity(id).or_else(|| self.departed.iter().find(|e| e.id == id)) }
+
+    /// Mark an entity for removal. It leaves the list at its next turn, as in Beta.
+    pub fn remove_entity(&mut self, id: i32) {
+        let Some(e) = self.entity_mut(id) else { return; };
+        e.dead = true;
+        let (rider, vehicle) = (e.rider.take(), e.vehicle.take());
+        if let Some(r) = rider.and_then(|r| self.entity_mut(r)) { r.vehicle = None; }
+        if let Some(v) = vehicle.and_then(|v| self.entity_mut(v)) { v.rider = None; }
+    }
+
+    /// Drop every entity that is marked dead, without ticking anything (used on respawn).
+    pub fn sweep_dead_entities(&mut self) {
+        let dead: Vec<i32> = self.entities.iter().filter(|e| e.dead).map(|e| e.id).collect();
+        for id in dead { self.forget_entity(id); }
+    }
+
+    /// Take an entity out at once.
+    pub(crate) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
+        self.leave_section(id);
+        let e = self.entities.remove(self.index_of(id)?);
+        self.entity_index.remove(&id);
+        self.events.push(Event::EntityRemoved { id });
+        if e.is_player() && e.dead { self.departed.push(e.clone()); }
+        Some(e)
+    }
+
+    /// Run `f` with the entity lifted out of the world, so it can use both. A stand-in with the same
+    /// ID, position and box stays behind.
+    pub fn with_entity<R>(&mut self, id: i32, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
+        let i = self.index_of(id)?;
+        let real = &self.entities[i];
+        let stand_in = Entity {
+            id, x: real.x, y: real.y, z: real.z, width: real.width, height: real.height, y_offset: real.y_offset,
+            aabb: real.aabb, rider: real.rider, vehicle: real.vehicle, ..Entity::default()
+        };
+        let mut e = std::mem::replace(&mut self.entities[i], stand_in);
+        let out = f(&mut e, self);
+        if let Some(i) = self.index_of(id) {
+            e.dead |= self.entities[i].dead;
+            self.entities[i] = e;
+        }
+        Some(out)
+    }
+
+    // --- where entities are ---
+
+    fn enter_section(&mut self, id: i32, cx: i32, layer: i32, cz: i32) {
+        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+            let layer = layer.clamp(0, 7);
+            c.sections[layer as usize].push(id);
+            self.entity_home.insert(id, (cx, layer, cz));
+        }
+    }
+
+    fn leave_section(&mut self, id: i32) {
+        let Some((cx, layer, cz)) = self.entity_home.remove(&id) else { return; };
+        if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+            let list = &mut c.sections[layer as usize];
+            if let Some(i) = list.iter().position(|&e| e == id) { list.remove(i); }
+        }
+    }
+
+    /// IDs of the entities whose box touches `area`, in Beta's order: chunk by chunk, layer by layer.
+    pub fn entities_in_aabb(&self, area: &Aabb) -> Vec<i32> {
+        let chunk = |v: f64| (v / 16.0).floor() as i32;
+        let layers = chunk(area.min_y - 2.0).max(0)..=chunk(area.max_y + 2.0).min(7);
+        let mut out = Vec::new();
+        for cx in chunk(area.min_x - 2.0)..=chunk(area.max_x + 2.0) {
+            for cz in chunk(area.min_z - 2.0)..=chunk(area.max_z + 2.0) {
+                let Some(c) = self.chunks.get(&(cx, cz)) else { continue; };
+                for layer in layers.clone() {
+                    out.extend(c.sections[layer as usize].iter().copied()
+                        .filter(|&id| self.entity(id).is_some_and(|e| e.bounding_box().intersects(area))));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn entities_in_aabb_except(&self, area: &Aabb, except: i32) -> Vec<i32> {
+        let mut found = self.entities_in_aabb(area);
+        found.retain(|&id| id != except);
+        found
+    }
+
+    /// May a block be placed over this box, or does a living thing stand in it?
+    pub fn is_free_of_entities(&self, area: &Aabb) -> bool {
+        self.entities_in_aabb(area).into_iter().filter_map(|id| self.entity(id)).all(|e| e.dead || !e.blocks_building())
+    }
+
+    /// ID of the player nearest to a point, no further than `range` (negative: any distance).
+    pub fn closest_player(&self, x: f64, y: f64, z: f64, range: f64) -> Option<i32> {
+        let mut best: Option<(f64, i32)> = None;
+        for p in self.entities.iter().chain(&self.departed).filter(|e| e.is_player()) {
+            let d = distance_sq(p, x, y, z);
+            if (range < 0.0 || d < range * range) && best.is_none_or(|(b, _)| d < b) { best = Some((d, p.id)); }
+        }
+        best.map(|(_, id)| id)
+    }
+
+    // --- ticking ---
+
+    /// Tick lightning, all entities, then all tile entities.
+    pub fn update_entities(&mut self) {
+        self.tick_bolts();
+        self.entity_index = self.entities.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
+        let mut i = 0;
+        while i < self.entities.len() {
+            let id = self.entities[i].id;
+            if let Some(v) = self.entities[i].vehicle {
+                // Riders are ticked by what they ride.
+                if self.entity(v).is_some_and(|v| !v.dead && v.rider == Some(id)) { i += 1; continue; }
+                if let Some(v) = self.entity_mut(v) { v.rider = None; }
+                self.entities[i].vehicle = None;
+            }
+            if !self.entities[i].dead { self.tick_entity(id, true); }
+            if self.entities[i].dead {
+                self.forget_entity(id);
+                for (at, e) in self.entities.iter().enumerate().skip(i) { self.entity_index.insert(e.id, at); }
+            } else {
+                i += 1;
+            }
+        }
+        self.tick_tile_entities();
+    }
+
+    /// Tick one entity and file it under its new section. Without `active` it is only filed.
+    pub fn tick_entity(&mut self, id: i32, active: bool) {
+        let Some(e) = self.entity(id) else { return; };
+        let (x, z) = (e.x.floor() as i32, e.z.floor() as i32);
+        const M: i32 = ACTIVE_MARGIN;
+        if active && !self.area_loaded(x - M, 0, z - M, x + M, 128, z + M) { return; }
+        let before = (e.x, e.y, e.z, e.yaw, e.pitch);
+        if let Some(e) = self.entity_mut(id) { (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch); }
+        if active && self.entity_home.contains_key(&id) {
+            self.with_entity(id, |e, world| if e.vehicle.is_some() { e.tick_ridden(world) } else { e.tick(world) });
+        }
+        let Some(e) = self.entity_mut(id) else { return; };
+        // A broken position or angle falls back to the one before the tick.
+        if !e.x.is_finite() { e.x = before.0; }
+        if !e.y.is_finite() { e.y = before.1; }
+        if !e.z.is_finite() { e.z = before.2; }
+        if !e.yaw.is_finite() { e.yaw = before.3; }
+        if !e.pitch.is_finite() { e.pitch = before.4; }
+
+        let (now, rider) = (((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32), e.rider);
+        if self.entity_home.get(&id) != Some(&now) {
+            self.leave_section(id);
+            self.enter_section(id, now.0, now.1, now.2);
+        }
+        let Some(rider) = rider.filter(|_| active && self.entity_home.contains_key(&id)) else { return; };
+        if self.entity(rider).is_some_and(|r| !r.dead && r.vehicle == Some(id)) {
+            self.tick_entity(rider, true);
+        } else {
+            if let Some(r) = self.entity_mut(rider) { r.vehicle = None; }
+            if let Some(e) = self.entity_mut(id) { e.rider = None; }
+        }
+    }
+
+    // --- tile entities ---
+
+    pub fn tile_entity(&self, x: i32, y: i32, z: i32) -> Option<&TileEntity> { self.tile_entities.get(&(x, y, z)) }
+    pub fn tile_entity_mut(&mut self, x: i32, y: i32, z: i32) -> Option<&mut TileEntity> { self.tile_entities.get_mut(&(x, y, z)) }
+
+    pub fn set_tile_entity(&mut self, x: i32, y: i32, z: i32, tile: TileEntity) {
+        // The order list still holds a tile entity that is having its turn, so check it as well.
+        if self.tile_entities.insert((x, y, z), tile).is_none() && !self.tile_order.contains(&(x, y, z)) {
+            self.tile_order.push((x, y, z));
+        }
+    }
+
+    pub fn remove_tile_entity(&mut self, x: i32, y: i32, z: i32) -> Option<TileEntity> {
+        let gone = self.tile_entities.remove(&(x, y, z));
+        if gone.is_some() { self.tile_order.retain(|&at| at != (x, y, z)); }
+        gone
+    }
+
+    /// Tick tile entities in the order they were added. Each is lifted out of the map for its turn.
+    fn tick_tile_entities(&mut self) {
+        crate::block::pistons::tick_moving_blocks(self); // SWARM-STUB (agent 2): blocks pistons move
+        // Code may use the public map directly, so catch up with it first.
+        if self.tile_order.len() != self.tile_entities.len() || self.tile_order.iter().any(|at| !self.tile_entities.contains_key(at)) {
+            self.tile_order.retain(|at| self.tile_entities.contains_key(at));
+            let known: std::collections::HashSet<_> = self.tile_order.iter().copied().collect();
+            let mut new: Vec<_> = self.tile_entities.keys().copied().filter(|at| !known.contains(at)).collect();
+            new.sort_unstable();
+            self.tile_order.append(&mut new);
+        }
+        for at in self.tile_order.clone() {
+            let (x, y, z) = at;
+            let Some(mut tile) = self.tile_entities.remove(&at) else { continue; };
+            let before = self.block_id(x, y, z);
+            tile.tick(self, x, y, z);
+            let after = self.block_id(x, y, z);
+            // Lighting or quenching a furnace swaps the block but keeps what is inside.
+            let furnace = |id| matches!(id, 61 | 62);
+            let same = before == after || furnace(before) && furnace(after);
+            if same && tables::has_tile_entity(after) {
+                self.tile_entities.insert(at, tile);
+            } else if !self.tile_entities.contains_key(&at) {
+                self.tile_order.retain(|&o| o != at);
+            }
+        }
+    }
+}

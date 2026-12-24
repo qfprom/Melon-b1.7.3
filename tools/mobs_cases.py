@@ -1,0 +1,140 @@
+"""Scripts for the mob harness. The same text drives the real jar (MobsOracle) and Melon (mobs_probe).
+
+Commands, one per line (see MobsOracle.run for the authority):
+  case <name>                                   start afresh
+  world <seed> <time> <difficulty> <chunk radius> <ground height> <nether>
+  fill x0 y0 z0 x1 y1 z1 id meta                blocks, before `go` only
+  go <seed>                                     light the world, seed every random source
+  player x y z [name] / mob Kind x y z yaw [option=value ...]
+  tick n / state / quiet 0|1                    run, dump, drop sounds and particles from the output
+  hit mob damage attacker|-1 / use mob item count damage / ride a b|-1 / move mob x y z / bolt mob
+  path mob x y z range / pathto a b range / canspawn mob
+  biomes / spawn hostile peaceful rounds / ambush / spawner x y z Kind delay / clear
+  save mob / reload mob
+Entities are numbered in the order they appear.
+"""
+import random
+
+NIGHT, NOON = 18000, 6000
+WALKERS = ["Pig", "Sheep", "Cow", "Chicken", "Wolf", "Zombie", "Skeleton", "Spider", "Creeper", "PigZombie"]
+ALL = WALKERS + ["Giant", "Slime", "Ghast", "Squid"]
+STONE, GRASS, WATER, LAVA, GLOW = 1, 2, 9, 11, 89
+
+
+def case(name, *lines, seed=1, time=NIGHT, difficulty=2, radius=3, height=20, build=()):
+    return "\n".join([f"case {name}", f"world {seed} {time} {difficulty} {radius} {height} 0", *build, f"go {seed * 31 + 7}", *lines]) + "\n"
+
+
+def rough(rng, y=20, span=12, n=60, extra=()):
+    """Steps, walls, pits and puddles around the origin. The middle stays free."""
+    out = []
+    for _ in range(n):
+        x, z = rng.randint(-span, span), rng.randint(-span, span)
+        if abs(x) < 2 and abs(z) < 2:
+            continue
+        kind = rng.choice(["bump", "wall", "pit", "pool", "roof", *extra])
+        w, d = rng.randint(0, 2), rng.randint(0, 2)
+        if kind == "bump":
+            out.append(f"fill {x} {y} {z} {x + w} {y} {z + d} {STONE} 0")
+        elif kind == "wall":
+            out.append(f"fill {x} {y} {z} {x + w} {y + rng.randint(1, 3)} {z} {STONE} 0")
+        elif kind == "pit":
+            out.append(f"fill {x} {y - rng.randint(1, 5)} {z} {x + w} {y - 1} {z + d} 0 0")
+        elif kind == "pool":
+            out.append(f"fill {x} {y - 1} {z} {x + w} {y - 1} {z + d} {WATER} 0")
+        elif kind == "lava":
+            out.append(f"fill {x} {y - 1} {z} {x + w} {y - 1} {z + d} {LAVA} 0")
+        elif kind == "roof":
+            out.append(f"fill {x} {y + 2} {z} {x + w} {y + 2} {z + d} {STONE} 0")
+    return out
+
+
+def cases():
+    out = []
+    add = lambda *a, **k: out.append(case(*a, **k))
+
+    # Angles and logarithms down to the last bit: all headings and all particle speeds rest on them.
+    add("math", *[f"math {s} 200000" for s in range(5)])
+
+    # Alone on a plain, and chasing or ignoring a player.
+    for i, kind in enumerate(ALL):
+        add(f"idle-{kind}", f"player 40 20 0", f"mob {kind} 0.5 20 0.5 30", "tick 400", seed=i + 1)
+        add(f"near-{kind}", f"player 6.5 20 3.5", f"mob {kind} 0.5 20 0.5 30", "tick 300", seed=i + 101)
+        add(f"day-{kind}", f"player 9.5 20 3.5", f"mob {kind} 0.5 20 0.5 30", "tick 300", seed=i + 201, time=NOON)
+        rng = random.Random(i)
+        add(f"rough-{kind}", f"player 8.5 24 -7.5", f"mob {kind} 0.5 20 0.5 30", "tick 400", seed=i + 301, build=rough(rng))
+        add(f"far-{kind}", "player 100 20 0", f"mob {kind} 0.5 20 0.5 0 age=590", "tick 1500", seed=i + 401)
+        add(f"gone-{kind}", "player 140 20 0", f"mob {kind} 0.5 20 0.5 0", "tick 3", seed=i + 501, radius=9)
+
+    # Falling, drowning, burning, choking, dying.
+    for i, kind in enumerate(ALL):
+        add(f"fall-{kind}", "player 30 20 0", f"mob {kind} 0.5 32 0.5 0", "tick 60", seed=i + 601)
+        add(f"drown-{kind}", "player 30 20 0", f"mob {kind} 0.5 10 0.5 0", "tick 500", seed=i + 701,
+            build=[f"fill -4 8 -4 4 18 4 {WATER} 0", "fill -4 19 -4 4 19 4 1 0"])
+        add(f"burn-{kind}", "player 30 20 0", f"mob {kind} 0.5 20 0.5 0 fire=300", "tick 200", seed=i + 801)
+        add(f"lava-{kind}", "player 30 20 0", f"mob {kind} 0.5 20 0.5 0", "tick 120", seed=i + 901, build=[f"fill -4 18 -4 4 19 4 {LAVA} 0"])
+        add(f"choke-{kind}", "player 30 20 0", f"mob {kind} 0.5 15 0.5 0", "tick 150", seed=i + 1001)
+        add(f"kill-{kind}", "player 2.5 20 0.5", f"mob {kind} 0.5 20 0.5 0", "tick 5", "hit 1 3 0", "tick 4", "hit 1 5 0", "tick 12",
+            "hit 1 4 0", "tick 12", "hit 1 9 0", "tick 12", "hit 1 40 0", "tick 40", seed=i + 1101)
+        add(f"bolt-{kind}", "player 30 20 0", f"mob {kind} 0.5 20 0.5 0", "tick 2", "bolt 1", "tick 30", seed=i + 1201)
+        add(f"save-{kind}", "player 30 20 0", f"mob {kind} 0.5 20 0.5 0", "tick 9", "save 1", "reload 1", "tick 20", seed=i + 1301)
+        add(f"peace-{kind}", "player 9 20 0", f"mob {kind} 0.5 20 0.5 0", "tick 40", seed=i + 1401, difficulty=0)
+
+    # Special interactions.
+    add("saddle", "player 1.5 20 1.5", "mob Pig 0.5 20 0.5 0", "use 1 0 0 0", "opt 1 saddle=1", "use 1 0 0 0", "tick 60", "save 1", "use 1 0 0 0", "tick 20")
+    for i in range(6):
+        add(f"shear-{i}", "player 1.5 20 1.5", f"mob Sheep 0.5 20 0.5 0 color={i * 3}", "use 1 359 1 236", "tick 3", "use 1 359 1 238", "save 1", "tick 30", "hit 1 50 0", "tick 25", seed=i + 2)
+    add("milk", "player 1.5 20 1.5", "mob Cow 0.5 20 0.5 0", "use 1 325 1 0", "use 1 280 1 0", "use 1 0 0 0", "tick 10")
+    add("egg", "player 5.5 20 1.5", "mob Chicken 0.5 20 0.5 0 egg=20", "tick 60")
+    for i in range(6):
+        add(f"tame-{i}", "player 1.5 20 1.5 Steve", "mob Wolf 0.5 20 0.5 0", *["use 1 352 3 0", "tick 7"] * 6, "save 1", "tick 100", "use 1 0 0 0", "tick 200", "save 1", seed=i + 11)
+    add("wolf-food", "player 1.5 20 1.5 Steve", "mob Wolf 0.5 20 0.5 0 tame=Steve health=9", "tick 3", "use 1 319 2 0", "tick 2", "use 1 320 1 0", "tick 2", "use 1 297 1 0", "tick 40")
+    add("wolf-sit", "player 1.5 20 1.5 Steve", "mob Wolf 0.5 20 0.5 0 tame=Steve health=20 sit=1", "tick 100", "move 0 9 20 1", "tick 60", "use 1 0 0 0", "tick 100")
+    for i in range(4):
+        add(f"wolf-follow-{i}", "player 1.5 20 1.5 Steve", "mob Wolf 0.5 20 0.5 0 tame=Steve health=20", "tick 30", "move 0 14.5 20 6.5", "tick 100",
+            "move 0 -30.5 20 -30.5", "tick 100", seed=i + 21, radius=5)
+    for i in range(4):
+        add(f"wolf-pack-{i}", "player 5.5 20 1.5 Steve", "mob Wolf 0.5 20 0.5 0", "mob Wolf 3.5 20 -4.5 0", "mob Wolf -6.5 20 2.5 0 tame=Alex", "tick 10", "hit 1 1 0", "tick 200", seed=i + 31)
+        add(f"wolf-hunt-{i}", "player 20.5 20 1.5 Steve", "mob Wolf 0.5 20 0.5 0", "mob Sheep 6.5 20 -4.5 0", "tick 500", seed=i + 41)
+        add(f"wolf-defend-{i}", "player 4.5 20 1.5 Steve", "mob Wolf 0.5 20 0.5 0 tame=Steve health=20", "mob Wolf 0.5 20 3.5 0 tame=Steve health=20 sit=1",
+            "mob Zombie 9.5 20 1.5 0", "tick 300", seed=i + 51)
+        add(f"wolf-wet-{i}", "player 9.5 20 1.5 Steve", "mob Wolf 0.5 20 0.5 0 tame=Steve health=20", "tick 200", seed=i + 61, build=[f"fill -2 19 -2 2 19 2 {WATER} 0"])
+        add(f"pigzombies-{i}", "player 5.5 20 1.5", "mob PigZombie 0.5 20 0.5 0", "mob PigZombie -9.5 20 5.5 0", "mob PigZombie 12.5 20 -8.5 0", "tick 40", "hit 1 2 0", "tick 900", "save 1", seed=i + 71)
+        add(f"slime-{i}", "player 7.5 20 1.5", f"mob Slime 0.5 20 0.5 0 size={1 << i % 3}", "tick 300", seed=i + 81)
+        add(f"slime-split-{i}", "player 7.5 20 1.5", "mob Slime 0.5 20 0.5 0 size=4", "tick 3", f"hit 1 {16 if i % 2 else 17} 0", "tick 80", seed=i + 91)
+        add(f"creeper-{i}", "player 5.5 20 1.5", "mob Creeper 0.5 20 0.5 0", "tick 45", f"move 0 {[20, 12, 9, 6][i]} 20 1", "tick 60", seed=i + 95)
+        add(f"creeper-record-{i}", "player 30.5 20 1.5", "mob Creeper 0.5 20 0.5 0", "mob Skeleton 15.5 20 0.5 0", "tick 2", "hit 1 40 2", "tick 25", seed=i + 99)
+        add(f"spider-day-{i}", "player 5.5 20 1.5", "mob Spider 0.5 20 0.5 0", "tick 50", "hit 1 1 0", "tick 300", seed=i + 103, time=NOON)
+        add(f"spider-climb-{i}", "player 5.5 26 1.5", "mob Spider 0.5 20 0.5 0", "tick 200", seed=i + 107, build=["fill 3 20 -9 9 25 9 1 0"])
+        add(f"shade-{i}", "player 9.5 20 1.5", "mob Zombie 0.5 20 0.5 0", "mob Skeleton 2.5 20 -3.5 0", "tick 300", seed=i + 111, time=NOON, build=["fill -5 23 -5 5 23 5 1 0"])
+        add(f"jockey-{i}", "player 9.5 20 1.5", "mob Spider 0.5 20 0.5 0", "mob Skeleton 0.5 20 0.5 0", "ride 2 1", "tick 200", "hit 1 40 0", "tick 60", seed=i + 115)
+        add(f"feud-{i}", "player 30.5 20 1.5", "mob Zombie 0.5 20 0.5 0", "mob Skeleton 5.5 20 0.5 0", "hit 1 1 2", "tick 200", seed=i + 119)
+        add(f"ghast-{i}", "player 9.5 20 1.5", "mob Ghast 0.5 30 0.5 0", "tick 200", seed=i + 123)
+        add(f"squid-{i}", "player 9.5 20 1.5", "mob Squid 0.5 14 0.5 0", "tick 400", seed=i + 127, build=[f"fill -9 8 -9 9 18 9 {WATER} 0"])
+        add(f"crowd-{i}", "player 9.5 20 1.5", *[f"mob {ALL[(i * 4 + k) % 10]} {k * 0.4} 20 {k * 0.3} {k * 40}" for k in range(8)], "tick 200", seed=i + 131)
+        add(f"hard-{i}", "player 3.5 20 1.5", "mob Zombie 0.5 20 0.5 0", "tick 200", seed=i + 135, difficulty=i)
+
+    # Paths over fuzzed terrain, without letting time pass.
+    for i in range(80):
+        rng = random.Random(1000 + i)
+        kind = ALL[i % len(ALL)]
+        lines = ["player 30 20 0", f"mob {kind} 0.5 20 0.5 0 ground=1", f"mob Pig {rng.randint(-10, 10) + 0.5} 21 {rng.randint(-10, 10) + 0.5} 0"]
+        lines += [f"path 1 {rng.randint(-14, 14)} {rng.randint(17, 24)} {rng.randint(-14, 14)} {rng.choice([10, 16, 32])}" for _ in range(20)]
+        lines += ["pathto 1 2 16", "pathto 2 1 32", "pathto 1 0 64"]
+        out.append(case(f"path-{i}", *lines, seed=i + 1, build=rough(rng, n=40 + i * 2, extra=["lava"])))
+
+    # Spawning.
+    for i in range(12):
+        rng = random.Random(2000 + i)
+        build = [f"fill {x} {y} {z} {x + 9} {y + 2} {z + 9} 0 0" for x, y, z in ((rng.randint(-150, 140), rng.randint(5, 50), rng.randint(-150, 140)) for _ in range(250))]
+        build += [f"fill {x} {50} {z} {x + 20} {62} {z + 20} {WATER} 0" for x, z in ((rng.randint(-150, 130), rng.randint(-150, 130)) for _ in range(12))]
+        out.append(case(f"spawn-{i}", "player 3 64 3", *(["player 40 64 -30 Alex"] if i % 3 == 2 else []), "biomes", f"spawn 1 {i % 2} 25", "clear", "spawn 1 1 10",
+                        seed=i * 977 + 5, radius=12, height=63, difficulty=i % 4, time=NIGHT if i % 4 else NOON, build=build))
+    for i in range(20):
+        rng = random.Random(3000 + i)
+        out.append(case(f"ambush-{i}", "player 0.5 20 0.5", *["ambush"] * 5, "tick 20", seed=i + 1, build=rough(rng, n=25) + ["fill -1 20 0 -1 20 0 26 0"]))
+    for i, kind in enumerate(ALL):
+        add(f"spawner-{kind}", "player 5.5 20 1.5", f"spawner 0 21 0 {kind} 5", "tick 30", seed=i + 141, build=["fill 0 21 0 0 21 0 52 0"])
+        add(f"canspawn-{kind}", "player 40 20 0", *[f"mob {kind} {x}.5 {y} 0.5 0" for x in range(-12, 13, 6) for y in (3, 10, 20)], *[f"canspawn {k}" for k in range(1, 16)],
+            seed=i + 161, time=NIGHT if i % 2 else NOON, build=["fill -14 10 -3 14 12 3 0 0", f"fill -14 3 -3 14 3 3 {WATER} 0", f"fill 6 13 0 6 13 0 {GLOW} 0"])
+    return out

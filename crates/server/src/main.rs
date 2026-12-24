@@ -1,7 +1,5 @@
-use melon_core::caves::MapGenCaves;
 use melon_core::packets::Packet;
 use melon_core::world::{Chunk};
-use melon_core::worldgen::{BetaTerrainGenerator, BiomeSource};
 use melon_core::{log_info, version_info, ServerConfig, TickClock, TICKS_PER_SECOND};
 use std::env;
 use std::net::{TcpListener, TcpStream};
@@ -105,7 +103,7 @@ fn run() -> melon_core::Result<()> {
 
 fn generate_real_chunk(seed: i64, cx: i32, cz: i32) -> melon_core::Result<Chunk> {
     // Use same generation as Game (shape+caves+surface+populate+basic light) for consistency.
-    Ok(melon_core::game::Game::generate_chunk_static(seed, cx, cz))
+    Ok(melon_core::game::finished_chunk(seed, cx, cz))
 }
 
 fn run_protocol_smoke(cfg: &ServerConfig) -> melon_core::Result<()> {

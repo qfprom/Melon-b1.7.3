@@ -1,38 +1,213 @@
-//! Conversions between save records and the live game structs, and whole-world helpers over them.
+//! Between save records and the live game: chunks, entities, the player and the level.
 //!
 //! The live structs belong to other modules. When they change, only this file has to follow.
 
-use super::{is_known_item, ChunkRecord, ItemRecord, LevelRecord, LoadedChunk, PlayerRecord, WorldStorage};
-use crate::game::Player;
-use crate::items::{Inventory, ItemStack};
-use crate::world::{Chunk, NibbleArray, World};
+use super::{is_known_item, ChunkRecord, EntityRecord, ItemRecord, LevelRecord, LivingRecord, LoadedChunk, PlayerRecord, TileEntityRecord, WorldStorage};
+use crate::dimension::Dimension;
+use crate::entity::{mobs, new_player, Entity};
+use crate::item::ItemStack;
+use crate::nbt::Compound;
+use crate::tile_entity::TileEntity;
+use crate::world::{Chunk, ChunkBundle, ChunkStore, NibbleArray, World};
 use crate::{MelonError, Result};
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
 
-/// The live chunk has no entities or tile entities. `save_world_meta` keeps the stored ones.
-pub fn chunk_to_record(chunk: &Chunk, time: i64, terrain_populated: bool) -> ChunkRecord {
-    ChunkRecord {
-        last_update: time,
+/// What a saved chunk held that has no live form: unknown things, and kinds not built yet. Travels
+/// with the chunk and is written back with it.
+#[derive(Debug, Clone, Default)]
+pub struct KeptRecords {
+    entities: Vec<EntityRecord>,
+    tile_entities: Vec<TileEntityRecord>,
+    other_entities: Vec<Compound>,
+    other_tile_entities: Vec<Compound>,
+}
+
+// --- single things ---
+// SWARM-STUB: these four know no kinds yet, so everything saved stays in `KeptRecords`. Fill them in
+// as agents 6, 7 and 9 bring their structs: a record turned live here is saved from its live form.
+
+fn entity_from_record(record: &EntityRecord) -> Option<Entity> { mobs::saved::from_record(record) }
+fn entity_to_record(entity: &Entity) -> Option<EntityRecord> { mobs::saved::to_record(entity) }
+fn tile_from_record(_record: &TileEntityRecord) -> Option<TileEntity> { None }
+fn tile_to_record(_at: (i32, i32, i32), _tile: &TileEntity) -> Option<TileEntityRecord> { None }
+
+/// Player as saved. `old` is the tag of the last save: what the live player lacks is taken from it.
+fn player_to_record(player: &Entity, dimension: i32, old: Option<&Compound>) -> Result<PlayerRecord> {
+    let mut record = old.map_or(Ok(PlayerRecord::default()), |tag| PlayerRecord::from_nbt(tag, is_known_item))?;
+    let (p, l) = (player.player(), &player.living);
+    record.base.pos = [player.x, player.y + player.y_slide as f64, player.z];
+    record.base.motion = [player.motion_x, player.motion_y, player.motion_z];
+    (record.base.yaw, record.base.pitch, record.base.fall_distance) = (player.yaw, player.pitch, player.fall_distance);
+    (record.base.fire, record.base.air, record.base.on_ground) = (player.fire as i16, player.air as i16, player.on_ground);
+    record.living = LivingRecord { health: l.health as i16, hurt_time: l.hurt_time as i16, death_time: l.death_time as i16, attack_time: l.attack_time as i16 };
+    let item = |s: &Option<ItemStack>| s.map(|s| ItemRecord::new(s.id, s.count, s.damage));
+    record.main = p.inventory.slots.iter().map(item).collect();
+    record.armor = p.inventory.armor.iter().map(item).collect();
+    record.dimension = dimension;
+    (record.sleeping, record.sleep_timer) = (p.sleeping, p.sleep_timer as i16);
+    record.spawn = p.spawn.map(|(x, y, z)| [x, y, z]);
+    record.score = p.score;
+    Ok(record)
+}
+
+/// The player of a record. One who was asleep still is; `player::wake_up` gets him out of bed.
+pub fn player_from_record(record: &PlayerRecord) -> Entity {
+    let mut player = new_player("Player");
+    let (base, living) = (&record.base, &record.living);
+    [player.motion_x, player.motion_y, player.motion_z] = base.motion;
+    let [x, y, z] = base.pos;
+    player.place_exactly(x, y, z, base.yaw, base.pitch);
+    (player.fall_distance, player.fire, player.air, player.on_ground) = (base.fall_distance, base.fire as i32, base.air as i32, base.on_ground);
+    let l = &mut player.living;
+    (l.health, l.hurt_time) = (living.health as i32, living.hurt_time as i32);
+    (l.death_time, l.attack_time) = (living.death_time as i32, living.attack_time as i32);
+    let p = player.player_mut();
+    let stack = |r: &Option<ItemRecord>| r.as_ref().map(|r| ItemStack::new(r.id, r.count, r.damage));
+    for (slot, r) in p.inventory.slots.iter_mut().zip(&record.main) { *slot = stack(r); }
+    for (slot, r) in p.inventory.armor.iter_mut().zip(&record.armor) { *slot = stack(r); }
+    (p.dimension, p.sleeping, p.sleep_timer) = (record.dimension, record.sleeping, record.sleep_timer as i32);
+    if p.sleeping { p.bed = Some((x.floor() as i32, y.floor() as i32, z.floor() as i32)); }
+    p.spawn = record.spawn.map(|[x, y, z]| (x, y, z));
+    p.score = record.score;
+    player
+}
+
+// --- chunks ---
+
+/// A loaded chunk with its living things and tile entities, ready to save.
+pub fn chunk_to_record(world: &World, chunk: &Chunk) -> ChunkRecord {
+    let at = (chunk.x, chunk.z);
+    let mut record = ChunkRecord {
+        last_update: world.time,
         blocks: chunk.blocks.clone(),
         data: chunk.data.as_raw().to_vec(),
         sky_light: chunk.sky_light.as_raw().to_vec(),
         block_light: chunk.block_light.as_raw().to_vec(),
         height_map: chunk.height_map.to_vec(),
-        terrain_populated,
-        ..ChunkRecord::empty(chunk.x, chunk.z)
+        terrain_populated: chunk.populated,
+        other_entities: chunk.kept.other_entities.clone(),
+        other_tile_entities: chunk.kept.other_tile_entities.clone(),
+        ..ChunkRecord::empty(at.0, at.1)
+    };
+    record.entities = world.chunk_entities(at.0, at.1).filter_map(entity_to_record).chain(chunk.kept.entities.iter().cloned()).collect();
+    record.entities.sort_by_key(EntityRecord::chunk_section);
+    record.tile_entities = world.chunk_tile_entities(at.0, at.1).filter_map(|(at, tile)| tile_to_record(at, tile)).collect();
+    // A kept tile entity goes when its block did, or when a live one took its place.
+    for kept in &chunk.kept.tile_entities {
+        let replaced = record.tile_entities.iter().any(|t| (t.x, t.y, t.z) == (kept.x, kept.y, kept.z));
+        let outside = (kept.x >> 4, kept.z >> 4) != at || !(0..128).contains(&kept.y);
+        let block = || chunk.blocks[((kept.x & 15) << 11 | (kept.z & 15) << 7 | kept.y) as usize];
+        if !replaced && (outside || kept.data.belongs_to(block())) { record.tile_entities.push(kept.clone()); }
     }
+    record
 }
 
-pub fn chunk_from_record(record: ChunkRecord) -> Chunk {
+pub fn chunk_from_record(loaded: LoadedChunk) -> ChunkBundle {
+    let record = loaded.record;
     let mut chunk = Chunk::new(record.x, record.z);
     chunk.blocks = record.blocks;
     chunk.data = NibbleArray::from_raw(record.data);
     chunk.sky_light = NibbleArray::from_raw(record.sky_light);
     chunk.block_light = NibbleArray::from_raw(record.block_light);
     chunk.height_map.copy_from_slice(&record.height_map);
-    chunk
+    chunk.populated = record.terrain_populated;
+    chunk.last_save = record.last_update;
+    (chunk.kept.other_entities, chunk.kept.other_tile_entities) = (record.other_entities, record.other_tile_entities);
+    let (mut entities, mut tile_entities) = (Vec::new(), Vec::new());
+    for e in record.entities {
+        match entity_from_record(&e) { Some(live) => entities.push(live), None => chunk.kept.entities.push(e) }
+    }
+    for t in record.tile_entities {
+        match tile_from_record(&t) { Some(live) => tile_entities.push(((t.x, t.y, t.z), live)), None => chunk.kept.tile_entities.push(t) }
+    }
+    ChunkBundle { chunk, entities, tile_entities, needs_sky_light: loaded.needs_sky_light }
 }
+
+// --- the level ---
+
+impl World {
+    /// Put time, weather and spawn point into a level.
+    fn write_level(&self, level: &mut LevelRecord) {
+        (level.seed, level.time, level.spawn) = (self.seed, self.time, [self.spawn.0, self.spawn.1, self.spawn.2]);
+        let w = &self.weather;
+        (level.raining, level.rain_time, level.thundering, level.thunder_time) = (w.raining, w.rain_time, w.thundering, w.thunder_time);
+    }
+
+    /// Take time, weather and spawn point from a level.
+    pub fn read_level(&mut self, level: &LevelRecord) {
+        self.time = level.time;
+        self.spawn = (level.spawn[0], level.spawn[1], level.spawn[2]);
+        let w = &mut self.weather;
+        (w.raining, w.rain_time, w.thundering, w.thunder_time) = (level.raining, level.rain_time, level.thundering, level.thunder_time);
+        w.resume();
+        self.refresh_sky_darkening();
+    }
+}
+
+struct Open { storage: WorldStorage, level: LevelRecord }
+
+/// An open world folder. All dimensions share it, and with it the session lock and level.dat.
+#[derive(Clone)]
+pub struct WorldSave(Arc<Mutex<Open>>);
+
+impl WorldSave {
+    /// Opens or creates a world folder. `seed` counts only for a new one. `name` replaces the stored
+    /// name, as in Beta. The last value tells whether the world is new.
+    pub fn open(saves_dir: &Path, folder: &str, name: &str, seed: i64) -> Result<(Self, bool)> {
+        let (storage, level, is_new) = super::open_world(saves_dir, folder, name, seed)?;
+        Ok((Self(Arc::new(Mutex::new(Open { storage, level }))), is_new))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Open> { self.0.lock().unwrap_or_else(|e| e.into_inner()) }
+
+    /// The level as last read or written.
+    pub fn level(&self) -> LevelRecord { self.lock().level.clone() }
+
+    /// Dimension the player was in. The world opens there.
+    pub fn dimension(&self) -> Result<Dimension> {
+        Ok(if self.lock().level.dimension()? == -1 { Dimension::Nether } else { Dimension::Overworld })
+    }
+
+    pub fn player(&self) -> Result<Option<PlayerRecord>> {
+        self.lock().level.player.as_ref().map(|tag| PlayerRecord::from_nbt(tag, is_known_item)).transpose()
+    }
+
+    /// The chunks of one dimension, for [`World::store`].
+    pub fn chunks(&self, dimension: Dimension) -> Box<dyn ChunkStore> {
+        Box::new(DimensionChunks { save: self.clone(), dimension: dimension.id() })
+    }
+}
+
+struct DimensionChunks { save: WorldSave, dimension: i32 }
+
+impl ChunkStore for DimensionChunks {
+    fn load(&mut self, cx: i32, cz: i32) -> Result<Option<ChunkBundle>> {
+        Ok(self.save.lock().storage.load_chunk(self.dimension, cx, cz)?.map(chunk_from_record))
+    }
+
+    fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()> {
+        let Some(chunk) = world.chunks.get(&(cx, cz)) else { return Ok(()) };
+        let Open { storage, level } = &mut *self.save.lock();
+        storage.save_chunk(self.dimension, &chunk_to_record(world, chunk), level)
+    }
+
+    fn save_level(&mut self, world: &World) -> Result<()> {
+        let Open { storage, level } = &mut *self.save.lock();
+        world.write_level(level);
+        // Between two dimensions the player is in neither world. The last saved one stays then.
+        let player = match (world.entities.iter().find(|e| e.is_player()), &level.player) {
+            (Some(p), old) => Some(player_to_record(p, self.dimension, old.as_ref())?),
+            (None, Some(old)) => Some(PlayerRecord::from_nbt(old, is_known_item)?),
+            (None, None) => None,
+        };
+        storage.save_level(level, player.as_ref())
+    }
+}
+
+// --- whole overworlds at once ---
+// SWARM-STUB: for the old server and client loops, which load a world in one go.
 
 fn open(dir: &Path) -> Result<WorldStorage> {
     let folder = dir.file_name().and_then(|n| n.to_str()).ok_or_else(|| MelonError::Message(format!("bad world folder {}", dir.display())))?;
@@ -41,7 +216,7 @@ fn open(dir: &Path) -> Result<WorldStorage> {
 
 pub fn save_world(world: &World, dir: &Path, seed: i64) -> Result<()> { save_world_meta(world, dir, seed, 0, 0, 64, 0) }
 
-/// Saves every loaded chunk and level.dat. Fields the arguments do not cover keep their old values.
+/// Saves every loaded chunk and level.dat. The arguments win over what the world says.
 pub fn save_world_meta(world: &World, dir: &Path, seed: i64, time: i64, spawn_x: i32, spawn_y: i32, spawn_z: i32) -> Result<()> {
     let mut storage = open(dir)?;
     let mut level = storage.load_level().unwrap_or_else(|| LevelRecord::new(seed, dir.file_name().map_or("World".into(), |n| n.to_string_lossy())));
@@ -49,41 +224,10 @@ pub fn save_world_meta(world: &World, dir: &Path, seed: i64, time: i64, spawn_x:
     let mut chunks: Vec<&Chunk> = world.chunks.values().collect();
     chunks.sort_by_key(|c| (c.x >> 5, c.z >> 5, c.z, c.x));
     for chunk in chunks {
-        let mut record = chunk_to_record(chunk, time, true);
-        match storage.load_chunk(0, chunk.x, chunk.z) {
-            Ok(Some(stored)) => keep_stored_entities(&mut record, stored.record),
-            Ok(None) => {}
-            Err(e) => crate::log_warn!("save", "replacing unreadable chunk {},{}: {e}", chunk.x, chunk.z),
-        }
-        storage.save_chunk(0, &record, &mut level)?;
+        storage.save_chunk(0, &ChunkRecord { last_update: time, ..chunk_to_record(world, chunk) }, &mut level)?;
     }
-    write_level(&storage, &mut level)
-}
-
-/// The live world does not hold saved mobs, chests, signs and the like yet, so a save must take
-/// them over from the file or they would be erased. A tile entity goes only when its block did.
-// SWARM-STUB: once live chunks hold a kind of entity, build it from them and drop it here.
-fn keep_stored_entities(record: &mut ChunkRecord, stored: ChunkRecord) {
-    let (blocks, left, back) = (&record.blocks, record.x * 16, record.z * 16);
-    let block_at = |x: i32, y: i32, z: i32| {
-        let (x, z) = (x - left, z - back);
-        let inside = (0..16).contains(&x) && (0..128).contains(&y) && (0..16).contains(&z);
-        inside.then(|| blocks[(x << 11 | z << 7 | y) as usize])
-    };
-    record.tile_entities = stored.tile_entities;
-    record.tile_entities.retain(|t| block_at(t.x, t.y, t.z).is_none_or(|block| t.data.belongs_to(block)));
-    record.other_tile_entities = stored.other_tile_entities;
-    record.entities = stored.entities;
-    record.other_entities = stored.other_entities;
-    record.terrain_populated = stored.terrain_populated;
-}
-
-/// Writes the level with the player tag it already has.
-fn write_level(storage: &WorldStorage, level: &mut LevelRecord) -> Result<()> {
-    storage.check_session_lock()?;
-    level.version = super::MCREGION_VERSION;
-    level.last_played = super::level::now_millis();
-    level.write(storage.dir())
+    let player = level.player.as_ref().map(|tag| PlayerRecord::from_nbt(tag, is_known_item)).transpose()?;
+    storage.save_level(&mut level, player.as_ref())
 }
 
 pub fn load_world(dir: &Path) -> Result<(World, i64)> {
@@ -91,21 +235,22 @@ pub fn load_world(dir: &Path) -> Result<(World, i64)> {
     Ok((world, seed))
 }
 
-/// Loads every saved chunk: world, seed, time and spawn point.
+/// Loads every saved overworld chunk: world, seed, time and spawn point.
 pub fn load_world_meta(dir: &Path) -> Result<(World, i64, i64, i32, i32, i32)> {
     let level = LevelRecord::read(dir).unwrap_or(LevelRecord { seed: 1, spawn: [0, 64, 0], ..Default::default() });
-    let mut world = World::new();
+    let mut world = World::with_seed(level.seed);
+    world.read_level(&level);
     if let Ok(entries) = fs::read_dir(dir.join("region")) {
         for entry in entries {
             let path = entry?.path();
             let Some((rx, rz)) = path.file_name().and_then(|n| n.to_str()).and_then(region_position) else { continue };
             let region = crate::region::RegionFile::load(&path)?;
-            for (x, z) in (0..32).flat_map(|z| (0..32).map(move |x| (x, z))) {
-                let Some(data) = region.read_chunk(x, z)? else { continue };
-                match LoadedChunk::from_bytes(data, rx * 32 + x, rz * 32 + z) {
-                    Ok(Some(chunk)) => world.put_chunk(chunk_from_record(chunk.record)),
+            for (x, z) in (0..32).flat_map(|z| (0..32).map(move |x| (rx * 32 + x, rz * 32 + z))) {
+                let Some(data) = region.read_chunk((x & 31) as _, (z & 31) as _)? else { continue };
+                match LoadedChunk::from_bytes(data, x, z) {
+                    Ok(Some(chunk)) => world.insert_loaded(chunk_from_record(chunk)),
                     Ok(None) => {}
-                    Err(e) => crate::log_warn!("save", "chunk {},{}: {e}", rx * 32 + x, rz * 32 + z),
+                    Err(e) => crate::log_warn!("save", "chunk {x},{z}: {e}"),
                 }
             }
         }
@@ -119,62 +264,11 @@ fn region_position(name: &str) -> Option<(i32, i32)> {
     Some((x.parse().ok()?, z.parse().ok()?))
 }
 
-/// Puts the player in level.dat. The live player lacks some saved fields: those keep their old values.
-pub fn save_player(dir: &Path, player: &Player, inventory: &Inventory) -> Result<()> {
-    let storage = open(dir)?;
-    let mut level = storage.load_level().unwrap_or_default();
-    let mut record = match &level.player {
-        Some(tag) => PlayerRecord::from_nbt(tag, is_known_item)?,
-        None => PlayerRecord::default(),
-    };
-    record.base.pos = [player.x, player.y, player.z];
-    record.base.motion = [player.vx, player.vy, player.vz];
-    record.base.yaw = player.yaw;
-    record.base.pitch = player.pitch;
-    record.base.fall_distance = player.fall_distance as f32;
-    record.base.air = player.air as i16;
-    record.base.on_ground = player.on_ground;
-    record.living.health = player.health as i16;
-    for (slot, stack) in record.main.iter_mut().zip(&inventory.slots) {
-        *slot = stack.map(|s| ItemRecord::new(s.id as i16, s.count as i8, s.damage as i16));
-    }
-    level.player = Some(record.to_nbt());
-    write_level(&storage, &mut level)
-}
-
-/// The selected hotbar slot is not part of the save format, so slot 0 is selected after loading.
-pub fn load_player(dir: &Path) -> Result<Option<(Player, Inventory)>> {
-    let Some(tag) = LevelRecord::read(dir).and_then(|level| level.player) else { return Ok(None) };
-    let record = PlayerRecord::from_nbt(&tag, is_known_item)?;
-    let [x, y, z] = record.base.pos;
-    let [vx, vy, vz] = record.base.motion;
-    let player = Player {
-        x,
-        y,
-        z,
-        vx,
-        vy,
-        vz,
-        yaw: record.base.yaw,
-        pitch: record.base.pitch,
-        on_ground: record.base.on_ground,
-        health: record.living.health as i32,
-        fall_distance: record.base.fall_distance as f64,
-        air: record.base.air as i32,
-        ..Player::default()
-    };
-    let mut inventory = Inventory::new();
-    for (slot, item) in inventory.slots.iter_mut().zip(record.main) {
-        *slot = item.map(|i| ItemStack::new(i.id as _, i.count as _, i.damage as _));
-    }
-    Ok(Some((player, inventory)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::*;
     use super::*;
-    use crate::nbt::Compound;
+    use crate::game::Game;
 
     fn temp(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("melon_live_{}_{name}", std::process::id()));
@@ -183,10 +277,10 @@ mod tests {
     }
 
     #[test]
-    fn loading_and_saving_a_world_keeps_chests_signs_mobs_and_unknown_things() {
-        let dir = temp("keep");
-        let mut storage = open(&dir).unwrap();
-        let mut level = LevelRecord::new(5, "Keep");
+    fn playing_on_a_saved_world_keeps_chests_signs_mobs_and_unknown_things() {
+        let saves = temp("keep");
+        let mut storage = WorldStorage::open(&saves, "w", false).unwrap();
+        let mut level = LevelRecord { time: 100, rain_time: 77, raining: true, thunder_time: 9000, spawn: [-8, 70, 40], ..LevelRecord::new(5, "Keep") };
         let mut chunk = ChunkRecord::empty(-1, 2);
         let mut place = |x: i32, y: i32, z: i32, block: u8, data: TileEntityData| {
             chunk.blocks[(x << 11 | z << 7 | y) as usize] = block;
@@ -207,41 +301,69 @@ mod tests {
         chunk.other_tile_entities.push(odd);
         chunk.terrain_populated = true;
         storage.save_chunk(0, &chunk, &mut level).unwrap();
-        storage.save_level(&mut level, Some(&PlayerRecord::default())).unwrap();
+        storage.save_level(&mut level, None).unwrap();
         storage.close();
 
-        let (mut world, seed, time, x, y, z) = load_world_meta(&dir).unwrap();
-        let (player, inventory) = load_player(&dir).unwrap().unwrap();
+        let (save, is_new) = WorldSave::open(&saves, "w", "Keep", 0).unwrap();
+        assert!(!is_new);
+        let mut world = World::with_seed(save.level().seed);
+        world.store = Some(save.chunks(Dimension::Overworld));
+        world.read_level(&save.level());
+        assert_eq!((world.time, world.weather.raining, world.weather.rain_time, world.weather.rain_strength), (100, true, 77, 1.0));
+        assert!(world.load_chunk(-1, 2));
         // The spawner is dug out, so only its tile entity may go.
-        world.set_block(3 - 16, 70, 1 + 32, 0, 0);
-        save_world_meta(&world, &dir, seed, time, x, y, z).unwrap();
-        save_player(&dir, &player, &inventory).unwrap();
+        world.set_block_raw(3 - 16, 70, 1 + 32, 0, 0);
+        (world.time, world.weather.rain_time) = (140, 37);
+        assert!(world.save_chunks(true));
 
-        let saved = open(&dir).unwrap().load_chunk(0, -1, 2).unwrap().unwrap().record;
+        let mut storage = WorldStorage::open(&saves, "w", false).unwrap();
+        let saved = storage.load_chunk(0, -1, 2).unwrap().unwrap().record;
         chunk.tile_entities.pop();
         chunk.blocks[3 << 11 | 1 << 7 | 70] = 0;
-        assert_eq!(saved, chunk);
-        let level = LevelRecord::read(&dir).unwrap();
-        assert_eq!((level.name.as_str(), level.seed, level.player), ("Keep", 5, Some(PlayerRecord::default().to_nbt())));
-        fs::remove_dir_all(dir).unwrap();
+        assert_eq!((&saved.entities, &saved.tile_entities), (&chunk.entities, &chunk.tile_entities));
+        assert_eq!((&saved.other_entities, &saved.other_tile_entities), (&chunk.other_entities, &chunk.other_tile_entities));
+        assert_eq!((saved.blocks == chunk.blocks, saved.terrain_populated, saved.last_update), (true, true, 140));
+        let level = storage.load_level().unwrap();
+        assert_eq!((level.name.as_str(), level.seed, level.time, level.raining, level.rain_time), ("Keep", 5, 140, true, 37));
+
+        // Someone else opened the world: nothing is written, and the chunk still counts as changed.
+        world.set_block_raw(-10, 70, 40, 1, 0);
+        assert!(!world.save_chunks(true));
+        assert!(world.chunks[&(-1, 2)].modified);
+        world.unload_far_chunks(&[(500, 500)], 1, 100);
+        assert!(world.has_chunk(-1, 2), "unsaved work must not be dropped");
+        fs::remove_dir_all(saves).unwrap();
     }
 
     #[test]
-    fn a_game_survives_a_save_and_load() {
-        let dir = temp("game");
-        let mut game = crate::game::Game::new(99);
-        game.world_time = 12345;
-        (game.spawn_x, game.spawn_y, game.spawn_z) = (10, 70, -5);
-        (game.player.health, game.player.air) = (13, 123);
-        game.inventory = Inventory::new();
-        game.inventory.add(ItemStack::new(3, 12, 0));
-        game.save_to(&dir).unwrap();
-        let back = crate::game::Game::load_from(&dir).unwrap();
-        assert_eq!((back.seed, back.world_time, back.spawn_x, back.spawn_y, back.spawn_z), (99, 12345, 10, 70, -5));
-        assert_eq!((back.player.health, back.player.air, back.player.x), (13, 123, game.player.x));
-        assert_eq!(back.inventory.slots, game.inventory.slots);
-        assert_eq!(back.world.chunks.len(), game.world.chunks.len());
-        assert!(back.world.chunks.iter().all(|(at, chunk)| game.world.chunks[at] == *chunk));
-        fs::remove_dir_all(dir).unwrap();
+    fn a_game_survives_a_save_and_load_in_both_dimensions() {
+        let saves = temp("game");
+        let mut game = Game::open(&saves, "w", "My World", 99).unwrap();
+        let spawn = game.world.spawn;
+        game.world.set_block_raw(spawn.0, 100, spawn.2, 4, 0);
+        game.world.time = 12345;
+        game.travel();
+        assert_eq!(game.world.rules(), Dimension::Nether);
+        let at = game.player().map(|p| (p.x, p.y, p.z));
+        game.world.set_block_raw(1, 60, 1, 89, 0);
+        game.world.finish_lighting();
+        let near = game.player_chunk();
+        let chunk = game.world.chunks[&near].clone();
+        assert!(game.save());
+        drop(game);
+        assert!(saves.join("w/DIM-1/region").is_dir());
+
+        let mut game = Game::open(&saves, "w", "", 0).unwrap();
+        assert_eq!((game.world.seed, game.world.time, game.world.spawn), (99, 12345, spawn));
+        assert_eq!(game.world.rules(), Dimension::Nether);
+        assert_eq!(game.player().map(|p| (p.x, p.y, p.z)), at);
+        game.world.load_chunk(near.0, near.1);
+        assert!(game.world.chunks[&near] == chunk);
+        game.travel();
+        assert_eq!(game.world.rules(), Dimension::Overworld);
+        game.world.load_chunk(spawn.0 >> 4, spawn.2 >> 4);
+        assert_eq!(game.world.block_id(spawn.0, 100, spawn.2), 4);
+        drop(game);
+        fs::remove_dir_all(saves).unwrap();
     }
 }

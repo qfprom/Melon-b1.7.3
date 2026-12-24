@@ -22,7 +22,7 @@ pub use entity::{
 };
 pub use item::{is_known_item, read_slots, write_slots, ItemRecord};
 pub use level::{LevelRecord, WorldStorage, MCREGION_VERSION};
-pub use live::{chunk_from_record, chunk_to_record, load_player, load_world, load_world_meta, save_player, save_world, save_world_meta};
+pub use live::{chunk_from_record, chunk_to_record, load_world, load_world_meta, player_from_record, save_world, save_world_meta, KeptRecords, WorldSave};
 pub use map::{MapRecord, MapStorage, MAP_SIZE};
 pub use stats::{md5, parse_guid_map, parse_stats, render_stats, StatList, StatsStorage};
 pub use tile::{TileEntityData, TileEntityRecord, CHEST_SLOTS, DISPENSER_SLOTS, FURNACE_SLOTS};

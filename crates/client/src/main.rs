@@ -24,7 +24,7 @@ const USAGE: &str = "melon-client [username] [options]
   --control PORT       listen for commands on 127.0.0.1; 0 picks a port
   --offscreen          run without a window
   --deadline SECONDS   stop after this time (default 120 with --control or --offscreen)
-  --smoke TICKS        run the old game without graphics and print where the player ends up";
+  --smoke TICKS        run the game without graphics and print where the player ends up";
 
 const SCRIPTED_DEADLINE: u64 = 120;
 const DEFAULT_PORT: u16 = 25565;
@@ -186,11 +186,14 @@ fn find_resources() -> Option<PathBuf> {
 }
 
 fn smoke(ticks: u64) {
-    use melon_core::game::{Game, Input};
-    let mut game = Game::new(1);
+    let mut game = melon_core::game::Game::new(1);
     for i in 0..ticks {
-        game.tick(Input { forward: true, jump: i % 40 == 0, ..Input::default() });
+        if let Some(player) = game.player_mut() {
+            let controls = &mut player.player_mut().controls;
+            (controls.forward, controls.jump) = (true, i % 40 == 0);
+        }
+        game.tick();
     }
-    let p = &game.player;
-    println!("SMOKE ticks={} x={:.3} y={:.3} z={:.3} chunks_loaded={}", game.ticks, p.x, p.y, p.z, game.world.chunks.len());
+    let (x, y, z) = game.player().map_or((0.0, 0.0, 0.0), |p| (p.x, p.y, p.z));
+    println!("SMOKE ticks={} x={x:.3} y={y:.3} z={z:.3} chunks_loaded={}", game.ticks, game.world.chunks.len());
 }

@@ -5,6 +5,7 @@ pub mod app;
 pub mod audio;
 pub mod control;
 pub mod digging;
+pub mod entity_render;
 pub mod gui;
 pub mod host;
 pub mod input;

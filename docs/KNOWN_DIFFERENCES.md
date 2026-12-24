@@ -1,11 +1,9 @@
 # Known Differences / Stuck Harnesses
 
-## worldgen (STUCK after 3 fix attempts)
-- Harness: `tools/test_worldgen_parity.py` (oracle: real Beta b1.7.3 jar `fd` provider generate+populate; probe: `Chunk::generate_beta_shape`).
-- Status: FAIL (6/6 chunks mismatched). TODO: fix stage-by-stage until 0 mismatches.
-- Evidence (2026-12-16, seed 404/1337): 6 chunks, all differ. Example seed=404 cx=0 cz=0: blocks=4032/32768 meta=81 heightmap=252 differ; dominant diffs stone<->dirt/sandstone/water/ore (1->3 1289, 1->24 1154, 3->1 278, 12->3 274, 9->0 102 ...).
-- Attempts:
-  1. Fixed surface block index x/z ordering in `crates/core/src/worldgen.rs` (used `(x*16+z)*128+y` Beta index). Result: still 6/6 mismatched.
-  2. Fixed raw block index x/z ordering in `crates/core/src/world.rs` snow/ice post-pass and `crates/core/src/populate.rs` raw-array helpers. Result: still 6/6 mismatched.
-  3. Stage diagnosis: first diffs appear at deep Y (y=4/5) as material swaps (stone/dirt/sandstone/water/ore) across whole chunk, indicating shape/biome noise + surface material selection diverge from Beta (not only populate). Beta provider generation is a black box through `cl`; needs per-stage oracle split (shape-only / caves / surface / populate) or deeper noise/biome parity.
-- Next: build stage-split oracle (or compare pre-populate chunk from Beta provider internals) and fix earliest differing stage.
+## worldgen (generation matches, integration has gaps)
+- Harness: `python tools/test_worldgen_parity.py`. It compares climate, shape, surface and caves stage by stage, then whole loaded areas (block IDs, metadata, height map, sky light, block light, chests, spawners) with the jar's own chunk cache. Zero mismatches as of 2026-12-24.
+- What was wrong before: caves were carved before the surface pass, each chunk was populated alone in an empty world, and population did not run Beta's light, falling sand or fluid ticks, which later features depend on.
+- Not reproducible: Beta seeds the world random from the clock. Lava that retreats during population reads it, so by the bytecode two Beta runs of one seed can differ there. The harness fixes this random on both sides.
+- Depends on load order: features that cross chunk borders. Beta populates in the order the player loads chunks. `gen_level::finished_chunk` always loads a 3x3 around the requested chunk, so borders can differ from a real session until the live world loads chunks through the same rule as `GenLevel::load_chunk`.
+- Lost in the single-chunk API: `Chunk::generate_beta_shape` returns blocks, metadata and light only. Dungeon chest contents, spawner mobs and the block ticks scheduled by generation exist in `GenLevel` (`tiles`, `pending_ticks`) but nothing in the live world reads them yet.
+- Snow layers on leaves follow the fancy graphics setting (Beta's default). With fast graphics the bytecode keeps snow on leaves; that setting is not in the harness.

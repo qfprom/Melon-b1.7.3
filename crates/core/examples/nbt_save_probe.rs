@@ -1,14 +1,34 @@
 //! Probe for tools/test_nbt_save_parity.py: Melon's side of the tools/oracle/src/SaveOracle.java commands.
 
+use melon_core::dimension::Dimension;
 use melon_core::nbt::{self, Compound};
 use melon_core::region::{RegionCache, RegionFile};
 use melon_core::save::*;
+use melon_core::world::World;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
+
+/// Positions of all chunks in a folder of region files.
+fn stored_chunks(regions: &Path) -> Res<Vec<(i32, i32)>> {
+    let mut out = Vec::new();
+    if !regions.is_dir() { return Ok(out); }
+    for entry in fs::read_dir(regions)? {
+        let path = entry?.path();
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let Some((x, z)) = name.strip_prefix("r.").and_then(|n| n.strip_suffix(".mcr")).and_then(|n| n.split_once('.')) else { continue };
+        let (rx, rz): (i32, i32) = (x.parse()?, z.parse()?);
+        let region = RegionFile::load(&path)?;
+        for i in 0..1024 {
+            let (x, z) = (i & 31, i >> 5);
+            if region.read_chunk(x as _, z as _)?.is_some() { out.push((rx * 32 + x, rz * 32 + z)); }
+        }
+    }
+    Ok(out)
+}
 
 fn main() -> Res<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -25,11 +45,17 @@ fn main() -> Res<()> {
         "rewrite" => rewrite(dir, arg(2), arg(3))?,
         // What the live game does: load the world into live structs, then save it.
         "live-resave" => {
-            let world_dir = dir.join(arg(2));
-            let (world, seed, time, x, y, z) = load_world_meta(&world_dir)?;
-            let player = load_player(&world_dir)?;
-            save_world_meta(&world, &world_dir, seed, time, x, y, z)?;
-            if let Some((player, inventory)) = player { save_player(&world_dir, &player, &inventory)?; }
+            let (save, is_new) = WorldSave::open(dir, arg(2), "", 0)?;
+            if is_new { return Err("no such world".into()); }
+            for dimension in [Dimension::Overworld, Dimension::Nether] {
+                let regions = dir.join(arg(2)).join(dimension.save_folder().unwrap_or("")).join("region");
+                let mut world = World::with_seed(save.level().seed);
+                (world.dimension, world.store) = (dimension.id(), Some(save.chunks(dimension)));
+                world.read_level(&save.level());
+                for (x, z) in stored_chunks(&regions)? { world.load_chunk(x, z); }
+                for chunk in world.chunks.values_mut() { chunk.modified = true; }
+                if !world.save_chunks(true) { return Err("not saved".into()); }
+            }
         }
         "open" => open(dir, arg(2), &mut out)?,
         "list" => {

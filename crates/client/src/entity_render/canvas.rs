@@ -81,11 +81,13 @@ fn normalized(v: [f32; 3]) -> [f32; 3] {
     v.map(|c| c / l)
 }
 
-/// Normals are stored as signed bytes. Positive x uses a factor of 128, which wraps to the opposite direction at
-/// full length; Beta therefore lights faces pointing exactly along +x as if they pointed along -x.
+/// Normals are stored as signed bytes in one integer, with two flaws that show in the lighting. Positive x uses a
+/// factor of 128, which wraps: faces pointing exactly along +x are lit as if they pointed along -x. And a negative
+/// component sets every bit above its own byte, so the components after it come out as -1/127 or their complement.
 pub fn packed_normal(n: [f32; 3]) -> [f32; 3] {
-    let byte = |v: f32, k: f32| ((v * k) as i32 as i8 as f32 / 127.0).max(-1.0);
-    [byte(n[0], 128.0), byte(n[1], 127.0), byte(n[2], 127.0)]
+    let byte = |v: f32, k: f32| (v * k) as i32 as i8 as i32;
+    let packed = byte(n[0], 128.0) | byte(n[1], 127.0) << 8 | byte(n[2], 127.0) << 16;
+    [0, 8, 16].map(|s| ((packed >> s) as i8 as f32 / 127.0).max(-1.0))
 }
 
 impl Canvas {
@@ -150,7 +152,8 @@ impl Canvas {
         let det = m[0][0] * it[0][0] + m[0][1] * it[0][1] + m[0][2] * it[0][2];
         let mut k = 1.0 / det;
         if self.paint.rescale {
-            k /= (0..3).map(|c| (it[c][2] / det).powi(2)).sum::<f32>().sqrt();
+            // GL scales by the third row of the inverse, which is exact only for uniform scaling.
+            k /= it[2].iter().map(|v| (v / det).powi(2)).sum::<f32>().sqrt();
         }
         let eye: [f32; 3] = std::array::from_fn(|r| (it[0][r] * n[0] + it[1][r] * n[1] + it[2][r] * n[2]) * k);
         let light = AMBIENT + DIFFUSE * self.lights.iter().map(|l| (l[0] * eye[0] + l[1] * eye[1] + l[2] * eye[2]).max(0.0)).sum::<f32>();

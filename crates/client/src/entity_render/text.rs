@@ -48,8 +48,8 @@ impl Font {
         w
     }
 
-    /// Draws text without a shadow. `argb` with zero alpha counts as opaque.
-    pub fn draw(&self, c: &mut Canvas, text: &str, x: i32, y: i32, argb: u32) {
+    /// Draws text without a shadow. `argb` with zero alpha counts as opaque. `normal` matters only while lit.
+    pub fn draw(&self, c: &mut Canvas, text: &str, x: i32, y: i32, argb: u32, normal: [f32; 3]) {
         const G: f32 = 7.99;
         let ch = |s: u32| (argb >> s & 255) as f32 / 255.0;
         c.texture(FONT_SHEET);
@@ -66,7 +66,7 @@ impl Font {
             let Some(g) = self.glyph(ch) else { continue };
             let (u, v) = ((g % 16 * 8) as f32, (g / 16 * 8) as f32);
             let (y0, u0, v0, u1, v1) = (y as f32, u / 128.0, v / 128.0, (u + G) / 128.0, (v + G) / 128.0);
-            c.quad([[pen, y0 + G, 0.0, u0, v1], [pen + G, y0 + G, 0.0, u1, v1], [pen + G, y0, 0.0, u1, v0], [pen, y0, 0.0, u0, v0]], [0.0, 0.0, 1.0]);
+            c.quad([[pen, y0 + G, 0.0, u0, v1], [pen + G, y0 + G, 0.0, u1, v1], [pen + G, y0, 0.0, u1, v0], [pen, y0, 0.0, u0, v0]], normal);
             pen += self.widths[g] as f32;
         }
     }

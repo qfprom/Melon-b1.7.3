@@ -66,7 +66,7 @@ pub struct View {
     pub yaw: f32,
     pub pitch: f32,
     pub camera: [f64; 3],
-    /// Feet-relative position of the viewer at the current tick, for name tag range.
+    /// Entity position of the viewer at the current tick (eye height for the local player), for name tag range.
     pub viewer: [f64; 3],
     /// Fancy graphics: shadows are drawn.
     pub shadows: bool,
@@ -76,7 +76,7 @@ pub struct View {
 
 /// The parts of the world entity drawing looks at.
 pub trait Surroundings {
-    /// True when the block at the position is a full opaque cube that can carry a shadow.
+    /// True when the block at the position is drawn as a full cube (glass included), so it can carry a shadow.
     fn carries_shadow(&self, x: i32, y: i32, z: i32) -> bool;
     /// Combined light level, 0 to 15.
     fn light_level(&self, x: i32, y: i32, z: i32) -> i32;

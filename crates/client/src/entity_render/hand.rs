@@ -203,7 +203,7 @@ fn held_map(c: &mut Canvas, h: &Hand, raised: f32, [push, wide, dip, twist]: [f3
         c.pop();
     }
     c.translate(0.0, 0.0, -0.04);
-    font.draw(c, &map.name, 0, 0, 0xff00_0000);
+    font.draw(c, &map.name, 0, 0, 0xff00_0000, FACING);
 }
 
 fn overlay(c: &mut Canvas, f: impl FnOnce(&mut Canvas)) {

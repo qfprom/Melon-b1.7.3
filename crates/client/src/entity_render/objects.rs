@@ -461,13 +461,13 @@ pub fn lightning(c: &mut Canvas, view: &View, e: &Body, seed: i64) {
                     };
                     for k in 0..4 {
                         let k2 = (k + 1) % 4;
-                        // A strip quad: its two triangles share the edge from the upper left to the lower right.
                         let (a, b) = (ring(wide_low, low, seg, k), ring(wide_high, high, seg + 1, k));
                         let (a2, b2) = (ring(wide_low, low, seg, k2), ring(wide_high, high, seg + 1, k2));
-                        c.quad([b, a, a2, b2], [0.0, 0.0, 1.0]);
+                        c.quad([b, b2, a2, a], [0.0, 0.0, 1.0]);
                     }
                 }
             }
         }
     });
+    e.flames(c, view);
 }

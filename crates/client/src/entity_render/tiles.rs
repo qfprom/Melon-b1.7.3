@@ -59,7 +59,7 @@ pub fn sign(c: &mut Canvas, view: &View, font: &Font, s: &Sign) {
         for (i, line) in s.lines.iter().enumerate() {
             let typed = format!("> {line} <");
             let text = if s.editing == Some(i) { &typed } else { line };
-            font.draw(c, text, -font.width(text) / 2, i as i32 * 10 - 20, 0);
+            font.draw(c, text, -font.width(text) / 2, i as i32 * 10 - 20, 0, [0.0, 0.0, -pixel]);
         }
     });
 }

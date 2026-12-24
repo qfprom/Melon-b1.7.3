@@ -224,12 +224,16 @@ impl Mob {
         }
     }
 
-    /// Boxes drawn as part of the body; the rest (hat of a creeper, ears, cape) are drawn separately.
+    fn two_legged(&self) -> bool {
+        matches!(self, Mob::Generic | Mob::Player(_) | Mob::Skeleton | Mob::Zombie | Mob::PigZombie | Mob::Giant)
+    }
+
+    /// Boxes drawn as part of the body; the rest (hat of a creeper, ears, cape) are drawn separately or never.
     fn drawn(&self) -> usize {
         match self {
             Mob::Creeper { .. } => 6,
-            _ if self.model().len() == BIPED.len() => 7,
-            _ => self.model().len(),
+            _ if self.two_legged() => 7,
+            _ => usize::MAX,
         }
     }
 
@@ -260,7 +264,7 @@ struct Frame<'a> {
 
 impl Frame<'_> {
     fn draw_parts(&self, c: &mut Canvas, p: &[Part]) {
-        for part in &p[..self.e.mob.drawn()] {
+        for part in p.iter().take(self.e.mob.drawn()) {
             part.draw(c);
         }
     }
@@ -391,7 +395,7 @@ impl Frame<'_> {
                 held = Some(Stack::new(FISHING_ROD_CAST_STAND_IN, 0));
             }
         }
-        if let (Some(stack), true) = (held, body.len() == BIPED.len()) {
+        if let (Some(stack), true) = (held, e.mob.two_legged()) {
             c.push();
             body[biped::ARM_R].attach(c);
             grip(c, stack, is_player);
@@ -622,6 +626,7 @@ pub(super) fn relative(pos: Span<[f64; 3]>, view: &View) -> [f64; 3] {
 /// Text floating over an entity. Sneaking players get a dim tag that walls hide.
 pub fn name_tag(c: &mut Canvas, view: &View, font: &Font, text: &str, at: [f32; 3], sneaking: bool) {
     const FAINT: u32 = 0x20ff_ffff;
+    const UP: [f32; 3] = [0.0, 1.0, 0.0];
     c.scoped(|c| {
         c.translate(at[0], at[1] + 2.3, at[2]);
         c.turn_y(-view.yaw);
@@ -640,15 +645,15 @@ pub fn name_tag(c: &mut Canvas, view: &View, font: &Font, text: &str, at: [f32; 
         let (x0, x1, y0, y1) = ((-half - 1) as f32, (half + 1) as f32, (y - 1) as f32, (y + 8) as f32);
         c.texture("");
         c.paint.color = [0.0, 0.0, 0.0, 0.25];
-        c.quad([[x0, y0, 0.0, 0.0, 0.0], [x0, y1, 0.0, 0.0, 0.0], [x1, y1, 0.0, 0.0, 0.0], [x1, y0, 0.0, 0.0, 0.0]], [0.0, 1.0, 0.0]);
+        c.quad([[x0, y0, 0.0, 0.0, 0.0], [x0, y1, 0.0, 0.0, 0.0], [x1, y1, 0.0, 0.0, 0.0], [x1, y0, 0.0, 0.0, 0.0]], UP);
         if sneaking {
             c.paint.depth_write = true;
-            font.draw(c, text, -half, y, FAINT);
+            font.draw(c, text, -half, y, FAINT, UP);
         } else {
-            font.draw(c, text, -half, y, FAINT);
+            font.draw(c, text, -half, y, FAINT, UP);
             c.paint.depth_test = true;
             c.paint.depth_write = true;
-            font.draw(c, text, -half, y, 0xffff_ffff);
+            font.draw(c, text, -half, y, 0xffff_ffff, UP);
         }
     });
 }

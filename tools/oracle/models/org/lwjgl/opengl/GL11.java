@@ -25,7 +25,7 @@ public class GL11 {
     static double[] modelView, texMatrix;
     static final Deque<double[]> stack = new ArrayDeque<>();
     static int matrixMode, blendSrc, blendDst, depthFunc, texture, nextList = 1, nextTex = 100000;
-    static boolean depthMask;
+    static boolean depthMask, flat;
     static double[] color = {1, 1, 1, 1}, normal = {0, 0, 1};
     static final double[][] lightPos = new double[2][], lightDiffuse = new double[2][];
     static double[] ambient = {0.2, 0.2, 0.2, 1};
@@ -47,7 +47,7 @@ public class GL11 {
         modelView = identity();
         texMatrix = identity();
         matrixMode = 5888;
-        blendSrc = 1; blendDst = 0; depthFunc = 515; depthMask = true; texture = 0;
+        blendSrc = 1; blendDst = 0; depthFunc = 515; depthMask = true; flat = false; texture = 0;
         color = new double[]{1, 1, 1, 1};
         normal = new double[]{0, 0, 1};
     }
@@ -85,6 +85,7 @@ public class GL11 {
     public static void glBindTexture(int t, int id) { run(() -> texture = id); }
     public static void glBlendFunc(int s, int d) { run(() -> { blendSrc = s; blendDst = d; }); }
     public static void glDepthFunc(int f) { run(() -> depthFunc = f); }
+    public static void glShadeModel(int m) { run(() -> flat = m == 7424); }
     public static void glDepthMask(boolean b) { run(() -> depthMask = b); }
     public static void glColorMaterial(int f, int m) { }
     public static void glLight(int light, int what, FloatBuffer v) {
@@ -161,7 +162,7 @@ public class GL11 {
             if (enabled.contains(2896)) {
                 double[] n = hasNormal ? new double[]{v[9], v[10], v[11]} : normal;
                 double[] e = new double[3];
-                for (int r = 0; r < 3; r++) e[r] = (it[r] * n[0] + it[3 + r] * n[1] + it[6 + r] * n[2]) * rescale;
+                for (int r = 0; r < 3; r++) e[r] = (it[r * 3] * n[0] + it[r * 3 + 1] * n[1] + it[r * 3 + 2] * n[2]) * rescale;
                 double[] sum = {ambient[0], ambient[1], ambient[2]};
                 for (int l = 0; l < 2; l++) {
                     double[] p = lightPos[l];
@@ -172,6 +173,12 @@ public class GL11 {
                 for (int k = 0; k < 3; k++) c[k] = clamp(clamp(c[k]) * sum[k]);
             }
             for (int k = 0; k < 4; k++) d.vert[o + 5 + k] = clamp(c[k]);
+        }
+        // Flat shading takes the last vertex of each triangle. Beta relies on it: when the tessellator splits a quad
+        // it leaves the normals of the two repeated vertices unset.
+        if (flat && mode == 4) {
+            for (int i = 0; i + 2 < in.length; i += 3)
+                for (int j = 0; j < 2; j++) System.arraycopy(d.vert, (i + 2) * 9 + 5, d.vert, (i + j) * 9 + 5, 4);
         }
         StringBuilder s = new StringBuilder();
         s.append(enabled.contains(3553) ? textureNames.getOrDefault(texture, "#" + texture) : "").append('|');
@@ -185,7 +192,6 @@ public class GL11 {
     }
 
     // Calls with no effect on the recorded vertices.
-    public static void glShadeModel(int m) { }
     public static void glAlphaFunc(int f, float r) { }
     public static void glColorMask(boolean r, boolean g, boolean b, boolean a) { }
     public static void glClear(int m) { }

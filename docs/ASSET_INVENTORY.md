@@ -1,8 +1,11 @@
 # Assets
 
-- Project branding: `assets/branding/melon.webp`.
-- Reference jar: textures, font, GUI, language file, splashes (87 non-class resources).
-- Instance `minecraft/resources/`: sounds and music.
+| What | Where from |
+|---|---|
+| Textures, font, texts, splashes | the user's own Beta 1.7.3 jar (87 files that are not classes) |
+| Sounds and music | the `resources` folder of an installed Beta |
+| Our branding | `assets/branding/` |
+| Screenshots of our client | `assets/screenshots/`. They show Mojang's textures. |
 
-Policy: load Mojang assets from the user's install at runtime. Do not commit them.
-`crates/client/assets/` currently holds committed copies; C3 removes them.
+Mojang's files are read at runtime and never committed. The paths the client looks in are in the
+[README](../README.md#play-it).

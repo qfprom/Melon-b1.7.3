@@ -4,5 +4,5 @@ Add notes under a heading only when there is a non-obvious fact worth keeping: c
 quirks. No empty sections.
 
 ## World generation
-Order: shape, caves, surface, populate. Populate RNG order differs from the jar [REPORTED]. Deferred to P4.
-Details: `history/PROGRESS_2026-12-15.md`, `reference/CLASS_MAPPING.md`.
+Order: shape, surface, caves, populate. Carving before the surface gives other land.
+What depends on the order in which chunks load, or on the clock: `KNOWN_DIFFERENCES.md`.

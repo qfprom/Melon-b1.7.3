@@ -21,7 +21,8 @@ The target is 1:1 parity with the real Beta 1.7.3 Java client. The agent verifie
 
 1. Create a world in real Beta (seed fixed, e.g. 404), walk to a spot, save and quit.
    Saves are in `...\instances\b1.7.3\minecraft\saves\<name>`.
-2. Copy that save to our `world/` dir. Our client loads it at the same player position, yaw and pitch.
+2. Copy that save to `<dir>/saves/<name>` and start our client with `--dir <dir> --world <name>`, with `<dir>` below `.local/`.
+   It loads at the same player position, yaw and pitch.
 3. Capture both at the same moment of the day (or freeze the time). Compare terrain, lighting, fog, sky, HUD, hand.
 4. For worldgen: generate the same seed in both and diff the region files chunk by chunk (block IDs, metadata, light).
 
@@ -37,7 +38,7 @@ The target is 1:1 parity with the real Beta 1.7.3 Java client. The agent verifie
 3. Fix the biggest difference. Rebuild. Recapture. Read again. Repeat until that screen matches
    (the side-by-side looks the same and compare.py's worst cell is mostly from dynamic content like the splash or the panorama).
 4. Add a focused test for any logic (layout maths, values from the jar). Run `cargo test --workspace`.
-5. Commit and push (`git push origin main`). Record what still differs in `docs/P4_PARITY_REPORT.md` for that area.
+5. Commit and push (`git push origin main`). Record what still differs in `docs/KNOWN_DIFFERENCES.md`.
 6. Next screen or system. Never end the turn between iterations.
 
 ## Gates are agent-run

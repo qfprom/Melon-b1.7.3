@@ -3,6 +3,7 @@ mod gpu;
 mod mesher;
 #[allow(dead_code)]
 mod render; // SWARM-STUB: app agent wires this in
+#[allow(dead_code, unused_imports)]
 mod gui; // SWARM-STUB: app agent wires this in
 
 use melon_core::game::{Game, Input};

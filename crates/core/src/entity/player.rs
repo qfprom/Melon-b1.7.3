@@ -18,6 +18,7 @@ const BED: u8 = 26;
 const FIRE: u8 = 51;
 /// Step from the foot of a bed to its head, by the low two metadata bits.
 const BED_DIRECTIONS: [(i32, i32); 4] = [(0, 1), (-1, 0), (0, -1), (1, 0)];
+
 /// Ticks in bed until the night is skipped.
 pub const FULL_SLEEP: i32 = 100;
 
@@ -27,6 +28,9 @@ pub type BlockAt = (i32, i32, i32);
 pub struct PlayerData {
     pub name: String,
     pub inventory: Inventory,
+    /// No longer one of the world's players: respawned in a new body, or went to another dimension. The old body
+    /// may still lie in the world for a tick.
+    pub gone: bool,
     /// This program's own player: moves by `controls`. Others are moved by the network.
     pub local: bool,
     pub controls: Controls,
@@ -59,7 +63,10 @@ pub struct PlayerData {
     pub bob: f32, pub prev_bob: f32,
     /// Where the cape hangs, trailing behind.
     pub cape: [f64; 3], pub prev_cape: [f64; 3],
+    /// The line that is out. It stays so when the hook vanished by itself, until the next click winds it in.
     pub fishing_hook: Option<i32>,
+    /// What winding that line in would do, as of the hook's last tick.
+    pub line: super::objects::Reeled,
     /// The window the player looks into.
     pub window: Option<using::Window>,
     /// The sign whose text the player types.
@@ -433,6 +440,12 @@ pub fn swing_arm(e: &mut Entity) {
 
 // --- other entities ---
 
+/// Count a kill, by hand or by something the player shot.
+pub(super) fn credit_kill(p: &mut PlayerData, victim: &EntityKind) {
+    p.stats.add(if matches!(victim, EntityKind::Player(_)) { Stat::PlayerKills } else { Stat::MobKills }, 1);
+    if victim.is_monster() { p.stats.add(Stat::MonsterKill, 1); }
+}
+
 /// Left click on an entity: hit it with the item in hand.
 pub fn attack(e: &mut Entity, world: &mut World, target: i32) {
     let mut damage = e.player().inventory.attack_damage();
@@ -446,10 +459,7 @@ pub fn attack(e: &mut Entity, world: &mut World, target: i32) {
     }).flatten() else { return };
     let (victim, was_alive, is_alive) = victim;
     let p = e.player_mut();
-    if was_alive && !is_alive {
-        p.stats.add(if matches!(victim.kind, EntityKind::Player(_)) { Stat::PlayerKills } else { Stat::MobKills }, 1);
-        if victim.kind.is_monster() { p.stats.add(Stat::MonsterKill, 1); }
-    }
+    if was_alive && !is_alive { credit_kill(p, &victim.kind); }
     with_entity(world, target, |t, _| apply_held(t, e, |stack, count, t| usage::hit_entity(count, stack, t)));
     if is_alive { mobs::rally_wolves(world, e, &victim, true); }
     e.player_mut().stats.add(Stat::DamageDealt, damage);
@@ -528,6 +538,8 @@ pub struct Clicks {
 }
 
 impl Clicks {
+    /// As a game starts: the loading screen had the mouse until now.
+    pub fn after_screen() -> Self { let mut clicks = Self::default(); clicks.pause(); clicks }
     pub fn next_tick(&mut self) { self.now += 1; }
     /// A screen took the mouse. Clicks count again after the button was up, and held buttons repeat only after a new press.
     pub fn pause(&mut self) { (self.miss, self.last) = (10_000, self.now + 10_000); }
@@ -763,7 +775,7 @@ pub fn wake_ambushed(e: &mut Entity, world: &mut World) { wake_up(e, world, true
 // --- respawning ---
 
 /// A fresh body for a player who died. The chunks around the world spawn and the bed must be loaded.
-/// Keeps the name, ID and dimension. Stands at the bed, or at the world spawn when there is none or it is blocked.
+/// Keeps the name and dimension. Stands at the bed, or at the world spawn when there is none or it is blocked.
 pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     let was = old.player();
     let bed = was.spawn;
@@ -771,9 +783,11 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     if bed.is_some() && beside.is_none() { say_to_player(world, "tile.bed.notValid"); }
 
     let mut e = new_player(&was.name);
-    e.id = old.id;
+    // A server knows the player by number. Elsewhere the world picks a new one.
+    e.id = if world.remote { old.id } else { 0 };
     let p = e.player_mut();
-    (p.local, p.controls, p.dimension) = (was.local, was.controls, was.dimension);
+    // Keys held down count again once they are pressed anew.
+    (p.local, p.dimension) = (was.local, was.dimension);
     p.stats = was.stats.clone();
     // The hand on the mouse outlives the body, and so does its picture.
     (p.digging, p.hand_dips) = (was.digging, was.hand_dips);
@@ -815,7 +829,7 @@ mod tests {
         old.living.health = 0;
 
         let e = respawn(&mut world, &old);
-        assert_eq!((e.id, e.living.health, e.player().spawn), (7, 20, Some((5, 60, 6))));
+        assert_eq!((e.id, e.living.health, e.player().spawn), (0, 20, Some((5, 60, 6))));
         // Beta puts the feet a tenth of a block up, in the first free cell around the head.
         assert_eq!((e.x, e.aabb.min_y as f32, e.z), (4.5, 60.1, 5.5));
         assert!(world.drain_events().iter().all(|e| !matches!(e, Event::Chat { .. })));

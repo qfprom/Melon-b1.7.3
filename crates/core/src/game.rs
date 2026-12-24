@@ -4,6 +4,7 @@
 use crate::dimension::travel::{destination, respawn_dimension, Teleporter};
 use crate::dimension::{Dimension, NetherGenerator};
 use crate::entity::{player, unseeded, Entity};
+use crate::events::Event;
 use crate::input::{self, Input};
 use crate::java_random::JavaRandom;
 use crate::save::{player_from_record, WorldSave};
@@ -31,6 +32,14 @@ const LIGHT_BATCHES_PER_TICK: usize = 20;
 
 /// Chunks loaded each way around the player before a world is shown.
 const ENTRY_RADIUS: i32 = 8;
+
+/// What keeps the player waiting, as the loading screen tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage { SavingChunks, BuildingTerrain, Simulating }
+
+/// Told about every stage of a long wait: `None` when it starts, then for building terrain the share done
+/// before each chunk, in whole percents from 0 to 0.99. The other two show no progress in Beta.
+pub type Watch<'a> = &'a mut dyn FnMut(Stage, Option<f32>);
 
 /// Where the chunks of a dimension come from: its terrain, and its part of the save if there is one.
 pub type Source = Arc<dyn Fn(i64, Dimension) -> (Arc<dyn Generator>, Option<Box<dyn ChunkStore>>) + Send + Sync>;
@@ -61,6 +70,8 @@ pub struct Game {
     /// Dimensions the player left. Only kept when there is no save to load them from again.
     left_behind: HashMap<Dimension, World>,
     workers: Option<ChunkWorkers>,
+    /// Called as the player leaves a dimension, with what happened there and was not picked up yet.
+    pub on_leave: Option<Box<dyn FnMut(Vec<Event>)>>,
 }
 
 impl Game {
@@ -70,8 +81,11 @@ impl Game {
     pub fn with_source(seed: i64, source: Source) -> Self {
         let (generator, store) = source(seed, Dimension::Overworld);
         let mut world = World::with_generator(seed, generator);
+        world.seed_from_clock();
         world.store = store;
-        Self::start(world, source)
+        let mut game = Self::start(world, source);
+        game.world.item_rand = unseeded::new_random();
+        game
     }
 
     /// Start playing in a new, still empty world.
@@ -96,9 +110,10 @@ impl Game {
         }
         let (generator, store) = source(level.seed, dimension);
         let mut world = World::with_generator(level.seed, generator);
+        world.seed_from_clock();
         (world.store, world.dimension) = (store, dimension.id());
         world.read_level(&level);
-        Ok(Self::enter_new(world, source, |world| {
+        let mut game = Self::enter_new(world, source, |world| {
             let Some(record) = player else { return spawn_player(world) };
             let mut player = player_from_record(&record);
             // Whoever left the game in bed gets up on loading.
@@ -107,7 +122,9 @@ impl Game {
                 player::wake_up(&mut player, world, true, false);
             }
             player
-        }, stats::LOAD_WORLD))
+        }, stats::LOAD_WORLD);
+        game.world.item_rand = unseeded::new_random();
+        Ok(game)
     }
 
     /// Show a world for the first time: load the land around its spawn point, then bring in the player.
@@ -130,8 +147,8 @@ impl Game {
         let workers = start_workers(&world);
         Self {
             world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
-            input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::default(),
-            source, left_behind: HashMap::new(), workers,
+            input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::after_screen(),
+            source, left_behind: HashMap::new(), workers, on_leave: None,
         }
     }
 
@@ -139,13 +156,13 @@ impl Game {
     pub fn player_mut(&mut self) -> Option<&mut Entity> { self.world.entity_mut(self.player_id) }
 
     pub fn player_chunk(&self) -> (i32, i32) {
-        self.player().map_or((self.world.spawn.0 >> 4, self.world.spawn.2 >> 4), |p| {
+        self.world.entity_or_departed(self.player_id).map_or((self.world.spawn.0 >> 4, self.world.spawn.2 >> 4), |p| {
             ((p.x / 16.0).floor() as i32, (p.z / 16.0).floor() as i32)
         })
     }
 
     /// Load everything within `radius` chunks before play starts, row by row along x, with light
-    /// finished after each chunk. `progress` gets the share done, 0 to 1.
+    /// finished after each chunk. `progress` gets the share done before each, in whole percents.
     pub fn load_around_player(&mut self, radius: i32, progress: impl FnMut(f32)) {
         // Beta cuts the position towards zero here, not down.
         let centre = self.player().map_or(self.player_chunk(), |p| (p.x as i32 >> 4, p.z as i32 >> 4));
@@ -159,13 +176,16 @@ impl Game {
     pub fn act(&mut self, action: input::Action) { self.input.actions.push(action); }
 
     /// One game tick, 1/20 s.
-    pub fn tick(&mut self) {
+    pub fn tick(&mut self) { self.tick_watched(&mut |_, _| {}); }
+
+    /// A tick that tells `watch` how far it is when the player changes the dimension in it.
+    pub fn tick_watched(&mut self, watch: Watch) {
         self.ticks += 1;
         input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input);
         self.stream_chunks();
         if self.world.weather.flash > 0 { self.world.weather.flash -= 1; }
         self.world.update_entities();
-        if self.player_mut().is_some_and(|p| std::mem::take(&mut p.player_mut().wants_travel)) { self.travel(); }
+        if self.player_mut().is_some_and(|p| std::mem::take(&mut p.player_mut().wants_travel)) { self.travel_watched(watch); }
         let world = &mut self.world;
         if !world.remote {
             (world.spawn_hostile, world.spawn_peaceful) = (world.difficulty > 0, true);
@@ -181,19 +201,24 @@ impl Game {
     }
 
     fn count_stats(&mut self) {
-        let id = self.player_id;
-        let p = match self.world.entities.iter_mut().chain(&mut self.world.departed).find(|e| e.id == id) { Some(p) => p, None => return };
-        for (id, n) in p.player_mut().stats.take() { self.unlocked.extend(self.stats.add(id, n)); }
+        // An earlier body still earns: its arrows may kill after the player has a new one.
+        for e in self.world.entities.iter_mut().chain(&mut self.world.departed).filter(|e| e.is_player()) {
+            let p = e.player_mut();
+            if !p.local { continue; }
+            for (id, n) in p.stats.take() { self.unlocked.extend(self.stats.add(id, n)); }
+        }
     }
 
     // --- between dimensions ---
 
     /// Go through a portal: into the Nether, or out of it, arriving at the nearest portal there or a
     /// new one.
-    pub fn travel(&mut self) {
+    pub fn travel(&mut self) { self.travel_watched(&mut |_, _| {}); }
+
+    pub fn travel_watched(&mut self, watch: Watch) {
         let Some(p) = self.player() else { return; };
         let (to, at) = destination(self.world.rules(), [p.x, p.y, p.z]);
-        self.enter(to, at);
+        self.enter(to, at, watch);
         // Beta seeds the random of each arrival from the clock.
         let seed = unseeded::new_seed();
         let feet = Teleporter::new(seed).arrive(&mut self.world.reactor(), at);
@@ -204,11 +229,14 @@ impl Game {
         }
     }
 
-    /// Swap the world for another dimension of it, and take the player along to `at`.
-    fn enter(&mut self, to: Dimension, at: [f64; 3]) {
+    /// Swap the world for another dimension of it, and take the player along to `at`, dead or alive.
+    fn enter(&mut self, to: Dimension, at: [f64; 3], watch: Watch) {
+        if let Some(hook) = &mut self.on_leave { hook(self.world.drain_events()); }
         let from = self.world.rules();
-        let Some(mut player) = self.world.forget_entity(self.player_id) else { return; };
-        (player.vehicle, player.rider) = (None, None);
+        self.world.remove_entity(self.player_id);
+        let Some(mut player) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
+        self.world.forget_entity(self.player_id);
+        (player.dead, player.player_mut().gone) = (false, false);
         // Chunks still being made belong to the dimension that is left.
         self.workers = None;
         let next = match self.left_behind.remove(&to) {
@@ -221,6 +249,7 @@ impl Game {
         let mut left = std::mem::replace(&mut self.world, next);
         // Items and maps belong to the whole game, not to one dimension.
         (self.world.maps, self.world.item_rand) = (std::mem::take(&mut left.maps), left.item_rand.clone());
+        watch(Stage::SavingChunks, None);
         if left.store.is_some() {
             left.save_chunks(true);
         } else {
@@ -228,39 +257,47 @@ impl Game {
             self.left_behind.insert(from, left);
         }
         player.set_position(at[0], at[1], at[2]);
-        player.player_mut().dimension = to.id();
+        let p = player.player_mut();
+        // Keys held down on the way count again once they are pressed anew.
+        (p.dimension, p.controls) = (to.id(), Default::default());
         self.world.spawn_entity(player);
         self.workers = start_workers(&self.world);
-        self.load_around_player(ENTRY_RADIUS, |_| {});
+        self.build_terrain(watch);
     }
 
     /// Bring a dead player back, beside the bed he last slept in, else at the world spawn. Dying where
     /// nobody can respawn leads to the overworld first.
-    pub fn respawn(&mut self) {
-        // The body leaves the world a second after death.
-        if let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) {
-            let body = self.world.departed.remove(i);
-            self.world.spawn_entity(body);
-        }
+    pub fn respawn(&mut self) { self.respawn_watched(&mut |_, _| {}); }
+
+    pub fn respawn_watched(&mut self, watch: Watch) {
+        self.count_stats();
         let here = self.world.rules();
         let home = respawn_dimension(here);
         if home != here {
-            if let Some(p) = self.player() {
+            if let Some(p) = self.world.entity_or_departed(self.player_id) {
                 let (_, at) = destination(here, [p.x, p.y, p.z]);
-                self.enter(home, at);
+                self.enter(home, at, watch);
             }
         }
         // The bed is looked at first, which loads the chunks around it.
-        let bed = self.world.entity(self.player_id).and_then(|p| p.player().spawn);
+        let bed = self.world.entity_or_departed(self.player_id).and_then(|p| p.player().spawn);
         if let Some((x, _, z)) = bed { load_near(&mut self.world, x, z, 3); }
         self.world.repair_spawn();
         self.world.sweep_dead_entities();
-        self.world.forget_entity(self.player_id);
-        let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) else { return; };
-        let body = self.world.departed.remove(i);
+        // The body leaves the world by itself a second after death. Before that it stays for one more tick, as
+        // an entity of its own: whoever chased the player still looks at it.
+        self.world.remove_entity(self.player_id);
+        let Some(body) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
         let player = player::respawn(&mut self.world, &body);
-        self.world.spawn_entity(player);
-        self.load_around_player(ENTRY_RADIUS, |_| {});
+        self.player_id = self.world.spawn_entity(player);
+        self.build_terrain(watch);
+    }
+
+    /// Make the land around the player before he sees it.
+    fn build_terrain(&mut self, watch: Watch) {
+        watch(Stage::BuildingTerrain, None);
+        self.load_around_player(ENTRY_RADIUS, |done| watch(Stage::BuildingTerrain, Some(done)));
+        watch(Stage::Simulating, None);
     }
 
     /// Bring in chunks around the player, nearest first, and drop those far behind.
@@ -298,6 +335,16 @@ impl Game {
 
     /// Write the level, the player and every changed chunk to the save. Returns false on failure.
     pub fn save(&mut self) -> bool { self.world.save_chunks(true) }
+
+    /// Save everything on quitting, behind a loading screen.
+    pub fn save_watched(&mut self, watch: Watch) -> bool {
+        watch(Stage::SavingChunks, None);
+        self.save()
+    }
+
+    /// Save a little in every frame of the pause menu. `first` as the menu opens. Returns true when nothing is
+    /// left to write for now.
+    pub fn save_step(&mut self, first: bool) -> bool { self.world.save_step(first) }
 }
 
 fn start_workers(world: &World) -> Option<ChunkWorkers> {
@@ -319,6 +366,7 @@ fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): 
         }
     }
     for (i, &(cx, cz)) in wanted.iter().enumerate() {
+        progress((i * 100 / wanted.len()) as f32 / 100.0);
         let made = match workers {
             Some(w) if w.is_waiting_for(cx, cz) => w.next(true),
             _ => None,
@@ -328,7 +376,6 @@ fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): 
             _ => { world.load_chunk(cx, cz); }
         }
         world.finish_lighting();
-        progress((i + 1) as f32 / wanted.len() as f32);
     }
 }
 
@@ -485,6 +532,24 @@ mod tests {
     }
 
     #[test]
+    fn a_line_left_in_another_dimension_is_wound_in_before_the_next_cast() {
+        let mut game = looking_down();
+        let rod = ItemStack::new(346, 1, 0);
+        game.player_mut().unwrap().player_mut().inventory.set_selected(Some(rod));
+        let click = |game: &mut Game| {
+            game.act(Action::Press(Button::Right));
+            game.tick();
+            let p = game.player().unwrap().player();
+            (p.fishing_hook.is_some(), p.held().unwrap().damage)
+        };
+        assert_eq!(click(&mut game), (true, 0));
+        for _ in 0..20 { game.tick(); }
+        game.travel();
+        assert_eq!(click(&mut game), (false, 2)); // It lay on the ground, which costs two.
+        assert_eq!(click(&mut game), (true, 2));
+    }
+
+    #[test]
     fn holding_the_button_digs_and_the_drop_is_picked_up() {
         let mut game = looking_down();
         game.act(Action::Press(Button::Left));
@@ -559,15 +624,43 @@ mod tests {
     }
 
     #[test]
+    fn every_load_and_every_dimension_gets_new_randoms() {
+        let randoms = |g: &Game| (g.world.rand.seed_state(), g.world.tick_seed, g.world.item_rand.seed_state());
+        let (mut a, b) = (Game::with_source(5, flat()), Game::with_source(5, flat()));
+        let (first, second) = (randoms(&a), randoms(&b));
+        assert!(first.0 != second.0 && first.1 != second.1 && first.2 != second.2);
+        a.travel();
+        let nether = World::with_seed(5);
+        assert_ne!(a.world.tick_seed, nether.tick_seed);
+        assert_eq!(a.world.item_rand.seed_state(), first.2, "items share one random in all dimensions");
+    }
+
+    #[test]
     fn dying_in_the_nether_leads_home() {
         let mut game = Game::with_source(5, flat());
-        game.travel();
+        let (mut stages, mut shares) = (Vec::new(), Vec::new());
+        let left = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = left.clone();
+        game.on_leave = Some(Box::new(move |events| seen.borrow_mut().extend(events)));
+        game.world.events.push(Event::BlockChanged { x: 1, y: 2, z: 3 });
+        game.travel_watched(&mut |stage, done| match done { None => stages.push(stage), Some(done) => shares.push(done) });
+        assert_eq!(left.borrow().last(), Some(&Event::BlockChanged { x: 1, y: 2, z: 3 }));
+        assert_eq!(stages, [Stage::SavingChunks, Stage::BuildingTerrain, Stage::Simulating]);
+        assert_eq!((shares.len(), shares[0], shares[3], shares[288]), (289, 0.0, 0.01, 0.99));
         assert_eq!(game.world.rules(), Dimension::Nether);
-        let id = game.player_id;
-        game.player_mut().unwrap().dead = true;
-        game.respawn();
-        assert_eq!(game.world.rules(), Dimension::Overworld);
-        assert_eq!(game.player_id, id);
-        assert!(!game.player().unwrap().dead);
+        // At once, with the body still there, and after it is gone.
+        for wait in [0, 1, 19, 20, 21, 40] {
+            if game.world.rules() == Dimension::Overworld { game.travel(); }
+            let id = game.player_id;
+            game.world.with_entity(id, |p, w| p.hurt(w, None, 100));
+            for _ in 0..wait { game.tick(); }
+            game.respawn();
+            assert_eq!(game.world.rules(), Dimension::Overworld);
+            let p = game.player().unwrap();
+            assert_eq!((p.dead, p.living.health, p.player().dimension), (false, 20, 0), "{wait} ticks after death");
+            game.tick();
+            assert_eq!(game.world.players().count(), 1);
+            assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+        }
     }
 }

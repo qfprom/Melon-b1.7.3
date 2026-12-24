@@ -7,15 +7,21 @@ use crate::world::World;
 
 /// A stack dropped at (x,y,z), hopping up with a small random drift.
 pub fn dropped_item(x: f64, y: f64, z: f64, stack: ItemStack) -> Entity {
-    let hover_start = (unseeded::math_random() * std::f64::consts::PI * 2.0) as f32;
-    let mut e = new_entity(EntityKind::Item(ItemData { hover_start, ..ItemData::new(stack) }), 0.25, 0.25);
-    e.y_offset = e.height / 2.0;
-    e.set_position(x, y, z);
+    let mut e = still_item(x, y, z, stack);
     e.yaw = (unseeded::math_random() * 360.0) as f32;
     let drift = || (unseeded::math_random() * 0.2f32 as f64 - 0.1f32 as f64) as f32 as f64;
     e.motion_x = drift();
     e.motion_y = 0.2f32 as f64;
     e.motion_z = drift();
+    e
+}
+
+/// An item without the hop, as one from a save starts out.
+pub(super) fn still_item(x: f64, y: f64, z: f64, stack: ItemStack) -> Entity {
+    let hover_start = (unseeded::math_random() * std::f64::consts::PI * 2.0) as f32;
+    let mut e = new_entity(EntityKind::Item(ItemData { hover_start, ..ItemData::new(stack) }), 0.25, 0.25);
+    e.y_offset = e.height / 2.0;
+    e.set_position(x, y, z);
     e
 }
 

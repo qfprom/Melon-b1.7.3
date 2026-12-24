@@ -39,6 +39,11 @@ impl Digging {
         }
     }
 
+    /// Progress after the last tick and after the one before.
+    pub fn progress(&self) -> (f32, f32) {
+        (self.progress, self.prev_progress)
+    }
+
     /// The button was released or the crosshair left the blocks.
     pub fn stop(&mut self, remote: bool) {
         self.progress = 0.0;

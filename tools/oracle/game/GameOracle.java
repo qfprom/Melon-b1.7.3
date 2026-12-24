@@ -16,6 +16,13 @@ public class GameOracle {
     static Mc mc;
     static long seed, count;
     static int from, to;
+    /** Playing for tools/test_live_parity.py, which presses keys and buttons instead of calling what they lead to. */
+    static final boolean LIVE = Boolean.getBoolean("live");
+    /** What reached the sound system since the last tick, only when LIVE. */
+    static final List<String> heard = new ArrayList<>();
+    /** Looks at the world after each tick, only when LIVE: tools/oracle/live/LiveEyes.java. */
+    interface Eyes { void enter(Minecraft mc) throws Exception; void look(float partial, int x, int y, List<String> out) throws Exception; }
+    static Eyes eyes;
     /** Only the player and what is near him matters: see tools/hands_cases.py. */
     static boolean hands;
 
@@ -52,8 +59,9 @@ public class GameOracle {
             case "case" -> {
                 out.println(line);
                 seed = Long.parseLong(p[2]); count = 0; hands = p.length > 3;
-                Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
+                Mouse.events.clear(); Keyboard.events.clear(); Keyboard.down.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
+                if (LIVE) { eyes = (Eyes) Class.forName("LiveEyes").getDeclaredConstructor().newInstance(); eyes.enter(mc); }
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
                 Det.reset(seed);
                 blockRandoms(seed);
@@ -64,6 +72,7 @@ public class GameOracle {
                 set(sn.class, mc.h, "bs", new Random(seed + 77));
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
                 dump(true);
+                heard.clear();
             }
             // saved <name> <seed>: like case, but the world is in the folder w of the saves folder (-Dsaves).
             case "saved" -> {
@@ -94,6 +103,11 @@ public class GameOracle {
             case "select" -> Keyboard.events.add(new int[]{2 + i(p[1]), 1});
             case "drop" -> Keyboard.events.add(new int[]{16, 1});
             case "inventory" -> Keyboard.events.add(new int[]{18, 1});
+            // The same as single events, for tools/test_live_parity.py: mouse <button> <down>, key <code> <down>,
+            // point slot|button <number> on the open screen, and a known generator for a new player.
+            case "mouse" -> { int b = i(p[1]); Mouse.events.add(new int[]{b, i(p[2]), 0, pointer[0], pointer[1]}); Mouse.down[b] = p[2].equals("1"); }
+            case "key" -> { Keyboard.events.add(new int[]{i(p[1]), i(p[2])}); if (p[2].equals("1")) Keyboard.down.add(i(p[1])); else Keyboard.down.remove(i(p[1])); }
+            case "point" -> point(p[1], i(p[2]));
             case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
             // Windows: click <slot> <button> <shift>, close
             case "click" -> { reset(); mc.c.a(me.e.f, i(p[1]), i(p[2]), p[3].equals("1"), me); }
@@ -114,6 +128,22 @@ public class GameOracle {
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             default -> throw new IllegalArgumentException(p[0]);
         }
+    }
+
+    static final int[] pointer = {0, 0};
+
+    /** Move the pointer to the middle of a slot (-999 for outside the window) or button of the open screen. */
+    static void point(String what, int number) throws Exception {
+        int x = 1, y = 1;
+        if (what.equals("slot") && number >= 0) {
+            dw all = ((id) mc.r).j;
+            gp slot = (gp) all.e.get(number);
+            x = (mc.r.c - (Integer) get(id.class, mc.r, "a")) / 2 + slot.b + 8;
+            y = (mc.r.d - (Integer) get(id.class, mc.r, "i")) / 2 + slot.c + 8;
+        }
+        if (what.equals("button")) for (Object o : (List<?>) get(da.class, mc.r, "e")) if (((ke) o).f == number) { x = ((ke) o).c + 10; y = ((ke) o).d + 10; }
+        pointer[0] = (x * mc.d + mc.d / 2) / mc.r.c;
+        pointer[1] = ((mc.r.d - 1 - y) * mc.e + mc.e / 2) / mc.r.d;
     }
 
     static final File SAVES = new File(System.getProperty("saves", "."));
@@ -153,10 +183,19 @@ public class GameOracle {
         reset();
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
         // Beta drops mouse events that come over 200 ms of real time after the last tick; a script has no real time.
-        set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
+        if (!LIVE || count > 1) set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
         mc.k();
+        if (LIVE) mc.o = mc.r != null && mc.r.c(); // The game's main loop does this after each frame.
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
         dump(count % 20 == 0 || count >= from && count <= to);
+        for (String l : heard) out.println("  sound " + l);
+        heard.clear();
+        if (LIVE) {
+            // A paused game stands still where the last tick left it.
+            List<String> seen = new ArrayList<>();
+            eyes.look(mc.o ? 0 : 0.5f, pointer[0], pointer[1], seen);
+            seen.forEach(out::println);
+        }
     }
 
     // --- printing ---
@@ -303,12 +342,13 @@ public class GameOracle {
             C = (Hand) blank(Hand.class);
             p = (Pictures) blank(Pictures.class);
             g = (Scenery) blank(Scenery.class);
+            set(n.class, g, "t", this);
             j = (Effects) blank(Effects.class);
             u = (Toast) blank(Toast.class);
             s = new Loading(this);
             t = (View) blank(View.class);
             set(px.class, t, "j", this);
-            t.c = (Arm) blank(Arm.class);
+            t.c = (Arm) blank(Arm.class); // LiveEyes puts a whole one there.
             v = new uq(this);
             I = (Totals) blank(Totals.class);
             set(xi.class, I, "a", new HashMap<>()); set(xi.class, I, "b", new HashMap<>());
@@ -319,27 +359,57 @@ public class GameOracle {
     static class Quiet extends yo {
         public void a() { } public void b() { } public void c() { }
         public void a(ls who, float partial) { }
-        public void a(String n, float x, float y, float z, float v, float p) { }
-        public void b(String n, float x, float y, float z, float v, float p) { }
-        public void a(String n, float v, float p) { }
+        public void a(String n, float x, float y, float z, float v, float p) { if (n != null) hear("record " + n, x, y, z); }
+        public void b(String n, float x, float y, float z, float v, float p) {
+            // Which of the two door sounds it is, chance decides.
+            if (n != null && v > 0) hear(n.startsWith("random.door_") ? "random.door" : n, x, y, z, v > 1 ? 16 * v : 16, p, Math.min(v, 1));
+        }
+        public void a(String n, float v, float p) { hear("interface " + n, p, Math.min(v, 1) * 0.25f); }
+        static void hear(String n, float... v) { if (LIVE) { StringBuilder s = new StringBuilder(n); floats(s, v); heard.add(s.toString()); } }
     }
     static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { } public void c() { } }
     static class Pictures extends ji { Pictures() { super(null, null); } public int b(String n) { return 0; } public void a() { } }
-    static class Scenery extends n { Scenery() { super(null, null); } public void a(fd w) { } public void d() { } }
+    /** Listens to the world, and passes on its sounds, but shows nothing. */
+    static class Scenery extends n {
+        Scenery() { super(null, null); }
+        public void a(fd w) {
+            if (LIVE) try {
+                fd old = (fd) get(n.class, this, "k");
+                if (old != null) old.b(this);
+                set(n.class, this, "k", w);
+                if (w != null) w.a(this);
+            } catch (Exception e) { throw new RuntimeException(e); }
+        }
+        public void d() { }
+        public void a(int x, int y, int z) { }
+        public void b(int x, int y, int z, int X, int Y, int Z) { }
+        public void a(String n, double x, double y, double z, double mx, double my, double mz) { }
+        public void a(sn e) { }
+        public void b(sn e) { }
+        public void e() { }
+        public void a(int x, int y, int z, ow t) { }
+    }
     static class Effects extends dn { Effects() { super(null, null); } public void a() { } public void a(fd w) { } public void a(xw e) { } public void a(int x, int y, int z, int f) { } public void a(int x, int y, int z, int id, int m) { } }
     static class Toast extends vu { Toast() { super(null); } public void a(ny a) { } public void b(ny a) { } }
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
-    static class View extends px { View(Minecraft m) { super(m); } public void a() { } }
+    static class View extends px { View(Minecraft m) { super(m); }
+        public void a() { if (LIVE) try { set(px.class, this, "l", (Integer) get(px.class, this, "l") + 1); c.a(); } catch (Exception e) { throw new RuntimeException(e); } } }
     static class Arm extends ra {
         int dips;
-        Arm() { super(null); }
-        public void a() { } public void b() { dips++; } public void c() { dips++; }
+        Arm(Minecraft m) { super(m); }
+        public void a() { if (LIVE) super.a(); }
+        public void b() { dips++; super.b(); }
+        public void c() { dips++; super.c(); }
     }
     static class Totals extends xi { Totals() { super(null, null); } public void b() { } public void c() { } public void d() { } }
     static class Control extends os {
         Control(Minecraft m) { super(m); }
-        public gs b(fd w) { return new Me(a, w); }
+        public gs b(fd w) {
+            Me me = new Me(a, w);
+            if (LIVE) try { set(sn.class, me, "bs", new Random(seed + 77)); } catch (Exception e) { throw new RuntimeException(e); }
+            return me;
+        }
     }
     /** The player as he is, without the picture of an item flying to him, which would draw random numbers. */
     static class Me extends dc {

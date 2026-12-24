@@ -60,10 +60,12 @@ pub struct Local {
     hands: Hands,
     dimension: i32,
     closed: bool,
+    /// Chunks to load around the player, when it is not up to the options. Harnesses switch loading off.
+    pub load_radius: Option<i32>,
 }
 
 impl Local {
-    fn new(mut game: Game, username: &str, records: SharedRecords) -> Self {
+    pub fn new(mut game: Game, username: &str, records: SharedRecords) -> Self {
         if let Some(e) = game.player_mut() {
             e.player_mut().name = username.into();
         }
@@ -82,7 +84,11 @@ impl Local {
         // Loading news is of no use before the first frame.
         game.world.events.clear();
         let dimension = game.world.dimension;
-        Self { game, last, hands, dimension, closed: false }
+        Self { game, last, hands, dimension, closed: false, load_radius: None }
+    }
+
+    pub fn game_mut(&mut self) -> &mut Game {
+        &mut self.game
     }
 
     fn id(&self) -> i32 {
@@ -137,7 +143,7 @@ impl Session for Local {
 
     fn tick(&mut self, input: MoveInput, options: &Options, show: Show) {
         self.game.world.difficulty = options.difficulty as u8;
-        self.game.load_radius = super::load_radius(options);
+        self.game.load_radius = self.load_radius.unwrap_or_else(|| super::load_radius(options));
         if let Some(e) = self.game.player_mut() {
             e.player_mut().controls = hands::controls(input);
         }

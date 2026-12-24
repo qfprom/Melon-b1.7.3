@@ -2,7 +2,7 @@
 //!
 //! There are 28 channels for effects and 4 for streams. A new sound takes a free channel, or else
 //! one that plays a sound without priority, or else is not heard. Volume falls off linearly with
-//! distance. Mono sounds are panned by direction; stereo files play as they are.
+//! distance. Panning, resampling and scaling follow the OpenAL library Beta ships with.
 
 use super::decode::Sample;
 use super::Listener;
@@ -11,6 +11,10 @@ use std::sync::Arc;
 
 pub const EFFECT_CHANNELS: usize = 28;
 pub const STREAM_CHANNELS: usize = 4;
+
+/// OpenAL steps through a sample in fixed point with this many parts per frame.
+const FRACTION_BITS: u32 = 14;
+const FRACTION_ONE: u32 = 1 << FRACTION_BITS;
 
 /// Samples of a stream that are decoded but not yet played.
 #[derive(Debug, Default)]
@@ -36,15 +40,19 @@ pub struct MixSource {
     pub volume: f32,
     pub pitch: f32,
     pub audio: Audio,
-    /// Read position in frames, relative to the start of the sample or of the stream queue.
-    cursor: f64,
+    /// Read position in frames, relative to the start of the sample or of the stream queue, and the
+    /// part of a frame beyond it in units of 1 / FRACTION_ONE.
+    cursor: usize,
+    fraction: u32,
     playing: bool,
+    /// Left and right level this source would reach in the next frame.
+    level: [f32; 2],
 }
 
 impl MixSource {
     pub fn new(audio: Audio, priority: bool, pos: [f32; 3], range: Option<f32>) -> Self {
         let streaming = matches!(audio, Audio::Stream(_));
-        MixSource { priority, streaming, pos, range, volume: 1.0, pitch: 1.0, audio, cursor: 0.0, playing: false }
+        MixSource { priority, streaming, pos, range, volume: 1.0, pitch: 1.0, audio, cursor: 0, fraction: 0, playing: false, level: [0.0; 2] }
     }
 
     /// Volume factor from distance alone.
@@ -124,7 +132,14 @@ pub struct Mixer {
     effects: Channels,
     streams: Channels,
     listener: Listener,
+    /// Added to the output and fading, against the click of a start, a stop or a change of volume.
+    smoothing: [f32; 2],
 }
+
+/// Share of `smoothing` lost per frame.
+const FADE: f32 = 1.0 / 256.0;
+/// Smoothing below this is dropped.
+const FADED: f32 = 1.0 / 32768.0;
 
 impl Default for Mixer {
     fn default() -> Self {
@@ -133,13 +148,20 @@ impl Default for Mixer {
             effects: Channels::new(EFFECT_CHANNELS),
             streams: Channels::new(STREAM_CHANNELS),
             listener: Listener { pos: [0.0; 3], look: [0.0, 0.0, -1.0], up: [0.0, 1.0, 0.0] },
+            smoothing: [0.0; 2],
         }
     }
 }
 
 impl Mixer {
     pub fn insert(&mut self, name: String, source: MixSource) {
-        self.sources.insert(name, source);
+        if let Some(old) = self.sources.insert(name, source) {
+            self.smooth(old.level);
+        }
+    }
+
+    fn smooth(&mut self, jump: [f32; 2]) {
+        self.smoothing = [0, 1].map(|c| self.smoothing[c] + jump[c]);
     }
 
     pub fn get_mut(&mut self, name: &str) -> Option<&mut MixSource> {
@@ -152,6 +174,12 @@ impl Mixer {
 
     pub fn is_playing(&self, name: &str) -> bool {
         self.sources.get(name).is_some_and(|s| s.playing)
+    }
+
+    pub fn playing(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.sources.iter().filter(|(_, s)| s.playing).map(|(name, _)| name.clone()).collect();
+        names.sort();
+        names
     }
 
     pub fn play(&mut self, name: &str) {
@@ -175,7 +203,7 @@ impl Mixer {
         }
         let source = self.sources.get_mut(name).expect("checked above");
         source.playing = true;
-        source.cursor = 0.0;
+        (source.cursor, source.fraction) = (0, 0);
     }
 
     pub fn stop(&mut self, name: &str) {
@@ -202,10 +230,28 @@ impl Mixer {
     /// Mix the next frames into `out` (interleaved stereo).
     pub fn render(&mut self, out: &mut [f32], rate: u32) {
         out.fill(0.0);
-        for source in self.sources.values_mut().filter(|s| s.playing) {
-            let gain = source.distance_gain(self.listener.pos) * source.volume;
-            let pan = pan_gains(source.pos, &self.listener);
-            source.mix(out, rate, gain, pan);
+        for source in self.sources.values_mut() {
+            let before = std::mem::take(&mut source.level);
+            let first = if source.playing {
+                let gain = source.distance_gain(self.listener.pos) * source.volume;
+                source.mix(out, rate, gain, pan_gains(source.pos, &self.listener))
+            } else {
+                [0.0; 2]
+            };
+            for c in 0..2 {
+                self.smoothing[c] += before[c] - first[c];
+            }
+        }
+        for c in 0..2 {
+            // OpenAL forgot about negative values here, so only jumps down are smoothed.
+            if self.smoothing[c] < FADED {
+                self.smoothing[c] = 0.0;
+                continue;
+            }
+            for frame in out.chunks_exact_mut(2) {
+                frame[c] += self.smoothing[c];
+                self.smoothing[c] -= self.smoothing[c] * FADE;
+            }
         }
         for v in out {
             *v = v.clamp(-1.0, 1.0);
@@ -214,48 +260,54 @@ impl Mixer {
 }
 
 impl MixSource {
-    fn mix(&mut self, out: &mut [f32], rate: u32, gain: f32, pan: (f32, f32)) {
+    /// Adds the next frames to `out`. Returns the first one and keeps the one after the last in `level`.
+    fn mix(&mut self, out: &mut [f32], rate: u32, gain: f32, pan: (f32, f32)) -> [f32; 2] {
         let (channels, source_rate) = match &self.audio {
             Audio::Sample(s) => (s.channels, s.rate),
             Audio::Stream(b) => (b.channels, b.rate),
         };
         if channels == 0 {
             self.playing = false;
-            return;
+            return [0.0; 2];
         }
-        let step = source_rate as f64 / rate as f64 * self.pitch as f64;
+        let step = ((self.pitch * source_rate as f32 / rate as f32 * FRACTION_ONE as f32) as u32).max(1);
         let read = |frame: usize, channel: usize| -> Option<f32> {
             let i = frame * channels + channel;
             match &self.audio {
                 Audio::Sample(s) => s.data.get(i),
                 Audio::Stream(b) => b.queue.get(i),
             }
-            .map(|v| *v as f32 / 32768.0)
+            .map(|v| *v as f32 * (1.0 / 32767.0))
         };
-        let mut cursor = self.cursor;
+        let (mut at, mut fraction) = (self.cursor, self.fraction);
         let mut finished = false;
-        for frame in out.chunks_exact_mut(2) {
-            let at = cursor as usize;
-            let blend = (cursor - at as f64) as f32;
+        let level = |at: usize, fraction: u32| -> Option<[f32; 2]> {
+            let blend = fraction as f32 * (1.0 / FRACTION_ONE as f32);
             let sample = |c: usize| -> Option<f32> {
                 let a = read(at, c)?;
                 let b = read(at + 1, c).unwrap_or(0.0);
                 Some(a + (b - a) * blend)
             };
-            let Some(first) = sample(0) else {
+            let first = sample(0)?;
+            Some(match channels {
+                1 => [first * (pan.0 * gain), first * (pan.1 * gain)],
+                _ => [first * gain, sample(1).unwrap_or(0.0) * gain],
+            })
+        };
+        let start = level(at, fraction).unwrap_or_default();
+        for frame in out.chunks_exact_mut(2) {
+            let Some(now) = level(at, fraction) else {
                 finished = true;
                 break;
             };
-            let (left, right) = if channels == 1 {
-                (first * pan.0, first * pan.1)
-            } else {
-                (first, sample(1).unwrap_or(0.0))
-            };
-            frame[0] += left * gain;
-            frame[1] += right * gain;
-            cursor += step;
+            frame[0] += now[0];
+            frame[1] += now[1];
+            fraction += step;
+            at += (fraction >> FRACTION_BITS) as usize;
+            fraction &= FRACTION_ONE - 1;
         }
-        self.cursor = cursor;
+        let next = level(at, fraction).unwrap_or_default();
+        (self.cursor, self.fraction) = (at, fraction);
         match &mut self.audio {
             Audio::Sample(_) => {
                 if finished {
@@ -264,33 +316,46 @@ impl MixSource {
             }
             Audio::Stream(b) => {
                 // Drop what was played. An empty queue before the end is only a late decoder.
-                let used = (self.cursor as usize).min(b.queue.len() / channels);
+                let used = self.cursor.min(b.queue.len() / channels);
                 b.queue.drain(..used * channels);
-                self.cursor -= used as f64;
+                self.cursor -= used;
                 if finished {
-                    self.cursor = 0.0;
+                    (self.cursor, self.fraction) = (0, 0);
                     if b.ended {
                         self.playing = false;
                     }
                 }
             }
         }
+        self.level = next;
+        start
     }
 }
 
-/// Left and right gain for a mono sound, keeping its power constant.
+/// Left and right gain for a mono sound.
+///
+/// OpenAL puts the two speakers straight to the left and right. The horizontal angle between them sets how
+/// the power is shared, in front as well as behind. The more a sound comes from above or below, the less that
+/// counts; both speakers play at least an equal share of the rest.
 fn pan_gains(pos: [f32; 3], ears: &Listener) -> (f32, f32) {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let d = [0, 1, 2].map(|i| pos[i] - ears.pos[i]);
-    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     let (f, u) = (ears.look, ears.up);
     let right = [f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]];
-    let side = if length > 1e-6 {
-        ((d[0] * right[0] + d[1] * right[1] + d[2] * right[2]) / length).clamp(-1.0, 1.0)
-    } else {
-        0.0
-    };
-    let angle = (side + 1.0) * std::f32::consts::FRAC_PI_4;
-    (angle.cos(), angle.sin())
+    let length = dot(d, d).sqrt();
+    let (mut left_gain, mut right_gain, mut level) = (0.0, 0.0, 0.0);
+    if length > f32::EPSILON {
+        let (side, ahead) = (dot(d, right) / length, dot(d, f) / length);
+        level = (side * side + ahead * ahead).sqrt();
+        // 0 at the left speaker, 1 at the right one.
+        let quarter = std::f32::consts::FRAC_PI_2;
+        let angle = side.atan2(ahead);
+        let share = if angle.abs() <= quarter { (angle + quarter) / (2.0 * quarter) } else { (3.0 * quarter - angle.abs()) / (2.0 * quarter) };
+        let share = if angle < -quarter { 1.0 - share } else { share };
+        (left_gain, right_gain) = ((1.0 - share).max(0.0).sqrt() * level, share.max(0.0).sqrt() * level);
+    }
+    let rest = 0.5f32.sqrt() * (1.0 - level);
+    (left_gain.max(rest), right_gain.max(rest))
 }
 
 #[cfg(test)]
@@ -309,7 +374,7 @@ mod tests {
         let mut out = [0.0; 16];
         m.render(&mut out, 1000);
         assert!(m.is_playing("a"));
-        assert!((out[0] - 0.5 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4);
+        assert!((out[0] - 0.5 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4, "{}", out[0]);
         m.render(&mut out, 1000);
         assert!(!m.is_playing("a"));
     }

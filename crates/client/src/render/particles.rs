@@ -857,4 +857,20 @@ mod tests {
         assert_eq!((light(true, 0), light(true, -1)), (0.05, 0.1));
         assert_eq!((light(false, 0), light(false, -1)), (0.0, 0.0));
     }
+
+    /// On the edge of the last chunk that is there, the lava in it sets a particle alight only in a server's world.
+    #[test]
+    fn lava_beside_a_missing_chunk() {
+        let fire = |remote| {
+            let mut world = World::with_seed(7);
+            world.put_chunk(melon_core::game::finished_chunk(7, 0, 0));
+            world.set_block_raw(15, 120, 8, 11, 0);
+            world.remote = remote;
+            let w = Source { world: &world, climates: &Climates::new(7) };
+            let mut p = Particle::new(Kind::Explode, [16.0, 120.5, 8.5], [0.0; 3], &mut JavaRandom::new(1), 2);
+            p.burn(&w);
+            p.fire
+        };
+        assert_eq!((fire(true), fire(false)), (1, -1));
+    }
 }

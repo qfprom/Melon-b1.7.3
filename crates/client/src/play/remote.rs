@@ -70,6 +70,14 @@ fn blank_world(seed: i64, dimension: i32) -> World {
     world
 }
 
+/// Who reads the connection.
+enum Reader {
+    /// The screen that waits for the player's place in the world.
+    Screen,
+    /// The world, after its entities. `ticked` tells whether the player had his turn.
+    World { ticked: bool },
+}
+
 /// The world as packets change it.
 struct Land<'a> {
     world: &'a mut World,
@@ -256,6 +264,13 @@ impl Remote {
 
     /// Everything that Beta does in a tick with a server's world, in its order.
     fn step(&mut self) {
+        if self.net.is_waiting() {
+            // The screen comes before the world, and there may be no world yet.
+            self.talk(Reader::Screen);
+            if !self.net.has_world() {
+                return;
+            }
+        }
         if self.world.weather.flash > 0 {
             self.world.weather.flash -= 1;
         }
@@ -269,10 +284,7 @@ impl Remote {
 
         self.world.time = self.world.time.wrapping_add(1);
         self.world.refresh_sky_darkening();
-        self.talk(ticked);
-        self.world.time = self.net.time;
-        self.world.spawn = self.net.spawn;
-        self.await_guesses();
+        self.talk(Reader::World { ticked });
 
         if let Some((x, y, z)) = self.e().map(|e| (e.x.floor() as i32, e.y.floor() as i32, e.z.floor() as i32)) {
             self.world.display_ticks(x, y, z);
@@ -298,14 +310,18 @@ impl Remote {
     }
 
     /// Report the player and take in the server's news.
-    fn talk(&mut self, ticked: bool) {
+    fn talk(&mut self, reader: Reader) {
         let body = self.e().map_or_else(|| Body::standing(0.0, 0.0, 0.0), body);
-        let mut body = Body { ticked, ..body };
+        let mut body = Body { ticked: matches!(reader, Reader::World { ticked: true }), ..body };
         let before = body;
         if let Some(e) = self.world.entity(self.id()) {
             self.net.select_slot(e.player().inventory.selected);
         }
-        let events = self.net.tick(&mut Land { world: &mut self.world, unloaded: &mut self.unloaded }, &mut body);
+        let mut land = Land { world: &mut self.world, unloaded: &mut self.unloaded };
+        let events = match reader {
+            Reader::Screen => self.net.wait(&mut land, &mut body),
+            Reader::World { .. } => self.net.tick(&mut land, &mut body),
+        };
         self.meet();
         for event in events {
             self.hear(event, &body);
@@ -319,6 +335,9 @@ impl Remote {
         self.part();
         self.ride();
         self.receive_inventory();
+        self.world.time = self.net.time;
+        self.world.spawn = self.net.spawn;
+        self.await_guesses();
     }
 
     fn hear(&mut self, event: ClientEvent, body: &Body) {
@@ -1134,8 +1153,8 @@ mod tests {
     #[test]
     fn the_player_reports_his_fall_before_he_has_a_place() {
         let mut t = Table::joined();
-        // His first turn is skipped, for he came into a chunk that is not there. In the second he hangs still.
-        t.client.step();
+        // His first turn is skipped, for he came into a chunk that is not there. That was in the tick of the login,
+        // whose packet came before the world's turn. In the second he hangs still.
         assert!(!t.told().iter().any(|p| matches!(p, Packet::PlayerPosition { .. } | Packet::PlayerPositionLook { .. })));
         t.client.step();
         assert!(matches!(t.told()[..], [Packet::PlayerPositionLook { x: 8.5, y: 65.0, z: 8.5, .. }]));
@@ -1200,15 +1219,34 @@ mod tests {
 
     #[test]
     fn a_tick_takes_101_packets() {
+        let counts = |t: &mut Table| {
+            let before = t.client.hands.out.len();
+            t.play((0..450).map(|n| Packet::Chat { message: n.to_string() }).collect());
+            [(); 5].map(|()| {
+                let heard = t.client.hands.out[before..].iter().filter(|e| matches!(e, WorldEvent::Chat(_))).count();
+                t.client.step();
+                heard
+            })
+        };
+        // While the terrain is downloaded, the screen and the world both read.
         let mut t = Table::joined();
-        let heard = |t: &Table| t.client.hands.out.iter().filter(|e| matches!(e, WorldEvent::Chat(_))).count();
-        t.play((0..250).map(|n| Packet::Chat { message: n.to_string() }).collect());
-        let mut counts = vec![heard(&t)];
-        for _ in 0..3 {
+        assert_eq!((PACKETS_PER_TICK, counts(&mut t)), (101, [202, 404, 450, 450, 450]));
+        t.place(8.5, 70.0, 8.5);
+        assert_eq!(counts(&mut t), [101, 202, 303, 404, 450]);
+    }
+
+    #[test]
+    fn silence_ends_the_connection_sooner_while_waiting() {
+        let last = |t: &mut Table| (1..=1300).find(|_| {
             t.client.step();
-            counts.push(heard(&t));
-        }
-        assert_eq!((PACKETS_PER_TICK, counts), (101, vec![101, 202, 250, 250]));
+            t.over()
+        });
+        // 1201 readings without a packet. The tick of the last packet had one of them already.
+        let mut t = Table::joined();
+        assert_eq!(last(&mut t), Some(600));
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        assert_eq!(last(&mut t), Some(1200));
     }
 
     #[test]

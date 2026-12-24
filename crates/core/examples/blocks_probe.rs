@@ -37,6 +37,8 @@ impl Bench {
         let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
         c.blocks[lx << 11 | lz << 7 | y as usize] = id;
         c.data.set(lx, y as usize, lz, meta);
+        self.w.remove_tile_entity(x, y, z);
+        if let Some(t) = TileEntity::for_block(id) { self.w.set_tile_entity(x, y, z, t); }
     }
 
     /// Compute height maps and light from scratch, as loading the chunks would.

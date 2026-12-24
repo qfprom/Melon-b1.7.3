@@ -205,6 +205,7 @@ fn entity_list(world: &World) -> String {
     format!("ok {}", world.entities.iter().map(one).collect::<String>())
 }
 
+// SWARM-STUB: glue of the picture scripts (tools/visual_parity.py).
 /// Commands of stepped time, or `None` for all others. The real client knows the same ones
 /// (tools/oracle/capture/Capture.java).
 fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Option<JobKind>, String>> {

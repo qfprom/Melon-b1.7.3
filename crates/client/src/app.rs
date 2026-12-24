@@ -396,6 +396,8 @@ impl App {
 
     // ------------------------------------------------------------------ stepped time
 
+    // SWARM-STUB: this section is glue of the picture scripts (tools/visual_parity.py).
+
     /// Carry out commands, then the next frame that one of them asked for.
     fn stepped_frame(&mut self) {
         self.run_driver();

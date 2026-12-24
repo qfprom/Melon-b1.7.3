@@ -4,6 +4,7 @@
 //! results: O packets that the client sent in this tick, S its state after the tick. The Java side runs the same
 //! script through the game's own handler.
 
+use melon_core::digging::{Digging, Ground};
 use melon_core::java_random::JavaRandom;
 use melon_core::net::adapter::ClientWorld;
 use melon_core::net::client::{Body, ClientEvent, NetClient, EYE_HEIGHT};
@@ -18,6 +19,38 @@ use std::time::Duration;
 
 const REACH: i32 = 3;
 const DIRT_BY_HAND: f32 = 1.0 / 0.5 / 30.0;
+
+/// Digging in the probe's world, reported like the client's multiplayer does.
+struct Mine<'a> {
+    net: &'a mut NetClient,
+    world: &'a mut World,
+}
+
+impl Ground for Mine<'_> {
+    fn is_remote(&self) -> bool {
+        true
+    }
+    fn block_id(&self, (x, y, z): (i32, i32, i32)) -> u8 {
+        ClientWorld::block(self.world, x, y, z).0
+    }
+    fn dig_speed(&self, _: (i32, i32, i32)) -> f32 {
+        DIRT_BY_HAND
+    }
+    fn report_slot(&mut self) {
+        self.net.sync_slot();
+    }
+    fn hit(&mut self, at: (i32, i32, i32), face: i32) {
+        self.net.dig_packet(0, at, face as u8);
+    }
+    fn click(&mut self, _: (i32, i32, i32)) {}
+    fn break_block(&mut self, at: (i32, i32, i32), face: i32, dug: bool) {
+        if dug {
+            self.net.dig_packet(2, at, face as u8);
+        }
+        self.net.predict(self.world, at, 0, 0);
+    }
+    fn tap(&mut self, _: u8, _: (i32, i32, i32)) {}
+}
 
 struct Script {
     random: JavaRandom,
@@ -286,6 +319,7 @@ fn main() {
     let mut world = World::new();
     let mut body = Body::standing(0.5, 70.0, 0.5);
     let mut digging: Option<((i32, i32, i32), i32)> = None;
+    let mut hand = Digging::default();
     // The player came into a world without chunks, where his first turn is skipped.
     let mut fresh = false;
     let enters = |e: &ClientEvent| matches!(e, ClientEvent::Joined { .. } | ClientEvent::Respawned { world_changed: true, .. });
@@ -332,11 +366,11 @@ fn main() {
             if let Some((at, left)) = digging {
                 println!("A dig {} {} {}", at.0, at.1, at.2);
                 // The strength needs an empty hand on plain dirt; the script clears the hand first.
-                net.keep_digging(&mut world, at, 1, DIRT_BY_HAND);
+                hand.hold(&mut Mine { net: &mut net, world: &mut world }, at, 1);
                 digging = (left > 0).then_some((at, left - 1));
                 if digging.is_none() {
                     println!("A nodig");
-                    net.stop_digging();
+                    hand.stop(true);
                 }
             } else {
                 match s.below(12) {
@@ -385,7 +419,7 @@ fn main() {
                         let at = (s.below(12) - 6, 60 + s.below(4), s.below(12) - 6);
                         if ClientWorld::block(&world, at.0, at.1, at.2).0 == 3 && body.on_ground {
                             println!("A start {} {} {}", at.0, at.1, at.2);
-                            net.start_digging(&mut world, at, 1, DIRT_BY_HAND);
+                            hand.start(&mut Mine { net: &mut net, world: &mut world }, at, 1);
                             digging = Some((at, s.below(30)));
                         }
                     }
@@ -421,6 +455,7 @@ fn main() {
                 }
                 s.send(Packet::Respawn { dimension: s.dimension });
                 digging = None;
+                hand.stop(true);
                 println!("N");
                 if other {
                     s.enter_world();

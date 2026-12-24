@@ -160,14 +160,11 @@ fn two_players_share_a_world() {
 
     // A dug block stays away, a refused one comes back.
     let seat = &mut t.seats[a];
-    assert!(!seat.net.start_digging(&mut seat.world, (11, 63, 10), 1, 0.07));
-    let mut broke = false;
-    for _ in 0..40 {
-        let seat = &mut t.seats[a];
-        broke |= seat.net.keep_digging(&mut seat.world, (11, 63, 10), 1, 0.07);
-        t.tick();
-    }
-    assert!(broke);
+    seat.net.dig_packet(0, (11, 63, 10), 1);
+    t.ticks(15);
+    let seat = &mut t.seats[a];
+    seat.net.dig_packet(2, (11, 63, 10), 1);
+    seat.net.predict(&mut seat.world, (11, 63, 10), 0, 0);
     t.ticks(90);
     assert_eq!((t.seats[a].block(11, 63, 10), t.seats[b].block(11, 63, 10)), (0, 0));
     let seat = &mut t.seats[a];

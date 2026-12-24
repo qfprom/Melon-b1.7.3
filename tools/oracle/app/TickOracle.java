@@ -172,6 +172,7 @@ public class TickOracle {
 
     static final Map<Class<?>, String> SCREENS = Map.of(oz.class, "Pause", ch.class, "GameOver", gh.class, "Sleeping", ue.class, "Inventory", gc.class, "Chat");
 
+    static File sounds;
     static Client client;
     static Player player;
 
@@ -221,7 +222,12 @@ public class TickOracle {
         client.B = new yo();
         client.B.a(client.z);
         ShellOracle.Recorder.playing.clear();
-        for (String name : new String[]{"stone", "wood", "gravel", "grass", "sand", "cloth"}) client.a("newsound/step/" + name + "1.ogg", new File("/r/" + name));
+        // The game's own reader of the sound folder, which F3+S runs again.
+        cz files = ShellOracle.blank(cz.class);
+        files.a = sounds;
+        ShellOracle.set(cz.class, "b", files, client);
+        ShellOracle.set(Minecraft.class, "U", client, files);
+        files.a();
         client.a((da) null);
         log.clear();
         requests.clear();
@@ -237,6 +243,7 @@ public class TickOracle {
             int[] v = new int[w.length];
             for (int i = 1; i < w.length; i++) try { v[i] = Integer.parseInt(w[i]); } catch (NumberFormatException e) { }
             switch (w[0]) {
+                case "sounds": sounds = new File(line.substring(7)); break;
                 case "start": start(v[1] == 1); break;
                 case "button":
                     Mouse.down[v[1]] = v[2] == 1;

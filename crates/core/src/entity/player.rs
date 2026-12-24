@@ -3,6 +3,8 @@
 //! Beta has no hunger and no sprinting. Food heals at once ([`living::heal`]).
 use super::*;
 use crate::block;
+pub use crate::digging::{Clicks, Digging};
+use crate::digging::Ground;
 use crate::dimension::travel::{portal_pitch, PortalTimer};
 use crate::events::Event;
 use crate::item::usage::{self, UseTarget};
@@ -617,63 +619,15 @@ pub fn aim(e: &Entity, world: &World, partial: f32) -> Option<Target> {
 
 // --- clicking and digging ---
 
-/// Paces the mouse buttons of the local player.
-///
-/// Per tick: [`Clicks::press`] or [`Clicks::release_miss`] as events arrive, then [`Clicks::tick`], then
-/// [`Clicks::repeats`] for each held button, then [`dig`] or [`stop_digging`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Clicks {
-    now: i32,
-    last: i32,
-    /// Ticks left during which left clicks do nothing, after hitting thin air.
-    miss: i32,
-}
-
-impl Clicks {
-    /// As a game starts: the loading screen had the mouse until now.
-    pub fn after_screen() -> Self { let mut clicks = Self::default(); clicks.pause(); clicks }
-    pub fn next_tick(&mut self) { self.now += 1; }
-    /// A screen took the mouse. Clicks count again after the button was up, and held buttons repeat only after a new press.
-    pub fn pause(&mut self) { (self.miss, self.last) = (10_000, self.now + 10_000); }
-    pub fn tick(&mut self) { if self.miss > 0 { self.miss -= 1; } }
-    /// A button went down.
-    pub fn press(&mut self) { self.last = self.now; }
-    /// Does a held button click again? Every 5 ticks.
-    pub fn repeats(&mut self) -> bool {
-        let again = self.now - self.last >= 5;
-        if again { self.last = self.now; }
-        again
-    }
-    pub fn can_hit(&self) -> bool { self.miss <= 0 }
-    /// The left button is up.
-    pub fn release(&mut self) { self.miss = 0; }
-}
-
 /// One left click at whatever is under the crosshair.
 pub fn left_click(e: &mut Entity, world: &mut World, clicks: &mut Clicks, target: Option<Target>) {
     if !clicks.can_hit() { return; }
     swing_arm(e);
     match target {
-        None => clicks.miss = 10,
+        None => clicks.missed(),
         Some(Target::Entity(id)) => attack(e, world, id),
         Some(Target::Block(hit)) => start_digging(e, world, (hit.x, hit.y, hit.z), hit.face),
     }
-}
-
-/// Progress on the block being broken.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Digging {
-    pub at: Option<BlockAt>,
-    /// The block breaks at 1.
-    pub progress: f32, pub prev_progress: f32,
-    ticks: i32,
-    /// Ticks to wait after breaking a block.
-    rest: i32,
-}
-
-impl Digging {
-    /// A new tick begins.
-    pub fn settle(&mut self) { self.prev_progress = self.progress; }
 }
 
 /// Share of a block's health one tick of digging takes off.
@@ -682,49 +636,47 @@ pub fn dig_strength(e: &Entity, world: &World, id: u8) -> f32 {
     crate::tools::dig_strength(&e.player().inventory, id, speed)
 }
 
-/// Digging starts: put out a fire on the clicked face, ring note blocks, and break what breaks at once.
-pub fn start_digging(e: &mut Entity, world: &mut World, (x, y, z): BlockAt, face: u8) {
-    let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
-    if world.block_id(x + dx, y + dy, z + dz) == FIRE {
-        world.play_aux_except(e.id, crate::world::effects::FIRE_OUT, x + dx, y + dy, z + dz, 0);
-        world.set_block_id_notify(x + dx, y + dy, z + dz, 0);
+/// A player with his hand on his own world. He is out of the world's list while he digs.
+struct AtHand<'a> { e: &'a mut Entity, world: &'a mut World }
+
+impl Ground for AtHand<'_> {
+    fn is_remote(&self) -> bool { false }
+    fn block_id(&self, (x, y, z): BlockAt) -> u8 { self.world.block_id(x, y, z) }
+    fn dig_speed(&self, at: BlockAt) -> f32 { dig_strength(self.e, self.world, self.block_id(at)) }
+    fn hit(&mut self, (x, y, z): BlockAt, face: i32) {
+        let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
+        if self.world.block_id(x + dx, y + dy, z + dz) == FIRE {
+            self.world.play_aux_except(self.e.id, crate::world::effects::FIRE_OUT, x + dx, y + dy, z + dz, 0);
+            self.world.set_block_id_notify(x + dx, y + dy, z + dz, 0);
+        }
     }
-    let id = world.block_id(x, y, z);
-    if id == 0 { return; }
-    if e.player().digging.progress == 0.0 { block::on_clicked(world, x, y, z, id, e); }
-    if dig_strength(e, world, id) >= 1.0 { break_block(e, world, (x, y, z)); }
+    fn click(&mut self, at: BlockAt) {
+        let ((x, y, z), id) = (at, self.block_id(at));
+        block::on_clicked(self.world, x, y, z, id, self.e);
+    }
+    fn break_block(&mut self, at: BlockAt, _: i32, _: bool) { break_block(self.e, self.world, at); }
+    fn tap(&mut self, id: u8, (x, y, z): BlockAt) {
+        let (name, volume, pitch) = step_sound(id);
+        self.world.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, name, (volume + 1.0) / 8.0, pitch * 0.5);
+    }
+}
+
+/// Digging starts: put out a fire on the clicked face, ring note blocks, and break what breaks at once.
+pub fn start_digging(e: &mut Entity, world: &mut World, at: BlockAt, face: u8) {
+    let mut digging = e.player().digging;
+    digging.start(&mut AtHand { e, world }, at, face.into());
+    e.player_mut().digging = digging;
 }
 
 /// One tick of holding the button on a block.
 pub fn dig(e: &mut Entity, world: &mut World, at: BlockAt) {
-    let d = &mut e.player_mut().digging;
-    d.prev_progress = d.progress;
-    if d.rest > 0 { d.rest -= 1; return; }
-    if d.at != Some(at) {
-        *d = Digging { at: Some(at), ..Digging::default() };
-        return;
-    }
-    let (x, y, z) = at;
-    let id = world.block_id(x, y, z);
-    if id == 0 { return; }
-    let strength = dig_strength(e, world, id);
-    let d = &mut e.player_mut().digging;
-    d.progress += strength;
-    if d.ticks % 4 == 0 {
-        let (name, volume, pitch) = step_sound(id);
-        world.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, name, (volume + 1.0) / 8.0, pitch * 0.5);
-    }
-    d.ticks += 1;
-    if d.progress >= 1.0 {
-        *d = Digging { at: Some(at), rest: 5, ..Digging::default() };
-        break_block(e, world, at);
-    }
+    let mut digging = e.player().digging;
+    digging.settle();
+    digging.hold(&mut AtHand { e, world }, at, 0);
+    e.player_mut().digging = digging;
 }
 
-pub fn stop_digging(e: &mut Entity) {
-    let d = &mut e.player_mut().digging;
-    (d.progress, d.rest) = (0.0, 0);
-}
+pub fn stop_digging(e: &mut Entity) { e.player_mut().digging.stop(false); }
 
 /// Break a block: remove it, wear the tool and drop what the tool can harvest.
 pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> bool {

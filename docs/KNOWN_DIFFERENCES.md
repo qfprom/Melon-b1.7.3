@@ -39,6 +39,10 @@ Harnesses: `tools/test_{fluids,redstone,pistons,rails,tile_order,circuit_effects
 - Depends on rendering: the collision box of a piston base or head *while another piston moves it* (block 36). Beta takes the bounds last set on the shared block object. Melon reproduces what game rules set: collision searches leave a full cube, and rays that test a piston leave the shape of that piston. Not reproduced is what drawing sets. In Beta, building a chunk's mesh, drawing the item and drawing the moving block all leave a full cube, and drawing the outline of the block looked at leaves its shape. Which one came last before a tick depends on the frame rate and on when chunk meshes are rebuilt.
 - Order of tile entities in a loaded chunk: Beta lists them in the order of a Java `HashMap`. Melon follows Java 8 and later, which is what launchers run Beta on now. Java 5 to 7 spread the hash differently, so there the order could differ. A chunk with eight or more tile entities in one hash bucket may also differ, because Java then turns the bucket into a tree.
 
+## sound and options (`python tools/test_client_mix_parity.py`, `test_client_options_parity.py`)
+- Depends on real time: which playing sound gives up its channel when many sounds start in one burst. Paul's sound library queues commands for its own thread. That thread first runs all waiting commands and then starts the sounds, so the answer depends on when it wakes up. With both sides settled after each sound, 250 of 250 crowds choose the same channels; without that, 243 of 250 answers differed.
+- `options.txt` with a slider value above 33 million, which only a hand edit can put there: Java 8 may print one digit more than needed (`3.3773528E7`), Java 19 and later and ours print the shortest (`3.377353E7`). For 224,911 values from -1 to 1, and all slider positions, Java 8 and Java 25 print the same, and the harness compares ours with Java 25.
+
 ## world and whole games
 Harnesses: `tools/test_world_parity.py`, `tools/test_game_parity.py` (whole games in the client's own tick) and `tools/test_session_parity.py` (the same with quits and saved files).
 

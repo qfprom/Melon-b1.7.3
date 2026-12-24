@@ -10,7 +10,7 @@ use render::animated::{Animated, Bearings};
 use render::batch::{Blend, Fog, PackedVertex, State, Vertex};
 use render::block_info as info;
 use render::camera::Viewer;
-use render::canvas::Canvas;
+use render::canvas::{Canvas, Channels};
 use render::environment::Dimension;
 use render::jar::{Archive, Image};
 use render::mat::{self, Mat4, IDENTITY};
@@ -264,6 +264,9 @@ struct Recorder {
     projection: Mat4,
     view: Mat4,
     fog: Fog,
+    channels: Channels,
+    /// Projection at each clear.
+    projections: Vec<Mat4>,
     draws: Vec<Draw>,
 }
 
@@ -289,7 +292,12 @@ impl Recorder {
             lines.map_or("triangles".into(), |w| format!("lines {w:.1}")),
             u8::from(s.depth_test),
             u8::from(s.depth_test && s.depth_write),
-            u8::from(s.color_write),
+            match self.channels {
+                _ if !s.color_write => "000",
+                Channels::All => "111",
+                Channels::Red => "100",
+                Channels::Cyan => "011",
+            },
             u8::from(lines.is_none() && s.cull),
             if s.offset { -3 } else { 0 },
             if s.alpha_ref < 0.0 { "off".into() } else { format!("{:.4}", s.alpha_ref) },
@@ -320,7 +328,13 @@ impl Canvas for Recorder {
     fn set_camera(&mut self, projection: &Mat4, view: &Mat4) {
         (self.projection, self.view) = (*projection, *view);
     }
-    fn clear_depth(&mut self) {}
+    fn clear_depth(&mut self) {
+        self.projections.push(self.projection);
+        self.draws.push(Draw { state: "clear".into(), verts: Vec::new() });
+    }
+    fn set_channels(&mut self, channels: Channels) {
+        self.channels = channels;
+    }
     fn store(&mut self, quads: &[PackedVertex]) -> Self::Mesh {
         quads.to_vec()
     }
@@ -392,8 +406,8 @@ fn viewer(args: &Args, w: &TestWorld) -> Viewer {
     }
 }
 
-fn matrix(m: &Mat4) -> String {
-    format!("[{}]", m.iter().flatten().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(","))
+fn matrices(m: &[Mat4]) -> String {
+    format!("[{}]", m.iter().flatten().flatten().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(","))
 }
 
 struct Player {
@@ -416,6 +430,7 @@ impl Player {
             smooth: on("smooth"),
             bobbing: on("bob"),
             third_person: on("third"),
+            anaglyph: on("ana"),
         }
     }
 
@@ -477,6 +492,7 @@ impl Player {
                 self.world.set(x, y, z, v[4] as u8, v[5] as u8);
                 self.both(|s, _, _| s.mark(block(1)));
             }
+            "anaglyph" => drop(self.args.insert("ana".into(), words[1].into())),
             "target" => self.target = (words.len() > 1).then(|| Target { block: block(1), progress: v[4] as f32 }),
             other => panic!("unknown action {other}"),
         }
@@ -497,14 +513,16 @@ impl Player {
             projection: IDENTITY,
             view: IDENTITY,
             fog: Fog::Off,
+            channels: Channels::All,
+            projections: Vec::new(),
             draws: Vec::new(),
         };
         let scene = self.scene.as_mut().expect("scene line first");
         let clear = scene.clear_color(&view);
-        let mut hand = None;
+        let mut hands = Vec::new();
         scene.draw(&mut r, &view, &mut |stage, r| {
-            if stage == Stage::Hand {
-                hand = Some(r.view);
+            if stage != Stage::Entities {
+                hands.push(r.view);
             }
         });
         let mut list = Vec::new();
@@ -514,6 +532,7 @@ impl Player {
         }
         if let Some((r, scene)) = &mut self.gpu {
             r.resize(size[0] as u32, size[1] as u32);
+            r.set_anaglyph(view.options.anaglyph);
             r.begin_frame(scene.clear_color(&view));
             scene.draw(r, &view, &mut |_, _| {});
             r.end_frame();
@@ -523,8 +542,8 @@ impl Player {
             clear[0],
             clear[1],
             clear[2],
-            matrix(&r.projection),
-            hand.map_or("null".into(), |m| matrix(&m)),
+            matrices(&r.projections.iter().step_by(2).copied().collect::<Vec<_>>()),
+            matrices(&hands),
             scene_count(self.scene.as_ref()),
             list.join(",")
         )
@@ -554,7 +573,11 @@ impl Player {
             sun_angle: environment(&self.world, 1.0).sun_angle(),
             nether: self.world.dimension == -1,
         };
-        let updates = self.animated.as_mut().expect("textures line first").tick(Some(&bearings));
+        let mut updates = self.animated.as_mut().expect("textures line first").tick(Some(&bearings));
+        if num(&self.args, "ana") != 0.0 {
+            // the renderer does this on upload
+            updates.iter_mut().for_each(|u| u.pixels = render::anaglyph::mixed(&u.pixels));
+        }
         let list: Vec<String> = updates
             .iter()
             .map(|u| {
@@ -564,6 +587,13 @@ impl Player {
             .collect();
         format!("{{\"textures\":[{}]}}", list.join(","))
     }
+}
+
+/// Length and Java hash of the bytes the renderer sends for a picture file and for a map-like picture.
+fn upload(img: &Image, anaglyph: bool) -> String {
+    let sent = if anaglyph { render::anaglyph::mixed(img) } else { img.clone() };
+    let hash = sent.rgba.iter().fold(1i32, |h, &b| h.wrapping_mul(31).wrapping_add(i32::from(b as i8)));
+    format!("{{\"upload\":[{},{hash},{hash}]}}", sent.rgba.len())
 }
 
 fn scene_count(s: Option<&Scene<Recorder>>) -> usize {
@@ -635,6 +665,7 @@ fn main() {
                 frames += 1;
             }
             "textures" => p.animated = Some(p.icons(num(&p.args, "chance") as i64)),
+            "upload" => println!("{}", upload(&image(words[1]), num(&p.args, "ana") != 0.0)),
             "texture" => println!("{}", p.textures()),
             _ => p.act(&words),
         }

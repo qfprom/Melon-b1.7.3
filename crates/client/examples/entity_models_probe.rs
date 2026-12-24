@@ -282,7 +282,7 @@ fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
             });
             if let Some(cells) = a.get("mapIn") {
                 let cells: Vec<u8> = cells.split(',').map(|n| n.parse().unwrap()).collect();
-                extra = format!(",\"mapOut\":{:?}", hand::map_pixels(&cells));
+                extra = format!(",\"mapOut\":{:?}", hand::map_pixels(&cells, a.get("ana").is_some()));
             }
             let h = hand::Hand {
                 item: a.stack("held"),
@@ -325,12 +325,13 @@ fn blend(b: Blend) -> &'static str {
 fn main() {
     let jar = Archive::open_default().expect("Beta jar not found");
     let chars = String::from_utf8(jar.read("font.txt").unwrap()).unwrap();
-    let font = Font::new(&jar.image(entity_render::text::FONT_SHEET).unwrap(), &chars);
+    let mut font = Font::new(&jar.image(entity_render::text::FONT_SHEET).unwrap(), &chars);
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let mut parts = line.split(' ');
         let kind = parts.next().unwrap();
         let args = Args(parts.map(|p| p.split_once('=').unwrap()).map(|(k, v)| (k.into(), v.into())).collect());
+        font.set_anaglyph(args.get("ana").is_some());
         let (mut c, extra) = draw(kind, &args, &font);
         let (layers, lines) = c.take_layers();
         let on = |b: bool, yes: &'static str, no: &'static str| if b { yes } else { no };

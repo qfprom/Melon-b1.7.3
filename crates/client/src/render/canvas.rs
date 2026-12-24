@@ -7,6 +7,16 @@ use std::sync::Arc;
 /// Alpha reference that lets everything through.
 pub const NO_ALPHA_TEST: f32 = -1.0;
 
+/// Colour channels that drawing changes.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Channels {
+    #[default]
+    All,
+    Red,
+    /// Green and blue.
+    Cyan,
+}
+
 pub trait Canvas {
     /// Quads kept for many frames.
     type Mesh;
@@ -15,6 +25,8 @@ pub trait Canvas {
     fn size(&self) -> (u32, u32);
     fn set_camera(&mut self, projection: &Mat4, view: &Mat4);
     fn clear_depth(&mut self);
+    /// Limits following draws to some colour channels. All of them at frame start.
+    fn set_channels(&mut self, channels: Channels);
     /// Stores quads, four vertices each.
     fn store(&mut self, quads: &[PackedVertex]) -> Self::Mesh;
     fn mesh(&mut self, texture: &str, mesh: &Self::Mesh, transform: &Mat4, state: &State);
@@ -36,6 +48,9 @@ impl Canvas for Renderer {
     }
     fn clear_depth(&mut self) {
         Renderer::clear_depth(self);
+    }
+    fn set_channels(&mut self, channels: Channels) {
+        Renderer::set_channels(self, channels);
     }
     fn store(&mut self, quads: &[PackedVertex]) -> Self::Mesh {
         self.create_mesh(quads)

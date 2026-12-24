@@ -45,7 +45,7 @@ fn main() {
             },
             color,
         );
-        let mut mesher = Mesher::new(&view, Options { fancy: n[0] == 1, smooth: n[1] == 1 }, [x, y, z]);
+        let mut mesher = Mesher::new(&view, Options { fancy: n[0] == 1, smooth: n[1] & 1 != 0, anaglyph: n[1] & 2 != 0 }, [x, y, z]);
         let (id, meta) = (render::block_info::Neighbours::id(&view, x, y, z), view.meta(x, y, z));
         match n[4] {
             0 => drop(mesher.block(x, y, z)),

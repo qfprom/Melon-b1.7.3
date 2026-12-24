@@ -1,6 +1,7 @@
 //! Text on signs, name tags and maps.
 
 use super::canvas::Canvas;
+use crate::render::anaglyph::mix_bytes;
 use crate::render::jar::Image;
 
 pub const FONT_SHEET: &str = "font/default.png";
@@ -11,6 +12,7 @@ const COLOR_CODE: char = '\u{a7}';
 pub struct Font {
     chars: Vec<char>,
     widths: [i32; 256],
+    anaglyph: bool,
 }
 
 impl Font {
@@ -28,7 +30,12 @@ impl Font {
             // One column of space after the last used column; the space character is 4 wide.
             *w = if i == 32 { 4 } else { (0..cw).rev().find(|&x| !blank(i, x)).map_or(1, |x| x as i32 + 2) };
         }
-        Self { chars: chars.lines().filter(|l| !l.starts_with('#')).flat_map(str::chars).collect(), widths }
+        Self { chars: chars.lines().filter(|l| !l.starts_with('#')).flat_map(str::chars).collect(), widths, anaglyph: false }
+    }
+
+    /// Mixes the colour codes for 3D glasses. Beta decides this once, from the option saved at startup.
+    pub fn set_anaglyph(&mut self, on: bool) {
+        self.anaglyph = on;
     }
 
     fn glyph(&self, ch: char) -> Option<usize> {
@@ -59,7 +66,7 @@ impl Font {
         while let Some(ch) = it.next() {
             if ch == COLOR_CODE {
                 if let Some(code) = it.next() {
-                    c.paint.color = code_color(code.to_ascii_lowercase().to_digit(16).unwrap_or(15));
+                    c.paint.color = code_color(code.to_ascii_lowercase().to_digit(16).unwrap_or(15), self.anaglyph);
                 }
                 continue;
             }
@@ -73,9 +80,11 @@ impl Font {
 }
 
 /// The 16 chat colours: bits are intensity, red, green, blue.
-fn code_color(code: u32) -> [f32; 4] {
+fn code_color(code: u32, anaglyph: bool) -> [f32; 4] {
     let base = (code >> 3 & 1) * 85;
     let ch = |bit: u32| (code >> bit & 1) * 170 + base;
     let red = ch(2) + if code == 6 { 85 } else { 0 };
-    [red as f32 / 255.0, ch(1) as f32 / 255.0, ch(0) as f32 / 255.0, 1.0]
+    let rgb = [red, ch(1), ch(0)].map(|v| v as u8);
+    let [r, g, b] = if anaglyph { mix_bytes(rgb) } else { rgb }.map(|v| f32::from(v) / 255.0);
+    [r, g, b, 1.0]
 }

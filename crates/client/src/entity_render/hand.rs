@@ -7,6 +7,7 @@ use super::pose::{self, biped, Motion};
 use super::tables::{BIPED, MAP_COLORS};
 use super::text::Font;
 use super::Span;
+use crate::render::anaglyph::mix_bytes;
 use crate::render::batch::Blend;
 use melon_core::math_helper::{cos, sin};
 use std::f32::consts::PI;
@@ -72,7 +73,9 @@ pub struct MapMarker {
 }
 
 /// Converts saved map colours to a 128x128 RGBA picture. Unexplored cells show a faint checker pattern.
-pub fn map_pixels(colors: &[u8]) -> Vec<u8> {
+/// With `anaglyph` the colours come mixed for 3D glasses. Beta mixes them once more when it uploads the picture,
+/// and so does `Renderer::set_texture`.
+pub fn map_pixels(colors: &[u8], anaglyph: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(colors.len() * 4);
     for (i, &c) in colors.iter().enumerate() {
         let group = c as usize / 4;
@@ -81,7 +84,8 @@ pub fn map_pixels(colors: &[u8]) -> Vec<u8> {
         } else {
             let shade = [180, 220, 255, 220][c as usize & 3];
             let rgb = MAP_COLORS[group & 15];
-            out.extend([16, 8, 0].map(|s| ((rgb >> s & 255) * shade / 255) as u8));
+            let shaded = [16, 8, 0].map(|s| ((rgb >> s & 255) * shade / 255) as u8);
+            out.extend(if anaglyph { mix_bytes(shaded) } else { shaded });
             out.push(255);
         }
     }

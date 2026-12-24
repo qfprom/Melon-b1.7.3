@@ -3,7 +3,8 @@
 Runs Beta's own world renderer (sky, terrain, particles, water, breaking overlay, outline, weather, clouds, fog and
 camera) on a recording OpenGL, plays the same script through our renderer, and compares every draw call: order, state,
 fog, eye-space position, texture coordinates and colour. Also compares the clear colour, the projection, the hand's
-matrix, sounds, and the animated textures byte by byte. Hands, overlays and entities have their own harness.
+matrix, sounds, and the animated and uploaded textures byte by byte. A quarter of the scenes use the 3D anaglyph
+option, where a frame holds one pass per eye with its own colour channels. Hands, overlays and entities have their own harness.
 """
 import argparse, collections, json, os, random, subprocess, sys
 import numpy as np
@@ -15,6 +16,9 @@ SCRATCH = os.path.join(ROOT, ".local", "scene")
 # Colours are compared as the GPU receives them.
 POSITION, TEXTURE, COLOR = 3e-5, 2e-6, 2e-6
 
+NOTHING = np.zeros((0, 9), dtype="<f4")
+# Script lines that get an answer.
+ANSWERED = ("frame", "tick", "texture", "upload")
 # Scenes per run, to bound memory.
 BATCH = 60
 
@@ -25,6 +29,7 @@ NAMES = ["smoke", "largesmoke", "bubble", "note", "portal", "explode", "flame", 
 class Case:
     def __init__(self, name, seed):
         self.name, self.r, self.lines = name, random.Random(seed), []
+        self.glasses = random.Random(seed + " glasses")
 
     def scene(self, **over):
         """A scene line. The viewer stands in the open unless told otherwise."""
@@ -37,7 +42,7 @@ class Case:
         self.v = {
             "seed": r.randrange(1 << 20), "chance": r.randrange(1 << 30), "bx": bx, "bz": bz, "dim": 0, "time": r.randrange(200000),
             "weather": "0,0,0,0", "flash": 0, "dim_sky": r.choice([0, 0, 0, 4, 11]), "climate": f"{r.uniform(0, .95):.4f},{r.uniform(0, .95):.4f},{r.uniform(-3, 3):.4f}",
-            "distance": r.randrange(4), "fancy": r.randrange(2), "smooth": r.randrange(2), "bob": 0, "third": 0, "size": r.choice(["640,480", "854,480", "1920,1017"]),
+            "ana": int(self.glasses.random() < .25), "distance": r.randrange(4), "fancy": r.randrange(2), "smooth": r.randrange(2), "bob": 0, "third": 0, "size": r.choice(["640,480", "854,480", "1920,1017"]),
             "pos": ",".join(repr(v) for v in [x - step[0], y - step[1], z - step[2], x, y, z]), "partial": round(r.random(), 3),
             "p.sn.aS": round(r.uniform(-400, 400), 3), "p.sn.aT": round(r.uniform(-90, 90), 3), "p.ls.Y": 20,
         }
@@ -132,6 +137,16 @@ def cases(seed, rounds):
         for _ in range(8):
             c.do("tick")
         c.frame()
+        c = case("glasses", i)
+        c.scene(ana=i % 2, bob=1, y=c.r.uniform(48, 56), weather=c.r.choice(["0,0,0,0", "1,1,0,0"]), **{"p.ls.aa": c.r.choice([0, 5]), "p.ls.ab": 10})
+        c.do("target", *c.block(), c.r.choice([0, .4])).do("spawn", "footstep", *c.spot(), 0, 0, 0).do("tick").frame()
+        # finished terrain keeps its tints when the option changes; only what is built anew follows it
+        for on in (1 - i % 2, i % 2):
+            c.do("anaglyph", on).do("set", *c.block(), *c.r.choice([(2, 0), (18, 0), (31, 1)])).do("tick").frame()
+        c = case("uploads", i)
+        c.scene(ana=1 - i % 2)
+        for name in ("terrain.png", "gui/items.png", "font/default.png", "misc/water.png", "environment/clouds.png"):
+            c.do("upload", name)
         c = case("textures", i)
         c.scene(dim=c.r.choice([0, 0, -1])).do("textures")
         for _ in range(40):
@@ -141,8 +156,8 @@ def cases(seed, rounds):
 
 def split_state(state):
     """State text without fog, and the fog as (kind, numbers)."""
-    head, fog = state.split(" fog=")
-    kind, *values = fog.split(" ")
+    head, _, fog = state.partition(" fog=")
+    kind, *values = fog.split(" ")  # empty for a clear
     return head, kind, [float(v) for v in values if v != "flat"] + ([-1.0] if "flat" in values else [])
 
 
@@ -165,17 +180,21 @@ def read_frames(answers, path):
     for a in answers:
         if "draws" not in a:
             continue
-        joined = []
+        joined, clears = [], 0
         for state, size in a["draws"]:
+            if state == "clear":
+                joined.append((state, []))
+                clears += 1
+                continue
             v = data[at:at + size].reshape(-1, 9)
             at += size
             if state.startswith("triangles tex=terrain.png"):
-                v = on_screen(v, a["projection"])
+                v = on_screen(v, a["projection"][clears // 2 * 16:][:16])
             if joined and joined[-1][0] == state:
                 joined[-1][1].append(v)
             else:
                 joined.append((state, [v]))
-        a["draws"] = [(s, np.concatenate(v)) for s, v in joined if sum(map(len, v))]
+        a["draws"] = [(s, np.concatenate(v) if v else NOTHING) for s, v in joined if s == "clear" or sum(map(len, v))]
     if at != len(data):
         raise SystemExit(f"{path}: {len(data) - at} numbers left over")
 
@@ -193,6 +212,8 @@ def compare_frame(beta, ours):
         (bh, bk, bf), (oh, ok, of) = split_state(bs), split_state(os_)
         if bh != oh or bk != ok or not close(bf, of, 2e-5 + 1e-5 * max(map(abs, bf), default=0)):
             return f"draw {i} state:\n         Beta {bs}\n         ours {os_}"
+        if bh == "clear":
+            continue
         if len(bv) != len(ov):
             return f"draw {i} ({bh}): Beta {len(bv)} vertices, ours {len(ov)}"
         far = POSITION * (1 + np.abs(bv[:, :3]).max(axis=1, keepdims=True))
@@ -214,6 +235,8 @@ def compare(beta, ours):
     if "sounds" in beta:
         same = len(beta["sounds"]) == len(ours["sounds"]) and all(a[0] == b[0] and close(a[1:], b[1:], 1e-5) for a, b in zip(beta["sounds"], ours["sounds"]))
         return None if same else f"sounds: Beta {beta['sounds']}, ours {ours['sounds']}"
+    if "upload" in beta:
+        return None if beta["upload"] == ours["upload"] else f"upload: Beta {beta['upload']}, ours {ours['upload']}"
     for a, b in zip(beta["textures"], ours["textures"]):
         if a != b:
             wrong = sum(a[3][i:i + 2] != b[3][i:i + 2] for i in range(0, 2048, 2))
@@ -236,7 +259,7 @@ def play(todo, pictures):
     if probe.returncode:
         raise SystemExit("probe failed:\n" + probe.stderr[-1500:])
     beta, ours = [json.loads(l) for l in lines], [json.loads(l) for l in probe.stdout.splitlines() if l.startswith("{")]
-    asked = sum(l.split()[0] in ("frame", "tick", "texture") for c in todo for l in c.lines)
+    asked = sum(l.split()[0] in ANSWERED for c in todo for l in c.lines)
     if not asked == len(beta) == len(ours):
         raise SystemExit(f"{asked} answers expected, Beta gave {len(beta)}, ours {len(ours)}")
     read_frames(beta, want)
@@ -267,7 +290,7 @@ def main():
             total[c.name] += 1
             error, n = None, 0
             for line in c.lines:
-                if line.split()[0] not in ("frame", "tick", "texture"):
+                if line.split()[0] not in ANSWERED:
                     continue
                 b, o = beta[at], ours[at]
                 at += 1

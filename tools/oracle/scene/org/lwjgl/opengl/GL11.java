@@ -27,12 +27,17 @@ public class GL11 {
     public static final List<Draw> draws = new ArrayList<>();
     public static final Map<Integer, String> textureNames = new HashMap<>();
     public static boolean recording = true;
-    public static int depthClears;
+    /** Projection at each clear of depth alone, which is where the hand comes. */
+    public static final List<double[]> projections = new ArrayList<>();
+    /** The last texture sent. */
+    public static byte[] sent;
+    static boolean cleared;
     public static final float[] clearColor = new float[4];
 
     static final Set<Integer> on = new HashSet<>();
     static int src, dst, texture, shade;
-    static boolean depthMask, colorMask;
+    static boolean depthMask;
+    static String colorMask;
     static float alphaRef, lineWidth, offset;
     static float[] color = new float[4];
     static final Map<Integer, Float> fog = new HashMap<>();
@@ -52,8 +57,8 @@ public class GL11 {
         on.clear();
         on.addAll(Arrays.asList(3553, 2929, 3008, 2884));
         src = 1; dst = 0; texture = 0; shade = 7425;
-        depthMask = colorMask = recording = true;
-        alphaRef = .1f; lineWidth = 1; offset = 0; depthClears = 0;
+        depthMask = recording = true; colorMask = "111"; cleared = false; projections.clear();
+        alphaRef = .1f; lineWidth = 1; offset = 0;
         color = new float[] { 1, 1, 1, 1 };
         fog.clear();
         view = identity(); projection = identity();
@@ -83,7 +88,7 @@ public class GL11 {
     public static void glDisable(int c) { issue(() -> on.remove(c)); }
     public static void glBlendFunc(int a, int b) { issue(() -> { src = a; dst = b; }); }
     public static void glDepthMask(boolean b) { issue(() -> depthMask = b); }
-    public static void glColorMask(boolean r, boolean g, boolean b, boolean a) { issue(() -> colorMask = r | g | b); }
+    public static void glColorMask(boolean r, boolean g, boolean b, boolean a) { issue(() -> colorMask = (r ? "1" : "0") + (g ? "1" : "0") + (b ? "1" : "0")); }
     public static void glAlphaFunc(int f, float v) { issue(() -> alphaRef = v); }
     public static void glShadeModel(int m) { issue(() -> shade = m); }
     public static void glLineWidth(float w) { issue(() -> lineWidth = w); }
@@ -97,7 +102,21 @@ public class GL11 {
     public static void glViewport(int a, int b, int c, int d) { }
     public static void glBindTexture(int t, int id) { issue(() -> texture = id); }
     public static void glClearColor(float r, float g, float b, float a) { clearColor[0] = r; clearColor[1] = g; clearColor[2] = b; clearColor[3] = a; }
-    public static void glClear(int bits) { if (bits == 256) depthClears++; }
+    /** Everything after the first clear of a frame starts a fresh depth range. */
+    public static void glClear(int bits) {
+        if (bits == 256) projections.add(projection.clone());
+        else if (bits != 16640) throw new IllegalStateException("clear " + bits);
+        if (cleared) {
+            Draw d = new Draw();
+            d.state = "clear";
+            draws.add(d);
+        }
+        cleared = true;
+    }
+    public static void glTexParameteri(int a, int b, int c) { }
+    public static void glTexImage2D(int t, int level, int kind, int w, int h, int border, int format, int type, ByteBuffer b) { keep(b); }
+    public static void glTexSubImage2D(int t, int level, int x, int y, int w, int h, int format, int type, ByteBuffer b) { keep(b); }
+    static void keep(ByteBuffer b) { sent = new byte[b.remaining()]; b.duplicate().get(sent); }
     public static void glFogi(int p, int v) { fog.put(p, (float) v); }
     public static void glFogf(int p, float v) { fog.put(p, v); }
     public static void glFog(int p, FloatBuffer b) { if (p == 2918) b.duplicate().get(fogColor); }
@@ -199,7 +218,7 @@ public class GL11 {
         s.append(" tex=").append(on.contains(3553) ? textureNames.get(texture) : "");
         s.append(" blend=").append(on.contains(3042) ? src + "," + dst : "off");
         s.append(" depth=").append(depth ? 1 : 0).append(depth && depthMask ? 1 : 0);
-        s.append(" color=").append(colorMask ? 1 : 0);
+        s.append(" color=").append(colorMask);
         s.append(" cull=").append(!line && on.contains(2884) ? 1 : 0);
         s.append(" offset=").append(on.contains(32823) ? (int) offset : 0);
         s.append(" alpha=").append(on.contains(3008) ? String.format(Locale.ROOT, "%.4f", alphaRef) : "off");

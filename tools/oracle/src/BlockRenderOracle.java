@@ -90,7 +90,8 @@ public class BlockRenderOracle {
             if (line.isEmpty()) continue;
             String[] p = line.split(" ");
             settings.j = p[0].equals("1");
-            settings.k = p[1].equals("1");
+            settings.k = (Integer.parseInt(p[1]) & 1) != 0;
+            px.a = settings.g = (Integer.parseInt(p[1]) & 2) != 0;
             uu.L.a(settings.j);
             dim.f = tables[Integer.parseInt(p[2])];
             world.f = Integer.parseInt(p[3]);

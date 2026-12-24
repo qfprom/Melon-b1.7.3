@@ -103,7 +103,7 @@ fn main() {
     if held.is_some_and(|s| s.id == hand::MAP) {
         let cells: Vec<u8> = (0..16384).map(|i: i32| ((i % 128 / 10 + i / 1280) % 14 * 4 + i % 3) as u8).collect();
         let mut img = render::jar::Image::new(128, 128);
-        img.rgba = hand::map_pixels(&cells);
+        img.rgba = hand::map_pixels(&cells, false);
         r.set_texture(hand::MAP_TEXTURE, &img);
     }
     let mut c = Canvas::new();

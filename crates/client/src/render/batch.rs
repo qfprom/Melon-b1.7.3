@@ -13,6 +13,8 @@
 //! r.save_png("out.png")?;
 //! ```
 
+use super::anaglyph;
+use super::canvas::Channels;
 use super::jar::{encode_png, Archive, Image};
 use super::mat::{apply, mul, Mat4, IDENTITY};
 use std::collections::HashMap;
@@ -207,6 +209,7 @@ struct PipelineKey {
     depth_equal: bool,
     depth_write: bool,
     color_write: bool,
+    channels: Channels,
     cull: bool,
     offset: bool,
 }
@@ -276,6 +279,8 @@ pub struct Renderer {
     textures: Vec<Texture>,
     texture_ids: HashMap<String, usize>,
     archives: Vec<Archive>,
+    /// Textures that did not come from a file, as they were given.
+    given: HashMap<String, Image>,
     generation: u32,
     // frame being recorded
     commands: Vec<Command>,
@@ -285,6 +290,9 @@ pub struct Renderer {
     projection: Mat4,
     view: Mat4,
     fog: Fog,
+    channels: Channels,
+    /// Mix textures for 3D glasses.
+    anaglyph: bool,
     /// Fog by distance from the eye instead of view depth. Beta asks for this with `NV_fog_distance`,
     /// so it is on for NVIDIA adapters only.
     pub radial_fog: bool,
@@ -403,6 +411,7 @@ impl Renderer {
             textures: Vec::new(),
             texture_ids: HashMap::new(),
             archives: Archive::open_default().into_iter().collect(),
+            given: HashMap::new(),
             generation: 0,
             commands: Vec::new(),
             uniform_data: Vec::new(),
@@ -411,6 +420,8 @@ impl Renderer {
             projection: IDENTITY,
             view: IDENTITY,
             fog: Fog::Off,
+            channels: Channels::All,
+            anaglyph: false,
             radial_fog,
         };
         r.set_texture("", &Image { width: 1, height: 1, rgba: vec![255; 4] });
@@ -449,10 +460,25 @@ impl Renderer {
     pub fn set_texture_pack(&mut self, pack: Option<Archive>) {
         self.archives = pack.into_iter().chain(Archive::open_default()).collect();
         self.generation += 1;
+        self.reload_textures();
+    }
+
+    /// Turns the "3D Anaglyph" conversion of all textures on or off. Cheap when nothing changes, so call it
+    /// every frame with the option's value, also in menus.
+    pub fn set_anaglyph(&mut self, on: bool) {
+        if std::mem::replace(&mut self.anaglyph, on) != on {
+            self.reload_textures();
+        }
+    }
+
+    fn reload_textures(&mut self) {
         let names: Vec<String> = self.texture_ids.keys().cloned().collect();
         for name in names {
             if let Some(img) = self.load_image(&name) {
-                self.set_texture(&name, &img);
+                self.upload(&name, &img);
+            } else if let Some(img) = self.given.remove(&name) {
+                self.upload(&name, &img);
+                self.given.insert(name, img);
             }
         }
     }
@@ -485,6 +511,11 @@ impl Renderer {
 
     /// Creates or replaces a texture under a name that batches can refer to.
     pub fn set_texture(&mut self, name: &str, img: &Image) {
+        self.given.insert(normalise(name), Image { width: img.width, height: img.height, rgba: img.rgba.clone() });
+        self.upload(name, img);
+    }
+
+    fn upload(&mut self, name: &str, img: &Image) {
         let key = normalise(name);
         if let Some(&id) = self.texture_ids.get(&key) {
             if self.textures[id].size == (img.width, img.height) {
@@ -534,6 +565,8 @@ impl Renderer {
     }
 
     fn write_texture(&self, id: usize, x: u32, y: u32, img: &Image) {
+        let mixed = self.anaglyph.then(|| anaglyph::mixed(img));
+        let img = mixed.as_ref().unwrap_or(img);
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.textures[id].texture,
@@ -556,7 +589,7 @@ impl Renderer {
             eprintln!("missing texture: {name}");
             Image { width: 64, height: 64, rgba: vec![255; 64 * 64 * 4] }
         });
-        self.set_texture(&key, &img);
+        self.upload(&key, &img);
         self.texture_ids[&key]
     }
 
@@ -570,6 +603,12 @@ impl Renderer {
         self.projection = IDENTITY;
         self.view = IDENTITY;
         self.fog = Fog::Off;
+        self.channels = Channels::All;
+    }
+
+    /// Limits following draws to some colour channels.
+    pub fn set_channels(&mut self, channels: Channels) {
+        self.channels = channels;
     }
 
     /// Sets projection and view for following draws. The projection uses OpenGL clip space (see `mat`).
@@ -742,6 +781,7 @@ impl Renderer {
             // GL never writes depth while the depth test is disabled
             depth_write: state.depth_write && state.depth_test,
             color_write: state.color_write,
+            channels: self.channels,
             cull: state.cull,
             offset: state.offset,
         };
@@ -1057,7 +1097,12 @@ fn draw_pipeline(
             targets: &[Some(wgpu::ColorTargetState {
                 format: COLOR_FORMAT,
                 blend: blend_state(key.blend),
-                write_mask: if key.color_write { wgpu::ColorWrites::ALL } else { wgpu::ColorWrites::empty() },
+                write_mask: match key.channels {
+                    _ if !key.color_write => wgpu::ColorWrites::empty(),
+                    Channels::All => wgpu::ColorWrites::ALL,
+                    Channels::Red => wgpu::ColorWrites::RED,
+                    Channels::Cyan => wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE,
+                },
             })],
         }),
         primitive: wgpu::PrimitiveState {

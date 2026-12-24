@@ -132,7 +132,8 @@ pub struct Chunks<C: Canvas> {
     order: Vec<Corner>,
     /// Where the viewer was when the grid was last moved.
     center: Option<[f64; 3]>,
-    settings: Option<(u8, Options)>,
+    /// Render distance, fancy and smooth of the current meshes.
+    settings: Option<(u8, bool, bool)>,
     sky_dimming: u8,
     colors: HashMap<(i32, i32), Box<[ColumnColor; 256]>>,
     workers: Workers,
@@ -248,7 +249,9 @@ impl<C: Canvas> Chunks<C> {
         options: Options,
         wait: bool,
     ) {
-        if self.settings.replace((render_distance, options)) != Some((render_distance, options)) {
+        // the anaglyph option is left out: Beta keeps finished sections as they are and only new ones follow it
+        let settings = (render_distance, options.fancy, options.smooth);
+        if self.settings.replace(settings) != Some(settings) {
             self.clear();
         }
         if w.sky_dimming() != self.sky_dimming {

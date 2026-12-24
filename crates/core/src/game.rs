@@ -230,7 +230,9 @@ impl Game {
             self.left_behind.insert(from, left);
         }
         player.set_position(at[0], at[1], at[2]);
-        player.player_mut().dimension = to.id();
+        let p = player.player_mut();
+        // Keys held down on the way count again once they are pressed anew.
+        (p.dimension, p.controls) = (to.id(), Default::default());
         self.world.spawn_entity(player);
         self.workers = start_workers(&self.world);
         self.load_around_player(ENTRY_RADIUS, |_| {});
@@ -562,11 +564,19 @@ mod tests {
         let mut game = Game::with_source(5, flat());
         game.travel();
         assert_eq!(game.world.rules(), Dimension::Nether);
-        let id = game.player_id;
-        game.player_mut().unwrap().dead = true;
-        game.respawn();
-        assert_eq!(game.world.rules(), Dimension::Overworld);
-        assert_eq!(game.player_id, id);
-        assert!(!game.player().unwrap().dead);
+        // At once, with the body still there, and after it is gone.
+        for wait in [0, 1, 19, 20, 21, 40] {
+            if game.world.rules() == Dimension::Overworld { game.travel(); }
+            let id = game.player_id;
+            game.world.with_entity(id, |p, w| p.hurt(w, None, 100));
+            for _ in 0..wait { game.tick(); }
+            game.respawn();
+            assert_eq!(game.world.rules(), Dimension::Overworld);
+            let p = game.player().unwrap();
+            assert_eq!((p.dead, p.living.health, p.player().dimension), (false, 20, 0), "{wait} ticks after death");
+            game.tick();
+            assert_eq!(game.world.players().count(), 1);
+            assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+        }
     }
 }

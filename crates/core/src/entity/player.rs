@@ -787,7 +787,8 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     // A server knows the player by number. Elsewhere the world picks a new one.
     e.id = if world.remote { old.id } else { 0 };
     let p = e.player_mut();
-    (p.local, p.controls, p.dimension) = (was.local, was.controls, was.dimension);
+    // Keys held down count again once they are pressed anew.
+    (p.local, p.dimension) = (was.local, was.dimension);
     p.stats = was.stats.clone();
     // The hand on the mouse outlives the body.
     p.digging = was.digging;

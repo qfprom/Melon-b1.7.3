@@ -1,6 +1,6 @@
 # Harness method (adopted from Horizon)
 
-Horizon (the 26.3 Rust port, `..\horizons`) reached parity mainly through **harnesses**, not screenshots.
+Horizon (a Rust port of 26.3 by the same owner) reached parity mainly through **harnesses**, not screenshots.
 A harness gives the same inputs to the real game and to our code, then compares the outputs exactly.
 Horizon has about 690 of them. Melon has none that run the real jar live; its reference numbers are pasted
 into tests by hand. Building this pipeline is the top priority. Screenshots (`PARITY_LOOP.md`) are for what a

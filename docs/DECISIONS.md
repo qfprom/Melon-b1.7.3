@@ -1,7 +1,7 @@
 # Decisions
 
 ## D-001 - Reference target is Prism `b1.7.3` (Beta 1.7.3) (2026-12-15)
-- **Decision:** Use `C:\Users\liqui\AppData\Roaming\PrismLauncher\libraries\com\mojang\minecraft\b1.7.3\minecraft-b1.7.3-client.jar` as the primary reference client binary.
+- **Decision:** Use `%APPDATA%\PrismLauncher\libraries\com\mojang\minecraft\b1.7.3\minecraft-b1.7.3-client.jar` as the primary reference client binary.
 - **Rationale:** Prism instance `b1.7.3` (`mmc-pack.json`) resolves to `net.minecraft` version `b1.7.3` with LWJGL 2.9.4-nightly-20150209. The other instance named `1.7.3` resolves to `net.minecraft` version `1.7.3` (release), which is the wrong target.
 - **Evidence:** `docs/REFERENCE_BUILD.md`.
 

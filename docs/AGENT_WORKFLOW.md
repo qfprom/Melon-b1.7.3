@@ -50,7 +50,7 @@ How to work in this repo with the least wasted effort. Read this after `CLAUDE.m
   ```
   Then **open the PNG with the Read tool and look at it**. The user asked for this. Plain `CopyFromScreen`
   captures whatever is on top, so a terminal covered the frame and gave false statistics. Do not use it.
-- Real Beta 1.7.3 via Prism: `Start-Process "C:\Users\liqui\AppData\Local\Programs\PrismLauncher\prismlauncher.exe" -ArgumentList "-l","b1.7.3"`,
+- Real Beta 1.7.3 via Prism: `Start-Process "$env:LOCALAPPDATA\Programs\PrismLauncher\prismlauncher.exe" -ArgumentList "-l","b1.7.3"`,
   then `grab.ps1 -ProcName javaw -TitleLike "*b1.7.3*"`. Stop `javaw` and `prismlauncher` afterwards.
   Prism can get stuck on its own auto-update (it runs an installer). If no window appears in ~45 s, kill it and stop;
   do not wait longer. The fallback is to launch the Java command from the instance folder directly.

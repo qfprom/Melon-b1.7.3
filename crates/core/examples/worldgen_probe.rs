@@ -99,7 +99,7 @@ fn random(seed: i64, bound: i32, count: usize) {
 }
 
 fn game(seed: i64, cx: i32, cz: i32) {
-    let c = melon_core::game::Game::generate_chunk_static(seed, cx, cz);
+    let c = melon_core::game::finished_chunk(seed, cx, cz);
     println!(
         "{{\"blocks\":\"{}\",\"meta\":\"{}\",\"heightmap\":\"{}\",\"sky\":\"{}\",\"light\":\"{}\"}}",
         b64(&c.blocks),

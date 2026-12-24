@@ -9,7 +9,6 @@ from oracle_lib import JAR, OUT, ROOT as ROOT_DIR
 from mobs_cases import cases
 
 ROOT = pathlib.Path(ROOT_DIR)
-SAVED_BY_ALL = {"AttackTime", "DeathTime", "HurtTime", "Health", "Pos", "Motion", "Rotation", "FallDistance", "Fire", "Air", "OnGround", "id"}
 
 
 def split(text):
@@ -23,19 +22,10 @@ def split(text):
     return found
 
 
-def own_fields(line):
-    """Keep only the save fields that belong to one kind of mob; the rest is tested with saves."""
-    line = re.sub(r"(Pos|Motion|Rotation):\[[^\]]*\],?", "", line)
-    fields = [f for f in line[line.index("{") + 1:-1].split(",") if f and f.split(":")[0] not in SAVED_BY_ALL]
-    return "save true {" + ",".join(fields) + "}"
-
-
 def difference(beta, ours):
     for n in range(max(len(beta), len(ours))):
         b = beta[n] if n < len(beta) else "<end>"
         o = ours[n] if n < len(ours) else "<end>"
-        if b.startswith("save "):
-            b = own_fields(b)
         if b != o:
             return n, b, o
     return None

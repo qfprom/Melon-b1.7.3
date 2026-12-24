@@ -151,7 +151,7 @@ impl Behavior for Creeper {
         c.state = 1;
         c.fuse += 1;
         if c.fuse >= FUSE {
-            crate::explosion::explode(world, Some(e.id), e.x, e.y, e.z, if powered { 6.0 } else { 3.0 }, false);
+            crate::explosion::explode(world, Some(e), e.x, e.y, e.z, if powered { 6.0 } else { 3.0 }, false);
             e.remove(world);
         }
         e.living.circling = true;

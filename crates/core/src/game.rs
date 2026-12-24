@@ -286,12 +286,8 @@ pub fn spawn_player(world: &mut World) -> Entity {
     let (x, y, z) = world.spawn;
     load_near(world, x, z);
     let mut player = crate::entity::new_player("Player");
-    let mut at = y as f64 + 1.0;
-    loop {
-        player.set_position(x as f64 + 0.5, at, z as f64 + 0.5);
-        if at <= 0.0 || world.collision_boxes(&player.bounding_box()).is_empty() { break; }
-        at += 1.0;
-    }
+    player.place(x as f64 + 0.5, y as f64 + 1.0, z as f64 + 0.5, 0.0, 0.0);
+    player.rise_clear(world);
     player
 }
 

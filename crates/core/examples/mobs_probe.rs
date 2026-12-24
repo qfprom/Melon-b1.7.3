@@ -1,17 +1,19 @@
 //! Rust side of the mob harness. Reads the script made by tools/mobs_cases.py on stdin and prints what the oracle
 //! (tools/oracle/src/MobsOracle.java) prints for the same script. Compared by tools/test_mobs_parity.py.
 
-use melon_core::entity::mobs::{new_by_name, read_extra, set_slime_size, write_extra};
+use melon_core::entity::mobs::{new_by_name, saved, set_slime_size};
 use melon_core::entity::pathfinding::{self, Path};
-use melon_core::entity::spawner::{ambush_sleepers, Habitat, NaturalSpawner, SpawnerBlock};
+use melon_core::entity::spawner::{ambush_sleepers, Habitat, NaturalSpawner, MobSpawner};
 use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::java_random::JavaRandom;
 use melon_core::lighting::{block_emission, opacity};
 use melon_core::math_helper;
-use melon_core::nbt::NbtTag;
+use melon_core::nbt::{Compound, NbtTag};
+use melon_core::save::EntityRecord;
+use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
 
@@ -24,7 +26,6 @@ struct Probe {
     ticks: i64,
     radius: i32,
     spawner: NaturalSpawner,
-    blocks: Vec<((i32, i32, i32), SpawnerBlock)>,
     biomes: Vec<Habitat>,
 }
 
@@ -39,8 +40,9 @@ fn main() {
     }
 }
 
-fn hx(v: f64) -> String { format!("{:x}", v.to_bits()) }
-fn hf(v: f32) -> String { format!("{:x}", v.to_bits()) }
+// Java prints every NaN as the same bits.
+fn hx(v: f64) -> String { format!("{:x}", if v.is_nan() { 0x7ff8 << 48 } else { v.to_bits() }) }
+fn hf(v: f32) -> String { format!("{:x}", if v.is_nan() { 0x7fc0_0000 } else { v.to_bits() }) }
 fn rng(r: &JavaRandom) -> String { format!("{:x}", r.seed_state()) }
 fn int(s: &str) -> i32 { s.parse().unwrap_or_else(|_| panic!("number: {s}")) }
 fn num(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("number: {s}")) }
@@ -52,12 +54,11 @@ impl Probe {
                 writeln!(self.out, "{line}").unwrap();
                 self.known.clear();
                 (self.quiet, self.ticks) = (false, 0);
-                self.blocks.clear();
             }
             "world" => self.new_world(p),
             "fill" => {
                 let v: Vec<i32> = p[1..].iter().map(|s| int(s)).collect();
-                for x in v[0]..=v[3] { for y in v[1]..=v[4] { for z in v[2]..=v[5] { self.world.set_block_raw(x, y, z, v[6] as u8, v[7] as u8); } } }
+                for x in v[0]..=v[3] { for y in v[1]..=v[4] { for z in v[2]..=v[5] { self.put(x, y, z, v[6] as u8, v[7] as u8); } } }
             }
             "go" => {
                 self.light();
@@ -87,8 +88,8 @@ impl Probe {
             "hit" => {
                 let by = (p[3] != "-1").then(|| self.ent(p[3])).map(|id| Attacker::of(self.world.entity(id).unwrap()));
                 let id = self.ent(p[1]);
-                let r = with_entity(&mut self.world, id, |e, w| e.hurt(w, by.as_ref(), int(p[2]))).unwrap_or(false);
-                writeln!(self.out, "hit {r}").unwrap();
+                let r = with_entity(&mut self.world, id, |e, w| e.hurt(w, by.as_ref(), int(p[2])));
+                writeln!(self.out, "hit {}", r.map_or("gone".into(), |r| r.to_string())).unwrap();
                 self.flush();
             }
             "use" => self.use_item(p),
@@ -159,25 +160,18 @@ impl Probe {
                 self.flush();
             }
             "clear" => self.world.entities.retain(|e| e.is_player()),
-            "spawner" => self.blocks.push(((int(p[1]), int(p[2]), int(p[3])), SpawnerBlock { mob: p[4].into(), delay: int(p[5]), ..Default::default() })),
+            "spawner" => {
+                let block = MobSpawner { mob: p[4].into(), delay: int(p[5]), ..Default::default() };
+                self.world.set_tile_entity(int(p[1]), int(p[2]), int(p[3]), TileEntity::MobSpawner(block));
+            }
             "save" => {
-                let mut tags = BTreeMap::new();
-                write_extra(self.world.entity(self.ent_ref(p[1])).unwrap(), &mut tags);
-                let fields: Vec<String> = tags.iter().map(|(k, v)| format!("{k}:{}", tag(v))).collect();
-                writeln!(self.out, "save true {{{}}}", fields.join(",")).unwrap();
+                let record = saved::to_record(self.world.entity(self.ent_ref(p[1])).unwrap()).unwrap();
+                writeln!(self.out, "save true {}", compound(&record.to_nbt())).unwrap();
             }
             "reload" => {
-                let old = self.world.entity(self.ent_ref(p[1])).unwrap().clone();
-                let mut tags = BTreeMap::new();
-                write_extra(&old, &mut tags);
-                let mut e = new_by_name(old.kind.save_name().unwrap()).unwrap();
-                e.place(old.x, old.y - old.y_offset as f64, old.z, old.yaw, old.pitch);
-                (e.motion_x, e.motion_y, e.motion_z) = (old.motion_x, old.motion_y, old.motion_z);
-                (e.on_ground, e.fire, e.air, e.fall_distance) = (old.on_ground, old.fire, old.air, old.fall_distance);
-                let (l, o) = (&mut e.living, &old.living);
-                (l.health, l.hurt_time, l.death_time, l.attack_time) = (o.health, o.hurt_time, o.death_time, o.attack_time);
-                read_extra(&mut e, &tags);
-                self.world.spawn_entity(e);
+                let record = saved::to_record(self.world.entity(self.ent_ref(p[1])).unwrap()).unwrap();
+                let read = EntityRecord::from_nbt(&record.to_nbt()).unwrap().unwrap();
+                self.world.spawn_entity(saved::from_record(&read).unwrap());
             }
             other => panic!("unknown command {other}"),
         }
@@ -194,7 +188,7 @@ impl Probe {
         for cx in -r..=r { for cz in -r..=r { self.world.get_or_create_chunk(cx, cz); } }
         for x in -r * 16..(r + 1) * 16 { for z in -r * 16..(r + 1) * 16 { for y in 0..height {
             let id = if y == 0 { 7 } else if y < height - 4 { 1 } else if y < height - 1 { 3 } else { 2 };
-            self.world.set_block_raw(x, y, z, id, 0);
+            self.put(x, y, z, id, 0);
         }}}
     }
 
@@ -209,8 +203,17 @@ impl Probe {
         self.world.sky_darkening = ((1.0 - (1.0 - dark)) * 11.0) as i32;
     }
 
+    /// Set a block while the world is being built, without any rule reacting to it.
+    fn put(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) {
+        let c = self.world.get_or_create_chunk(x >> 4, z >> 4);
+        let (x, y, z) = ((x & 15) as usize, y as usize, (z & 15) as usize);
+        c.set_block_id(x, y, z, id).unwrap();
+        c.set_block_meta(x, y, z, meta).unwrap();
+    }
+
     /// Settle all light by flooding. The harness only needs the end state, not how the game gets there.
     fn light(&mut self) {
+        for c in self.world.chunks.values_mut() { c.rebuild_heights(); }
         let lo = -self.radius * 16;
         let side = (self.radius * 2 + 1) * 16;
         let at = |x: i32, y: i32, z: i32| ((x * side + z) * 128 + y) as usize;
@@ -265,7 +268,6 @@ impl Probe {
     fn tick(&mut self) {
         self.darken();
         self.world.update_entities();
-        for ((x, y, z), b) in &mut self.blocks { b.tick(&mut self.world, *x, *y, *z); }
         self.world.time += 1;
         self.ticks += 1;
         self.dump(false);
@@ -352,8 +354,17 @@ fn tag(t: &NbtTag) -> String {
         NbtTag::Short(v) => format!("{v}s"),
         NbtTag::Int(v) => format!("{v}i"),
         NbtTag::String(v) => format!("\"{v}\""),
+        NbtTag::Float(v) => hf(*v) + "f",
+        NbtTag::Double(v) => hx(*v) + "d",
+        NbtTag::List { items, .. } => format!("[{}]", items.iter().map(tag).collect::<Vec<_>>().join(",")),
         other => format!("{other:?}"),
     }
+}
+
+fn compound(c: &Compound) -> String {
+    let mut fields: Vec<String> = c.iter().map(|(k, v)| format!("{k}:{}", tag(v))).collect();
+    fields.sort();
+    format!("{{{}}}", fields.join(","))
 }
 
 fn option(e: &mut Entity, kv: &str) {

@@ -4,7 +4,7 @@
 //! An [`Entity`] carries position and movement; the data in its [`EntityKind`] carries the rest. While an
 //! entity ticks it is out of `World::entities`, so everything here refers to other entities by ID.
 
-use super::{unseeded, Entity, EntityKind, Lerp};
+use super::{unseeded, Attacker, Entity, EntityKind, Lerp};
 use crate::item::ItemStack;
 use crate::world::World;
 use crate::Vec3d;
@@ -87,8 +87,8 @@ pub fn tick(e: &mut Entity, world: &mut World) {
     }
 }
 
-/// Hurt the object. `attacker` is an entity ID. Returns whether the blow counts as a hit.
-pub fn attack(e: &mut Entity, world: &mut World, attacker: Option<i32>, damage: i32) -> bool {
+/// Hurt the object. Returns whether the blow counts as a hit.
+pub fn attack(e: &mut Entity, world: &mut World, attacker: Option<&Attacker>, damage: i32) -> bool {
     use EntityKind::*;
     match &mut e.kind {
         Item(i) => {
@@ -101,7 +101,7 @@ pub fn attack(e: &mut Entity, world: &mut World, attacker: Option<i32>, damage: 
         Boat(_) => boat::attack(e, world, damage),
         Minecart(_) => minecart::attack(e, world, damage),
         Painting(_) => painting::attack(e, world),
-        Fireball(_) => projectile::deflect(e, world, attacker),
+        Fireball(_) => projectile::deflect(e, attacker),
         _ => { e.velocity_changed = true; false }
     }
 }
@@ -241,11 +241,17 @@ fn lerp_mut(e: &mut Entity) -> Option<(&mut Lerp, &mut Motion, i32)> {
     }
 }
 
-/// Client side: the server says the object is now here; get there in `steps` ticks.
-pub fn move_from_server(e: &mut Entity, x: f64, y: f64, z: f64, yaw: f32, pitch: f32, steps: i32) {
+/// Client side: the server says the object is now here; get there in `steps` ticks. Objects that do not
+/// glide jump there at once, and on top of whatever is solid in that place.
+pub fn move_from_server(e: &mut Entity, world: &World, x: f64, y: f64, z: f64, yaw: f32, pitch: f32, steps: i32) {
     let Some((lerp, motion, extra)) = lerp_mut(e) else {
         e.set_position(x, y, z);
         e.set_rotation(yaw, pitch);
+        let inside = crate::entity::obstacles(world, e, &e.aabb.contract(0.03125, 0.0, 0.03125));
+        if !inside.is_empty() {
+            let top = inside.iter().fold(0.0, |top: f64, b| top.max(b.max_y));
+            e.set_position(x, y + (top - e.aabb.min_y), z);
+        }
         return;
     };
     *lerp = Lerp { steps: steps + extra, x, y, z, yaw: yaw as f64, pitch: pitch as f64 };

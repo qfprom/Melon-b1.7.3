@@ -407,7 +407,29 @@ def booms_near(s):
         s.run(12)
 
 
+def client(s):
+    """A client that only follows what a server tells it."""
+    terrain(s, 0.05)
+    pool(s, 9, 4)
+    for x in range(-8, 9):
+        s.block(x, 64, 6, 66, 1)
+    s.add("remote")
+    s.add("ready")
+    who = s.entity("player", (0.0, 66.0, 0.0))
+    fleet = [s.entity(k, spot(s, 5.0, 64.0, 66.0), extra=x) for k, x in
+             (("boat", ()), ("cart", (0, 0, 0.0, 0.0)), ("cart", (2, 0, 0.0, 0.0)), ("item", (1, 1, 0)), ("tnt", (10,)), ("falling", (12,)))]
+    for kind in ("arrow", "snowball", "egg", "hook"):
+        s.add("shoot", kind, who)
+        fleet.append(s.track())
+    for _ in range(8):
+        for i in s.r.sample(fleet, 5):
+            s.add("moveto", i, *map(float, (*spot(s, 6.0, 64.0, 66.0), s.r.uniform(-180, 360), s.r.uniform(-20, 20))), s.r.randint(1, 5))
+        for i in s.r.sample(fleet, 4):
+            s.add("motion", i, *map(float, push(s)))
+        s.run(6)
+
+
 ALL = {f.__name__: f for f in (
     items, currents, flights, shots, hooks, falling, tnt, booms, paintings, boats, carts_plain, carts_powered,
     carts_furnace, carts_line, carts_loose, bolts, pickup, fights, hatching,
-    carts_mobs, boats_mobs, hooks_mobs, booms_near)}
+    carts_mobs, boats_mobs, hooks_mobs, booms_near, client)}

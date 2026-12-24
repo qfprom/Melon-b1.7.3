@@ -213,8 +213,55 @@ def use_pickup(s):
     s.run(140)
 
 
+def use_line_left_out(s):
+    """A line that lies on the ground for a minute is gone, yet the next click still winds it in."""
+    s.fill(-9, 60, -9, 9, 63, 9, 1)
+    s.add("ready")
+    join(s)
+    hand(s, 0, 346)
+    s.add("look", s.r.uniform(-180, 180), s.r.uniform(10, 80))
+    s.add("click", "r")
+    s.run(s.r.choice([1190, 1215, 1230, 1300]))
+    for _ in range(3):
+        s.add("click", "r")
+        s.run(s.r.choice([1, 2, 30]))
+
+
+def use_to_kill(s):
+    """Weak mobs, shot and struck, for the kill statistics. The last shots land after the player died."""
+    s.fill(-9, 60, -9, 9, 63, 9, 1)
+    s.add("ready")
+    who = join(s)
+    herd = []
+    for a in range(7):
+        x, z = 0.5 + 3.0 * math.cos(a * 0.898), 0.5 + 3.0 * math.sin(a * 0.898)
+        mob = s.entity("mob:" + s.r.choice(["Pig", "Zombie", "Creeper", "Skeleton", "Spider", "Slime", "Wolf", "PigZombie", "Sheep", "Ghast"]), (x, 64.0, z))
+        s.add("health", mob, s.r.randint(1, 5))
+        herd.append((x, z))
+    s.add("health", who, s.r.choice([1000, 1000, 6]))
+    for _ in range(16):
+        x, z = s.r.choice(herd)
+        shoot = s.r.random() < 0.7
+        s.add("give", 0, 261 if shoot else s.r.choice([276, 268, 1]), 1, 0)
+        s.add("give", 1, s.r.choice([262, 262, 262, 332, 344]), 8, 0)
+        look_at(s, x, s.r.uniform(64.3, 65.0), z)
+        s.add("click", "r" if shoot else "l")
+        s.run(s.r.randint(1, 6))
+    s.run(20)
+    # A last volley; the archer is dead before it arrives.
+    x, z = s.r.choice(herd)
+    for _ in range(4):
+        s.add("give", 0, 261, 1, 0)
+        s.add("give", 1, 262, 8, 0)
+        look_at(s, x, s.r.uniform(64.3, 65.0), z)
+        s.add("click", "r")
+    s.add("health", who, 0)
+    s.run(40)
+
+
 def push_small(s):
     return s.r.uniform(-0.1, 0.1), 0.0, s.r.uniform(-0.1, 0.1)
 
 
-USING = {f.__name__: f for f in (use_on_blocks, use_in_air, use_rod, use_painting, use_vehicles, use_bucket, use_on_mobs, use_pickup)}
+USING = {f.__name__: f for f in (use_on_blocks, use_in_air, use_rod, use_painting, use_vehicles, use_bucket, use_on_mobs, use_pickup,
+                                  use_line_left_out, use_to_kill)}

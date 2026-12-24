@@ -485,6 +485,24 @@ mod tests {
     }
 
     #[test]
+    fn a_line_left_in_another_dimension_is_wound_in_before_the_next_cast() {
+        let mut game = looking_down();
+        let rod = ItemStack::new(346, 1, 0);
+        game.player_mut().unwrap().player_mut().inventory.set_selected(Some(rod));
+        let click = |game: &mut Game| {
+            game.act(Action::Press(Button::Right));
+            game.tick();
+            let p = game.player().unwrap().player();
+            (p.fishing_hook.is_some(), p.held().unwrap().damage)
+        };
+        assert_eq!(click(&mut game), (true, 0));
+        for _ in 0..20 { game.tick(); }
+        game.travel();
+        assert_eq!(click(&mut game), (false, 2)); // It lay on the ground, which costs two.
+        assert_eq!(click(&mut game), (true, 2));
+    }
+
+    #[test]
     fn holding_the_button_digs_and_the_drop_is_picked_up() {
         let mut game = looking_down();
         game.act(Action::Press(Button::Left));

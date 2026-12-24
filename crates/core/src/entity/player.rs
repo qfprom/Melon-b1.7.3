@@ -58,7 +58,10 @@ pub struct PlayerData {
     pub bob: f32, pub prev_bob: f32,
     /// Where the cape hangs, trailing behind.
     pub cape: [f64; 3], pub prev_cape: [f64; 3],
+    /// The line that is out. It stays so when the hook vanished by itself, until the next click winds it in.
     pub fishing_hook: Option<i32>,
+    /// What winding that line in would do, as of the hook's last tick.
+    pub line: super::objects::Reeled,
     /// The window the player looks into.
     pub window: Option<using::Window>,
     /// The sign whose text the player types.
@@ -435,6 +438,12 @@ pub fn swing_arm(e: &mut Entity) {
 
 // --- other entities ---
 
+/// Count a kill, by hand or by something the player shot.
+pub(super) fn credit_kill(p: &mut PlayerData, victim: &EntityKind) {
+    p.stats.add(if matches!(victim, EntityKind::Player(_)) { Stat::PlayerKills } else { Stat::MobKills }, 1);
+    if victim.is_monster() { p.stats.add(Stat::MonsterKill, 1); }
+}
+
 /// Left click on an entity: hit it with the item in hand.
 pub fn attack(e: &mut Entity, world: &mut World, target: i32) {
     let mut damage = e.player().inventory.attack_damage();
@@ -448,10 +457,7 @@ pub fn attack(e: &mut Entity, world: &mut World, target: i32) {
     }).flatten() else { return };
     let (victim, was_alive, is_alive) = victim;
     let p = e.player_mut();
-    if was_alive && !is_alive {
-        p.stats.add(if matches!(victim.kind, EntityKind::Player(_)) { Stat::PlayerKills } else { Stat::MobKills }, 1);
-        if victim.kind.is_monster() { p.stats.add(Stat::MonsterKill, 1); }
-    }
+    if was_alive && !is_alive { credit_kill(p, &victim.kind); }
     match p.held().and_then(|s| def(s.id)).map(|d| d.kind) {
         Some(ItemKind::Tool(..)) => wear_held_item(p, 2),
         Some(ItemKind::Sword(_)) => wear_held_item(p, 1),

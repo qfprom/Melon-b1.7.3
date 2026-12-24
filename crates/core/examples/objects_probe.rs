@@ -299,7 +299,10 @@ impl Bench {
                 });
             }
             "motion" => objects::motion_from_server(self.world.entity_mut(self.refs[int(1) as usize]).unwrap(), num(2), num(3), num(4)),
-            "health" => self.world.entity_mut(self.refs[int(1) as usize]).unwrap().living.health = int(2),
+            "health" => {
+                let (id, w) = (self.refs[int(1) as usize], &mut self.world);
+                w.entities.iter_mut().chain(&mut w.departed).filter(|e| e.id == id).for_each(|e| e.living.health = int(2));
+            }
             "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, _| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
             "touch" | "use" => {
                 let (id, player) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);

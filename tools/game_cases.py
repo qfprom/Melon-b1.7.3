@@ -15,6 +15,7 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     revive                        the same, if the player is dead
 
     look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>, hurt <n>
+    to <x> <z>                    these two are not relative
     give <slot> <id> <count> <damage>, wear <0 boots..3 helmet> <id>
     block <dx> <dy> <dz> <id> <meta>, fill <dx> <dy> <dz> <dx> <dy> <dz> <id>
     summon <mob> <dx> <dy> <dz>, time <t>, rain <ticks> <thunder 0|1>, difficulty <0..3>

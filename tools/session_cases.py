@@ -47,3 +47,15 @@ def cases():
                 "tick 5", "block -1 0 2 76 5", "tick 10", "block -1 0 2 0 0", "tick 45", *QUIT, "tick 5", "quit")
     yield lines("crossing", 10, "difficulty 2", "time 14000", *HALL, "summon Zombie 6 0 6", "summon Spider -7 0 3", "summon Pig 5 0 -6", "tick 30",
                 *QUIT, "tick 37", *QUIT, "tick 90", *QUIT, "tick 200", "quit")
+
+    # Fishing lines left behind in the other dimension: on the ground, in the air, in a pig and in water.
+    wind_in = ("press r", "tick 5", "press r", "tick 20", "press r", "tick 20")
+    for name, seed, *cast in (("ground", 21, "look 180 40", "press r", "tick 30"), ("air", 22, "look 180 -80"),
+                              ("pig", 23, "fill -1 0 -4 1 1 -2 20", "fill 0 0 -3 0 1 -3 0", "summon Pig 0 0 -3", "fill 0 0 -2 0 1 -2 0", "look 180 20", "press r", "tick 12"),
+                              ("water", 24, "fill -4 0 -8 4 2 -4 20", "fill -3 0 -7 3 2 -5 9", "look 180 -5", "press r", "tick 60")):
+        # The line in the air is cast from inside the portal, just before it takes the player away.
+        through = ("move f 1", "move j 1", "tick 30", "move j 0", "tick 52", "look 0 -80", "press r", "tick 28", "move f 0") if name == "air" else THROUGH
+        yield lines(f"line-{name}", seed, "difficulty 0", *HALL, "give 0 346 1 0", *PORTAL, "fill -1 0 2 2 0 2 1", *cast, "look 0 0", *through, *wind_in, "quit")
+    # Close to the middle of the world both places are near each other, and the line stays out.
+    yield lines("line-near-origin", 26, "difficulty 0", "to 0 0", *HALL, "give 0 346 1 0", *PORTAL, "fill -1 0 2 2 0 2 1", "look 180 40", "press r", "tick 30",
+                "look 0 0", *THROUGH, *wind_in, "quit")

@@ -163,7 +163,7 @@ impl Painter {
             let (projection, view) = gui_camera(w, h);
             surface.clear_depth();
             surface.set_camera(&projection, &view);
-            layer.render(surface, |r, figure| {
+            layer.render(surface, models.normalizes(), |r, figure| {
                 let Some(w) = &frame.world else { return };
                 let mut c = Canvas::in_space(figure.matrix, figure.lights);
                 models.figure(figure, w, frame.options, &Source { world: w.session.world(), climates }, &mut c);
@@ -180,7 +180,7 @@ pub fn show_splash(surface: &mut Renderer, options: &Options, (width, height): (
     surface.begin_frame(BLACK);
     surface.begin_gui();
     surface.set_camera(&projection, &view);
-    splash(size).render(surface, |_, _| {});
+    splash(size).render(surface, false, |_, _| {});
     surface.end_frame();
 }
 

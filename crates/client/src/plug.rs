@@ -547,6 +547,10 @@ pub trait EntityModels {
     fn drawn(&self) -> usize {
         0
     }
+    /// Lit normals have unit length from now on, see [`Canvas::normalize`]. It changes the icons of blocks, too.
+    fn normalizes(&self) -> bool {
+        false
+    }
     /// Textures made since the last call, such as the held map.
     fn take_textures(&mut self) -> Vec<(String, Image)>;
     /// The arm swings, or an item was used or replaced.

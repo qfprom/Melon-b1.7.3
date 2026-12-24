@@ -29,13 +29,17 @@ pub struct EntityView {
 #[derive(Clone, Debug, Default)]
 pub struct Layer {
     pub draws: Vec<Draw>,
+    /// Faces whose colour changes once the game keeps normals at unit length, by draw and first vertex.
+    pub normalized: Vec<(usize, usize, [f32; 4])>,
     pub entities: Vec<EntityView>,
 }
 
 impl Layer {
     /// Draws the layer. The camera must be [`super::Scaled::camera`]. `entity` is called for each entity view.
-    pub fn render(&self, r: &mut Renderer, mut entity: impl FnMut(&mut Renderer, &EntityView)) {
+    /// `normalize` is the state that slimes leave behind, see `entity_render::Canvas::normalize`.
+    pub fn render(&self, r: &mut Renderer, normalize: bool, mut entity: impl FnMut(&mut Renderer, &EntityView)) {
         let mut views = self.entities.iter().peekable();
+        let mut relit = self.normalized.iter().filter(|_| normalize).peekable();
         for (i, d) in self.draws.iter().enumerate() {
             while views.peek().is_some_and(|v| v.at <= i) {
                 entity(r, views.next().unwrap());
@@ -51,7 +55,13 @@ impl Layer {
                 fog: false,
                 ..State::default()
             };
-            r.draw_vertices(&d.batch.texture, &d.batch.verts, &d.batch.transform, &state);
+            let mut verts = std::borrow::Cow::from(&d.batch.verts);
+            while let Some((_, at, color)) = relit.next_if(|f| f.0 == i) {
+                for v in &mut verts.to_mut()[*at..at + 6] {
+                    v.color = *color;
+                }
+            }
+            r.draw_vertices(&d.batch.texture, &verts, &d.batch.transform, &state);
         }
         for v in views {
             entity(r, v);
@@ -162,7 +172,8 @@ impl Canvas {
         self.lit = on;
     }
 
-    fn shade(&self, normal: [f32; 3]) -> f32 {
+    /// Light on a face, as it is and with the normal brought to unit length.
+    fn shade(&self, normal: [f32; 3]) -> [f32; 2] {
         let m = &self.matrix.0;
         let (a, b, c) = (m[0][0] as f64, m[1][0] as f64, m[2][0] as f64);
         let (d, e, f) = (m[0][1] as f64, m[1][1] as f64, m[2][1] as f64);
@@ -181,7 +192,9 @@ impl Canvas {
         for (col, out) in n.iter_mut().enumerate() {
             *out = (k * (0..3).map(|r| normal[r] as f64 * inv[r][col]).sum::<f64>()) as f32;
         }
-        self.lights.iter().fold(0.4, |sum, l| sum + 0.6 * (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).max(0.0))
+        let light = |n: [f32; 3]| self.lights.iter().fold(0.4, |sum, l| sum + 0.6 * (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).max(0.0));
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        [light(n), light(n.map(|v| v / len))]
     }
 
     // Primitives.
@@ -223,12 +236,16 @@ impl Canvas {
 
     /// Quad in the current colour, lit when lighting is on.
     pub fn quad_lit(&mut self, texture: &str, corners: [Corner; 4], normal: [f32; 3]) {
-        let mut c = self.color;
-        if self.lit {
-            let k = self.shade(normal);
-            c = [c[0] * k, c[1] * k, c[2] * k, c[3]];
+        let c = self.color;
+        if !self.lit {
+            return self.quad_colors(texture, corners, [c; 4]);
         }
-        self.quad_colors(texture, corners, [c; 4]);
+        let [plain, normalized] = self.shade(normal).map(|k| [c[0] * k, c[1] * k, c[2] * k, c[3]].map(|v| v.clamp(0.0, 1.0)));
+        self.quad_colors(texture, corners, [plain; 4]);
+        if plain != normalized {
+            let draw = self.layer.draws.len() - 1;
+            self.layer.normalized.push((draw, self.layer.draws[draw].batch.verts.len() - 6, normalized));
+        }
     }
 
     /// Part of a 256x256 sheet at its own size, in the current colour.

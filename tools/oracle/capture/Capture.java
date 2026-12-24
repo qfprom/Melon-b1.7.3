@@ -80,6 +80,8 @@ public class Capture {
                 for (Object o : w.b) { sn e = (sn) o; s.append(jc.b(e)).append(' ').append(e.aM + " " + e.aN + " " + e.aO).append(';'); }
                 return s.toString();
             }
+            // The next number of each source. A tick starts them anew, so looking changes nothing.
+            case "dice" -> { return CaptureRt.seed() + " " + Double.doubleToLongBits(CaptureRt.random()) + " " + w.r.nextLong(); }
             case "chunks" -> {
                 StringBuilder s = new StringBuilder();
                 for (Object o : (List<?>) get(ok.class, get(fd.class, w, "v"), "f")) { lm c = (lm) o; s.append(c.j).append(' ').append(c.k).append(';'); }
@@ -202,8 +204,13 @@ public class Capture {
 
     static void tick() throws Exception {
         CaptureRt.ticks++;
+        // The loop around the tick counts too, and a held button clicks again by that count. At 6000 it would ask a server for the login.
+        int v = (int) get(Minecraft.class, mc, "V") + 1;
+        set(Minecraft.class, mc, "V", v == 6000 ? 6001 : v);
         reseed();
         mc.k();
+        // The game spreads light while it draws, so how far it gets in a tick depends on the frame rate. Here it always finishes.
+        if (mc.f != null) light();
     }
 
     /** One turn of the game's own loop, without its timer and its sleep. */

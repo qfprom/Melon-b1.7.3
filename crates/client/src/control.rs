@@ -19,6 +19,7 @@
 //! command /give 1 64         send chat or a command
 //! entities                   name and place of each entity in the world
 //! chunks                     chunks in memory
+//! dice                       the next number of each random source, for scripts in stepped time
 //! panic                      fail, to test that the world is saved
 //! quit
 //! ```
@@ -39,7 +40,7 @@ use crate::app::{App, Scripted};
 use crate::gui::model::ACHIEVEMENT_BASE;
 use crate::input::{key_by_name, KeyEvent};
 use crate::plug::{Screen, StartRequest, WorldEvent};
-use melon_core::entity::{Entity, EntityKind};
+use melon_core::entity::{unseeded, Entity, EntityKind};
 use melon_core::world::World;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -139,6 +140,9 @@ impl Driver {
         let answer = match word {
             "state" => Ok(app.state_json()),
             "entities" => app.session().ok_or_else(|| "no world".into()).map(|s| entity_list(s.world())),
+            "dice" => app.session().ok_or_else(|| "no world".into()).map(|s| {
+                format!("ok {} {} {}", unseeded::new_seed(), unseeded::math_random().to_bits(), s.world_mut().rand.next_long())
+            }),
             "chunks" => app.session().ok_or_else(|| "no world".into()).map(|s| {
                 let mut all: Vec<_> = s.world().chunks.keys().copied().collect();
                 all.sort_unstable();

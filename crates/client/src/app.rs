@@ -367,6 +367,10 @@ impl App {
                 self.tick();
             }
         }
+        // How far light spreads in a tick depends on the frame rate in Beta. For scripts it always finishes.
+        if let (Some(_), Some(s)) = (&self.stepped, &mut self.session) {
+            while s.world_mut().update_lighting() {}
+        }
         let tick_time = (self.clock)().mono_ns - tick_start;
 
         let player = self.session.as_ref().map(|s| s.player());

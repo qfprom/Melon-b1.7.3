@@ -172,7 +172,7 @@ fn view(p: &Params, kind: &str) -> View {
             total_memory: num(p, "mtotal", 1 << 29),
             free_memory: num(p, "mfree", 1 << 28),
         },
-        utc_offset: None,
+        utc_offset: 0,
         clipboard: String::new(),
     }
 }

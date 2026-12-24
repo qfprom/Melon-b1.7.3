@@ -32,31 +32,18 @@ pub fn save_numbered(dir: &Path, image: &Image) -> String {
     }
 }
 
-/// Local time minus UTC at a moment, both in milliseconds. Summer time counts by that moment, not by today.
-#[cfg(windows)]
-pub fn utc_offset(at: i64) -> i64 {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn FileTimeToSystemTime(file: *const u64, system: *mut [u16; 8]) -> i32;
-        fn SystemTimeToTzSpecificLocalTime(zone: *const u8, utc: *const [u16; 8], local: *mut [u16; 8]) -> i32;
-        fn SystemTimeToFileTime(system: *const [u16; 8], file: *mut u64) -> i32;
-    }
-    // File times count tenths of a microsecond from 1601.
-    let Some(utc) = at.checked_add(11_644_473_600_000).and_then(|ms| u64::try_from(ms).ok()?.checked_mul(10_000)) else { return 0 };
-    let (mut system, mut there, mut local) = ([0u16; 8], [0u16; 8], 0u64);
-    // SAFETY: FILETIME is 64 bits and SYSTEMTIME eight u16 values; no zone means the user's own.
-    let ok = unsafe {
-        FileTimeToSystemTime(&utc, &mut system) != 0
-            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &system, &mut there) != 0
-            && SystemTimeToFileTime(&there, &mut local) != 0
-    };
-    if ok { (local as i64 - utc as i64) / 10_000 } else { 0 }
-}
-
-/// None, because the standard library has no time zones.
-#[cfg(not(windows))]
-pub fn utc_offset(_at: i64) -> i64 {
-    0
+/// Local time minus UTC now, in milliseconds.
+pub fn utc_offset() -> i64 {
+    let seconds = |days: i64, (_, _, _, h, m, s): DateTime| ((days * 24 + i64::from(h)) * 60 + i64::from(m)) * 60 + i64::from(s);
+    let time = local_time();
+    let (year, month, day) = (i64::from(time.0), i64::from(time.1), i64::from(time.2));
+    // Days since 1970, counting years from March so that leap days come last.
+    let (y, m) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1 - 719_468;
+    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    // Zones are whole quarters of an hour, so the time between the two readings does not matter.
+    let quarters = (seconds(days, time) - utc + 450).div_euclid(900);
+    quarters * 900_000
 }
 
 fn stamp((year, month, day, hour, minute, second): DateTime) -> String {
@@ -116,14 +103,6 @@ mod tests {
         assert_eq!(free_name(&stamp, |_| false), "2011-07-08_09.05.03.png");
         let taken = ["2011-07-08_09.05.03.png", "2011-07-08_09.05.03_2.png"];
         assert_eq!(free_name(&stamp, |n| taken.contains(&n)), "2011-07-08_09.05.03_3.png");
-    }
-
-    #[test]
-    fn offsets_are_those_of_a_time_zone() {
-        for month in 0..12 {
-            let offset = utc_offset(1_784_116_800_000 + month * 30 * 86_400_000);
-            assert!(offset % 900_000 == 0 && offset.abs() <= 14 * 3_600_000, "{offset}");
-        }
     }
 
     #[test]

@@ -241,11 +241,17 @@ fn lerp_mut(e: &mut Entity) -> Option<(&mut Lerp, &mut Motion, i32)> {
     }
 }
 
-/// Client side: the server says the object is now here; get there in `steps` ticks.
-pub fn move_from_server(e: &mut Entity, x: f64, y: f64, z: f64, yaw: f32, pitch: f32, steps: i32) {
+/// Client side: the server says the object is now here; get there in `steps` ticks. Objects that do not
+/// glide jump there at once, and on top of whatever is solid in that place.
+pub fn move_from_server(e: &mut Entity, world: &World, x: f64, y: f64, z: f64, yaw: f32, pitch: f32, steps: i32) {
     let Some((lerp, motion, extra)) = lerp_mut(e) else {
         e.set_position(x, y, z);
         e.set_rotation(yaw, pitch);
+        let inside = crate::entity::obstacles(world, e, &e.aabb.contract(0.03125, 0.0, 0.03125));
+        if !inside.is_empty() {
+            let top = inside.iter().fold(0.0, |top: f64, b| top.max(b.max_y));
+            e.set_position(x, y + (top - e.aabb.min_y), z);
+        }
         return;
     };
     *lerp = Lerp { steps: steps + extra, x, y, z, yaw: yaw as f64, pitch: pitch as f64 };

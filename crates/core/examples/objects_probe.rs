@@ -156,7 +156,7 @@ impl Bench {
         // Commands about entities that have left the world do nothing.
         let gone = |i: usize| self.world.entity(self.refs[p[i].parse::<usize>().unwrap()]).is_none_or(|e| e.dead);
         if p[0] == "shoot" && gone(2) { self.refs.push(-1); return; }
-        if p[0] == "strike" && (gone(1) || gone(3)) { return; }
+        if p[0] == "strike" && (gone(1) || gone(3)) || matches!(p[0], "moveto" | "motion") && gone(1) { return; }
         match p[0] {
             "case" => {
                 let seed: i64 = p[2].parse().unwrap();
@@ -204,6 +204,13 @@ impl Bench {
                 let by = self.world.entity(self.refs[int(3) as usize]).map(Attacker::of);
                 self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, by.as_ref(), int(2)));
             }
+            "remote" => self.world.remote = true,
+            "moveto" => {
+                self.world.with_entity(self.refs[int(1) as usize], |e, w| {
+                    objects::move_from_server(e, w, num(2), num(3), num(4), num(5) as f32, num(6) as f32, int(7))
+                });
+            }
+            "motion" => objects::motion_from_server(self.world.entity_mut(self.refs[int(1) as usize]).unwrap(), num(2), num(3), num(4)),
             "health" => self.world.entity_mut(self.refs[int(1) as usize]).unwrap().living.health = int(2),
             "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
             "touch" | "use" => {

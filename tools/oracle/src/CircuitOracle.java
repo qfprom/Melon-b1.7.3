@@ -4,6 +4,8 @@ import java.util.*;
 /**
  * Replays block scripts in a real Beta world and prints what changed after every tick.
  *
+ * Runs through DetLoader, so unseeded randomness replays too.
+ *
  * Input, one command per line (all numbers decimal):
  *   case NAME              start a new empty world (world random seed 0)
  *   seed N                 reseed the world random
@@ -12,10 +14,17 @@ import java.util.*;
  *   raw X Y Z ID META      store with placed/removed callbacks, no neighbour updates
  *   set X Y Z ID META      store with callbacks and neighbour updates
  *   place X Y Z ID FACE YAW  what a player placing the block does
- *   use X Y Z              right click
- *   hit X Y Z              left click
+ *   use X Y Z [ITEM]       right click by a player holding ITEM (0 for nothing)
+ *   hit X Y Z [ITEM]       left click by such a player
+ *   dig X Y Z              break the block as a player does, without harvesting
  *   btick X Y Z            run the block's tick now
- *   ent N KIND X Y Z       put test entity N (item, mob, cart); KIND "none" removes it
+ *   ent N KIND X Y Z       put test entity N (item, mob, cart, player); KIND "none" removes it
+ *   put X Y Z SLOT ID COUNT DAMAGE  fill a container slot
+ *   spawner X Y Z MOB DELAY  set what a spawner makes and when
+ *   ray X Y Z X Y Z LIQUIDS SOLID  report what a ray hits
+ *   display X Y Z          one round of idle block effects around a viewer
+ *   unload CX CZ, load CX CZ  save a chunk and take it out of the world; bring it back from the save
+ *   full                   light everything, then run whole game ticks: entities, weather, light, random block ticks
  *   touch X Y Z N          entity N is inside the block
  *   tick N                 run N world ticks
  *   power                  report the power queries for the whole box
@@ -30,13 +39,28 @@ public class CircuitOracle {
     static int[] box = new int[6];
     static int[] last;
     static int tick;
-    static StringBuilder log = new StringBuilder();
+    /** What happened since the last report: text, or an entity that is described when the report is made. */
+    static List<Object> log = new ArrayList<>();
+    static SRand blockRand;
+    static boolean full;
+    static Map<Long, Object[]> away = new HashMap<>();
     static Map<Integer, sn> ents = new TreeMap<>();
     static PrintStream out;
 
-    static void event(String s) {
-        if (log.length() > 0) log.append(',');
-        log.append('"').append(s).append('"');
+    static void event(String s) { log.add(s); }
+
+    static String vec(double x, double y, double z) { return hex(x) + " " + hex(y) + " " + hex(z); }
+
+    static String describe(sn e) {
+        String kind;
+        if (e instanceof hl) { iz i = ((hl) e).a; kind = "item " + i.c + " " + i.a + " " + i.i() + " " + ((hl) e).c; }
+        else if (e instanceof qw) kind = "tnt " + ((qw) e).a;
+        else if (e instanceof ju) kind = "falling " + ((ju) e).a;
+        else if (e instanceof sl) kind = "arrow";
+        else if (e instanceof by) kind = "snowball";
+        else if (e instanceof vv) kind = "egg";
+        else kind = "mob " + jc.b(e);
+        return kind + " " + vec(e.aM, e.aN, e.aO) + " " + vec(e.aP, e.aQ, e.aR) + " " + hex(e.aS) + " " + hex(e.aT);
     }
     static String hex(double v) { return Long.toHexString(Double.doubleToRawLongBits(v)); }
     static String hex(float v) { return Integer.toHexString(Float.floatToRawIntBits(v)); }
@@ -65,10 +89,21 @@ public class CircuitOracle {
     static class Chunks implements cl {
         final fd world;
         final Map<Long, lm> map = new HashMap<>();
+        /** With `full`: chunks -12 to 11, and only those already lit. */
+        boolean wide;
+        lm outside;
         Chunks(fd world) { this.world = world; }
-        public boolean a(int x, int z) { return x >= -4 && x < 8 && z >= -4 && z < 8; }
+        static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
+        public boolean a(int x, int z) {
+            if (wide) return map.containsKey(key(x, z));
+            return x >= -4 && x < 8 && z >= -4 && z < 8 && !away.containsKey(key(x, z));
+        }
         public lm b(int x, int z) {
-            long k = ((long) x << 32) ^ (z & 0xffffffffL);
+            long k = key(x, z);
+            if (wide && !map.containsKey(k) || away.containsKey(k)) {
+                if (outside == null) outside = new lm(world, new byte[32768], 1 << 20, 1 << 20);
+                return outside;
+            }
             lm c = map.get(k);
             if (c == null) { c = new lm(world, new byte[32768], x, z); c.c = true; map.put(k, c); }
             return c;
@@ -85,13 +120,9 @@ public class CircuitOracle {
         OWorld() { super(new Save(), "t", 0L, null); }
         protected cl b() { return new Chunks(this); }
         // light has no effect on fluids or circuits
-        public void a(eb kind, int a, int b, int c, int d, int e, int f, boolean g) {}
+        public void a(eb kind, int a, int b, int c, int d, int e, int f, boolean g) { if (full) super.a(kind, a, b, c, d, e, f, g); }
         public boolean b(sn e) {
-            if (e instanceof hl) {
-                hl i = (hl) e;
-                event("item " + i.a.c + " " + i.a.a + " " + i.a.i() + " " + hex(e.aM) + " " + hex(e.aN) + " " + hex(e.aO));
-            } else if (e instanceof qw) event("tnt " + ((qw) e).a + " " + hex(e.aM) + " " + hex(e.aN) + " " + hex(e.aO));
-            else event("entity " + e.getClass().getName());
+            log.add(e);
             add(e);
             return true;
         }
@@ -102,6 +133,12 @@ public class CircuitOracle {
             super.d(x, y, z, a, b);
         }
         void step() {
+            if (full) {
+                g();
+                l();
+                while (j()) { }
+                return;
+            }
             // same order as Minecraft's own tick: entities and tile entities, then time, then block ticks
             tiles();
             x().a(x().f() + 1L);
@@ -111,7 +148,7 @@ public class CircuitOracle {
             List<sn> keep = new ArrayList<>(b);
             b.clear();
             g();
-            b.addAll(keep);
+            b.addAll(0, keep);
         }
     }
 
@@ -121,7 +158,9 @@ public class CircuitOracle {
         public void a(String s, double x, double y, double z, float v, float p) {
             event("snd " + s + " " + hex(x) + " " + hex(y) + " " + hex(z) + " " + hex(v) + " " + hex(p));
         }
-        public void a(String s, double x, double y, double z, double a, double b, double c) {}
+        public void a(String s, double x, double y, double z, double a, double b, double c) {
+            event("par " + s + " " + vec(x, y, z) + " " + vec(a, b, c));
+        }
         public void a(sn e) {}
         public void b(sn e) {}
         public void e() {}
@@ -130,19 +169,63 @@ public class CircuitOracle {
         public void a(gs p, int k, int x, int y, int z, int d) { event("aux " + k + " " + x + " " + y + " " + z + " " + d); }
     }
 
-    /** Test entities do not tick, so all that moves them is a piston. */
+    static class Player extends gs {
+        Player(fd w) { super(w); l = "p"; }
+        @Override public void v() {}
+        @Override public void a(int x, int y, int z) { event("open workbench " + x + " " + y + " " + z); }
+        @Override public void a(sk f) { event("open furnace " + at(f)); }
+        @Override public void a(az d) { event("open dispenser " + at(d)); }
+        @Override public void a(lw c) {
+            if (c instanceof ow) { event("open chest " + at((ow) c)); return; }
+            StringBuilder s = new StringBuilder("open chest");
+            try {
+                for (java.lang.reflect.Field f : c.getClass().getDeclaredFields()) {
+                    if (f.getType() != lw.class) continue;
+                    f.setAccessible(true);
+                    s.append(' ').append(at((ow) f.get(c)));
+                }
+            } catch (IllegalAccessException e) { throw new RuntimeException(e); }
+            event(s.toString());
+        }
+        static String at(ow t) { return t.e + " " + t.f + " " + t.g; }
+    }
+
+    static Player hand(int item) {
+        Player p = new Player(w);
+        if (item != 0) p.c.a[p.c.c] = new iz(item, 1, 0);
+        return p;
+    }
+
+    /** Without `full` test entities do not tick, so all that moves them is a piston. */
     static sn spawnTest(String kind, double x, double y, double z) {
-        sn e = kind.equals("item") ? new hl(w, x, y, z, new iz(1, 1, 0)) : kind.equals("mob") ? new wh(w) : new yl(w);
+        sn e = kind.equals("item") ? new hl(w, x, y, z, new iz(1, 1, 0)) : kind.equals("mob") ? new wh(w) : kind.equals("player") ? new Player(w) : new yl(w);
         e.e(x, y, z);
         return e;
     }
 
+    /** Every block has the same climate, and it never freezes. */
+    static class Climate extends xv {
+        @Override public kd a(int x, int z) { return kd.c; }
+    }
+
     static void fresh() throws Exception {
+        full = false;
+        away.clear();
         w = new OWorld();
+        w.t.b = new Climate();
+        w.g = new SRand(0).nextInt();
+        java.lang.reflect.Field q = fd.class.getDeclaredField("Q");
+        q.setAccessible(true);
+        q.setInt(w, 12000);
+        w.a(false, false);
+        blockRand = new SRand(0);
+        for (int id : new int[] {23, 54, 61, 62}) for (java.lang.reflect.Field r : uu.m[id].getClass().getDeclaredFields())
+            if (r.getType() == Random.class) { r.setAccessible(true); r.set(uu.m[id], blockRand); }
+        for (int id : new int[] {29, 33, 34, 36}) uu.m[id].a(0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 1.0F);
         w.a(new Listener());
         w.r = new SRand(0);
         ents.clear();
-        log.setLength(0);
+        log.clear();
         tick = 0;
         last = null;
         java.lang.reflect.Field f = db.class.getDeclaredField("b");
@@ -155,6 +238,7 @@ public class CircuitOracle {
         f.setAccessible(true);
         f.setBoolean(uu.m[29], false);
         f.setBoolean(uu.m[33], false);
+        Det.reset(0L);
     }
 
     static int cells() { return (box[3] - box[0] + 1) * (box[4] - box[1] + 1) * (box[5] - box[2] + 1); }
@@ -179,16 +263,31 @@ public class CircuitOracle {
             s.append('[').append(x).append(',').append(y).append(',').append(z).append(',').append(now[i] >> 4).append(',').append(now[i] & 15).append(']');
         }
         last = now;
-        s.append("],\"r\":\"").append(((SRand) w.r).mark()).append("\",\"e\":[").append(log).append("],\"p\":[");
+        s.append("],\"r\":\"").append(((SRand) w.r).mark()).append("\",\"e\":[");
+        first = true;
+        for (Object o : log) {
+            if (!first) s.append(',');
+            first = false;
+            s.append('"').append(o instanceof sn ? describe((sn) o) : (String) o).append('"');
+        }
+        s.append("],\"p\":[");
         first = true;
         for (Map.Entry<Integer, sn> e : ents.entrySet()) {
             if (!first) s.append(',');
             first = false;
             sn n = e.getValue();
+            if (n.be) { first = s.charAt(s.length() - 1) == '['; if (!first) s.setLength(s.length() - 1); continue; }
             s.append("\"" + e.getKey() + " " + hex(n.aM) + " " + hex(n.aN) + " " + hex(n.aO) + "\"");
         }
-        out.println(s.append("]}"));
-        log.setLength(0);
+        s.append(']');
+        if (full) {
+            long light = 0;
+            for (int x = box[0]; x <= box[3]; x++) for (int y = box[1]; y <= box[4]; y++) for (int z = box[2]; z <= box[5]; z++)
+                light = light * 31 + w.a(eb.a, x, y, z) * 16 + w.a(eb.b, x, y, z);
+            s.append(",\"l\":\"").append(Long.toHexString(light)).append(' ').append(w.g).append(' ').append(w.b.size()).append('"');
+        }
+        out.println(s.append('}'));
+        log.clear();
     }
 
     static void power() {
@@ -229,6 +328,50 @@ public class CircuitOracle {
         out.println(s.append("\"}"));
     }
 
+    static void unload(int x, int z) {
+        Chunks land = (Chunks) w.v;
+        lm c = land.map.remove(Chunks.key(x, z));
+        List<nu> tags = new ArrayList<>();
+        for (Object t : c.l.values()) { nu n = new nu(); ((ow) t).b(n); tags.add(n); }
+        c.f();
+        away.put(Chunks.key(x, z), new Object[] {c, tags});
+    }
+
+    static void load(int x, int z) {
+        Object[] saved = away.remove(Chunks.key(x, z));
+        lm old = (lm) saved[0], c = new lm(w, old.b, x, z);
+        c.e = old.e; c.f = old.f; c.g = old.g; c.h = old.h; c.n = old.n;
+        for (nu n : (List<nu>) saved[1]) { ow t = ow.c(n); if (t != null) c.a(t); }
+        ((Chunks) w.v).map.put(Chunks.key(x, z), c);
+        c.e();
+    }
+
+    /** Put every chunk in again, one by one, giving each its first light as a new chunk gets it. */
+    static void light() {
+        full = true;
+        Chunks land = (Chunks) w.v;
+        Map<Long, lm> old = new HashMap<>(land.map);
+        land.map.clear();
+        land.wide = true;
+        for (int x = -12; x < 12; x++) for (int z = -12; z < 12; z++) {
+            lm c = old.get(Chunks.key(x, z));
+            if (c == null) { c = new lm(w, new byte[32768], x, z); c.c = true; }
+            c.n = true;
+            c.c();
+            land.map.put(Chunks.key(x, z), c);
+        }
+        while (w.j()) { }
+    }
+
+    static void ray(String[] p) {
+        double[] v = new double[6];
+        for (int i = 0; i < 6; i++) v[i] = Double.parseDouble(p[i + 1]);
+        vf h = w.a(bt.a(v[0], v[1], v[2]), bt.a(v[3], v[4], v[5]), p[7].equals("1"), p[8].equals("1"));
+        out.println("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"ray\":\""
+            + (h == null ? "none" : h.b + " " + h.c + " " + h.d + " " + h.e + " " + vec(h.f.a, h.f.b, h.f.c)) + "\"}");
+        bt.b();
+    }
+
     static void flow() {
         StringBuilder s = new StringBuilder("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"flow\":\"");
         for (int x = box[0]; x <= box[3]; x++) for (int y = box[1]; y <= box[4]; y++) for (int z = box[2]; z <= box[5]; z++) {
@@ -245,7 +388,12 @@ public class CircuitOracle {
 
     public static void main(String[] args) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false);
+        // Some classes draw a random number the first time they are used. Get that over with.
         uu.m[1].getClass();
+        fresh();
+        for (String k : new String[] {"item", "mob", "cart", "player"}) spawnTest(k, 0, 64, 0);
+        for (String k : new String[] {"Pig", "Zombie", "Skeleton", "Creeper", "Spider"}) jc.a(k, w);
+        new qw(w, 0, 0, 0); new ju(w, 0, 0, 0, 12); new sl(w, 0, 0, 0); new by(w, 0, 0, 0); new vv(w, 0, 0, 0);
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         boolean crashed = false;
         for (String line; (line = in.readLine()) != null; ) {
@@ -273,7 +421,7 @@ public class CircuitOracle {
     static void run(String[] p) throws Exception {
         int[] a = new int[p.length];
         for (int i = 1; i < p.length; i++) try { a[i] = Integer.parseInt(p[i]); } catch (NumberFormatException e) { }
-        uu b = p.length > 3 && !p[0].equals("ent") && !p[0].equals("box") && w != null ? uu.m[w.a(a[1], a[2], a[3])] : null;
+        uu b = p.length > 3 && !Set.of("ent", "box", "ray", "unload", "load").contains(p[0]) && w != null ? uu.m[w.a(a[1], a[2], a[3])] : null;
         switch (p[0]) {
             case "case": fresh(); name = p[1]; break;
             case "seed": w.r = new SRand(Long.parseLong(p[1])); break;
@@ -296,9 +444,20 @@ public class CircuitOracle {
                     else uu.m[a[4]].a(w, a[1], a[2], a[3], m);
                 }
                 break;
-            // these two need a real player: dispensers and chests open their window, TNT looks at the held item
-            case "use": if (b != null && !(b instanceof xq) && !(b instanceof e)) b.a(w, a[1], a[2], a[3], (gs) null); break;
-            case "hit": if (b != null && !(b instanceof ah)) b.b(w, a[1], a[2], a[3], (gs) null); break;
+            case "use": if (b != null) b.a(w, a[1], a[2], a[3], hand(p.length > 4 ? a[4] : 0)); break;
+            case "hit": if (b != null) b.b(w, a[1], a[2], a[3], hand(p.length > 4 ? a[4] : 0)); break;
+            case "dig": {
+                int m = w.e(a[1], a[2], a[3]);
+                if (b != null && w.f(a[1], a[2], a[3], 0)) b.c(w, a[1], a[2], a[3], m);
+                break;
+            }
+            case "put": ((lw) w.b(a[1], a[2], a[3])).a(a[4], new iz(a[5], a[6], a[7])); break;
+            case "spawner": { cy t = (cy) w.b(a[1], a[2], a[3]); t.a(p[4]); t.a = a[5]; break; }
+            case "ray": ray(p); break;
+            case "display": w.q(a[1], a[2], a[3]); break;
+            case "unload": unload(a[1], a[2]); break;
+            case "load": load(a[1], a[2]); break;
+            case "full": light(); break;
             case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
             case "ent": {
                 sn old = ents.remove(a[1]);

@@ -156,8 +156,7 @@ pub fn single_collision_box(w: &World, p: BlockPos, id: u8) -> Option<Aabb> {
             b.max_y = (p.y as f32 + 0.5) as f64;
             b
         }
-        // Pistons stop entities with the full block even when the base is drawn shortened.
-        PISTON | STICKY_PISTON | PISTON_HEAD => at(p, local(FULL)),
+        PISTON | STICKY_PISTON | PISTON_HEAD => at(p, super::pistons::last_bounds(id)),
         _ => at(p, bounds(w, p, id)),
     })
 }
@@ -173,7 +172,13 @@ pub(super) fn collision(w: &World, p: BlockPos, id: u8) -> Vec<Aabb> {
             if low_first { first[4] = 0.5 } else { second[4] = 0.5 }
             if meta < 4 { vec![first, second] } else { vec![] }
         }
+        // Pistons at rest stop entities with the full block even when the base is drawn shortened.
+        PISTON | STICKY_PISTON => {
+            super::pistons::forget_bounds(id);
+            vec![FULL]
+        }
         PISTON_HEAD => {
+            super::pistons::forget_bounds(id);
             const ARM: (f32, f32) = (0.375, 0.625);
             let rod = match meta & 7 {
                 0 => [ARM.0, 0.25, ARM.0, ARM.1, 1.0, ARM.1],

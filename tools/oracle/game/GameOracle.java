@@ -111,6 +111,14 @@ public class GameOracle {
             case "rain" -> { ei g = (ei) get(fd.class, w, "x"); g.b(true); g.f(i(p[1])); g.a(p[2].equals("1")); g.e(i(p[1])); }
             case "difficulty" -> mc.z.y = i(p[1]);
             case "health" -> me.Y = i(p[1]);
+            case "nether" -> {
+                reset(); me.Y = 0; mc.m(); me.Y = 20; w = mc.f; me.c(me.aM, 64, me.aO, me.aS, me.aT);
+                w.r = new Random(seed + 5); set(fd.class, w, "g", (int) seed); set(fd.class, w, "Q", 6000);
+                dump(true);
+            }
+            case "bolt" -> { reset(); w.a(new c(w, x + i(p[1]), y + i(p[2]), z + i(p[3]))); }
+            case "stock" -> ((lw) w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]))).a(i(p[4]), new iz(i(p[5]), i(p[6]), i(p[7])));
+            case "dog" -> { reset(); gi e = new gi(w); e.d(true); e.a(p[4]); e.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, 0f, 0f); w.b(e); }
             case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             case "revive" -> { if (me.Y <= 0) run(new String[]{"respawn"}, "respawn"); }
@@ -244,7 +252,8 @@ public class GameOracle {
             if (detail && id != 0) out.println("  block " + (x - X) + " " + (y - Y) + " " + (z - Z) + " " + id + " " + meta);
         }
         List<String> tiles = new ArrayList<>();
-        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
+        // A furnace that lights leaves a blank twin in the world's list, which nobody can reach.
+        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && mc.f.b(t.e, t.f, t.g) == t && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
         Collections.sort(tiles);
         Hash stores = new Hash();
         for (String l : tiles) { stores.text(l); if (detail) out.println("  tile " + l); }

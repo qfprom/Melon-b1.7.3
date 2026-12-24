@@ -2,7 +2,7 @@
 """Harness: worlds that were really played. The real client and ours open copies of the same saved world and play the
 same script in it.
 
-    python tools/test_real_worlds_parity.py <folder> [-v] [--jobs=N] [part name regex ...]
+    python tools/real_worlds_parity.py <folder> [-v] [--jobs=N] [part name regex ...]
 
 Every world folder inside <folder> is played; <folder> itself is only read. The worlds belong to whoever made them, so
 the output calls them world1, world2 and so on, and neither they nor their names or seeds belong in the repository.

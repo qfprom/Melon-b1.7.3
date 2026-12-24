@@ -67,6 +67,7 @@ impl Probe {
                 match &e.kind {
                     EntityKind::Item(i) => format!("item {} {} {} {at}", i.stack.id, i.stack.count, i.stack.damage),
                     EntityKind::PrimedTnt(t) => format!("tnt {} {at}", t.fuse),
+                    EntityKind::FallingSand(_) => "entity ju".into(),
                     _ => return None,
                 }
             }

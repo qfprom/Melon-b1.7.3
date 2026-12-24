@@ -10,8 +10,7 @@ STICKY, PISTON, LEVER = 29, 33, 69
 SIDES = ((0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0))
 BIG = (0, 60, 0, 31, 82, 31)
 SMALL = (0, 62, 0, 11, 74, 11)
-# Blocks whose own rules belong to other harnesses: they fall, wither, grow or attach.
-OTHERS = {6, 12, 13, 18, 26, 31, 32, 37, 38, 39, 40, 51, 59, 60, 61, 62, 63, 65, 68, 78, 81, 83, 84, 90, 92, 54, 52, 36, 34, 95}
+OTHERS = {36}  # only pistons make it, with a record of what it carries
 
 
 def rig(name, block, facing, box=BIG, at=(16, 70, 16)):
@@ -60,7 +59,7 @@ def fixed():
                 c, lever = rig(f"target{block}_{target}_{meta}", block, 5)
                 c.fill(16, 69, 16, 20, 69, 16)
                 # blocks with a tile entity need it from the start: Beta makes a missing one at first sight
-                c.add("raw" if target in (23, 25) else "init", 17, 70, 16, target, meta)
+                c.add("raw" if target in (23, 25, 52, 54, 61, 62, 63, 68, 84) else "init", 17, 70, 16, target, meta)
                 for wait in (6, 6, 1, 1, 6):
                     c.add("use", *lever).add("boxes")
                     for _ in range(wait):
@@ -98,7 +97,7 @@ def fuzz(rng, name):
         for _ in range(count or rng.randrange(2, 12)):
             c.add("place", *here(), rng.choice((STICKY, PISTON)), rng.randrange(6), 0)
             if rng.random() < 0.2:
-                c.add("set", *here(), rng.choice((STICKY, PISTON, 49, 7, 20, 35, 85, 53, 88)), 0)
+                c.add("set", *here(), rng.choice((STICKY, PISTON, 49, 7, 20, 35, 85, 53, 88, 44, 12, 18, 78, 37, 81, 83, 30, 86, 54)), 0)
     return redstone.fuzz(rng, name, pistons, SMALL, (1, 1, 1, 2, 2, 3, 6))
 
 

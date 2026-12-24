@@ -79,6 +79,8 @@ pub struct LightQueue {
     boxes: Vec<LightBox>,
     /// Per 16-cube section: the box of cells whose light changed.
     touched: BTreeMap<(i32, i32, i32), ([i32; 3], [i32; 3])>,
+    /// Boxes and cells worked on so far, for measuring.
+    done: (u64, u64),
 }
 
 impl LightQueue {
@@ -144,13 +146,18 @@ impl World {
 
     pub fn pending_light(&self) -> usize { self.light.len() }
 
+    /// Boxes and cells worked on since the world was made.
+    pub fn light_work(&self) -> (u64, u64) { self.light.done }
+
     fn relight_box(&mut self, LightBox { kind, lo, hi }: LightBox) {
         if (0..3).map(|a| hi[a] - lo[a] + 1).fold(1i32, |n, d| n.wrapping_mul(d)) > MAX_CELLS { return; }
         let (y0, y1) = (lo[1].max(0), hi[1].min(127));
+        self.light.done.0 += 1;
         for x in lo[0]..=hi[0] {
             for z in lo[2]..=hi[2] {
                 // Light needs the chunks one block around the column.
                 if !self.area_loaded(x - 1, 0, z - 1, x + 1, 1, z + 1) { continue; }
+                self.light.done.1 += (y1 - y0 + 1).max(0) as u64;
                 for y in y0..=y1 { self.relight_cell(kind, x, y, z, [hi[0], y1, hi[2]]); }
             }
         }

@@ -365,6 +365,7 @@ impl Remote {
                     e.living.lerp = melon_core::entity::Lerp { steps: 3, x, y, z, yaw: yaw.into(), pitch: pitch.into() };
                 }
             }
+            ClientEvent::Collected { item, by } => self.show_pickup(&item, by),
             ClientEvent::Effect(packet) => self.show(packet),
             ClientEvent::Disconnected { reason, kicked } => out.push(WorldEvent::Disconnected { reason, kicked }),
         }
@@ -391,16 +392,6 @@ impl Remote {
                     let _ = player::lie_down(e, w, (x, y.into(), z));
                 });
             }
-            Packet::CollectItem { item_entity_id, collector_id } => {
-                let own = self.net.entity_id;
-                let by = if world.entity(collector_id).is_some() { collector_id } else { own };
-                let Some(e) = world.entity(item_entity_id).cloned() else { return };
-                let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
-                world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
-                world.events.push(Event::PickedUp {
-                    id: e.id, by, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch], kind: e.kind,
-                });
-            }
             Packet::SoundEffect { effect, x, y, z, data } => world.play_aux(effect, x, y.into(), z, data),
             // `Land` did block actions and explosions as they came.
             Packet::Lightning { kind: 1, x, y, z, .. } => {
@@ -413,6 +404,23 @@ impl Remote {
             Packet::Statistic { statistic, amount } if !is_own_stat(statistic) => self.hands.count(statistic, amount.into()),
             _ => {}
         }
+    }
+
+    /// The item flies to whoever took it. One that came in the same tick never got into the world.
+    fn show_pickup(&mut self, item: &RemoteEntity, by: i32) {
+        let world = &mut self.world;
+        let by = if world.entity(by).is_some() { by } else { self.net.entity_id };
+        let here = if self.known.get(&item.id) == Some(&item.serial) {
+            world.entity(item.id).or_else(|| self.waiting.iter().find(|e| e.id == item.id)).cloned()
+        } else {
+            arrival(item)
+        };
+        let Some(e) = here else { return };
+        let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
+        world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
+        world.events.push(Event::PickedUp {
+            id: e.id, by, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch], kind: e.kind,
+        });
     }
 
     // --- entities ---
@@ -681,10 +689,8 @@ impl Session for Remote {
 
     fn tick(&mut self, input: MoveInput, _options: &Options, _show: Show) {
         self.with_player(|e, _| e.player_mut().controls = hands::controls(input));
-        let charge = |s: &Self| s.e().map_or(0.0, |e| e.player().portal.charge);
-        let before = charge(self);
         self.step();
-        if charge(self) > before {
+        if hands::in_portal(&self.world, self.id()) {
             self.hands.out.push(WorldEvent::CloseScreen);
         }
     }

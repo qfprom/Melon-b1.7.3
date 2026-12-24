@@ -200,6 +200,12 @@ pub fn dig_speed(world: &World, id: i32, block: u8) -> f32 {
     world.entity(id).map_or(0.0, |e| player::dig_strength(e, world, block))
 }
 
+/// Beta closes every screen in each tick that the player stands in a portal.
+pub fn in_portal(world: &World, id: i32) -> bool {
+    let timer = world.entity(id).filter(|e| !e.dead).map(|e| e.player().portal);
+    timer.is_some_and(|t| t.charge > 0.0 && t.charge >= t.prev_charge)
+}
+
 pub fn click_block(world: &mut World, id: i32, (x, y, z): At) {
     let block = world.block_id(x, y, z);
     world.with_entity(id, |e, w| block::on_clicked(w, x, y, z, block, e));

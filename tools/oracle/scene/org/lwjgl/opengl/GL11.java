@@ -44,6 +44,9 @@ public class GL11 {
     static List<Runnable> compiling;
     static int nextList = 1;
 
+    /** Forgets all display lists, for a new renderer. */
+    public static void dropLists() { lists.clear(); }
+
     /** State a frame starts with. */
     public static void reset() {
         on.clear();

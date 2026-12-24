@@ -221,6 +221,7 @@ public class SceneOracle {
         weather();
         view();
 
+        GL11.dropLists();
         GL11.reset();
         camera = new Renderer();
         camera.c = (Hand) blank(Hand.class);

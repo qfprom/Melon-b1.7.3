@@ -39,3 +39,6 @@ pub fn selection_box(_world: &World, x: i32, y: i32, z: i32) -> Aabb {
 }
 
 pub fn on_entity_collide(_world: &mut World, _x: i32, _y: i32, _z: i32, _id: u8, _entity: &mut Entity) {}
+
+/// One block of `id` lies as an item at this point.
+pub fn pop_off(_world: &mut World, _at: [f64; 3], _id: u8) {}

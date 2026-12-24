@@ -3,6 +3,7 @@
 //! Every rule that changes a block goes through [`World::set_block_raw`] or one of the `notify`
 //! variants, so heights, light, block callbacks and redraw events cannot get out of step.
 
+use crate::dimension::{evaporate_pitch, Dimension, EVAPORATE_VOLUME};
 use crate::entity::Entity;
 use crate::events::Event;
 use crate::java_random::JavaRandom;
@@ -11,12 +12,13 @@ use crate::tile_entity::TileEntity;
 use crate::weather::{Bolt, Weather};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 mod chunk;
 mod coord_set;
 mod entities;
 mod provider;
+mod reactions;
 pub mod tables;
 mod ticks;
 mod trace;
@@ -62,10 +64,8 @@ pub struct World {
     /// The shared world random. Block ticks, spawning and weather all draw from it, in tick order.
     pub rand: JavaRandom,
     pub seed: i64,
-    /// 0 overworld, -1 Nether, 1 the unused sky dimension.
+    /// Dimension ID as in saves and packets. [`World::rules`] says what it means for the world.
     pub dimension: i32,
-    /// False in the Nether: no sky light, no weather.
-    pub has_sky: bool,
     /// Total ticks since the world was made. Time of day is this modulo 24000.
     pub time: i64,
     /// Spawn point in block coordinates.
@@ -132,7 +132,7 @@ impl World {
         let tick_seed = rand.next_i32();
         let cave_sound_wait = rand.next_i32_bound(12_000);
         Self {
-            chunks: ChunkMap::default(), rand, seed, dimension: 0, has_sky: true, time: 0, spawn: (0, 64, 0),
+            chunks: ChunkMap::default(), rand, seed, dimension: 0, time: 0, spawn: (0, 64, 0),
             entities: Vec::new(), bolts: Vec::new(), tile_entities: HashMap::new(), events: Vec::new(),
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
@@ -147,9 +147,34 @@ impl World {
         Self { generator: Some(generator), ..Self::with_seed(seed) }
     }
 
+    /// What is special about this dimension: sky, sun, brightness, water, beds.
+    pub fn rules(&self) -> Dimension { Dimension::from_id(self.dimension).unwrap_or(Dimension::Overworld) }
+
+    /// False in the Nether: no sky light, no weather.
+    pub fn has_sky(&self) -> bool { self.rules().has_sky_light() }
+
+    /// Another dimension of the same save: same seed, clock, weather and spawn point, nothing loaded.
+    pub fn sibling(&self, dimension: Dimension, generator: Arc<dyn Generator>, store: Option<Box<dyn ChunkStore>>) -> Self {
+        let mut world = Self::with_generator(self.seed, generator);
+        (world.store, world.spawn, world.difficulty) = (store, self.spawn, self.difficulty);
+        world.next_entity_id = self.next_entity_id;
+        world.dimension = dimension.id();
+        world.follow_clock(self);
+        world
+    }
+
+    /// Take over time and weather from the dimension the player comes from. All dimensions share them.
+    pub fn follow_clock(&mut self, from: &World) {
+        self.time = from.time;
+        self.weather = Weather::default();
+        let (now, then) = (&mut self.weather, &from.weather);
+        (now.raining, now.rain_time, now.thundering, now.thunder_time) = (then.raining, then.rain_time, then.thundering, then.thunder_time);
+        self.weather.resume();
+        self.refresh_sky_darkening();
+    }
+
     pub fn set_dimension(&mut self, dimension: i32) {
         self.dimension = dimension;
-        self.has_sky = dimension != -1;
         self.refresh_sky_darkening();
     }
 
@@ -200,7 +225,7 @@ impl World {
     pub fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool {
         if self.block_id(x, y, z) == id && self.block_meta(x, y, z) == meta { return false; }
         // On a joined client the old block is not told, but the new one is.
-        self.store_block(x, y, z, id, meta, !self.remote, true, self.has_sky)
+        self.store_block(x, y, z, id, meta, !self.remote, true, self.has_sky())
     }
 
     /// Like [`set_block_raw`](Self::set_block_raw) with metadata 0, except that a cell already
@@ -331,8 +356,8 @@ impl World {
 
     /// Drawn brightness of a cell, 0 to 1. `glow` is the least light level to assume.
     pub fn brightness(&self, x: i32, y: i32, z: i32, glow: u8) -> f32 {
-        let floor = if self.dimension == -1 { 0.1 } else { 0.05 };
-        crate::weather::brightness_table(floor)[self.light_value(x, y, z).max(glow) as usize]
+        static TABLES: LazyLock<[[f32; 16]; 2]> = LazyLock::new(|| [Dimension::Overworld.brightness(), Dimension::Nether.brightness()]);
+        TABLES[(self.rules() == Dimension::Nether) as usize][self.light_value(x, y, z).max(glow) as usize]
     }
 
     // --- effects ---
@@ -343,6 +368,23 @@ impl World {
     pub fn spawn_particle(&mut self, name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64) {
         self.events.push(Event::Particle { name, x, y, z, vx, vy, vz });
     }
+    /// Water poured out at a cell where it cannot stay (`rules().evaporates_water()`) boils away.
+    pub fn evaporate(&mut self, x: i32, y: i32, z: i32) {
+        let pitch = evaporate_pitch(&mut self.rand);
+        self.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, "random.fizz", EVAPORATE_VOLUME, pitch);
+        self.smoke(x, y, z, None);
+    }
+
+    /// Eight puffs of steam spread over a cell, at a fixed height above its floor or any height.
+    /// Beta places them with a random of their own, so the shared one must not be touched.
+    pub(crate) fn smoke(&mut self, x: i32, y: i32, z: i32, height: Option<f64>) {
+        let mut rand = JavaRandom::new(self.time ^ (x as i64) << 40 ^ (z as i64) << 16 ^ y as i64);
+        for _ in 0..8 {
+            let [dx, dy, dz] = [(); 3].map(|_| rand.next_f64());
+            self.spawn_particle("largesmoke", x as f64 + dx, y as f64 + height.unwrap_or(dy), z as f64 + dz, 0.0, 0.0, 0.0);
+        }
+    }
+
     pub fn play_aux(&mut self, kind: i32, x: i32, y: i32, z: i32, data: i32) {
         self.events.push(Event::Aux { except: None, kind, x, y, z, data });
     }

@@ -3,7 +3,8 @@
 Runs the jar's World class and ours through the same script and compares every checkpoint: light in
 every cell and heights after fuzzed edits (settled or not, across chunk borders), callback order,
 scheduled tick order, random tick positions, the full world tick in a storm, weather timing, sky
-brightness and colours by time, rays and box queries, spawn search, entity lookup order.
+brightness and colours by time, rays and box queries, spawn search, entity lookup order, and real
+Nether chunks generated, populated and lit through the world.
 
 Exit 0 only when every line matches. Usage: python tools/test_world_parity.py [mode ...]
 To see the block calls behind a mismatch, set MELON_TRACE=1 and run one command by hand.
@@ -25,6 +26,7 @@ COMMANDS = (
     + ["trace 51 20000", "trace 52 20000"]
     + [f"spawn {seed}" for seed in (61, 62, 63)]
     + ["entities 71 200", "entities 72 200"]
+    + ["nether 81 5", "nether 82 5", "nether 83 6"]          # odd seeds use worker threads
 )
 
 def ours(command):

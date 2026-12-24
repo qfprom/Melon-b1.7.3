@@ -55,6 +55,12 @@ impl NetherGenerator {
         Self { seed, rand: r, low, high, blend, patches, depth }
     }
 
+    /// The generator that `populate` carries on with. Someone who generates chunks ahead of time has to put
+    /// it where the real order of calls would have left it.
+    pub fn rand(&mut self) -> &mut JavaRandom {
+        &mut self.rand
+    }
+
     /// Terrain, surface and tunnels of one chunk: 32768 ids, y fastest, then z, then x. Metadata, both light
     /// arrays and the height map of a fresh Nether chunk are all zero.
     pub fn generate(&mut self, cx: i32, cz: i32) -> Vec<u8> {

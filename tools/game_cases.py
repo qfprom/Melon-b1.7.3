@@ -10,7 +10,7 @@ A script starts with `case <name> <seed> [name=<player>]`, which makes a new wor
     turn <dx> <dy>                move the mouse
     drop, inventory               the Q and E keys
     click <slot> <button> <shift> click in the open window
-    try-click <slot> <button> <shift>, try-respawn    the same, but only with a window open or when dead
+    try-click <slot> <button> <shift>, try-respawn    the same, but only with a window or the death screen open
     close                         close the window
     write <line> <text>           type into the sign that is being edited
     respawn                       the button of the game over screen

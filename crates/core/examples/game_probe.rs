@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
 use std::path::{Path, PathBuf};
 
-struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom, difficulty: Option<u8>, hands: bool }
+struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom, difficulty: Option<u8>, hands: bool, death_screen: bool }
 
 /// Where `saved` worlds go.
 fn saves() -> PathBuf { std::env::var_os("MELON_SAVES").expect("MELON_SAVES").into() }
@@ -30,7 +30,7 @@ fn copy(from: &Path, to: &Path) {
 fn main() {
     let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
     let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
-    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(), item_rand: JavaRandom::new(0), difficulty: None, hands: false };
+    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(), item_rand: JavaRandom::new(0), difficulty: None, hands: false, death_screen: false };
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -108,9 +108,9 @@ impl Probe {
         }
         let (seed, count, hands) = (self.seed, self.count, self.hands);
         let game = self.game.as_mut().expect("case comes first");
-        // Things a random script tries: they happen only when they can.
+        // Things a random script tries: they happen only when they can. A tick begins between death and its screen.
         if let Some(what) = p[0].strip_prefix("try-") {
-            let can = game.world.entity_or_departed(game.player_id).is_some_and(|e| if what == "click" { e.player().window.is_some() } else { e.living.health <= 0 });
+            let can = game.world.entity_or_departed(game.player_id).is_some_and(|e| if what == "click" { e.player().window.is_some() } else { self.death_screen && e.living.health <= 0 });
             if can { self.run(&[&[what], &p[1..]].concat(), line); }
             return;
         }
@@ -153,7 +153,10 @@ impl Probe {
                 if let Some(TileEntity::Sign(t)) = game.world.tile_entities.get_mut(&at) { t.lines[i(p[1]) as usize] = p[2].into(); }
             }
             "close" => {
-                if let Some(e) = game.player_mut() { e.player_mut().editing_sign = None; }
+                if let Some(e) = me(game) {
+                    let sign = e.player_mut().editing_sign.take();
+                    if e.living.health <= 0 && (sign.is_some() || e.player().window.is_some()) { self.death_screen = true; }
+                }
                 with_entity(&mut game.world, id, |e, w| using::close_window(w, e));
             }
             "look" => if let Some(e) = me(game) { (e.yaw, e.pitch) = (d(p[1]) as f32, d(p[2]) as f32); },
@@ -247,6 +250,7 @@ impl Probe {
         self.count += 1;
         let game = self.game.as_mut().unwrap();
         reset(&mut game.world, self.seed, self.count, self.hands);
+        self.death_screen = game.world.entity_or_departed(game.player_id).is_some_and(|e| e.living.health <= 0 && e.player().editing_sign.is_none());
         game.tick();
         game.world.drain_events();
         let (missed, at) = game.world.missed_reads();

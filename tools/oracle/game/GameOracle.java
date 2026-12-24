@@ -99,7 +99,7 @@ public class GameOracle {
             case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
             // Windows: click <slot> <button> <shift>, close
             case "click" -> { reset(); mc.c.a(me.e.f, i(p[1]), i(p[2]), p[3].equals("1"), me); }
-            case "close" -> { reset(); me.r(); }
+            case "close" -> { reset(); if (mc.r != null && !(mc.r instanceof ch)) me.r(); }
             // The sign that is being edited: write <line> <text>
             case "write" -> { for (int n = 0; n < i(p[1]); n++) ((yc) mc.r).a((char) 0, 208); for (char c : p[2].toCharArray()) ((yc) mc.r).a(c, 0); for (int n = 0; n < i(p[1]); n++) ((yc) mc.r).a((char) 0, 200); }
             // Changes from outside. Places are relative to the block the feet are in.
@@ -128,7 +128,7 @@ public class GameOracle {
             case "dog" -> { reset(); gi e = new gi(w); e.d(true); e.a(p[4]); e.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, 0f, 0f); w.b(e); }
             case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "try-click" -> { if (mc.r instanceof id) { p[0] = "click"; run(p, line); } }
-            case "try-respawn" -> { if (me.Y <= 0) { p[0] = "respawn"; run(p, line); } }
+            case "try-respawn" -> { if (mc.r instanceof ch && me.Y <= 0) { p[0] = "respawn"; run(p, line); } }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             case "revive" -> { if (me.Y <= 0) run(new String[]{"respawn"}, "respawn"); }
             default -> throw new IllegalArgumentException(p[0]);

@@ -2,7 +2,7 @@
 
 use super::{tables, BlockCall, World};
 use crate::block;
-use crate::entity::spawner;
+use crate::entity::{spawner, unseeded};
 use crate::events::Event;
 use crate::lighting::LightKind;
 use crate::weather::DAY_LENGTH;
@@ -209,12 +209,17 @@ impl World {
 
     /// Smoke, drips and other idle block effects around the viewer.
     pub fn display_ticks(&mut self, x: i32, y: i32, z: i32) {
+        // Beta makes a random of its own for the effects. Block code draws them from the shared one, so swap.
+        let mut effects = unseeded::new_random();
         for _ in 0..1000 {
             let mut near = |c: i32| c + self.rand.next_i32_bound(16) - self.rand.next_i32_bound(16);
             let (x, y, z) = (near(x), near(y), near(z));
             if (0..128).contains(&y) { self.reach(x, z); }
             let id = self.block_id(x, y, z);
-            if id != 0 { block::random_display_tick(self, x, y, z, id); }
+            if id == 0 { continue; }
+            std::mem::swap(&mut self.rand, &mut effects);
+            block::random_display_tick(self, x, y, z, id);
+            std::mem::swap(&mut self.rand, &mut effects);
         }
     }
 

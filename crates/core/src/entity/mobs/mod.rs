@@ -34,6 +34,7 @@ pub fn behavior(kind: &EntityKind) -> &'static dyn Behavior {
         EntityKind::Skeleton => &hostile::Skeleton,
         EntityKind::Spider => &hostile::Spider,
         EntityKind::Giant => &hostile::Giant,
+        EntityKind::Monster => &hostile::Monster,
         EntityKind::Zombie => &hostile::Zombie,
         EntityKind::PigZombie(_) => &hostile::PigZombie,
         EntityKind::Slime(_) => &slime::Slime,
@@ -54,8 +55,14 @@ pub fn is_animal(kind: &EntityKind) -> bool {
     matches!(kind, EntityKind::Pig(_) | EntityKind::Sheep(_) | EntityKind::Cow | EntityKind::Chicken(_) | EntityKind::Wolf(_))
 }
 
-/// Beta counts zombie pigmen among the zombies.
-pub fn counts_as(kind: &EntityKind, what: &EntityKind) -> bool { matches!((kind, what), (EntityKind::PigZombie(_), EntityKind::Zombie)) }
+/// Beta counts zombie pigmen among the zombies, and everything built on the monster class among the monsters.
+pub fn counts_as(kind: &EntityKind, what: &EntityKind) -> bool {
+    match what {
+        EntityKind::Zombie => matches!(kind, EntityKind::PigZombie(_)),
+        EntityKind::Monster => kind.is_monster(),
+        _ => false,
+    }
+}
 
 /// A new mob with everything a fresh one rolls for. Not yet placed or in the world.
 pub fn new_mob(kind: EntityKind) -> Entity {
@@ -72,5 +79,7 @@ pub fn new_mob(kind: EntityKind) -> Entity {
     e
 }
 
-/// A new mob by its save name, such as "Zombie".
-pub fn new_by_name(name: &str) -> Option<Entity> { EntityKind::from_save_name(name).filter(|k| k.is_mob()).map(new_mob) }
+/// A new mob by its save name, such as "Zombie". "Mob" names a class that is only a base for others: nothing comes of it.
+pub fn new_by_name(name: &str) -> Option<Entity> {
+    EntityKind::from_save_name(name).filter(|k| k.is_mob() && *k != EntityKind::Mob).map(new_mob)
+}

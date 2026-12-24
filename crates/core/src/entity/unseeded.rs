@@ -19,8 +19,11 @@ thread_local! {
 
 pub fn reset(seed: i64) { SOURCES.with(|s| *s.borrow_mut() = Sources::new(seed)); }
 
+/// A seed for something that Beta seeds from the clock.
+pub fn new_seed() -> i64 { SOURCES.with(|s| s.borrow_mut().seeds.next_long()) }
+
 /// A random source for something that was never given a seed.
-pub fn new_random() -> JavaRandom { JavaRandom::new(SOURCES.with(|s| s.borrow_mut().seeds.next_long())) }
+pub fn new_random() -> JavaRandom { JavaRandom::new(new_seed()) }
 
 /// Uniform in [0, 1).
 pub fn math_random() -> f64 { SOURCES.with(|s| s.borrow_mut().math.next_f64()) }

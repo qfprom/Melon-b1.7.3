@@ -2,11 +2,11 @@
 //!
 //! The live structs belong to other modules. When they change, only this file has to follow.
 
-use super::{is_known_item, ChunkRecord, EntityRecord, ItemRecord, LevelRecord, LivingRecord, LoadedChunk, PlayerRecord, TileEntityData, TileEntityRecord, WorldStorage};
+use super::{is_known_item, ChunkRecord, EntityRecord, ItemRecord, LevelRecord, LivingRecord, LoadedChunk, MapRecord, MapStorage, PlayerRecord, TileEntityData, TileEntityRecord, WorldStorage};
 use crate::dimension::Dimension;
 use crate::entity::{mobs, new_player, objects, Entity};
 use crate::furnace::{self, Furnace};
-use crate::item::ItemStack;
+use crate::item::{ItemStack, MapData};
 use crate::nbt::Compound;
 use crate::tile_entity::{Chest, Dispenser, MobSpawner, Piston, Sign, TileEntity};
 use crate::world::{Chunk, ChunkBundle, ChunkStore, NibbleArray, World};
@@ -217,11 +217,12 @@ impl WorldSave {
 
     /// The chunks of one dimension, for [`World::store`].
     pub fn chunks(&self, dimension: Dimension) -> Box<dyn ChunkStore> {
-        Box::new(DimensionChunks { save: self.clone(), dimension: dimension.id() })
+        let maps = MapStorage::open(self.lock().storage.dir());
+        Box::new(DimensionChunks { save: self.clone(), dimension: dimension.id(), maps })
     }
 }
 
-struct DimensionChunks { save: WorldSave, dimension: i32 }
+struct DimensionChunks { save: WorldSave, dimension: i32, maps: MapStorage }
 
 impl ChunkStore for DimensionChunks {
     fn load(&mut self, cx: i32, cz: i32) -> Result<Option<ChunkBundle>> {
@@ -244,6 +245,25 @@ impl ChunkStore for DimensionChunks {
             (None, None) => None,
         };
         storage.save_level(level, player.as_ref())
+    }
+
+    fn last_map(&self) -> i16 { self.maps.last_id("map") }
+
+    fn keep_last_map(&mut self, id: i16) -> Result<()> {
+        while self.maps.last_id("map") < id { self.maps.next_id("map")?; }
+        Ok(())
+    }
+
+    fn load_map(&mut self, id: i16) -> Result<Option<MapData>> {
+        Ok(self.maps.load_map(id)?.map(|m| {
+            let mut map = MapData::new(m.x_center, m.z_center, 0);
+            (map.dimension, map.scale, map.pixels, map.changed) = (m.dimension, m.scale as u8, m.colors, false);
+            map
+        }))
+    }
+
+    fn save_map(&mut self, id: i16, m: &MapData) -> Result<()> {
+        self.maps.save_map(id, &MapRecord { dimension: m.dimension, x_center: m.center_x, z_center: m.center_z, scale: m.scale as i8, colors: m.pixels.clone() })
     }
 }
 

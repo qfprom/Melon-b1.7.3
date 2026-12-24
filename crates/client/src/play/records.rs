@@ -1,7 +1,7 @@
 //! The player's statistics and achievements, kept over all worlds and saved in the `stats` folder.
 
 use melon_core::save::{parse_guid_map, StatsStorage};
-use melon_core::stats::{self, Stats};
+use melon_core::stats::{self, Achievement, Stats};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
@@ -12,6 +12,11 @@ pub struct Records {
     storage: Option<StatsStorage>,
     /// IDs the files use, by statistic.
     guids: HashMap<i32, String>,
+}
+
+/// Place of an achievement in the list.
+pub fn number(a: &Achievement) -> usize {
+    (a.id - stats::OPEN_INVENTORY) as usize
 }
 
 pub type SharedRecords = Rc<RefCell<Records>>;
@@ -34,7 +39,12 @@ impl Records {
 
     /// Adds to a statistic. Returns the number of the achievement this unlocked.
     pub fn add(&mut self, stat: i32, amount: i32) -> Option<usize> {
-        self.stats.add(stat, amount).map(|a| (a.id - stats::OPEN_INVENTORY) as usize)
+        self.stats.add(stat, amount).map(number)
+    }
+
+    /// Lend the counters to a game, or take them back.
+    pub fn swap(&mut self, stats: &mut Stats) {
+        std::mem::swap(&mut self.stats, stats);
     }
 
     pub fn has(&self, stat: i32) -> bool {

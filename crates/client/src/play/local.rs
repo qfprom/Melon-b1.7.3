@@ -2,7 +2,7 @@
 
 use super::events::convert;
 use super::hands::{self, Hands};
-use super::records::SharedRecords;
+use super::records::{self, SharedRecords};
 use crate::entity_render::hand::{MapMarker, MapView};
 use crate::gui::Window;
 use crate::input::MoveInput;
@@ -12,38 +12,36 @@ use melon_core::block;
 use melon_core::entity::{player, using, Entity};
 use melon_core::game::Game;
 use melon_core::item::{ItemStack, MapData, MapMarker as Marker};
-use melon_core::save::{self, MapRecord, MapStorage};
+use melon_core::save;
 use melon_core::stats;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 
-const MAP: i16 = 358;
 /// Chunks loaded before play starts, in each direction.
 const START_RADIUS: i32 = 8;
-/// Beta writes maps together with the level file.
-const MAP_SAVE_PERIOD: u64 = 40;
 
 pub struct Local {
     game: Game,
     hands: Hands,
-    maps: MapStorage,
     dimension: i32,
     closed: bool,
 }
 
 impl Local {
-    fn new(mut game: Game, world_dir: PathBuf, username: &str, records: SharedRecords) -> Self {
+    fn new(mut game: Game, username: &str, records: SharedRecords) -> Self {
         if let Some(e) = game.player_mut() {
             e.player_mut().name = username.into();
         }
-        let maps = MapStorage::open(&world_dir);
-        game.world.maps.last_id = maps.last_id("map");
+        let mut hands = Hands::new(records);
+        for (stat, amount) in std::mem::take(&mut game.stats).unsent {
+            hands.count(stat, amount);
+        }
         // Loading news is of no use before the first frame.
         game.world.events.clear();
         let dimension = game.world.dimension;
-        Self { game, hands: Hands::new(records), maps, dimension, closed: false }
+        Self { game, hands, dimension, closed: false }
     }
 
     fn id(&self) -> i32 {
@@ -52,48 +50,6 @@ impl Local {
 
     fn e(&self) -> Option<&Entity> {
         self.game.player()
-    }
-
-    /// Read maps the player carries from the save before the core looks at them.
-    fn load_maps(&mut self) {
-        let Some(e) = self.e() else { return };
-        let numbers: Vec<i16> = e.player().inventory.slots.iter().flatten().filter(|s| s.id == MAP).map(|s| s.damage).collect();
-        numbers.into_iter().for_each(|n| self.load_map(n));
-    }
-
-    /// New maps took numbers; keep the count on disk in step. The maps themselves are saved now and then.
-    fn keep_maps(&mut self) {
-        while self.maps.last_id("map") < self.game.world.maps.last_id {
-            if self.maps.next_id("map").is_err() {
-                break;
-            }
-        }
-        if self.game.ticks % MAP_SAVE_PERIOD == 0 {
-            self.save_maps();
-        }
-    }
-
-    fn load_map(&mut self, number: i16) {
-        if self.game.world.maps.maps.contains_key(&number) {
-            return;
-        }
-        if let Ok(Some(r)) = self.maps.load_map(number) {
-            let mut map = MapData::new(r.x_center, r.z_center, r.dimension.into());
-            (map.center_x, map.center_z, map.scale, map.pixels) = (r.x_center, r.z_center, r.scale as u8, r.colors);
-            self.game.world.maps.maps.insert(number, map);
-        }
-    }
-
-    fn save_maps(&mut self) {
-        for (&number, map) in self.game.world.maps.maps.iter_mut().filter(|(_, m)| m.changed) {
-            let record = MapRecord {
-                dimension: map.dimension, x_center: map.center_x, z_center: map.center_z, scale: map.scale as i8, colors: map.pixels.clone(),
-            };
-            match self.maps.save_map(number, &record) {
-                Ok(()) => map.changed = false,
-                Err(e) => eprintln!("map {number} not saved: {e}"),
-            }
-        }
     }
 
     /// Pass on what the player's last action did.
@@ -111,7 +67,6 @@ impl Local {
 
     fn save(&mut self) {
         self.game.save();
-        self.save_maps();
         self.hands.records.borrow_mut().save();
     }
 }
@@ -147,14 +102,16 @@ impl Session for Local {
         if let Some(e) = self.game.player_mut() {
             e.player_mut().controls = hands::controls(input);
         }
-        self.load_maps();
         let charge = self.e().map_or(0.0, |e| e.player().portal.charge);
+        self.hands.records.borrow_mut().swap(&mut self.game.stats);
         self.game.tick();
+        self.hands.records.borrow_mut().swap(&mut self.game.stats);
+        let unlocked = std::mem::take(&mut self.game.unlocked);
+        self.hands.out.extend(unlocked.iter().map(|a| WorldEvent::Achievement(records::number(a))));
         if self.e().is_some_and(|e| e.player().portal.charge > charge) {
             self.hands.out.push(WorldEvent::CloseScreen);
         }
         self.check_dimension();
-        self.keep_maps();
         self.follow();
     }
 
@@ -302,7 +259,6 @@ enum News {
 pub struct LocalLoader {
     news: Receiver<News>,
     progress: Progress,
-    world_dir: PathBuf,
     username: String,
     records: SharedRecords,
 }
@@ -312,8 +268,6 @@ impl LocalLoader {
         let (tell, news) = channel();
         let world_dir = saves.join(&folder);
         let is_new = !world_dir.join("level.dat").exists();
-        records.borrow_mut().add(if is_new { stats::CREATE_WORLD } else { stats::LOAD_WORLD }, 1);
-        records.borrow_mut().add(stats::START_GAME, 1);
         std::thread::spawn(move || {
             let result = load(&saves, &folder, &name, seed, is_new, &tell);
             let _ = tell.send(match result {
@@ -321,7 +275,7 @@ impl LocalLoader {
                 Err(e) => News::Failed(e.to_string()),
             });
         });
-        Self { news, progress: Progress { percent: -1, ..Progress::default() }, world_dir, username: username.into(), records }
+        Self { news, progress: Progress { percent: -1, ..Progress::default() }, username: username.into(), records }
     }
 }
 
@@ -335,10 +289,10 @@ fn load(saves: &std::path::Path, folder: &str, name: &str, seed: i64, is_new: bo
         save::convert_world(saves, folder, |percent| say(title, "This may take a while :)", percent))?;
     }
     let title = if is_new { "Generating level" } else { "Loading level" };
-    say(title, "", -1);
-    let mut game = Game::open(saves, folder, name, seed)?;
     say(title, "Building terrain", 0);
-    game.load_around_player(START_RADIUS, |done| say(title, "Building terrain", (done * 100.0) as i32));
+    let mut game = Game::open_watched(saves, folder, name, seed, &mut |done| say(title, "Building terrain", (done * 100.0) as i32))?;
+    // The land that is ready lies around the spawn point, and the player may be elsewhere.
+    game.load_around_player(START_RADIUS, |_| {});
     say(title, "Simulating world for a bit", -1);
     Ok(game)
 }
@@ -349,7 +303,7 @@ impl Loader for LocalLoader {
             match self.news.try_recv() {
                 Ok(News::Progress(p)) => self.progress = p,
                 Ok(News::Ready(game)) => {
-                    return LoadStep::Ready(Box::new(Local::new(*game, self.world_dir.clone(), &self.username, self.records.clone())));
+                    return LoadStep::Ready(Box::new(Local::new(*game, &self.username, self.records.clone())));
                 }
                 Ok(News::Failed(reason)) => return LoadStep::Failed { title: "Failed to load the world".into(), reason },
                 Err(TryRecvError::Empty) => return LoadStep::Working(self.progress.clone()),

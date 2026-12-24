@@ -3,9 +3,10 @@
 
 use melon_core::entity::mobs::{new_by_name, saved, set_slime_size};
 use melon_core::entity::pathfinding::{self, Path};
-use melon_core::entity::spawner::{ambush_sleepers, Habitat, NaturalSpawner, MobSpawner};
+use melon_core::entity::spawner::{ambush_sleepers, spawn_tick, MobSpawner};
 use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
 use melon_core::events::Event;
+use melon_core::game::Overworld;
 use melon_core::java_random::JavaRandom;
 use melon_core::lighting::{block_emission, opacity};
 use melon_core::math_helper;
@@ -15,6 +16,7 @@ use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::sync::Arc;
 use std::io::{BufRead, Write as _};
 
 #[derive(Default)]
@@ -25,8 +27,6 @@ struct Probe {
     quiet: bool,
     ticks: i64,
     radius: i32,
-    spawner: NaturalSpawner,
-    biomes: Vec<Habitat>,
 }
 
 fn main() {
@@ -62,12 +62,11 @@ impl Probe {
             }
             "go" => {
                 self.light();
-                self.darken();
+                self.world.refresh_sky_darkening();
                 self.world.events.clear();
                 let seed: i64 = p[1].parse().unwrap();
                 unseeded::reset(seed);
                 self.world.rand = JavaRandom::new(seed + 1);
-                self.spawner = NaturalSpawner::new();
             }
             "player" => {
                 let mut e = new_player(p.get(4).unwrap_or(&"Player"));
@@ -83,6 +82,10 @@ impl Probe {
             }
             "opt" => { let id = self.ent(p[1]); option(self.world.entity_mut(id).unwrap(), p[2]); }
             "tick" => for _ in 0..int(p[1]) { self.tick(); },
+            "storm" => {
+                let w = &mut self.world.weather;
+                (w.rain_strength, w.prev_rain_strength, w.thunder_strength, w.prev_thunder_strength) = (1.0, 1.0, 1.0, 1.0);
+            }
             "quiet" => self.quiet = p[1] == "1",
             "state" => self.dump(false),
             "hit" => {
@@ -140,15 +143,9 @@ impl Probe {
                 }
                 writeln!(self.out, "math {angles:x} {logs:x}").unwrap();
             }
-            "biomes" => {
-                self.biomes = p[1..].iter().map(|b| if matches!(*b, "Forest" | "Taiga") { Habitat::Woods } else { Habitat::Common }).collect();
-                writeln!(self.out, "{line}").unwrap();
-            }
             "spawn" => for _ in 0..int(p[3]) {
-                self.darken();
-                let biomes = &self.biomes;
-                let habitat = |cx: i32, cz: i32| biomes.get(((cx + 12) * 25 + cz + 12) as usize).copied().unwrap_or(Habitat::Common);
-                let n = self.spawner.run(&mut self.world, p[1] == "1", p[2] == "1", &habitat);
+                self.world.refresh_sky_darkening();
+                let n = spawn_tick(&mut self.world, p[1] == "1", p[2] == "1");
                 writeln!(self.out, "spawned {n} {}", rng(&self.world.rand)).unwrap();
                 self.dump(true);
                 self.world.events.clear();
@@ -183,6 +180,10 @@ impl Probe {
         self.world.time = p[2].parse().unwrap();
         self.world.difficulty = int(p[3]) as u8;
         self.world.spawn = (0, 64, 0);
+        self.world.generator = Some(Arc::new(Overworld::new(self.world.seed))); // only for its biomes
+        if p[6] == "1" {
+            self.world.set_dimension(-1);
+        }
         let height = int(p[5]);
         let r = self.radius;
         for cx in -r..=r { for cz in -r..=r { self.world.get_or_create_chunk(cx, cz); } }
@@ -190,17 +191,6 @@ impl Probe {
             let id = if y == 0 { 7 } else if y < height - 4 { 1 } else if y < height - 1 { 3 } else { 2 };
             self.put(x, y, z, id, 0);
         }}}
-    }
-
-    /// Sky darkening for a clear sky.
-    fn darken(&mut self) {
-        let mut a = ((self.world.time % 24000) as f32 + 1.0) / 24000.0 - 0.25;
-        if a < 0.0 { a += 1.0; }
-        if a > 1.0 { a -= 1.0; }
-        let eased = 1.0 - (((a as f64 * std::f64::consts::PI).cos() + 1.0) / 2.0) as f32;
-        let angle = a + (eased - a) / 3.0;
-        let dark = (1.0 - (math_helper::cos(angle * std::f32::consts::PI * 2.0) * 2.0 + 0.5)).clamp(0.0, 1.0);
-        self.world.sky_darkening = ((1.0 - (1.0 - dark)) * 11.0) as i32;
     }
 
     /// Set a block while the world is being built, without any rule reacting to it.
@@ -219,7 +209,7 @@ impl Probe {
         let at = |x: i32, y: i32, z: i32| ((x * side + z) * 128 + y) as usize;
         let mut ids = vec![0u8; (side * side * 128) as usize];
         for x in 0..side { for z in 0..side { for y in 0..128 { ids[at(x, y, z)] = self.world.block_id(x + lo, y, z + lo); } } }
-        for sky in [true, false] {
+        for sky in if self.world.has_sky() { &[true, false][..] } else { &[false] }.iter().copied() {
             let mut level = vec![0u8; ids.len()];
             let mut queue = VecDeque::new();
             for x in 0..side { for z in 0..side {
@@ -266,7 +256,7 @@ impl Probe {
     }
 
     fn tick(&mut self) {
-        self.darken();
+        self.world.refresh_sky_darkening();
         self.world.update_entities();
         self.world.time += 1;
         self.ticks += 1;

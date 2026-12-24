@@ -71,6 +71,8 @@ public class MobsOracle {
             }
             case "opt" -> option(ent(p[1]), p[2]);
             case "tick" -> { int n = i(p[1]); for (int k = 0; k < n; k++) tick(); }
+            // storm: rain and thunder at full strength from now on
+            case "storm" -> { for (String n : new String[]{"i", "j", "k", "l"}) { Field f = fd.class.getDeclaredField(n); f.setAccessible(true); f.setFloat(world, 1f); } }
             case "quiet" -> quiet = p[1].equals("1");
             case "state" -> dump(false);
             // hit <mob> <damage> <attacker index or -1>
@@ -105,7 +107,6 @@ public class MobsOracle {
                 }
                 out.println("math " + Long.toHexString(angles) + " " + Long.toHexString(logs));
             }
-            case "biomes" -> { StringBuilder s = new StringBuilder("biomes"); for (int x = -12; x <= 12; x++) for (int z = -12; z <= 12; z++) s.append(' ').append(world.a().a(new yy(x, z)).n.replace(' ', '_')); out.println(s); }
             default -> throw new IllegalArgumentException(p[0]);
         }
     }

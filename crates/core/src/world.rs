@@ -74,7 +74,8 @@ pub struct World {
     pub spawn: (i32, i32, i32),
     pub entities: Vec<Entity>,
     // SWARM-STUB: added by agent 5 for agent 2 to take over.
-    /// Players who died and vanished but have not respawned. Beta still finds them as the closest player.
+    /// Players who died and vanished but have not respawned: Beta still finds them as the closest player.
+    /// Also whoever left while something they shot is still around: they still get the blame.
     pub departed: Vec<Entity>,
     /// Lightning bolts. They tick before `entities`.
     pub bolts: Vec<Bolt>,

@@ -1,13 +1,7 @@
 //! Replays GUI cases and compares every quad, texture coordinate, colour and action with the oracle's recording.
 //! `gui_probe check <cases> <oracle.bin>` or `gui_probe png <cases> <out dir>`. See tools/test_gui_parity.py.
 
-#[path = "../src/gui/mod.rs"]
-#[allow(dead_code)]
-mod gui;
-#[path = "../src/render/mod.rs"]
-#[allow(dead_code)]
-mod render;
-
+use melon_client::{gui, render};
 use gui::screens::*;
 use gui::*;
 use render::{Blend, Renderer};

@@ -68,7 +68,7 @@ impl Behavior for Object {
 
 /// Hurt `e` in the name of entity `by`, or of nobody.
 pub(crate) fn strike(e: &mut Entity, world: &mut World, by: Option<i32>, damage: i32) -> bool {
-    let by = by.and_then(|id| world.entity(id)).map(Attacker::of);
+    let by = by.and_then(|id| world.entity_or_departed(id)).map(Attacker::of);
     e.hurt(world, by.as_ref(), damage)
 }
 

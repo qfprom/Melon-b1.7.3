@@ -457,7 +457,7 @@ pub fn face(e: &mut Entity, world: &World, other: i32, max_yaw: f32, max_pitch: 
 }
 
 pub fn can_see(e: &Entity, world: &World, other: i32) -> bool {
-    world.entity(other).is_some_and(|o| clear_line(world, e.eyes(), o.eyes()))
+    world.entity_or_departed(other).is_some_and(|o| clear_line(world, e.eyes(), o.eyes()))
 }
 
 /// Unit vector the entity looks along.

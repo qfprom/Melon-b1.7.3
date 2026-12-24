@@ -112,6 +112,7 @@ pub struct World {
     tick_area: ChunkCoordSet,
     pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
+    next_chunk: u32,
     /// Entity ID to position in `entities`. Only a hint: checked on use.
     entity_index: HashMap<i32, usize>,
     /// Entity ID to the chunk section that lists it.
@@ -153,7 +154,7 @@ impl World {
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0,
             entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
@@ -477,7 +478,11 @@ impl World {
     pub fn has_chunk(&self, cx: i32, cz: i32) -> bool { self.chunks.contains_key(&(cx, cz)) }
     pub fn get_chunk(&self, cx: i32, cz: i32) -> Option<&Chunk> { self.chunks.get(&(cx, cz)) }
     /// Store a chunk as it is, light included (network, tests). Nothing is populated.
-    pub fn put_chunk(&mut self, chunk: Chunk) { self.chunks.insert((chunk.x, chunk.z), chunk); }
+    pub fn put_chunk(&mut self, mut chunk: Chunk) {
+        chunk.order = self.next_chunk;
+        self.next_chunk += 1;
+        self.chunks.insert((chunk.x, chunk.z), chunk);
+    }
     pub fn remove_chunk(&mut self, cx: i32, cz: i32) -> Option<Chunk> { self.chunks.remove(&(cx, cz)) }
 
     // --- names used by older code; new code uses the methods above ---

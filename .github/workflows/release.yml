@@ -1,0 +1,140 @@
+# Builds the client and the server for Windows and Linux and puts them into a draft release.
+#
+# Started by a pushed tag such as v0.1.0, or by hand with the name of a tag. Nobody sees the draft until the owner
+# publishes it, and that also makes a tag that does not exist yet.
+#
+# The programs are built without the `extras` feature (docs/EXTRAS.md): that is the build that has to match Beta.
+# The parity harnesses need the game's own jar and run only on a developer's PC (docs/TESTING_STRATEGY.md), so run
+# them before tagging. Never download or pack the jar or any other Mojang file here.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release, such as v0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+            suffix: .exe
+            # The programs then start on a PC without the Visual C++ runtime.
+            rustflags: -C target-feature=+crt-static
+          - os: ubuntu-latest
+            name: linux-x64
+            suffix: ""
+            rustflags: ""
+    steps:
+      - name: Check the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::A release tag starts with v and a number, such as v0.1.0"
+            exit 1
+          fi
+          if commit=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha 2> /dev/null) && [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG already names another commit. Start the workflow from that tag."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the sound headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+
+      # No cache: a release is built from nothing but the sources.
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc -vV
+
+      - name: Build
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+        run: cargo build --release --locked -p melon-client -p melon-server
+
+      - name: Pack
+        env:
+          FOLDER: melon-${{ env.TAG }}-${{ matrix.name }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          mkdir "$FOLDER"
+          cp "target/release/melon-client$SUFFIX" "target/release/melon-server$SUFFIX" README.md "$FOLDER/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a -tzip "$FOLDER.zip" "$FOLDER"
+          else
+            zip -r "$FOLDER.zip" "$FOLDER"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: melon-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that may write. It runs no code of this repository or its dependencies.
+  release:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: zips
+          merge-multiple: true
+
+      - name: Make the draft, or replace the files of an earlier one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || echo none)
+          case "$state" in
+            none)
+              gh release create "$TAG" zips/*.zip --draft --target "$GITHUB_SHA" --title "Melon $TAG" --notes \
+                "Client and server for Windows and Linux. The client reads its textures and sounds from your own copy of Minecraft Beta 1.7.3; none of the game's files are included." ;;
+            true)
+              gh release edit "$TAG" --target "$GITHUB_SHA"
+              gh release upload "$TAG" zips/*.zip --clobber ;;
+            *)
+              echo "::error::Release $TAG is already published. Choose a new tag."
+              exit 1 ;;
+          esac

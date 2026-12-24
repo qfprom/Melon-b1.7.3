@@ -1,0 +1,123 @@
+# Builds and tests the workspace on Windows and Linux.
+#
+# Not here: the parity harnesses (tools/parity.py and tools/test_*_parity.py), which compare Melon with the real
+# Beta 1.7.3. They need the game's own jar, so they run only on a developer's PC, before a merge
+# (docs/TESTING_STRATEGY.md). Never download the jar or any other Mojang file in a workflow.
+#
+# A runner has no sound card and perhaps no graphics card. Tests that need something it does not have print a line
+# that starts with SKIPPED.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Panics still name their file and line. Without debug data the cache is a fraction of the size.
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # cpal links to ALSA. winit and wgpu open their system libraries when the client starts, so a build needs none.
+      - name: Install the sound headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+
+      - name: Install stable Rust
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc -vV
+          echo "version=$(rustc -V | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: test-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          restore-keys: test-${{ runner.os }}-${{ steps.rust.outputs.version }}-
+
+      # The build without extras is the one that has to match Beta, so it is the one that is tested in full.
+      - name: Build
+        run: cargo build --workspace --locked
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Play 200 ticks without graphics
+        run: cargo run -p melon-client --locked -- --smoke 200
+
+      - name: Build the client with extras
+        run: cargo build -p melon-client --features extras --locked
+
+      - name: Test the client with extras
+        run: cargo test -p melon-client --features extras --locked --lib
+
+  clippy:
+    name: Clippy (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install the sound headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+
+      - name: Install stable Rust
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+          echo "version=$(rustc -V | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: clippy-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          restore-keys: clippy-${{ steps.rust.outputs.version }}-
+
+      # Advice, not a gate: whatever it finds, the job passes.
+      - name: Clippy
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets --locked

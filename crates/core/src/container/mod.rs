@@ -243,7 +243,7 @@ impl Click<'_> {
                 for cell in &mut self.window.grid {
                     let Some(used) = cell else { continue };
                     let left_over = def(used.id).and_then(|d| d.container);
-                    used.count -= 1;
+                    used.use_one();
                     if used.count <= 0 { *cell = None; }
                     if let Some(id) = left_over { *cell = Some(ItemStack::one(id)); }
                 }
@@ -272,7 +272,7 @@ impl Click<'_> {
                 self.inv.held = (held.count != 0).then_some(held);
             }
             (Some(stack), None) => {
-                let n = if button == 0 { stack.count } else { (stack.count + 1) / 2 };
+                let n = if button == 0 { stack.count } else { ((stack.count as i32 + 1) / 2) as i8 };
                 let mut taken = self.take(slot, n);
                 if let Some(taken) = &mut taken { self.picked_up(slot, taken); }
                 self.inv.held = taken;
@@ -286,7 +286,9 @@ impl Click<'_> {
                     return before;
                 }
                 let wanted = if button == 0 { held.count } else { 1 };
-                let n = wanted.min(self.limit(slot) - stack.count).min(held.max_stack() - stack.count);
+                let room = self.limit(slot).min(held.max_stack()) as i32 - stack.count as i32;
+                // A slot over its limit, from an edited save, hands the surplus to the cursor, as far as it can count.
+                let n = (wanted as i32).min(room).max(held.count as i32 - i8::MAX as i32) as i8;
                 held.split(n);
                 stack.count += n;
                 self.put(slot, Some(stack));
@@ -294,7 +296,7 @@ impl Click<'_> {
             }
             // Result slots: pile the whole result onto the cursor stack, or do nothing.
             (Some(stack), Some(mut held)) => {
-                let fits = stack.count > 0 && stack.count + held.count <= held.max_stack();
+                let fits = stack.count > 0 && stack.count as i32 + held.count as i32 <= held.max_stack() as i32;
                 if !stack.merges_with(&held) || held.max_stack() <= 1 || !fits { return before; }
                 held.count += stack.count;
                 self.put(slot, None);
@@ -353,7 +355,7 @@ impl Click<'_> {
             for &slot in &order {
                 if stack.count <= 0 { break; }
                 let Some(mut there) = self.get(slot).filter(|s| s.merges_with(stack)) else { continue };
-                let n = stack.count.min(stack.max_stack() - there.count);
+                let n = (stack.count as i32).min(stack.max_stack() as i32 - there.count as i32) as i8;
                 if n <= 0 { continue; }
                 stack.count -= n;
                 there.count += n;

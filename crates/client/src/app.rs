@@ -15,7 +15,9 @@ use crate::plug::*;
 use crate::screenshot;
 use crate::stepped::{Stepped, Turn};
 use crate::timer::{Now, Timer};
+use melon_core::block;
 use melon_core::java_random::JavaRandom;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -29,6 +31,8 @@ const PAUSE_WITHOUT_FOCUS_MS: i64 = 500;
 const GRAPH_LENGTH: usize = 512;
 /// The real client looks at a sixteenth of the chunk sections per frame to see which are in view.
 const SETTLING_FRAMES: usize = 18;
+/// Beta also writes changed statistics during play, this often.
+const STATS_PERIOD: i32 = 100;
 
 /// The replaceable parts of the client.
 pub struct Parts {
@@ -52,7 +56,7 @@ pub struct Config {
 }
 
 /// See [`App::show`].
-pub enum Show {
+pub enum Scripted {
     Chat(String),
     Record(String),
     Toast(usize),
@@ -80,6 +84,9 @@ struct FrameGraph {
     next: usize,
     last_ns: Option<i64>,
 }
+
+/// Shown when a world could not be written.
+pub const NOT_SAVED: &str = "The world could not be saved";
 
 pub struct App {
     pub options: Options,
@@ -111,6 +118,7 @@ pub struct App {
     last_click_tick: i32,
     last_tick_ms: i64,
     last_frame_ns: i64,
+    last_progress_ms: i64,
     screenshot_key_held: bool,
     screenshots: Vec<PathBuf>,
     fps_text: String,
@@ -123,6 +131,8 @@ pub struct App {
     pub driver: Driver,
     /// Set when a script moves the time.
     pub stepped: Option<Stepped>,
+    /// The game stopped at an error. Nothing is drawn any more.
+    crashed: bool,
 }
 
 impl App {
@@ -136,6 +146,7 @@ impl App {
         config: Config, parts: Parts, mut clock: Box<dyn FnMut() -> Now>, options_file: OptionsFile, options: Options,
     ) -> Self {
         let now = clock();
+        block::set_fancy_leaves(false);
         let mut app = App {
             options,
             options_file,
@@ -163,6 +174,7 @@ impl App {
             last_click_tick: 0,
             last_tick_ms: now.wall_ms,
             last_frame_ns: now.mono_ns,
+            last_progress_ms: 0,
             screenshot_key_held: false,
             screenshots: Vec::new(),
             fps_text: String::new(),
@@ -173,6 +185,7 @@ impl App {
             dice: JavaRandom::new(now.mono_ns),
             driver: Driver::default(),
             stepped: None,
+            crashed: false,
             config,
         };
         app.parts.audio.options_changed(&app.options);
@@ -245,7 +258,9 @@ impl App {
     }
 
     pub fn start(&mut self, request: StartRequest) {
-        self.leave_world();
+        if let Err(e) = self.leave_world() {
+            eprintln!("{NOT_SAVED}: {e:?}");
+        }
         let loader = self.parts.sessions.start(&request, &self.config.username);
         let joining = matches!(request, StartRequest::Remote { .. }).then_some(Joining::Connecting);
         self.loader = Some((loader, Progress { percent: -1, joining: joining.clone(), ..Default::default() }));
@@ -351,6 +366,7 @@ impl App {
         self.check_focus();
         self.apply_mouse_look();
         self.draw(partial);
+        self.driver.frame_done();
 
         if !self.active && self.fullscreen {
             self.toggle_fullscreen();
@@ -423,18 +439,18 @@ impl App {
     }
 
     /// Script a thing that a game would rarely show by itself.
-    pub fn show(&mut self, event: Show) {
+    pub fn show(&mut self, event: Scripted) {
         let now = (self.clock)().wall_ms;
         match event {
-            Show::Chat(text) => self.parts.gui.chat_line(&text),
-            Show::Record(title) => self.parts.gui.record_title(&title),
-            Show::Toast(index) => self.parts.gui.achievement(index, now),
-            Show::Screen(screen) => self.open_screen(screen),
-            Show::Title => {
+            Scripted::Chat(text) => self.parts.gui.chat_line(&text),
+            Scripted::Record(title) => self.parts.gui.record_title(&title),
+            Scripted::Toast(index) => self.parts.gui.achievement(index, now),
+            Scripted::Screen(screen) => self.open_screen(screen),
+            Scripted::Title => {
                 self.leave_world();
                 self.open_screen(Some(Screen::MainMenu));
             }
-            Show::Event(event) => {
+            Scripted::Event(event) => {
                 if let Some(s) = self.session.as_deref() {
                     self.parts.renderer.world_event(&event, s);
                 }
@@ -494,16 +510,72 @@ impl App {
         let debug = self.show_debug.then_some(DebugInfo { lines: &lines, fps: &fps, frame_times: &frames, tick_times: &ticks, next });
         let loading = self.loader.as_ref().map(|(_, p)| p.clone());
         let frame = GuiFrame {
-            partial, mouse: size.to_gui(pointer.0, pointer.1), hide_hud, in_world: self.session.is_some(),
+            partial, mouse: size.to_gui(pointer.0, pointer.1), pressed: self.input.is_button_down(0), hide_hud, in_world: self.session.is_some(),
             debug, dig_progress, loading: loading.as_ref(),
         };
         self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));
 
+        if !self.camera.third_person && !hide_hud {
+            if let Some(s) = self.session.as_deref_mut().filter(|s| !s.player().sleeping) {
+                self.parts.models.before_hand(s);
+            }
+        }
         let world = self.session.as_deref().filter(|_| self.loader.is_none()).map(|s| WorldFrame {
             session: s, player: s.player(), camera: self.camera, partial, paused: self.paused,
-            pick: self.pick, dig_progress, hide_hud,
+            pick: self.pick, dig_progress, hide_hud, show_debug: self.show_debug,
         });
         self.parts.renderer.draw(&Frame { size, options: &self.options, world, gui: &layers }, self.parts.models.as_mut());
+    }
+
+    /// Work that may keep the game waiting. What it reports goes on a loading screen at once.
+    fn with_waiting<R>(&mut self, call: impl FnOnce(&mut dyn Session, &Options, Show) -> R) -> Option<R> {
+        let mut session = self.session.take()?;
+        let options = self.options.clone();
+        // The session must survive a panic, because the world is saved after it.
+        let result = catch_unwind(AssertUnwindSafe(|| call(session.as_mut(), &options, &mut |wait| self.during_wait(wait))));
+        self.session = Some(session);
+        Some(result.unwrap_or_else(|panic| resume_unwind(panic)))
+    }
+
+    /// The record stops and the last sounds start before the first loading screen shows.
+    fn during_wait(&mut self, wait: Wait) {
+        if self.crashed {
+            return;
+        }
+        let (events, ears) = match wait {
+            Wait::Screen(progress) => return self.show_progress(progress),
+            Wait::Leaving { events, ears } => (events, ears),
+        };
+        for event in events {
+            match event {
+                WorldEvent::Sound { name, x, y, z, volume, pitch } => {
+                    self.parts.audio.play_in_world(&name, [x, y, z], volume, pitch, ears)
+                }
+                WorldEvent::Translated(key) => self.parts.gui.chat_translated(&key),
+                WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
+                _ => {}
+            }
+        }
+        self.parts.audio.play_record(None, [0.0; 3], 0.0);
+    }
+
+    /// A new stage shows at once, its progress only so often.
+    fn show_progress(&mut self, progress: &Progress) {
+        const PERIOD_MS: i64 = 20;
+        let now = (self.clock)().wall_ms;
+        let is_new = progress.percent < 0;
+        if !is_new && now - self.last_progress_ms < PERIOD_MS {
+            return;
+        }
+        self.last_progress_ms = if is_new { 0 } else { now };
+        let mut layers = Vec::new();
+        let frame = GuiFrame {
+            partial: 1.0, mouse: (0, 0), pressed: false, hide_hud: false, in_world: false, debug: None, dig_progress: 0.0,
+            loading: Some(progress),
+        };
+        self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));
+        let size = self.size();
+        self.parts.renderer.draw(&Frame { size, options: &self.options, world: None, gui: &layers }, self.parts.models.as_mut());
     }
 
     /// The four lines about the world on the debug screen.
@@ -571,12 +643,20 @@ impl App {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.session = Some(session);
         self.new_player();
-        self.parts.renderer.world_changed();
+        self.show_world();
         self.open_screen(None);
         // The title paused the game.
         self.update_paused();
         // Clicks made while loading are stale.
         self.last_tick_ms = 0;
+    }
+
+    /// Hand a world to the renderer. Leaves follow the graphics option only from here on, so what was generated
+    /// before treats them as the previous world did.
+    fn show_world(&mut self) {
+        self.parts.sessions.save_stats();
+        block::set_fancy_leaves(self.options.fancy_graphics);
+        self.parts.renderer.world_changed();
     }
 
     /// State that belongs to the player entity and starts over with a new one.
@@ -586,19 +666,25 @@ impl App {
         self.pick = None;
     }
 
-    fn leave_world(&mut self) {
+    fn leave_world(&mut self) -> Result<(), Unsaved> {
         self.loader = None;
-        if let Some(mut s) = self.session.take() {
-            s.close();
-            self.parts.audio.play_record(None, [0.0; 3], 0.0);
-            self.parts.renderer.world_changed();
-            self.new_player();
-        }
+        let Some(result) = self.with_waiting(|s, _, show| s.close(show)) else { return Ok(()) };
+        self.session = None;
+        self.parts.audio.play_record(None, [0.0; 3], 0.0);
+        self.parts.renderer.world_changed();
+        self.new_player();
+        result
     }
 
     /// Save everything. Called by the host when the client ends.
-    pub fn shutdown(&mut self) {
-        self.leave_world();
+    pub fn shutdown(&mut self) -> Result<(), Unsaved> {
+        self.leave_world()
+    }
+
+    /// Save what can be saved after an error, without drawing.
+    pub fn crash(&mut self) -> Result<(), Unsaved> {
+        self.crashed = true;
+        self.shutdown()
     }
 
     // ------------------------------------------------------------------ screens and focus
@@ -682,17 +768,30 @@ impl App {
             }
             GuiAction::Open(screen) => self.open_screen(Some(screen)),
             GuiAction::Start(request) => self.start(request),
-            GuiAction::LeaveWorld | GuiAction::CancelLoading => self.leave_world(),
+            GuiAction::LeaveWorld | GuiAction::CancelLoading => {
+                match self.leave_world() {
+                    Ok(()) => {}
+                    Err(Unsaved::Conflict) => self.open_screen(Some(Screen::SaveConflict)),
+                    // Beta only prints this. Losing a world without a word is too much of a surprise.
+                    Err(Unsaved::Failed(reason)) => self.open_screen(Some(Screen::Disconnected { title: NOT_SAVED.into(), reason })),
+                }
+            }
             GuiAction::Respawn => {
-                if let Some(s) = &mut self.session {
-                    s.respawn();
+                if self.with_waiting(|s, _, show| s.respawn(show)).is_some() {
                     self.new_player();
                 }
             }
-            GuiAction::Opened => self.release_mouse(),
+            GuiAction::Opened => {
+                self.parts.sessions.save_stats();
+                self.release_mouse();
+            }
             // While a world loads there is no game to go back to yet.
-            GuiAction::Closed if self.loader.is_none() => self.capture_mouse(),
-            GuiAction::Closed => {}
+            GuiAction::Closed => {
+                self.parts.sessions.save_stats();
+                if self.loader.is_none() {
+                    self.capture_mouse();
+                }
+            }
             GuiAction::Click => self.parts.audio.play_interface("random.click", 1.0, 1.0),
             GuiAction::SetOptions(options) => self.options = *options,
             GuiAction::Apply(effect) => self.apply_effect(effect),
@@ -732,7 +831,10 @@ impl App {
         match effect {
             Effect::None => {}
             Effect::Sound => self.parts.audio.options_changed(&self.options),
-            Effect::ReloadChunks => self.parts.renderer.reload_chunks(),
+            Effect::ReloadChunks => {
+                block::set_fancy_leaves(self.options.fancy_graphics);
+                self.parts.renderer.reload_chunks();
+            }
             Effect::ReloadTextures => self.parts.renderer.reload_textures(),
         }
     }
@@ -744,6 +846,9 @@ impl App {
         self.ticks += 1;
         if self.stepped.is_none() {
             self.run_driver();
+        }
+        if self.ticks % STATS_PERIOD == 0 {
+            self.parts.sessions.save_stats();
         }
         self.with_gui(|gui, ctx| gui.tick_hud(ctx));
         if let Some(s) = &self.session {
@@ -937,8 +1042,12 @@ impl App {
     }
 
     fn pick_block(&mut self) {
-        if let (Some(Pick::Block { x, y, z, .. }), Some(s)) = (self.pick, &mut self.session) {
-            s.pick_block(x, y, z);
+        let Some(s) = &mut self.session else { return };
+        match self.pick {
+            Some(Pick::Block { x, y, z, .. }) => s.pick_block(x, y, z),
+            // Beta looks at the block of the hit without asking what was hit, and for an entity that is this one.
+            Some(Pick::Entity(_)) => s.pick_block(0, 0, 0),
+            None => {}
         }
     }
 
@@ -971,9 +1080,12 @@ impl App {
         let mut events = Vec::new();
         self.parts.renderer.tick(self.session.as_deref(), &self.options, &mut events);
         self.handle_events(events);
-        if let Some(s) = &mut self.session {
+        if let Some(s) = &self.session {
             self.parts.models.tick(s.as_ref());
-            s.tick(self.move_keys.sample(), &self.options);
+        }
+        let input = self.move_keys.sample();
+        self.with_waiting(|s, options, show| s.tick(input, options, show));
+        if let Some(s) = &self.session {
             if s.player_entity().is_some() && !s.stats().contains_key(&ACHIEVEMENT_BASE) {
                 let now = (self.clock)().wall_ms;
                 self.parts.gui.inventory_hint(now);
@@ -1021,7 +1133,8 @@ impl App {
                 WorldEvent::AreaChanged { min, max } => self.parts.renderer.area_changed(min, max),
                 WorldEvent::Interface { name, pitch } => self.parts.audio.play_interface(&name, 1.0, pitch),
                 WorldEvent::WorldChanged => {
-                    self.parts.renderer.world_changed();
+                    self.parts.audio.play_record(None, [0.0; 3], 0.0);
+                    self.show_world();
                     self.new_player();
                 }
                 WorldEvent::NewPlayer => self.new_player(),
@@ -1035,8 +1148,14 @@ impl App {
                 WorldEvent::CloseScreen if self.parts.gui.screen().is_some() => self.open_screen(None),
                 WorldEvent::CloseScreen => {}
                 WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
+                WorldEvent::SaveConflict => {
+                    // It is not saved here any more, so nothing can go wrong with that.
+                    let _ = self.leave_world();
+                    self.open_screen(Some(Screen::SaveConflict));
+                }
                 WorldEvent::Disconnected { reason, kicked } => {
-                    self.leave_world();
+                    // A server keeps its world itself.
+                    let _ = self.leave_world();
                     let title = if kicked { "disconnect.disconnected" } else { "disconnect.lost" };
                     self.open_screen(Some(Screen::Disconnected { title: title.into(), reason }));
                 }

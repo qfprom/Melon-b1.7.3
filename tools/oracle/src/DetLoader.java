@@ -36,9 +36,13 @@ public class DetLoader extends ClassLoader {
         }
     }
 
+    /** The big tree, the caves and the drawing of items and paintings seed their generators before each use, so whether they draw a seed first cannot be seen. */
+    private static final List<String> SEEDED_LATER = List.of("ih", "fv", "bb", "dy");
+
     private static byte[] rewrite(byte[] in) {
         ClassFile cf = ClassFile.of(ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED);
         ClassModel cm = cf.parse(in);
+        if (SEEDED_LATER.contains(cm.thisClass().asInternalName())) return in;
         return cf.transformClass(cm, ClassTransform.transformingMethodBodies((b, e) -> {
             if (e instanceof InvokeInstruction i) {
                 String owner = i.owner().asInternalName(), name = i.name().stringValue(), type = i.type().stringValue();

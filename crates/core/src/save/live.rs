@@ -48,7 +48,7 @@ fn tile_from_record(record: &TileEntityRecord) -> TileEntity {
             TileEntity::Furnace(Furnace { slots, burn: *burn_time as i32, cook: *cook_time as i32, burn_total })
         }
         TileEntityData::Chest { items } => TileEntity::Chest(Chest { slots: fill(items) }),
-        TileEntityData::Dispenser { items } => TileEntity::Dispenser(Dispenser { slots: fill(items) }),
+        TileEntityData::Dispenser { items } => TileEntity::Dispenser(Dispenser { slots: fill(items), ..Default::default() }),
         TileEntityData::Jukebox { record } => TileEntity::Jukebox { record: *record },
         TileEntityData::Sign { lines } => TileEntity::Sign(Sign { lines: lines.clone(), editing: None, editable: false }),
         TileEntityData::MobSpawner { entity_id, delay } =>
@@ -151,6 +151,7 @@ pub fn chunk_from_record(loaded: LoadedChunk) -> ChunkBundle {
     chunk.height_map.copy_from_slice(&record.height_map);
     chunk.populated = record.terrain_populated;
     chunk.last_save = record.last_update;
+    chunk.had_entities = !(record.entities.is_empty() && record.other_entities.is_empty());
     (chunk.kept.other_entities, chunk.kept.other_tile_entities) = (record.other_entities, record.other_tile_entities);
     let (mut entities, mut tile_entities) = (Vec::new(), Vec::new());
     for (place, e) in record.entities.into_iter().enumerate() {
@@ -239,7 +240,7 @@ impl ChunkStore for DimensionChunks {
         let Open { storage, level } = &mut *self.save.lock();
         world.write_level(level);
         // Between two dimensions the player is in neither world. The last saved one stays then.
-        let player = match (world.entities.iter().find(|e| e.is_player()), &level.player) {
+        let player = match (world.players().next(), &level.player) {
             (Some(p), old) => Some(player_to_record(p, self.dimension, old.as_ref())?),
             (None, Some(old)) => Some(PlayerRecord::from_nbt(old, is_known_item)?),
             (None, None) => None,
@@ -329,6 +330,8 @@ fn region_position(name: &str) -> Option<(i32, i32)> {
 mod tests {
     use super::super::*;
     use super::*;
+    use crate::events::Event;
+    use crate::region::RegionCache;
     use crate::game::Game;
 
     fn temp(name: &str) -> std::path::PathBuf {
@@ -396,6 +399,68 @@ mod tests {
         fs::remove_dir_all(saves).unwrap();
     }
 
+    /// Beta prints the error and saves the chunks all the same.
+    #[test]
+    fn a_level_that_cannot_be_written_does_not_keep_the_chunks_from_being_saved() {
+        let saves = temp("locked");
+        let mut game = Game::open(&saves, "w", "w", 7).unwrap();
+        let (x, _, z) = game.world.spawn;
+        let new = saves.join("w/level.dat_new");
+        let saved = |saves: &Path, y: i32| {
+            let mut regions = RegionCache::new();
+            let data = regions.read(&saves.join("w"), x >> 4, z >> 4).unwrap().unwrap();
+            LoadedChunk::from_bytes(data, x >> 4, z >> 4).unwrap().unwrap().record.blocks[((x & 15) << 11 | (z & 15) << 7 | y) as usize]
+        };
+        let failures = |game: &mut Game| game.world.drain_events().iter().filter(|e| matches!(e, Event::SaveFailed { .. })).count();
+        game.world.drain_events();
+
+        // A read-only file.
+        fs::write(&new, b"").unwrap();
+        let mut rights = fs::metadata(&new).unwrap().permissions();
+        rights.set_readonly(true);
+        fs::set_permissions(&new, rights.clone()).unwrap();
+        game.world.set_block_raw(x, 100, z, 41, 0);
+        assert!(!game.save());
+        assert_eq!((saved(&saves, 100), failures(&mut game)), (41, 1));
+        #[allow(clippy::permissions_set_readonly_false)]
+        rights.set_readonly(false);
+        fs::set_permissions(&new, rights).unwrap();
+
+        // A file that another program holds open.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = fs::OpenOptions::new().read(true).share_mode(0).open(saves.join("w/level.dat")).unwrap();
+            game.world.set_block_raw(x, 101, z, 41, 0);
+            assert!(!game.save());
+            assert_eq!((saved(&saves, 101), failures(&mut game)), (41, 1));
+            drop(held);
+            assert!(game.save());
+            assert_eq!(failures(&mut game), 0);
+        }
+        fs::remove_dir_all(saves).unwrap();
+    }
+
+    #[test]
+    fn two_games_on_one_world() {
+        let saves = temp("two");
+        let mut first = Game::open(&saves, "w", "w", 7).unwrap();
+        for _ in 0..80 { first.tick(); }
+        assert!(!first.world.drain_events().contains(&Event::SaveConflict));
+        let mut second = Game::open(&saves, "w", "w", 7).unwrap();
+        // The first one finds out when it saves next, two seconds later at the most, and writes no more.
+        let level = fs::read(saves.join("w/level.dat")).unwrap();
+        let told = (0..40).filter(|_| { first.tick(); first.world.drain_events().contains(&Event::SaveConflict) }).count();
+        assert_eq!(told, 1);
+        assert!(!first.save());
+        assert_eq!(first.world.drain_events().iter().filter(|e| **e == Event::SaveConflict).count(), 1);
+        assert_eq!(fs::read(saves.join("w/level.dat")).unwrap(), level);
+        assert!(second.save());
+        assert!(!second.world.drain_events().contains(&Event::SaveConflict));
+        drop((first, second));
+        fs::remove_dir_all(saves).unwrap();
+    }
+
     #[test]
     fn a_game_survives_a_save_and_load_in_both_dimensions() {
         let saves = temp("game");
@@ -410,6 +475,9 @@ mod tests {
         game.world.finish_lighting();
         let near = game.player_chunk();
         let chunk = game.world.chunks[&near].clone();
+        assert!(!game.save_step(true));
+        while !game.save_step(false) {}
+        assert!(game.save_step(false), "nothing is left");
         assert!(game.save());
         drop(game);
         assert!(saves.join("w/DIM-1/region").is_dir());

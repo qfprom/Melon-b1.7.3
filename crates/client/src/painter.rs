@@ -3,7 +3,7 @@
 use crate::entity_render::world_blocks::WorldBlocks;
 use crate::entity_render::Canvas;
 use crate::figures::bed_direction;
-use crate::gui::{gui_camera, Pack};
+use crate::gui::{gui_camera, screens::splash, Pack, Scaled};
 use crate::options::Options;
 use crate::play::source::{Climates, Source};
 use crate::plug::{self, EntityModels, Frame, GuiLayer, Image, PickedUp, Pick, Session, Sight, Span, WorldEvent, WorldFrame};
@@ -108,7 +108,6 @@ impl Painter {
 
     fn textures_changed(&mut self) {
         self.scene.textures_changed(&self.surface);
-        self.scene.chunks.clear();
     }
 
     fn draw_world(&mut self, w: &WorldFrame, options: &Options, models: &mut dyn EntityModels) {
@@ -174,6 +173,17 @@ impl Painter {
     }
 }
 
+/// Show the logo while everything else loads.
+pub fn show_splash(surface: &mut Renderer, options: &Options, (width, height): (i32, i32)) {
+    let size = Scaled::new(options.gui_scale, width, height);
+    let (projection, view) = size.camera();
+    surface.begin_frame(BLACK);
+    surface.begin_gui();
+    surface.set_camera(&projection, &view);
+    splash(size).render(surface, |_, _| {});
+    surface.end_frame();
+}
+
 impl plug::Renderer for Painter {
     fn finish_chunks(&mut self) {
         self.wait_for_chunks = true;
@@ -229,7 +239,9 @@ impl plug::Renderer for Painter {
             WorldEvent::Particle { name, pos, motion } => self.scene.particles.spawn(name, *pos, *motion, s.player().pos),
             WorldEvent::BlockHit { x, y, z, face } => self.scene.block_hit(&source, [*x, *y, *z], *face as u8, fancy),
             WorldEvent::Effect { id: 2001, x, y, z, data } => {
-                self.scene.block_broken(&source, [*x, *y, *z], *data as u8, (*data >> 8) as u8, fancy);
+                // The effect came before the block went, so the world had this metadata.
+                let meta = (*data >> 8) as u8;
+                self.scene.block_broken(&source, [*x, *y, *z], (*data as u8, meta, meta), fancy);
             }
             WorldEvent::PickedUp(p) => {
                 self.next_taken = self.next_taken.wrapping_add(1);

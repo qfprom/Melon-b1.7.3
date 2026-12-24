@@ -93,6 +93,8 @@ pub enum WorldEvent {
     AreaChanged { min: [i32; 3], max: [i32; 3] },
     /// The player is in another dimension now.
     WorldChanged,
+    /// Another program has opened this world, so the game leaves it as it is.
+    SaveConflict,
     /// The player got a new body, after death.
     NewPlayer,
     /// An item or arrow flies to the one who picked it up.
@@ -133,7 +135,8 @@ pub trait Session {
     fn turn(&mut self, yaw: f32, pitch: f32);
 
     /// One world tick. `paused` never reaches here in single player.
-    fn tick(&mut self, input: MoveInput, options: &Options);
+    /// `show` is for loading screens, when the player changes dimension.
+    fn tick(&mut self, input: MoveInput, options: &Options, show: Show);
     /// Move everything that happened since the last call into `out`.
     fn drain_events(&mut self, out: &mut Vec<WorldEvent>);
 
@@ -169,11 +172,16 @@ pub trait Session {
     /// Select the slot holding the block under the crosshair.
     fn pick_block(&mut self, x: i32, y: i32, z: i32);
     fn drop_item(&mut self);
-    fn respawn(&mut self);
+    fn respawn(&mut self, show: Show);
     /// Chat text or a `/command`.
     fn chat(&mut self, text: &str);
     /// Save the world, or tell the server the player left.
-    fn close(&mut self);
+    fn close(&mut self, show: Show) -> Result<(), Unsaved>;
+    /// The pause menu asks this in every frame, with `first` in the one it opens in. Saves a little of the world.
+    /// False while there is more to save.
+    fn save_step(&mut self, _first: bool) -> bool {
+        true
+    }
     /// Load all land that can be seen, at once.
     fn load_all(&mut self, _options: &Options) {}
     /// Add to a statistic, as if the player had earned it.
@@ -192,10 +200,15 @@ pub trait Session {
     /// A click in that window. `slot` is -999 outside of it.
     fn click_window(&mut self, _slot: i32, _button: i32, _shift: bool) {}
     /// The window's screen is gone: put the cursor stack and the crafting grid away.
+    /// The player closes the window himself. The screen goes after this, and `close_window` follows.
+    fn leave_window(&mut self) {}
+    /// The screen of the window is gone, for whatever reason.
     fn close_window(&mut self) {}
     /// The player opened the inventory screen.
     fn opened_inventory(&mut self) {}
-    /// The text for the sign that asked for it.
+    /// The text so far of the sign that asked for it.
+    fn type_sign(&mut self, _lines: [String; 4]) {}
+    /// The sign that asked for a text is finished.
     fn finish_sign(&mut self, _lines: [String; 4]) {}
     fn leave_bed(&mut self) {}
     /// The player leaves through the pause menu, which counts as a game left.
@@ -204,6 +217,8 @@ pub trait Session {
     fn stats(&self) -> HashMap<i32, i32> {
         HashMap::new()
     }
+    /// Before the map in hand is drawn. Beta's client gives a map without data a number of its own.
+    fn number_map(&mut self, _stack: &mut ItemStack, _slot: usize) {}
     /// What a held map shows, and its pixels.
     fn map(&self, _stack: &ItemStack) -> Option<(MapView, &[u8])> {
         None
@@ -225,6 +240,23 @@ pub struct Progress {
     pub percent: i32,
     /// Joining a server: the GUI shows its own screens, which can cancel.
     pub joining: Option<Joining>,
+}
+
+/// Puts a loading screen up at once, for work that keeps the game waiting.
+pub type Show<'a> = &'a mut dyn FnMut(Wait);
+
+/// Why a world was not saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unsaved {
+    /// Another program has it open.
+    Conflict,
+    Failed(String),
+}
+
+pub enum Wait<'a> {
+    /// The player is about to leave this world. `events` are the last ones that he hears of it, at `ears`.
+    Leaving { events: Vec<WorldEvent>, ears: [f64; 3] },
+    Screen(&'a Progress),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -250,6 +282,8 @@ pub trait Loader {
 
 pub trait SessionFactory {
     fn start(&mut self, request: &StartRequest, username: &str) -> Box<dyn Loader>;
+    /// Write the statistics if they changed.
+    fn save_stats(&mut self) {}
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -265,6 +299,8 @@ pub enum Screen {
     Sleeping,
     Inventory,
     Chat,
+    /// Two programs have the same world open.
+    SaveConflict,
     /// The session ended or could not start.
     Disconnected { title: String, reason: String },
     Container { kind: ContainerKind, title: String },
@@ -342,6 +378,8 @@ pub struct GuiFrame<'a> {
     pub partial: f32,
     /// Pointer in GUI units.
     pub mouse: (i32, i32),
+    /// The left button is down now. Presses come with the ticks, but lists look at the button as they draw.
+    pub pressed: bool,
     /// F1 hides the HUD. An open screen is still drawn.
     pub hide_hud: bool,
     pub in_world: bool,
@@ -430,6 +468,8 @@ pub struct WorldFrame<'a> {
     pub pick: Option<Pick>,
     pub dig_progress: f32,
     pub hide_hud: bool,
+    /// F3 is on, which also puts numbers over the mobs.
+    pub show_debug: bool,
 }
 
 /// One frame to draw: the world, then the interface.
@@ -495,6 +535,8 @@ pub struct Sight<'a> {
 }
 
 pub trait EntityModels {
+    /// The hand is about to be drawn.
+    fn before_hand(&mut self, _session: &mut dyn Session) {}
     /// Add what belongs to this stage.
     fn draw(&mut self, stage: Stage, world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas);
     /// An item on its way to whoever picked it up.

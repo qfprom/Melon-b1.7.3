@@ -18,7 +18,7 @@ use super::canvas::Channels;
 use super::jar::{encode_png, Archive, Image};
 use super::mat::{apply, mul, Mat4, IDENTITY};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -247,6 +247,18 @@ struct Texture {
     size: (u32, u32),
 }
 
+/// A smaller copy of an image that has more than `limit` pixels on a side.
+fn shrunk(img: &Image, limit: u32) -> Option<Image> {
+    let step = img.width.max(img.height).div_ceil(limit);
+    if step <= 1 {
+        return None;
+    }
+    let (width, height) = ((img.width / step).max(1), (img.height / step).max(1));
+    let texel = |x: u32, y: u32| ((y * step * img.width + x * step) * 4) as usize;
+    let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+    Some(Image { width, height, rgba: places.flat_map(|(x, y)| img.rgba[texel(x, y)..][..4].to_vec()).collect() })
+}
+
 struct Window {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
@@ -296,35 +308,54 @@ pub struct Renderer {
     /// Fog by distance from the eye instead of view depth. Beta asks for this with `NV_fog_distance`,
     /// so it is on for NVIDIA adapters only.
     pub radial_fog: bool,
+    /// The first error of the graphics card.
+    trouble: Arc<Mutex<Option<String>>>,
+}
+
+fn note(trouble: &Mutex<Option<String>>, error: String) {
+    eprintln!("graphics: {error}");
+    if let Ok(mut first) = trouble.lock() {
+        first.get_or_insert(error);
+    }
 }
 
 impl Renderer {
     /// Renders without any window; read the result with `read_image` or `save_png`.
     pub fn new_offscreen(width: u32, height: u32) -> Self {
-        Self::create(None, width, height)
+        Self::create(None, width, height).expect("offscreen renderer")
     }
 
     /// Renders into a winit window.
-    pub fn new_windowed(window: Arc<winit::window::Window>) -> Self {
+    pub fn new_windowed(window: Arc<winit::window::Window>) -> Result<Self, String> {
         let size = window.inner_size();
         Self::create(Some(window), size.width, size.height)
     }
 
-    fn create(window: Option<Arc<winit::window::Window>>, width: u32, height: u32) -> Self {
+    fn create(window: Option<Arc<winit::window::Window>>, width: u32, height: u32) -> Result<Self, String> {
+        const ADVICE: &str = "Melon needs a graphics card with Direct3D 12 or Vulkan. A newer graphics driver may help.";
         let size = (width.max(1), height.max(1));
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let surface = window.map(|w| instance.create_surface(w).expect("window surface"));
+        let surface = window.map(|w| instance.create_surface(w)).transpose().map_err(|e| format!("{ADVICE}\n\n{e}"))?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: surface.as_ref(),
             ..Default::default()
         }))
-        .expect("graphics adapter");
+        .map_err(|e| format!("No graphics card was found. {ADVICE}\n\n{e}"))?;
         let radial_fog = adapter.get_info().vendor == 0x10de;
         let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor { label: Some("melon"), ..Default::default() },
+            &wgpu::DeviceDescriptor { label: Some("melon"), required_limits: adapter.limits(), ..Default::default() },
         ))
-        .expect("graphics device");
+        .map_err(|e| format!("The graphics card could not be used. {ADVICE}\n\n{e}"))?;
+        // Errors arrive on any thread. The next frame ends the game with the first of them, so the world is saved.
+        let trouble = Arc::new(Mutex::new(None));
+        let (errors, losses) = (trouble.clone(), trouble.clone());
+        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| note(&errors, e.to_string())));
+        device.set_device_lost_callback(move |reason, text| {
+            if reason != wgpu::DeviceLostReason::Destroyed {
+                note(&losses, format!("The graphics card stopped working. {text}"));
+            }
+        });
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("draw"),
@@ -423,9 +454,10 @@ impl Renderer {
             channels: Channels::All,
             anaglyph: false,
             radial_fog,
+            trouble,
         };
         r.set_texture("", &Image { width: 1, height: 1, rgba: vec![255; 4] });
-        r
+        Ok(r)
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -491,6 +523,10 @@ impl Renderer {
 
     fn load_image(&self, name: &str) -> Option<Image> {
         let path = strip_flags(name).0;
+        // Beta reads its font past the texture pack.
+        if path.trim_start_matches('/') == "font/default.png" {
+            return self.archives.last()?.image(path);
+        }
         self.archives.iter().find_map(|a| a.image(path))
     }
 
@@ -504,9 +540,9 @@ impl Renderer {
         self.archives.last()?.image(strip_flags(path).0)
     }
 
-    /// Any file of the active pack or the jar (`font.txt`, language files, ...).
+    /// A file of the jar that no texture pack replaces (`font.txt`, language files, ...).
     pub fn resource(&self, path: &str) -> Option<Vec<u8>> {
-        self.archives.iter().find_map(|a| a.read(path))
+        self.archives.last()?.read(path)
     }
 
     /// Creates or replaces a texture under a name that batches can refer to.
@@ -516,6 +552,8 @@ impl Renderer {
     }
 
     fn upload(&mut self, name: &str, img: &Image) {
+        let small = shrunk(img, self.device.limits().max_texture_dimension_2d);
+        let img = small.as_ref().unwrap_or(img);
         let key = normalise(name);
         if let Some(&id) = self.texture_ids.get(&key) {
             if self.textures[id].size == (img.width, img.height) {
@@ -794,6 +832,10 @@ impl Renderer {
 
     /// Submits everything recorded since `begin_frame` and presents it when there is a window.
     pub fn end_frame(&mut self) {
+        let error = self.trouble.lock().ok().and_then(|mut t| t.take());
+        if let Some(e) = error {
+            panic!("{e}");
+        }
         if self.uniform_data.len() as u64 > self.uniforms.size() {
             let slots = (self.uniform_data.len() as u64 / UNIFORM_STRIDE).next_power_of_two();
             self.uniforms = uniform_buffer(&self.device, slots);

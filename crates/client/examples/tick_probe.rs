@@ -65,7 +65,7 @@ impl Session for Scripted {
         PlayerView { health: s.health, sleeping: s.asleep, ..PlayerView::default() }
     }
     fn turn(&mut self, _: f32, _: f32) {}
-    fn tick(&mut self, m: MoveInput, _: &Options) {
+    fn tick(&mut self, m: MoveInput, _: &Options, _: Show) {
         self.add(format!("tick {} {} {} {}", bits(m.strafe), bits(m.forward), m.jump, m.sneak));
     }
     fn drain_events(&mut self, _: &mut Vec<WorldEvent>) {}
@@ -133,11 +133,13 @@ impl Session for Scripted {
     fn drop_item(&mut self) {
         self.add("drop".into());
     }
-    fn respawn(&mut self) {}
+    fn respawn(&mut self, _: Show) {}
     fn chat(&mut self, text: &str) {
         self.add(format!("chat {text}"));
     }
-    fn close(&mut self) {}
+    fn close(&mut self, _: Show) -> Result<(), Unsaved> {
+        Ok(())
+    }
 }
 
 struct Factory(Shared<Script>, Shared<Log>);
@@ -225,7 +227,7 @@ fn start(remote: bool, dir: &std::path::Path) -> Game {
     }
     let parts = Parts {
         renderer: Box::new(Watcher(log.clone())),
-        gui: Box::new(Menus::new(resources(), dir.join("saves"))),
+        gui: Box::new(Menus::new(resources(), dir.join("saves"), 0)),
         models: Box::new(Watcher(log.clone())),
         sessions: Box::new(Factory(stage.clone(), log.clone())),
         audio,

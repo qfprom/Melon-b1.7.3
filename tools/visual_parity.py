@@ -10,7 +10,7 @@ the same script, clock, random numbers, options and saves, below .local/visual/.
 the pictures must never be committed: they show Mojang's textures.
 
 Exits with 1 when a scene differs or could not be played."""
-import argparse, glob, gzip, hashlib, io, json, os, queue, re, shutil, socket, struct, subprocess, sys, threading, time, zipfile
+import argparse, glob, gzip, hashlib, inspect, io, json, os, queue, re, shutil, socket, struct, subprocess, sys, threading, time, zipfile
 import numpy as np
 from PIL import Image
 from oracle_lib import JAR, ROOT
@@ -24,8 +24,9 @@ OURS = os.path.join(ROOT, "target", "release", "melon-client.exe" if os.name == 
 SEED = 1
 EYES = 1.6200000047683716  # 1.62 as a 32-bit float, like the game's. With less, the feet are in the floor.
 CELL = 32
-ANSWER_TIME = 120  # seconds for one command
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+ANSWER_TIME = 600  # seconds for one command
+# Also below normal priority, so that the PC stays usable.
+QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 OPTIONS = {"fpsLimit": 0, "viewDistance": 1, "difficulty": 2, "bobView": "true", "fancyGraphics": "true", "ao": "true", "guiScale": 0}
 
 
@@ -108,7 +109,7 @@ class Process:
         self.log_path = os.path.join(folder, f"{name}.log")
         self.log = open(self.log_path, "w", encoding="utf-8")
         self.process = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True,
-                                        encoding="utf-8", bufsize=1, creationflags=NO_WINDOW)
+                                        encoding="utf-8", bufsize=1, creationflags=QUIET)
         threading.Thread(target=self._read, daemon=True).start()
         self.timer = threading.Timer(limit, self.process.kill)
         self.timer.daemon = True
@@ -226,8 +227,8 @@ def build():
         with open(stamp, "w") as f:
             f.write(digest())
     env = dict(os.environ)
-    env.setdefault("CARGO_BUILD_JOBS", "4")
-    subprocess.run(["cargo", "build", "--release", "-q", "-p", "melon-client"], cwd=ROOT, env=env, check=True, timeout=1800)
+    env.setdefault("CARGO_BUILD_JOBS", "3")
+    subprocess.run(["cargo", "build", "--release", "-q", "-p", "melon-client"], cwd=ROOT, env=env, check=True, timeout=3600, creationflags=QUIET)
 
 
 # --- worlds -----------------------------------------------------------------------------------------
@@ -269,7 +270,7 @@ def build_world_once(name):
     shutil.rmtree(folder, ignore_errors=True)
     home, places = os.path.join(folder, "home"), {}
     fresh_home(home, SILENT)
-    game = RealGame(home, (320, 240), 600)
+    game = RealGame(home, (320, 240), 1800)
     try:
         for line in script:
             keep, line = line[1:].split(" ", 1) if line.startswith("=") else (None, line)
@@ -311,7 +312,7 @@ def play(kind, group, wanted):
             os.remove(picture)
         try:
             if game is None:
-                game = kind(home, group.size, 60 + 45 * len(wanted))
+                game = kind(home, group.size, 600 + 120 * len(wanted))
             if scene.world:
                 source, places = build_world(scene.world)
                 save = os.path.join(home, "saves", scene.name)
@@ -352,8 +353,8 @@ def play(kind, group, wanted):
 def plan_of(group, wanted):
     """Names everything a group's pictures depend on. Earlier scenes count too: the dark edges of the view adapt slowly."""
     plays = [[s.name, s.world, s.at, s.settle, s.goals, s.first, s.commands, s.after, s.level, s.world and scenes.WORLDS[s.world]] for s in wanted]
-    with open(__file__, encoding="utf-8") as f:
-        return digest(f.read(), json.dumps([group.options, group.size, group.worlds, plays]))
+    code = [inspect.getsource(part) for part in (RealGame, patch_level, standing, build_world_once, play)]
+    return digest(*code, json.dumps([OPTIONS | group.options, group.size, group.worlds, plays]))
 
 
 def compare(name):

@@ -234,9 +234,9 @@ impl<C: Canvas> Scene<C> {
         self.particles.take_sounds()
     }
 
-    /// Crumbs of a block that was just removed.
-    pub fn block_broken(&mut self, w: &dyn WorldSource, at: [i32; 3], id: u8, meta: u8, fancy: bool) {
-        self.particles.block_broken(w, Tint { maps: &self.maps, fancy }, at, id, meta);
+    /// Crumbs of a broken block: its id, its metadata, and the metadata that the world had there as it broke.
+    pub fn block_broken(&mut self, w: &dyn WorldSource, at: [i32; 3], block: (u8, u8, u8), fancy: bool) {
+        self.particles.block_broken(w, Tint { maps: &self.maps, fancy }, at, block);
     }
 
     /// Crumbs of the block being dug. `face` is 0 bottom, 1 top, 2 north, 3 south, 4 west, 5 east.
@@ -280,7 +280,13 @@ impl<C: Canvas> Scene<C> {
         let air = self.air(view);
         let eye = viewer.eye(partial);
         let far = options.render_distance;
-        let proj = mul(&picture, &projection(viewer.fov(partial, air.fluid), r.size(), far));
+        let size = r.size();
+        let project = |fov: f32| mul(&picture, &projection(fov, size, far));
+        let fov = viewer.fov(partial, air.fluid);
+        let hand_proj = project(fov);
+        #[cfg(feature = "extras")]
+        let fov = crate::extras::world_fov(fov);
+        let proj = project(fov);
         let look = mul(&head, &viewer.view(w, partial, self.ticks, options.bobbing, options.third_person));
         let frustum = Frustum::new(&proj, &look);
         r.set_camera(&proj, &look);
@@ -292,10 +298,16 @@ impl<C: Canvas> Scene<C> {
         r.set_fog( air.fog(env.dimension, far, false));
 
         let mesh = options.mesh();
+        if !self.wait_for_chunks {
+            self.chunks.look(eye, &frustum, far);
+        }
         if side != Some(Eye::Red) {
             self.chunks.update(r, w, &self.maps, viewer.pos, far, mesh, self.wait_for_chunks);
         }
-        self.chunks.draw(r, 0, eye, &frustum, &world_state());
+        if self.wait_for_chunks {
+            self.chunks.look(eye, &frustum, far);
+        }
+        self.chunks.draw(r, 0, eye, &world_state());
 
         extra(Stage::Entities, r);
         r.set_camera(&proj, &look);
@@ -315,9 +327,9 @@ impl<C: Canvas> Scene<C> {
         let water = State { cull: false, ..blended(Blend::Alpha) };
         if options.fancy {
             // depth first, so that only the nearest water surface shows
-            self.chunks.draw(r, 1, eye, &frustum, &State { color_write: false, ..water });
+            self.chunks.draw(r, 1, eye, &State { color_write: false, ..water });
         }
-        self.chunks.draw(r, 1, eye, &frustum, &water);
+        self.chunks.draw(r, 1, eye, &water);
         if !submerged {
             draw_marks(r);
         }
@@ -327,9 +339,9 @@ impl<C: Canvas> Scene<C> {
         r.set_fog( Fog::Off);
         r.clear_depth();
         if !options.third_person && !viewer.sleeping {
-            r.set_camera(&proj, &mul(&head, &viewer.hand_view(partial, options.bobbing)));
+            r.set_camera(&hand_proj, &mul(&head, &viewer.hand_view(partial, options.bobbing)));
             extra(Stage::Hand, r);
-            r.set_camera(&proj, &head);
+            r.set_camera(&hand_proj, &head);
             extra(Stage::Overlays, r);
         }
     }

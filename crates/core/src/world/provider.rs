@@ -1,12 +1,11 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
-use crate::block::pistons::{start_moving, MovingBlock};
 use super::{tables, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
 use crate::events::Event;
 use crate::item::MapData;
 use crate::tile_entity::TileEntity;
-use crate::Result;
+use crate::{MelonError, Result};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
@@ -95,6 +94,12 @@ impl World {
         }
     }
 
+    /// Add terrain that was made ahead of time, unless the chunk is here by now or in the save. Fresh terrain
+    /// must never take the place of either.
+    pub fn offer_generated(&mut self, chunk: Chunk) {
+        if !self.has_chunk(chunk.x, chunk.z) && !self.load_saved_chunk(chunk.x, chunk.z) { self.insert_generated(chunk); }
+    }
+
     /// Add fresh terrain: give it first light, then populate whatever now has its neighbours.
     pub fn insert_generated(&mut self, mut chunk: Chunk) {
         let Some(generator) = self.generator.clone() else { return self.insert_chunk(chunk); };
@@ -116,18 +121,15 @@ impl World {
 
     /// Add a chunk from a save. Its light and heights are taken as they are.
     pub fn insert_loaded(&mut self, bundle: ChunkBundle) {
-        let ChunkBundle { mut chunk, entities, tile_entities, needs_sky_light } = bundle;
+        let ChunkBundle { mut chunk, entities, mut tile_entities, needs_sky_light } = bundle;
         let at = (chunk.x, chunk.z);
         if needs_sky_light { self.light_new_chunk(&mut chunk); }
         chunk.last_save = self.time;
         chunk.sections = Default::default();
-        self.chunks.insert(at, chunk);
-        for (at, tile) in tile_entities {
-            match tile {
-                TileEntity::Piston(p) => start_moving(self, MovingBlock::from_tile(at, &p)), // SWARM-STUB (agent 2): keep
-                tile => self.set_tile_entity(at.0, at.1, at.2, tile),
-            }
-        }
+        self.put_chunk(chunk);
+        // Like Beta, drop what has lost its block.
+        tile_entities.retain(|((x, y, z), _)| tables::has_tile_entity(self.block_id(*x, *y, *z)));
+        self.tile_entities.put_chunk(at.0, at.1, tile_entities);
         for e in entities { self.spawn_entity(e); }
         self.events.push(Event::ChunkLoaded { cx: at.0, cz: at.1 });
         self.populate_around(at.0, at.1);
@@ -135,7 +137,7 @@ impl World {
 
     fn insert_chunk(&mut self, chunk: Chunk) {
         let (cx, cz) = (chunk.x, chunk.z);
-        self.chunks.insert((cx, cz), chunk);
+        self.put_chunk(chunk);
         self.events.push(Event::ChunkLoaded { cx, cz });
         self.populate_around(cx, cz);
     }
@@ -165,11 +167,7 @@ impl World {
         for id in ids {
             if self.entity(id).is_some_and(|e| !e.is_player()) { entities.extend(self.forget_entity(id)); }
         }
-        let tiles = self.tiles_in(cx, cz);
-        let mut tile_entities: Vec<_> = tiles.into_iter()
-            .filter_map(|at| self.remove_tile_entity(at.0, at.1, at.2).map(|t| (at, t))).collect();
-        // SWARM-STUB (agent 2): keep. Blocks pistons move are tile entities in a save.
-        tile_entities.extend(self.moving_blocks.take_chunk(cx, cz).iter().map(|m| (m.pos, TileEntity::Piston(m.to_tile()))));
+        let tile_entities = self.tile_entities.take_chunk(cx, cz);
         let chunk = self.chunks.remove(&(cx, cz))?;
         self.events.push(Event::ChunkUnloaded { cx, cz });
         Some(ChunkBundle { chunk, entities, tile_entities, needs_sky_light: false })
@@ -182,14 +180,8 @@ impl World {
         far.sort_unstable();
         for (cx, cz) in far.into_iter().take(limit) {
             // A chunk that could not be saved stays, or what happened in it would be lost.
-            if self.save_chunk(cx, cz) { self.unload_chunk(cx, cz); }
+            if self.save_chunk(cx, cz).is_ok() { self.unload_chunk(cx, cz); }
         }
-    }
-
-    fn tiles_in(&self, cx: i32, cz: i32) -> Vec<(i32, i32, i32)> {
-        let mut at: Vec<_> = self.tile_entities.keys().copied().filter(|t| t.0 >> 4 == cx && t.2 >> 4 == cz).collect();
-        at.sort_unstable();
-        at
     }
 
     /// Living, saveable entities of a chunk, from its lowest section to its highest. Players are
@@ -202,54 +194,86 @@ impl World {
     /// Tile entities of a chunk, blocks on the move included. In the order of Beta's hash map, because that is
     /// the order they are saved in, and so the order they tick in after loading.
     pub fn chunk_tile_entities(&self, cx: i32, cz: i32) -> Vec<((i32, i32, i32), TileEntity)> {
-        let here = |at: &(i32, i32, i32)| (at.0 >> 4, at.2 >> 4) == (cx, cz);
-        let mut unlisted: Vec<_> = self.tiles_in(cx, cz);
-        unlisted.retain(|at| !self.tile_order.contains(at));
-        let resting = self.tile_order.iter().copied().filter(here).chain(unlisted)
-            .filter_map(|at| Some((at, self.tile_entities.get(&at)?.clone())));
-        let moving = self.moving_blocks.iter().filter(|m| here(&m.pos)).map(|m| (m.pos, TileEntity::Piston(m.to_tile())));
-        let mut all: Vec<_> = resting.chain(moving).collect();
-        let buckets = (all.len() * 4).div_ceil(3).next_power_of_two().max(16) as u32;
-        all.sort_by_key(|&((x, y, z), _)| {
-            let hash = ((x & 15) * 8_976_890).wrapping_add(y.wrapping_mul(981_131)).wrapping_add(z & 15) as u32;
-            (hash ^ hash >> 16) & (buckets - 1)
-        });
-        all
+        self.tile_entities.in_chunk(cx, cz).into_iter().map(|(p, t)| (p, t.clone())).collect()
     }
 
-    /// Write one chunk. Returns false if that failed; the chunk then still counts as changed.
-    fn save_chunk(&mut self, cx: i32, cz: i32) -> bool {
-        let Some(mut store) = self.store.take() else { return false; };
+    /// Write one chunk. If that fails, the chunk still counts as changed.
+    fn save_chunk(&mut self, cx: i32, cz: i32) -> Result<()> {
+        let Some(mut store) = self.store.take() else { return Err(MelonError::Message("this world is not saved".into())); };
         let done = store.save_chunk(self, cx, cz);
         self.store = Some(store);
-        match done {
+        match &done {
             Ok(()) => {
-                if let Some(c) = self.chunks.get_mut(&(cx, cz)) { (c.modified, c.last_save) = (false, self.time); }
-                true
+                if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+                    (c.modified, c.last_save) = (false, self.time);
+                    c.had_entities = c.sections.iter().any(|s| !s.is_empty());
+                }
             }
-            Err(e) => { crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"); false }
+            Err(e) => crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"),
         }
+        done
     }
 
     /// Save the level, then the chunks that need it: a few of them during play, or all when leaving.
-    /// Returns false if something could not be written.
+    /// Returns false if something could not be written. The rest is still saved then, unless the world now
+    /// belongs to another program. Events tell either.
     pub fn save_chunks(&mut self, all: bool) -> bool {
-        let Some(mut store) = self.store.take() else { return true; };
+        if self.store.is_none() { return true; }
+        let level = self.save_level();
+        self.write_chunks(all, level.err()).1
+    }
+
+    /// Save all chunks and nothing else, for a dimension the player is not in.
+    pub(crate) fn save_land(&mut self) -> bool { self.write_chunks(true, None).1 }
+
+    /// Write the chunks that need it, up to a routine autosave's share if not `all`. `failure` is what went wrong
+    /// before. Returns how many were written, and whether all went well.
+    fn write_chunks(&mut self, all: bool, mut failure: Option<MelonError>) -> (usize, bool) {
+        let mut written = 0;
+        for (cx, cz) in self.chunks_to_save(all) {
+            if matches!(failure, Some(MelonError::SessionLost(_))) || !all && written == CHUNKS_PER_AUTOSAVE { break; }
+            // Chunks that fail do not count, or they would keep the others from their turn.
+            match self.save_chunk(cx, cz) {
+                Ok(()) => written += 1,
+                Err(lost @ MelonError::SessionLost(_)) => failure = Some(lost),
+                Err(e) => { failure.get_or_insert(e); }
+            }
+        }
+        let ok = failure.is_none();
+        match failure {
+            None => {}
+            Some(MelonError::SessionLost(_)) => self.events.push(Event::SaveConflict),
+            Some(e) => self.events.push(Event::SaveFailed { error: e.to_string() }),
+        }
+        (written, ok)
+    }
+
+    /// Save a little, for a menu that calls this in every frame: the level and the maps if this is the `first`
+    /// call, then the next chunks a routine autosave would write. True once it had fewer than its share to do.
+    pub fn save_step(&mut self, first: bool) -> bool {
+        if self.store.is_none() { return true; }
+        let level = if first { self.save_level() } else { Ok(()) };
+        self.write_chunks(false, level.err()).0 < CHUNKS_PER_AUTOSAVE
+    }
+
+    /// Write what belongs to the whole world: the level with the player, and the maps.
+    fn save_level(&mut self) -> Result<()> {
+        let Some(mut store) = self.store.take() else { return Ok(()); };
         let level = store.save_level(self);
         self.store = Some(store);
-        if let Err(e) = level {
-            crate::log_warn!("world", "the level was not saved: {e}");
-            return false;
-        }
-        self.save_maps();
+        if let Err(e) = &level { crate::log_warn!("world", "the level was not saved: {e}"); }
+        if matches!(level, Err(MelonError::SessionLost(_))) { return level; }
+        level.and(self.save_maps())
+    }
+
+    /// Chunks that need saving in a routine autosave, or before leaving if `all`. Those loaded first come first.
+    fn chunks_to_save(&self, all: bool) -> Vec<(i32, i32)> {
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
-            let alive = c.sections.iter().any(|s| !s.is_empty());
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
-            c.modified || alive && self.time >= c.last_save + wait
-        }).map(|(&at, _)| at).collect();
+            c.modified || c.had_entities && self.time >= c.last_save + wait
+        }).map(|(&at, c)| (c.order, at)).collect();
         wanted.sort_unstable();
-        if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }
-        wanted.into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+        wanted.into_iter().map(|(_, at)| at).collect()
     }
 
     // --- maps ---
@@ -277,14 +301,16 @@ impl World {
         }
     }
 
-    fn save_maps(&mut self) {
-        let Some(store) = &mut self.store else { return };
+    fn save_maps(&mut self) -> Result<()> {
+        let Some(store) = &mut self.store else { return Ok(()) };
+        let mut done = Ok(());
         for (&id, map) in self.maps.maps.iter_mut().filter(|(_, m)| m.changed) {
             match store.save_map(id, map) {
                 Ok(()) => map.changed = false,
-                Err(e) => crate::log_warn!("world", "map {id} was not saved: {e}"),
+                Err(e) => { crate::log_warn!("world", "map {id} was not saved: {e}"); done = Err(e); }
             }
         }
+        done
     }
 
     // --- climate and spawn ---
@@ -336,7 +362,8 @@ impl World {
 /// thread finishes first, because that order decides which chunk is populated when.
 pub struct ChunkWorkers {
     jobs: Option<mpsc::Sender<(i32, i32)>>,
-    done: mpsc::Receiver<Chunk>,
+    /// The error is where generating panicked.
+    done: mpsc::Receiver<std::result::Result<Chunk, (i32, i32)>>,
     waiting: VecDeque<(i32, i32)>,
     ready: HashMap<(i32, i32), Chunk>,
     threads: Vec<JoinHandle<()>>,
@@ -352,7 +379,8 @@ impl ChunkWorkers {
             std::thread::spawn(move || loop {
                 let job = take.lock().map(|jobs| jobs.recv());
                 let Ok(Ok((cx, cz))) = job else { break; };
-                if give.send(generator.generate(cx, cz)).is_err() { break; }
+                let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| generator.generate(cx, cz)));
+                if give.send(made.map_err(|_| (cx, cz))).is_err() { break; }
             })
         }).collect();
         Self { jobs: Some(jobs), done, waiting: VecDeque::new(), ready: HashMap::new(), threads }
@@ -366,11 +394,13 @@ impl ChunkWorkers {
         if self.jobs.as_ref().is_some_and(|j| j.send((cx, cz)).is_ok()) { self.waiting.push_back((cx, cz)); }
     }
 
-    /// The next chunk in request order, if it is finished. With `block`, wait for it.
+    /// The next chunk in request order, if it is finished. With `block`, wait for it. Panics if generating it did.
     pub fn next(&mut self, block: bool) -> Option<Chunk> {
         let first = *self.waiting.front()?;
         while !self.ready.contains_key(&first) {
-            let chunk = if block { self.done.recv().ok()? } else { self.done.try_recv().ok()? };
+            let made = if block { self.done.recv().ok()? } else { self.done.try_recv().ok()? };
+            // Waiting for a chunk that never comes would hang the game without a word.
+            let chunk = made.unwrap_or_else(|(cx, cz)| panic!("the generator failed at chunk {cx},{cz}"));
             self.ready.insert((chunk.x, chunk.z), chunk);
         }
         self.waiting.pop_front();

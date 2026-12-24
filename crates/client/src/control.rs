@@ -17,6 +17,7 @@
 //! connect <host> [port]      join a server
 //! screenshot <path>          save the next frame as PNG
 //! command /give 1 64         send chat or a command
+//! panic                      fail, to test that the world is saved
 //! quit
 //! ```
 //!
@@ -32,7 +33,7 @@
 //! chat, record, toast, award, count, open, particle, crumbs, leave: see `stepped_command`
 //! ```
 
-use crate::app::{App, Show};
+use crate::app::{App, Scripted};
 use crate::gui::model::ACHIEVEMENT_BASE;
 use crate::input::{key_by_name, KeyEvent};
 use crate::plug::{Screen, StartRequest, WorldEvent};
@@ -56,7 +57,8 @@ struct Job {
 }
 
 enum JobKind {
-    Release { keys: Vec<i32>, button: Option<i32>, at: i32 },
+    /// Not before a picture showed it, because lists look at the mouse only then.
+    Release { keys: Vec<i32>, button: Option<i32>, at: i32, shown: bool },
     Wait { until: i32 },
     WaitWorld,
     /// Until all queued frames are drawn.
@@ -95,6 +97,15 @@ impl Driver {
         }
         while let Some(request) = self.requests.as_ref().and_then(|r| r.try_recv().ok()) {
             self.execute(request, app);
+        }
+    }
+
+    /// A picture was drawn.
+    pub(crate) fn frame_done(&mut self) {
+        for job in &mut self.jobs {
+            if let JobKind::Release { shown, .. } = &mut job.kind {
+                *shown = true;
+            }
         }
     }
 
@@ -154,6 +165,7 @@ impl Driver {
                 }
                 None => Err("no world".into()),
             },
+            "panic" => panic!("asked for by a script"),
             "quit" => {
                 app.quit();
                 Ok("ok".into())
@@ -199,10 +211,10 @@ fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Optio
                 let ch = name.chars().next().filter(|_| down && name.len() == 1).map_or('\0', |c| c.to_ascii_lowercase());
                 app.input.push_key(KeyEvent { code, down, ch }, false);
             }
-            "leave" => app.show(Show::Title),
-            "chat" => app.show(Show::Chat(rest.into())),
-            "record" => app.show(Show::Record(rest.into())),
-            "toast" => app.show(Show::Toast(whole(0)? as usize)),
+            "leave" => app.show(Scripted::Title),
+            "chat" => app.show(Scripted::Chat(rest.into())),
+            "record" => app.show(Scripted::Record(rest.into())),
+            "toast" => app.show(Scripted::Toast(whole(0)? as usize)),
             "award" => {
                 for i in 0..words.len() {
                     let goal = ACHIEVEMENT_BASE + whole(i)?;
@@ -225,17 +237,17 @@ fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Optio
                     "disconnected" => Some(Screen::Disconnected { title: "disconnect.disconnected".into(), reason: words[1..].join(" ") }),
                     other => return Err(format!("unknown screen {other}")),
                 };
-                app.show(Show::Screen(screen));
+                app.show(Scripted::Screen(screen));
             }
             "particle" => {
                 let (pos, motion) = ([real(2)?, real(3)?, real(4)?], [real(5)?, real(6)?, real(7)?]);
                 for _ in 0..whole(1)? {
-                    app.show(Show::Event(WorldEvent::Particle { name: word_at(0)?.into(), pos, motion }));
+                    app.show(Scripted::Event(WorldEvent::Particle { name: word_at(0)?.into(), pos, motion }));
                 }
             }
             "crumbs" => {
                 let (x, y, z, data) = (whole(0)?, whole(1)?, whole(2)?, whole(3)? | whole(4)? << 8);
-                app.show(Show::Event(WorldEvent::Effect { id: 2001, x, y, z, data }));
+                app.show(Scripted::Event(WorldEvent::Effect { id: 2001, x, y, z, data }));
             }
             _ => return Err(String::new()),
         }
@@ -250,7 +262,7 @@ fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Optio
 /// Returns the job again when it is not finished.
 fn advance(job: Job, app: &mut App) -> Option<Job> {
     let done = match &job.kind {
-        JobKind::Release { at, .. } => app.ticks_run() >= *at,
+        JobKind::Release { at, shown, button, .. } => app.ticks_run() >= *at && (*shown || button.is_none()),
         JobKind::Wait { until } => app.ticks_run() >= *until,
         JobKind::WaitWorld => !app.is_loading(),
         JobKind::Turns => !app.has_turns(),
@@ -296,7 +308,7 @@ fn press_keys(text: &str, app: &mut App) -> Result<JobKind, String> {
         let ch = crate::input::key_name(code).filter(|n| n.len() == 1).and_then(|n| n.chars().next());
         app.input.push_key(KeyEvent { code, down: true, ch: ch.map_or('\0', |c| c.to_ascii_lowercase()) }, false);
     }
-    Ok(JobKind::Release { keys, button: None, at: app.ticks_run().saturating_add(ticks.max(1)) })
+    Ok(JobKind::Release { keys, button: None, at: app.ticks_run().saturating_add(ticks.max(1)), shown: false })
 }
 
 fn press_button(text: &str, app: &mut App) -> Result<JobKind, String> {
@@ -317,7 +329,7 @@ fn press_button(text: &str, app: &mut App) -> Result<JobKind, String> {
         _ => return Err("click x y [button], or click button [ticks]".into()),
     };
     app.input.push_button(button, true);
-    Ok(JobKind::Release { keys: Vec::new(), button: Some(button), at: app.ticks_run().saturating_add(ticks.max(1)) })
+    Ok(JobKind::Release { keys: Vec::new(), button: Some(button), at: app.ticks_run().saturating_add(ticks.max(1)), shown: false })
 }
 
 fn turn(app: &mut App, yaw: f32, pitch: f32) -> Result<String, String> {

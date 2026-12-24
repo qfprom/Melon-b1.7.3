@@ -13,11 +13,10 @@ use crate::gui::{Stack, Window};
 use crate::input::MoveInput;
 use crate::options::Options;
 use crate::plug::*;
-use melon_core::block;
 use melon_core::entity::{living, mobs, objects, player, using, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::explosion::{break_blocks, Explosion};
-use melon_core::item::{ItemStack, MapData};
+use melon_core::item::ItemStack;
 use melon_core::net::adapter::ClientWorld;
 use melon_core::net::client::{Body, ClientEvent, NetClient, News, RemoteEntity};
 use melon_core::net::entity::EntityKind as Report;
@@ -43,6 +42,7 @@ const DIFFICULTY: u8 = 3;
 const RETURNS_PER_TICK: usize = 10;
 const LIGHT_BATCHES_PER_TICK: usize = 20;
 const MAP: i16 = 358;
+const MOVING_BLOCK: u8 = 36;
 
 /// Statistics that the client counts itself. The server reports the others.
 fn is_own_stat(id: i32) -> bool {
@@ -84,7 +84,11 @@ impl Land<'_> {
 
 /// Signs, chests and so on have data beside the block. Give it to a new one, and drop that of an old one.
 fn fix_tile(world: &mut World, (x, y, z): At) {
-    let wanted = TileEntity::for_block(world.block_id(x, y, z));
+    let id = world.block_id(x, y, z);
+    if id == MOVING_BLOCK {
+        return; // The piston sees to it.
+    }
+    let wanted = TileEntity::for_block(id);
     let kind = |t: &TileEntity| std::mem::discriminant(t);
     if world.tile_entity(x, y, z).map(kind) == wanted.as_ref().map(kind) {
         return;
@@ -105,10 +109,7 @@ impl ClientWorld for Land<'_> {
         for id in inside {
             self.waiting.extend(self.world.forget_entity(id));
         }
-        let tiles: Vec<_> = self.world.tile_entities.keys().filter(|at| (at.0 >> 4, at.2 >> 4) == (cx, cz)).copied().collect();
-        for (x, y, z) in tiles {
-            self.world.remove_tile_entity(x, y, z);
-        }
+        self.world.tile_entities.take_chunk(cx, cz);
         self.world.prepare_chunk(cx, cz, false);
         self.chunk_changed(cx, cz);
     }
@@ -139,8 +140,35 @@ impl ClientWorld for Land<'_> {
         ClientWorld::block(self.world, x, y, z)
     }
 
+    fn act_on_block(&mut self, (x, y, z): At, a: u8, b: u8) {
+        self.world.block_action(x, y, z, a.into(), b.into());
+    }
+
+    fn explode(&mut self, packet: &Packet) -> bool {
+        let Packet::Explosion { x, y, z, radius, destroyed } = packet else { return false };
+        let center = [x, y, z].map(|v| *v as i32);
+        let cell = |&(dx, dy, dz): &(i8, i8, i8)| {
+            let [x, y, z] = [(0, dx), (1, dy), (2, dz)].map(|(i, d)| center[i].wrapping_add(d.into()));
+            BlockPos::new(x, y, z)
+        };
+        let cells = destroyed.iter().map(cell).collect();
+        break_blocks(self.world, &Explosion { x: *x, y: *y, z: *z, size: *radius, cells }, true);
+        true
+    }
+
+    fn take_guesses(&mut self) -> Vec<(At, (u8, u8))> {
+        let guesses = std::mem::take(&mut self.world.guesses);
+        for (at, _) in &guesses {
+            fix_tile(self.world, *at);
+        }
+        guesses
+    }
+
     fn reset(&mut self, dimension: i8) {
+        // Maps belong to the connection.
+        let maps = std::mem::take(&mut self.world.maps);
         *self.world = blank_world(self.world.seed, dimension.into());
+        self.world.maps = maps;
         self.waiting.clear();
     }
 }
@@ -157,8 +185,6 @@ pub struct Remote {
     /// Spawn number of every entity that the world got from the server.
     known: HashMap<i32, u32>,
     waiting: Vec<Entity>,
-    /// A window's screen is open.
-    in_window: bool,
     /// The player has a place in the world.
     placed: bool,
 }
@@ -167,7 +193,7 @@ impl Remote {
     fn new(net: NetClient, username: &str, records: SharedRecords) -> Self {
         Self {
             net, world: blank_world(0, 0), hands: Hands::new(records), username: username.into(), known: HashMap::new(),
-            waiting: Vec::new(), in_window: false, placed: false,
+            waiting: Vec::new(), placed: false,
         }
     }
 
@@ -299,7 +325,6 @@ impl Remote {
                 } else {
                     out.extend([WorldEvent::NewPlayer, WorldEvent::CloseScreen]);
                 }
-                self.in_window = false;
                 self.embody();
             }
             ClientEvent::Chat(text) => out.push(WorldEvent::Chat(text)),
@@ -309,13 +334,9 @@ impl Remote {
                 }
             }
             ClientEvent::WindowOpened { kind, title } => {
-                self.in_window = true;
                 out.push(WorldEvent::Open(Screen::Container { kind: container(kind), title }));
             }
-            ClientEvent::WindowClosed => {
-                self.in_window = false;
-                out.push(WorldEvent::CloseScreen);
-            }
+            ClientEvent::WindowClosed => out.push(WorldEvent::CloseScreen),
             // The state is already in the client, and `ride` follows it.
             ClientEvent::Riding { .. } => {}
             ClientEvent::Sleeping { bed } => {
@@ -330,6 +351,17 @@ impl Remote {
             ClientEvent::Sign { at: (x, y, z), lines } => {
                 if let Some(TileEntity::Sign(sign)) = self.world.tile_entity_mut(x, y, z) {
                     sign.lines = lines;
+                }
+            }
+            ClientEvent::Learned(values) => {
+                if let Some(e) = self.world.entity_mut(id) {
+                    values.iter().for_each(|(index, value)| learn(e, *index, value));
+                }
+            }
+            ClientEvent::Pulled { to: [x, y, z], look } => {
+                if let Some(e) = self.world.entity_mut(id) {
+                    let (yaw, pitch) = look.unwrap_or((e.yaw, e.pitch));
+                    e.living.lerp = melon_core::entity::Lerp { steps: 3, x, y, z, yaw: yaw.into(), pitch: pitch.into() };
                 }
             }
             ClientEvent::Effect(packet) => self.show(packet),
@@ -365,24 +397,19 @@ impl Remote {
                 let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
                 world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
                 world.events.push(Event::PickedUp {
-                    id: e.id, by, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch], kind: e.kind,
+                    // Only a server counts what was picked up.
+                    id: e.id, by, count: 0, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch],
+                    kind: Box::new(e.kind),
                 });
             }
-            Packet::Explosion { x, y, z, radius, destroyed } => {
-                let center = [x, y, z].map(|v| v as i32);
-                let cell = |&(dx, dy, dz): &(i8, i8, i8)| {
-                    BlockPos::new(center[0] + i32::from(dx), center[1] + i32::from(dy), center[2] + i32::from(dz))
-                };
-                break_blocks(world, &Explosion { x, y, z, size: radius, cells: destroyed.iter().map(cell).collect() }, true);
-            }
             Packet::SoundEffect { effect, x, y, z, data } => world.play_aux(effect, x, y.into(), z, data),
-            Packet::BlockAction { x, y, z, a, b } => world.block_action(x, y.into(), z, a.into(), b.into()),
+            // `Land` did block actions and explosions as they came.
             Packet::Lightning { kind: 1, x, y, z, .. } => {
                 let [x, y, z] = [x, y, z].map(|v| f64::from(v) / 32.0);
                 world.strike_lightning(x, y, z);
             }
             Packet::MapData { item_id: MAP, map_id, data } => {
-                world.maps.maps.entry(map_id).or_insert_with(MapData::default).apply_packet(&data);
+                world.maps.received(map_id).apply_packet(&data);
             }
             Packet::Statistic { statistic, amount } if !is_own_stat(statistic) => self.hands.count(statistic, amount.into()),
             _ => {}
@@ -623,6 +650,19 @@ fn learn(e: &mut Entity, index: u8, value: &MetaValue) {
     }
 }
 
+impl Remote {
+    /// Eating heals only when the server says so. Everything else about it happens at once.
+    fn without_healing<R>(&mut self, act: impl FnOnce(&mut World, i32) -> R) -> R {
+        let id = self.id();
+        let before = self.world.entity(id).map(|e| (e.living.health, e.hurt_resist));
+        let result = act(&mut self.world, id);
+        if let (Some(before), Some(e)) = (before, self.world.entity_mut(id)) {
+            (e.living.health, e.hurt_resist) = before;
+        }
+        result
+    }
+}
+
 impl Session for Remote {
     fn is_remote(&self) -> bool {
         true
@@ -640,8 +680,7 @@ impl Session for Remote {
         self.with_player(|e, _| e.turn(yaw, pitch));
     }
 
-    fn tick(&mut self, input: MoveInput, options: &Options) {
-        block::set_fancy_leaves(options.fancy_graphics);
+    fn tick(&mut self, input: MoveInput, _options: &Options, _show: Show) {
         self.with_player(|e, _| e.player_mut().controls = hands::controls(input));
         let charge = |s: &Self| s.e().map_or(0.0, |e| e.player().portal.charge);
         let before = charge(self);
@@ -688,21 +727,14 @@ impl Session for Remote {
     fn use_on_block(&mut self, x: i32, y: i32, z: i32, face: i32) -> bool {
         self.ready();
         self.net.use_on_block((x, y, z), face as u8);
-        let used = using::use_block(&mut self.world, self.net.entity_id, (x, y, z), face as u8);
+        let used = self.without_healing(|w, id| using::use_block(w, id, (x, y, z), face as u8));
         self.follow();
         used
     }
     fn use_item(&mut self) -> bool {
         self.ready();
         self.net.use_item();
-        let id = self.id();
-        // Eating heals only when the server says so.
-        let health = |w: &World| w.entity(id).map(|e| (e.living.health, e.hurt_resist));
-        let before = health(&self.world);
-        let used = using::use_item(&mut self.world, id);
-        if let (Some(before), Some(e)) = (before, self.world.entity_mut(id)) {
-            (e.living.health, e.hurt_resist) = before;
-        }
+        let used = self.without_healing(using::use_item);
         self.follow();
         used
     }
@@ -721,7 +753,7 @@ impl Session for Remote {
         self.net.dig_packet(0, (x, y, z), face as u8);
     }
     fn click_block(&mut self, x: i32, y: i32, z: i32) {
-        hands::click_block(&mut self.world, self.net.entity_id, (x, y, z));
+        self.without_healing(|w, id| hands::click_block(w, id, (x, y, z)));
         self.follow();
     }
     fn break_block(&mut self, x: i32, y: i32, z: i32, face: i32, dug: bool) {
@@ -746,16 +778,17 @@ impl Session for Remote {
         self.net.drop_item();
     }
 
-    fn respawn(&mut self) {
+    fn respawn(&mut self, _show: Show) {
         self.net.respawn();
     }
     fn chat(&mut self, text: &str) {
         self.net.chat(text);
     }
 
-    fn close(&mut self) {
+    fn close(&mut self, _show: Show) -> Result<(), Unsaved> {
         self.net.disconnect();
         self.hands.records.borrow_mut().save();
+        Ok(())
     }
 
     fn player_entity(&self) -> Option<&Entity> {
@@ -776,25 +809,27 @@ impl Session for Remote {
         Window { slots, cursor: shown(window.cursor), burn, burn_max, cook, ..Window::default() }
     }
     fn click_window(&mut self, slot: i32, button: i32, shift: bool) {
-        self.net.click(slot as i16, button as i8, shift);
+        for _ in 0..self.net.click(slot as i16, button as i8, shift) {
+            self.hands.count(stats::DROP, 1);
+        }
         self.receive_inventory();
     }
-    fn close_window(&mut self) {
-        // The server's own close is answered already.
-        if std::mem::take(&mut self.in_window) {
-            self.net.close_window();
-            self.receive_inventory();
-        }
+    fn leave_window(&mut self) {
+        self.net.close_window();
+        self.receive_inventory();
     }
+    /// A window that gives way to another screen is not reported, and the server's own close is answered already.
+    fn close_window(&mut self) {}
     fn opened_inventory(&mut self) {
-        self.in_window = true;
         self.hands.count(stats::OPEN_INVENTORY, 1);
     }
+    fn type_sign(&mut self, lines: [String; 4]) {
+        self.hands.type_sign(&mut self.world, lines);
+    }
     fn finish_sign(&mut self, lines: [String; 4]) {
-        let Some(at) = self.hands.sign.take() else { return };
-        self.net.write_sign(at, lines.clone());
-        if let Some(TileEntity::Sign(sign)) = self.world.tile_entities.get_mut(&at) {
-            sign.lines = lines;
+        self.type_sign(lines.clone());
+        if let Some(at) = self.hands.sign.take() {
+            self.net.write_sign(at, lines);
         }
     }
     fn leave_bed(&mut self) {
@@ -802,6 +837,22 @@ impl Session for Remote {
     }
     fn map(&self, stack: &ItemStack) -> Option<(MapView, &[u8])> {
         self.world.maps.maps.get(&stack.damage).map(|m| map_view(stack.damage, m))
+    }
+    fn number_map(&mut self, stack: &mut ItemStack, slot: usize) {
+        if self.world.maps.is_known(stack.damage) {
+            return;
+        }
+        let before = *stack;
+        let (x, _, z) = self.world.spawn;
+        self.world.maps.of(stack, (x, z), self.world.dimension);
+        let damage = stack.damage;
+        self.with_player(|e, _| {
+            // The stack of the inventory is the one that is drawn, unless it was replaced a moment ago.
+            if let Some(own) = e.player_mut().inventory.slots[slot].as_mut().filter(|s| **s == before) {
+                own.damage = damage;
+            }
+        });
+        self.send_inventory();
     }
     fn left_by_menu(&mut self) {
         self.hands.count(stats::LEAVE_GAME, 1);

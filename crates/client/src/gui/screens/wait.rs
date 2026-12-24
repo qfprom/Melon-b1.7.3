@@ -85,6 +85,19 @@ impl Disconnected {
     pub fn new(title: &str, reason: &str, args: &[&str]) -> Self {
         Self { buttons: Buttons::default(), title: title.into(), reason: reason.into(), args: args.iter().map(|s| s.to_string()).collect() }
     }
+
+    /// For a reason as the connection gives it: a language key, or text for the player to read as it is.
+    /// What a server or the system says is never looked up, even when it equals a key.
+    pub fn because(title: &str, reason: &str) -> Self {
+        const GENERIC: &str = "disconnect.genericReason";
+        if title != "disconnect.lost" {
+            return Self::new(title, GENERIC, &[reason]);
+        }
+        match reason.strip_prefix(GENERIC).and_then(|r| r.strip_prefix(": ")) {
+            Some(error) => Self::new(title, GENERIC, &[&format!("Internal exception: {}", java_exception(error))]),
+            None => Self::new(title, reason, &[]),
+        }
+    }
 }
 
 impl Screen for Disconnected {
@@ -109,6 +122,29 @@ impl Screen for Disconnected {
         status(cx, c, &cx.text(&self.title), &reason);
         self.buttons.draw(cx, c, mx, my);
     }
+}
+
+/// How Java prints a failure of the connection.
+fn java_exception(error: &str) -> String {
+    // What Windows reports for a connection that the other side broke off.
+    if ["(os error 10054)", "(os error 10053)", "(os error 104)"].iter().any(|code| error.ends_with(code)) {
+        return "java.net.SocketException: Connection reset".into();
+    }
+    format!("java.io.IOException: {error}")
+}
+
+/// Mojang's logo, for as long as the game starts.
+pub fn splash(s: Scaled) -> Layer {
+    const LOGO: &str = "/title/mojang.png";
+    const SIDE: i32 = 256;
+    let mut c = Canvas::new();
+    let corner = |x: f64, y: f64, u: f32, v: f32| ([x as f32, y as f32, 0.0], [u, v]);
+    let [w, h] = s.visible;
+    // The first texel of the picture is the background.
+    c.quad(LOGO, [corner(0.0, h, 0.0, 0.0), corner(w, h, 0.0, 0.0), corner(w, 0.0, 0.0, 0.0), corner(0.0, 0.0, 0.0, 0.0)], WHITE);
+    let (x, y, side) = (f64::from((s.w - SIDE) / 2), f64::from((s.h - SIDE) / 2), f64::from(SIDE));
+    c.quad(LOGO, [corner(x, y + side, 0.0, 1.0), corner(x + side, y + side, 1.0, 1.0), corner(x + side, y, 1.0, 0.0), corner(x, y, 0.0, 0.0)], WHITE);
+    c.layer
 }
 
 /// Dirt, two lines of text and an optional progress bar.

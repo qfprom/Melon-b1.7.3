@@ -1,0 +1,80 @@
+"""Scripts for tools/test_game_parity.py: whole games, played the same way in the real client and in Melon.
+
+A script starts with `case <name> <seed>`, which makes a new world with that seed and enters it. Then:
+
+    tick <n>                      let the game run; the state is compared after every tick
+    press l|r|m                   click the left, right or middle button in the next tick
+    hold l|r 0|1                  keep a button down
+    wheel <d>, select <0..8>      choose a hotbar slot
+    move f|b|l|r|j|s 0|1          press or release a movement key
+    turn <dx> <dy>                move the mouse
+    drop, inventory               the Q and E keys
+    click <slot> <button> <shift> click in the open window
+    close                         close the window
+    respawn                       the button of the game over screen
+
+    look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>, hurt <n>
+    give <slot> <id> <count> <damage>, wear <0 boots..3 helmet> <id>
+    block <dx> <dy> <dz> <id> <meta>, fill <dx> <dy> <dz> <dx> <dy> <dz> <id>
+    summon <mob> <dx> <dy> <dz>, time <t>, rain <ticks> <thunder 0|1>, difficulty <0..3>
+
+Places are relative to the block the player's feet are in.
+"""
+
+
+def lines(name, seed, *script):
+    return "\n".join([f"case {name} {seed}", *script]) + "\n"
+
+
+# A cleared stone floor above the ground: little of the landscape matters on it.
+HALL = ("fill -9 20 -9 9 26 9 0", "fill -9 19 -9 9 19 9 1", "tp 0 20 0", "tick 5")
+
+
+def cases():
+    walk = []
+    for keys, turn, ticks in (("f", 90, 80), ("fj", -300, 80), ("fl", 200, 60), ("j", 0, 40), ("fjr", 500, 100), ("fs", 40, 60), ("fj", -900, 160)):
+        walk += [f"move {k} 1" for k in keys] + [f"turn {turn} 0", f"tick {ticks}"] + [f"move {k} 0" for k in keys]
+
+    yield lines("quiet-day", 7, "difficulty 0", "tick 600")
+    yield lines("walk", 42, "difficulty 0", *walk)
+    yield lines("walk-far", 1234, "difficulty 1", "turn 1000 0", *walk, *walk)
+    yield lines("night", 99, "time 14000", "tick 900")
+    yield lines("storm", 5, "time 6000", "rain 600 1", "tick 700")
+
+    yield lines("dig-down", 11, "difficulty 0", "look 0 90", "tick 5", "press l", "hold l 1", "tick 300", "hold l 0", "tick 60")
+    yield lines("click-timing", 12, "difficulty 0", *HALL, "look 0 90", "give 0 1 64 0", "press r", "tick 1", "hold r 1", "tick 23", "hold r 0",
+                "look 0 -90", "tick 3", "press l", "tick 3", "look 0 60", "press l", "hold l 1", "tick 40", "hold l 0", "tick 2",
+                "press l", "press l", "tick 4", "press l", "tick 30")
+    yield lines("tools", 13, "difficulty 0", *HALL, "fill 0 0 1 0 1 3 1", "look 0 20", "give 0 278 1 0", "give 1 270 1 58", "tick 10",
+                "press l", "hold l 1", "tick 60", "hold l 0", "wheel -1", "tick 5", "press l", "hold l 1", "tick 120", "hold l 0", "tick 40")
+    yield lines("windows", 14, "difficulty 0", *HALL, "block 0 0 2 58 0", "block 1 0 2 54 0", "block -1 0 2 61 0", "look 0 30",
+                "give 0 17 5 0", "give 1 263 8 0", "tick 5", "inventory", "tick 3", "click 36 0 0", "click 1 1 0", "tick 2", "click 0 0 1", "tick 2",
+                "close", "tick 5", "press r", "tick 3", "click 37 0 0", "click 5 1 0", "tick 3", "close", "tick 30",
+                "look 27 30", "tick 3", "press r", "tick 3", "click 31 0 1", "click 32 0 1", "tick 40", "close", "tick 10",
+                "look -27 30", "tick 3", "press r", "tick 3", "click 54 0 1", "tick 3", "close", "drop", "tick 40")
+    yield lines("bed", 15, "difficulty 0", *HALL, "block 0 0 2 26 0", "block 0 0 3 26 8", "time 13500", "look 0 40", "tick 5", "press r", "tick 160",
+                "health 0", "tick 30", "respawn", "tick 40")
+
+    # Dead for every time from 0 to 40 ticks, alone in the day and at night among things that remember the dead.
+    for first, seed in enumerate((103, 105, 106, 108)):
+        script = ["difficulty 0", "tick 5"]
+        for dead in range(first, 41, 4):
+            script += ["give 0 1 5 0", "summon Pig 2 0 0", "move f 1", "tick 6", "hurt 40", f"tick {dead}", "respawn", "tick 14", "move f 0"]
+        yield lines(f"respawn-{first}", seed, *script)
+    for first, seed in enumerate((103, 110)):
+        script = ["time 14000", "difficulty 2", "tick 5"]
+        for dead in range(first, 41, 2):
+            script += ["give 0 262 9 0", "summon Zombie 3 0 0", "summon Skeleton -4 0 2", "tick 9", "hurt 40", f"tick {dead}", "respawn", "tick 9"]
+        yield lines(f"respawn-hunted-{first}", seed, *script)
+
+    for mob in ("Zombie", "Skeleton", "Creeper"):
+        yield lines(f"killed-by-{mob.lower()}", 20 + len(mob), "time 14000", "difficulty 2", *HALL, "give 0 4 10 0", "give 9 280 3 0", "health 4",
+                    f"summon {mob} 4 0 1", f"summon {mob} -4 0 2", "tick 400", "respawn", "tick 60")
+    yield lines("posthumous", 30, "difficulty 0", *HALL, "give 0 261 1 0", "give 1 262 5 0", "summon Chicken 0 0 7", "summon Chicken 1 0 7", "summon Chicken -1 0 7",
+                "look 0 8", "tick 1", "press r",
+                "tick 1", "hurt 100", "tick 1", "respawn", "tick 40")
+    yield lines("armour", 31, "time 14000", *HALL, "wear 0 301", "wear 1 300", "wear 2 299", "wear 3 298", "give 0 276 1 0",
+                "summon Zombie 3 0 0", "summon Spider -3 0 0", "look -90 10", "press l", "tick 6", "press l", "tick 6", "press l", "tick 200")
+    yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")
+    yield lines("explosion", 33, "difficulty 0", "block 2 0 0 46 0", "block 3 0 0 46 0", "block 2 1 0 51 0", "tick 200")
+    yield lines("fluids", 34, "difficulty 0", *HALL, "block 2 0 0 8 0", "block -5 0 0 10 0", "tick 250")

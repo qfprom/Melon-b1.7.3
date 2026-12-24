@@ -4,10 +4,11 @@ use melon_client::app::{App, Config, Parts};
 use melon_client::audio::{engine::Engine, Seeds, SoundManager};
 use melon_client::figures::Figures;
 use melon_client::gui::Resources;
-use melon_client::host::{self, Deadline};
+use melon_client::crash;
+use melon_client::host::{self, Deadline, End};
 use melon_client::menus::Menus;
 use melon_client::options::OptionsFile;
-use melon_client::painter::Painter;
+use melon_client::painter::{show_splash, Painter};
 use melon_client::play::{records::Records, Worlds};
 use melon_client::plug::StartRequest;
 use melon_client::render::Renderer;
@@ -54,14 +55,31 @@ struct Args {
     stepped: Option<i64>,
 }
 
+impl Args {
+    fn is_scripted(&self) -> bool {
+        self.control.is_some() || self.offscreen || self.smoke.is_some() || self.deadline.is_some()
+    }
+}
+
 fn main() {
-    let code = match parse_args(std::env::args().skip(1)).and_then(run) {
-        Ok(code) => code,
+    crash::watch();
+    let args = match parse_args(std::env::args().skip(1)) {
+        Ok(args) => args,
         Err(e) => {
             eprintln!("melon-client: {e}");
-            1
+            std::process::exit(1);
         }
     };
+    // A script cannot close a message box.
+    let is_scripted = args.is_scripted();
+    let code = crash::guard(|| run(args)).and_then(|r| r).unwrap_or_else(|e| {
+        if is_scripted {
+            eprintln!("melon-client: {e}");
+        } else {
+            crash::show(&e);
+        }
+        1
+    });
     std::process::exit(code);
 }
 
@@ -140,9 +158,10 @@ fn run(args: Args) -> Result<i32, String> {
         ignore_focus: scripted,
         dir: dir.clone(),
     };
-    let audio = SoundManager::new(Box::new(Engine::new(args.no_audio)), Seeds::from_time(), &options);
     let username = config.username.clone();
-    let parts = |surface: Renderer| -> Result<Parts, String> {
+    let parts = |mut surface: Renderer, size: (i32, i32)| -> Result<Parts, String> {
+        show_splash(&mut surface, &options, size);
+        let audio = SoundManager::new(Box::new(Engine::new(args.no_audio)), Seeds::from_time(), &options);
         let mut resources = Resources::load(&surface).ok_or("the Beta 1.7.3 jar was not found, or has no font")?;
         Rc::make_mut(&mut resources.font).set_anaglyph(options.anaglyph);
         let guid_map = surface.resource("achievement/map.txt").unwrap_or_default();
@@ -168,23 +187,28 @@ fn run(args: Args) -> Result<i32, String> {
         Ok(())
     };
 
-    let in_time = if args.offscreen {
+    let end = if args.offscreen {
         let surface = Renderer::new_offscreen(size.0 as u32, size.1 as u32);
-        let mut app = App::new(config, parts(surface)?, clock());
+        let mut app = App::new(config, parts(surface, size)?, clock());
         app.stepped = stepped;
         prepare(&mut app)?;
         host::run_offscreen(&mut app, deadline)
     } else {
         let (events, window) = host::create_window(size, args.fullscreen)?;
-        let surface = Renderer::new_windowed(window.clone());
-        let mut app = App::new(config, parts(surface)?, Box::new(Now::read));
+        let surface = Renderer::new_windowed(window.clone())?;
+        let inner = window.inner_size();
+        let mut app = App::new(config, parts(surface, (inner.width as i32, inner.height as i32))?, Box::new(Now::read));
         prepare(&mut app)?;
         host::run_window(&mut app, events, window, deadline)?
     };
-    if !in_time {
-        eprintln!("melon-client: stopped by the deadline");
+    match end {
+        End::Quit => Ok(0),
+        End::Deadline => {
+            eprintln!("melon-client: stopped by the deadline");
+            Ok(host::DEADLINE_EXIT_CODE)
+        }
+        End::Failed(e) => Err(e),
     }
-    Ok(if in_time { 0 } else { host::DEADLINE_EXIT_CODE })
 }
 
 /// Melon keeps its own folder, so the real game's options and worlds stay as they are.

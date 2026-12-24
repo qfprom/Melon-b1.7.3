@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
 use std::path::{Path, PathBuf};
 
-struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom }
+struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom, difficulty: Option<u8> }
 
 /// Where `saved` worlds go.
 fn saves() -> PathBuf { std::env::var_os("MELON_SAVES").expect("MELON_SAVES").into() }
@@ -30,7 +30,7 @@ fn copy(from: &Path, to: &Path) {
 fn main() {
     let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
     let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
-    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(), item_rand: JavaRandom::new(0) };
+    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(), item_rand: JavaRandom::new(0), difficulty: None };
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -85,7 +85,7 @@ impl Probe {
         if p[0] == "saved" {
             println!("{line}");
             (self.seed, self.count, self.snapshots, self.stats) = (p[2].parse().unwrap(), 0, 0, Stats::new());
-            self.item_rand = JavaRandom::new(self.seed ^ 0x17E3);
+            (self.item_rand, self.difficulty) = (JavaRandom::new(self.seed ^ 0x17E3), None);
             unseeded::reset(self.seed);
             return self.enter();
         }
@@ -105,6 +105,7 @@ impl Probe {
                 assert!(game.save(), "not saved");
                 // Beta has one of each for as long as the program runs.
                 (self.stats, self.item_rand) = (std::mem::take(&mut game.stats), game.world.item_rand.clone());
+                self.difficulty = Some(game.world.difficulty);
                 self.game = None;
                 copy(&saves().join("w"), &saves().join(format!("snap{}", self.snapshots)));
                 self.snapshots += 1;
@@ -164,6 +165,8 @@ impl Probe {
         let mut game = Game::open(&saves(), "w", "w", self.seed).expect("the world opens");
         game.load_radius = 0;
         (game.stats, game.world.item_rand) = (std::mem::take(&mut self.stats), self.item_rand.clone());
+        // An option of the player, not of the world.
+        if let Some(d) = self.difficulty { game.world.difficulty = d; }
         if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
         println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
         self.game = Some(game);

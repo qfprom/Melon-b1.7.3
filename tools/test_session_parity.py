@@ -152,7 +152,7 @@ def main():
     if not scripts:
         sys.exit("session: no case matches")
     game.build()
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(check, scripts))
     failed = 0
     for script, (count, problem, tick, entries, found, saves) in zip(scripts, results):

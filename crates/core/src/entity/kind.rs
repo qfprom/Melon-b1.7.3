@@ -321,7 +321,7 @@ impl EntityKind {
         self.is_living() || matches!(self, Self::FallingSand(_) | Self::PrimedTnt(_) | Self::Minecart(_) | Self::Boat(_))
     }
 
-    pub(super) fn texture(&self) -> &'static str {
+    pub fn texture(&self) -> &'static str {
         use EntityKind::*;
         match self {
             Creeper(_) => "/mob/creeper.png", Skeleton => "/mob/skeleton.png", Spider => "/mob/spider.png",

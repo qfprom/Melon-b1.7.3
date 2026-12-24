@@ -1,10 +1,10 @@
 //! The fishing hook.
 
-use super::geom::sqrt_f;
 use super::projectile::{launch, lodged, scan, turn_to_motion, Hit};
 use super::{dropped_item, follow_server, new_entity, strike, submerged};
 use crate::entity::{floor, Entity, EntityKind, FishingHookData, ProjectileData};
 use crate::item::ItemStack;
+use crate::math_helper::sqrt_d;
 use crate::world::World;
 
 const RAW_FISH: i16 = 349;
@@ -121,8 +121,8 @@ pub fn reel_in(e: &mut Entity, world: &mut World) -> Reeled {
     let (hooked, bite, grounded) = (h.hooked, h.ticks_catchable > 0, h.projectile.in_ground);
     let Some(angler) = h.projectile.shooter.and_then(|id| world.entity(id)) else { e.remove(world); return out };
     let (dx, dy, dz) = (angler.x - e.x, angler.y - e.y, angler.z - e.z);
-    let far = sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
-    let pull = (dx * 0.1, dy * 0.1 + sqrt_f(far) as f64 * 0.08, dz * 0.1);
+    let far = sqrt_d(dx * dx + dy * dy + dz * dz) as f64;
+    let pull = (dx * 0.1, dy * 0.1 + sqrt_d(far) as f64 * 0.08, dz * 0.1);
     if let Some(id) = hooked {
         if let Some(c) = world.entity_mut(id) { c.behavior().add_velocity(c, pull.0, pull.1, pull.2); }
         out.wear = 3;

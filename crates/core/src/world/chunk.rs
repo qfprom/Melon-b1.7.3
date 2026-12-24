@@ -3,7 +3,6 @@
 //! Cells are stored column first: index = x << 11 | z << 7 | y, the layout of the save files and of
 //! the chunk packet. The height map holds, per column, the y above the highest block that dims light.
 
-use super::World;
 use crate::lighting::opacity;
 use crate::{MelonError, Result};
 

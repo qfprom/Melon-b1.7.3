@@ -23,6 +23,8 @@ def fixed():
         out.append(c.add("tick", ticks).add("flow"))
         out.append(pool(f"{kind}_fall").add("set", 8, 66, 8, block, 0).add("tick", ticks * 2).add("flow"))
         out.append(pool(f"{kind}_hole").add("init", 11, 60, 8, 0, 0).add("set", 8, 61, 8, block, 0).add("tick", ticks).add("flow"))
+    c = pool("lava_nether").add("nether").add("set", 8, 61, 8, 10, 0).add("tick", 330).add("flow")
+    out.append(c.add("set", 8, 61, 8, 0, 0).add("tick", 400).add("flow"))
     c = pool("sources_over_water").add("init", 7, 60, 8, 9, 0).add("set", 6, 61, 8, 8, 0).add("set", 8, 61, 8, 8, 0)
     out.append(c.add("tick", 60).add("flow"))
     out.append(pool("lava_meets_water").add("set", 4, 61, 8, 10, 0).add("tick", 100).add("set", 11, 61, 8, 8, 0).add("tick", 150))
@@ -45,6 +47,8 @@ WASHED_AWAY = [50, 55, 66, 69, 75, 76, 77, 93]
 def fuzz(rng, name):
     c = Case(name, BOX)
     c.add("seed", rng.randrange(1 << 40))
+    if rng.random() < 0.2:
+        c.add("nether")
     holes = rng.random() * 0.25
     for x in range(16):
         for z in range(16):

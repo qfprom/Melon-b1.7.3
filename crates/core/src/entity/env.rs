@@ -1,8 +1,6 @@
 //! Everything entities ask of blocks and the world, in one place.
-//!
-//! SWARM-STUB: the tables here (materials, step sounds, fluid flow, light curve) repeat what agents 2, 3
-//! and 4 own. On merge, point these functions at `block::info`, `block::fluids` and `World`; the callers stay.
 use super::*;
+use crate::block::{self, fluids, material::Material};
 use crate::item::ItemStack;
 
 pub const LADDER: u8 = 65;
@@ -13,31 +11,19 @@ pub fn stack(id: i32, count: i32, damage: i32) -> ItemStack { ItemStack::new(id 
 
 // --- block facts ---
 
-pub fn is_water(id: u8) -> bool { matches!(id, 8 | 9) }
-pub fn is_lava(id: u8) -> bool { matches!(id, 10 | 11) }
-pub fn is_liquid(id: u8) -> bool { matches!(id, 8..=11) }
+pub fn is_water(id: u8) -> bool { block::info(id).material == Material::Water }
+pub fn is_lava(id: u8) -> bool { block::info(id).material == Material::Lava }
+pub fn is_liquid(id: u8) -> bool { block::info(id).material.is_liquid() }
 /// Does the block's material stop movement?
-pub fn blocks_movement(id: u8) -> bool {
-    !matches!(id, 0 | 6 | 8..=11 | 27 | 28 | 31 | 32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 66 | 69 | 75..=78 | 83 | 90 | 93 | 94)
-}
+pub fn blocks_movement(id: u8) -> bool { block::info(id).material.blocks_movement() }
 /// A full cube of an opaque material: mobs stand on it and choke in it.
-pub fn is_normal_cube(world: &World, x: i32, y: i32, z: i32) -> bool {
-    matches!(world.block_id(x, y, z), 1..=5 | 7 | 12..=17 | 19 | 21..=25 | 35 | 41..=43 | 45 | 47..=49 | 52 | 54 | 56..=58 | 61
-        | 62 | 73 | 74 | 80 | 82 | 84 | 86..=89 | 91 | 95)
-}
-pub fn slipperiness(id: u8) -> f32 { if id == 79 { 0.98 } else { 0.6 } }
+pub fn is_normal_cube(world: &World, x: i32, y: i32, z: i32) -> bool { block::info(world.block_id(x, y, z)).solid_cube() }
+pub fn slipperiness(id: u8) -> f32 { block::info(id).slipperiness }
 
 /// Sound name, volume and pitch of a step on the block.
 pub fn step_sound(id: u8) -> (&'static str, f32, f32) {
-    match id {
-        2 | 6 | 18 | 19 | 31 | 32 | 37..=40 | 46 | 59 | 83 => ("step.grass", 1.0, 1.0),
-        3 | 13 | 60 | 82 => ("step.gravel", 1.0, 1.0),
-        5 | 17 | 47 | 50 | 51 | 53 | 54 | 58 | 63..=65 | 68 | 69 | 72 | 75 | 76 | 85 | 86 | 91 | 93..=96 => ("step.wood", 1.0, 1.0),
-        12 | 88 => ("step.sand", 1.0, 1.0),
-        35 | 78 | 80 | 81 | 92 => ("step.cloth", 1.0, 1.0),
-        27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 => ("step.stone", 1.0, 1.5),
-        _ => ("step.stone", 1.0, 1.0),
-    }
+    let sound = block::info(id).sound;
+    (sound.step(), sound.volume(), sound.pitch())
 }
 
 /// Part of the cell above a liquid's surface.
@@ -97,23 +83,8 @@ pub fn wade(world: &World, b: &Aabb, e: &mut Entity) -> bool {
 
 /// Direction water flows in a cell: towards lower neighbours, and down along walls when falling.
 pub fn water_flow(world: &World, x: i32, y: i32, z: i32) -> Vec3 {
-    let level = |x, y, z| is_water(world.block_id(x, y, z)).then(|| match world.block_meta(x, y, z) { 8.. => 0, m => m as i32 });
-    let here = level(x, y, z).unwrap_or(-1);
-    let mut flow = Vec3::ZERO;
-    for (dx, dz) in [(-1, 0), (0, -1), (1, 0), (0, 1)] {
-        let drop = match level(x + dx, y, z + dz) {
-            Some(there) => there - here,
-            None if blocks_movement(world.block_id(x + dx, y, z + dz)) => continue,
-            None => match level(x + dx, y - 1, z + dz) { Some(below) => below - (here - 8), None => continue },
-        };
-        flow = flow.add((dx * drop) as f64, 0.0, (dz * drop) as f64);
-    }
-    if world.block_meta(x, y, z) >= 8 {
-        let is_wall = |x, y, z| { let id = world.block_id(x, y, z); id != 79 && blocks_movement(id) };
-        let walled = [(0, -1), (0, 1), (-1, 0), (1, 0)].iter().any(|(dx, dz)| is_wall(x + dx, y, z + dz) || is_wall(x + dx, y + 1, z + dz));
-        if walled { flow = flow.normalize().add(0.0, -6.0, 0.0); }
-    }
-    flow.normalize()
+    let v = fluids::flow_vector(world, x, y, z, fluids::Fluid::Water);
+    Vec3::new(v.x, v.y, v.z)
 }
 
 /// Boxes that stop `e` inside `area`: blocks first, then solid entities.

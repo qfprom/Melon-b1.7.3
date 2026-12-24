@@ -182,7 +182,7 @@ public class ObjectsOracle {
 
     static void run(String[] p) {
         if (p[0].equals("shoot") && gone(p[2])) { refs.add(null); return; }
-        if ((p[0].equals("moveto") || p[0].equals("motion")) && gone(p[1])) return;
+        if (Set.of("moveto", "motion", "reel").contains(p[0]) && gone(p[1])) return;
         if (p[0].equals("strike") && (gone(p[1]) || gone(p[3]))) return;
         switch (p[0]) {
             case "case" -> {

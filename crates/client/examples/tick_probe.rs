@@ -1,0 +1,295 @@
+//! Our side of tools/test_client_tick_parity.py: drives `App::tick` with scripted input over parts that
+//! write down the calls they get. Same script and output as tools/oracle/app/TickOracle.java.
+
+#[path = "support/recorder.rs"]
+mod recorder;
+
+use melon_client::app::{App, Config, HostRequest, Parts};
+use melon_client::audio::{Seeds, SoundManager};
+use melon_client::input::{KeyEvent, MoveInput};
+use melon_client::options::Options;
+use melon_client::plug::*;
+use melon_client::stub::gui::Menus;
+use melon_client::timer::Now;
+use melon_core::world::World;
+use recorder::{bits, Log, Recorder};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+type Shared<T> = Rc<RefCell<T>>;
+
+/// What the script controls in the world.
+#[derive(Default)]
+struct Stage {
+    remote: bool,
+    pick: Option<Pick>,
+    blocks: HashMap<(i32, i32, i32), u8>,
+    items: [i32; 9],
+    slot: i32,
+    use_result: bool,
+    air_result: bool,
+    consumed: i32,
+    health: i32,
+    asleep: bool,
+}
+
+struct Scripted {
+    stage: Shared<Stage>,
+    log: Shared<Log>,
+    world: World,
+}
+
+impl Scripted {
+    fn add(&self, line: String) {
+        self.log.borrow_mut().lines.push(line);
+    }
+}
+
+impl Session for Scripted {
+    fn is_remote(&self) -> bool {
+        self.stage.borrow().remote
+    }
+    fn world(&self) -> &World {
+        &self.world
+    }
+    fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+    fn player(&self) -> PlayerView {
+        let s = self.stage.borrow();
+        PlayerView { health: s.health, sleeping: s.asleep, ..PlayerView::default() }
+    }
+    fn turn(&mut self, _: f32, _: f32) {}
+    fn tick(&mut self, m: MoveInput, _: &Options) {
+        self.add(format!("tick {} {} {} {}", bits(m.strafe), bits(m.forward), m.jump, m.sneak));
+    }
+    fn drain_events(&mut self, _: &mut Vec<WorldEvent>) {}
+    fn pick(&self, _: f32) -> Option<Pick> {
+        self.stage.borrow().pick
+    }
+    fn held(&self) -> Option<(i32, i32)> {
+        let s = self.stage.borrow();
+        Some((3, s.items[s.slot as usize])).filter(|i| i.1 != 0)
+    }
+    fn swing(&mut self) {
+        self.add("swing".into());
+    }
+    fn attack(&mut self, entity: i32) {
+        self.add(format!("attack {entity}"));
+    }
+    fn interact(&mut self, entity: i32) {
+        self.add(format!("interact {entity}"));
+    }
+    fn use_on_block(&mut self, x: i32, y: i32, z: i32, face: i32) -> bool {
+        self.add(format!("use {x} {y} {z} {face}"));
+        let mut s = self.stage.borrow_mut();
+        let slot = s.slot as usize;
+        if s.items[slot] != 0 {
+            s.items[slot] -= s.consumed;
+        }
+        s.use_result
+    }
+    fn use_item(&mut self) -> bool {
+        self.add("air".into());
+        self.stage.borrow().air_result
+    }
+    fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
+        self.stage.borrow().blocks.get(&(x, y, z)).copied().unwrap_or(0)
+    }
+    fn dig_speed(&self, x: i32, y: i32, z: i32) -> f32 {
+        // The oracle's player harvests nothing, so only the hardness counts.
+        let hardness = melon_core::blocks::def(self.block_id(x, y, z)).hardness;
+        if hardness < 0.0 { 0.0 } else { 1.0 / hardness / 100.0 }
+    }
+    fn hit_block(&mut self, x: i32, y: i32, z: i32, face: i32) {
+        self.add(format!("hit {x} {y} {z} {face}"));
+    }
+    fn click_block(&mut self, x: i32, y: i32, z: i32) {
+        // Only the door has a click action among the blocks of the script.
+        if self.block_id(x, y, z) == 64 {
+            self.add(format!("click {x} {y} {z}"));
+        }
+    }
+    fn break_block(&mut self, x: i32, y: i32, z: i32, face: i32, dug: bool) {
+        if dug && self.is_remote() {
+            self.add(format!("dug {x} {y} {z} {face}"));
+        }
+        self.add(format!("break {x} {y} {z}"));
+        self.stage.borrow_mut().blocks.remove(&(x, y, z));
+    }
+    fn select_slot(&mut self, slot: i32) {
+        self.stage.borrow_mut().slot = slot;
+    }
+    fn scroll_slot(&mut self, amount: i32) {
+        let mut s = self.stage.borrow_mut();
+        s.slot = (s.slot - amount.signum()).rem_euclid(9);
+    }
+    fn pick_block(&mut self, _: i32, _: i32, _: i32) {}
+    fn drop_item(&mut self) {
+        self.add("drop".into());
+    }
+    fn respawn(&mut self) {}
+    fn chat(&mut self, text: &str) {
+        self.add(format!("chat {text}"));
+    }
+    fn close(&mut self) {}
+}
+
+struct Factory(Shared<Stage>, Shared<Log>);
+struct Ready(Option<Box<dyn Session>>);
+
+impl SessionFactory for Factory {
+    fn start(&mut self, _: &StartRequest, _: &str) -> Box<dyn Loader> {
+        Box::new(Ready(Some(Box::new(Scripted { stage: self.0.clone(), log: self.1.clone(), world: World::new() }))))
+    }
+}
+impl Loader for Ready {
+    fn poll(&mut self) -> LoadStep {
+        LoadStep::Ready(self.0.take().expect("polled once"))
+    }
+}
+
+struct Watcher(Shared<Log>);
+
+impl Renderer for Watcher {
+    fn resize(&mut self, _: u32, _: u32) {}
+    fn world_changed(&mut self) {}
+    fn block_changed(&mut self, _: i32, _: i32, _: i32) {}
+    fn reload_chunks(&mut self) {}
+    fn reload_textures(&mut self) {}
+    fn tick(&mut self, _: Option<&dyn Session>, _: &Options, _: &mut Vec<WorldEvent>) {
+        self.0.borrow_mut().lines.push("renderer".into());
+    }
+    fn world_event(&mut self, event: &WorldEvent, _: &dyn Session) {
+        if let WorldEvent::BlockHit { x, y, z, face } = event {
+            self.0.borrow_mut().lines.push(format!("chips {x} {y} {z} {face}"));
+        }
+    }
+    fn draw(&mut self, _: &Frame) {}
+    fn read_pixels(&mut self) -> Option<Image> {
+        None
+    }
+    fn take_chunk_updates(&mut self) -> u32 {
+        0
+    }
+}
+
+impl EntityModels for Watcher {
+    fn draw(&mut self, _: &WorldFrame, _: &Options, _: &mut Vec<Batch>) {}
+    fn hand(&mut self, action: HandAction) {
+        let word = if action == HandAction::Used { "used" } else { "placed" };
+        self.0.borrow_mut().lines.push(word.into());
+    }
+    fn tick(&mut self, _: &dyn Session) {}
+}
+
+struct Game {
+    app: App,
+    stage: Shared<Stage>,
+    log: Shared<Log>,
+    now: Rc<Cell<Now>>,
+}
+
+fn start(remote: bool, dir: &std::path::Path) -> Game {
+    let _ = std::fs::remove_file(dir.join("options.txt"));
+    let stage = Rc::new(RefCell::new(Stage { remote, health: 20, ..Stage::default() }));
+    let log = Shared::<Log>::default();
+    let now = Rc::new(Cell::new(Now { wall_ms: 1_000_000, mono_ns: 1_000_000_000 }));
+    let seeds = Seeds { manager: 0, sounds: 0, records: 0, music: 0 };
+    let mut audio = SoundManager::new(Box::new(Recorder(log.clone())), seeds, &Options::default());
+    for name in ["stone", "wood", "gravel", "grass", "sand", "cloth"] {
+        audio.add_resource(&format!("newsound/step/{name}1.ogg"), &PathBuf::from(format!("/r/{name}")));
+    }
+    let parts = Parts {
+        renderer: Box::new(Watcher(log.clone())),
+        gui: Box::<Menus>::default(),
+        models: Box::new(Watcher(log.clone())),
+        sessions: Box::new(Factory(stage.clone(), log.clone())),
+        audio,
+    };
+    let config = Config {
+        dir: dir.into(),
+        resources: None,
+        username: "Tester".into(),
+        size: (854, 480),
+        fullscreen: false,
+        ignore_focus: false,
+    };
+    let clock = now.clone();
+    let mut app = App::new(config, parts, Box::new(move || clock.get()));
+    app.start(StartRequest::Local { folder: String::new(), name: String::new(), seed: 0 });
+    app.frame();
+    app.take_requests();
+    log.borrow_mut().lines.clear();
+    Game { app, stage, log, now }
+}
+
+fn wait(now: &Cell<Now>, ms: i64) {
+    let t = now.get();
+    now.set(Now { wall_ms: t.wall_ms + ms, mono_ns: t.mono_ns + ms * 1_000_000 });
+}
+
+fn main() {
+    let dir = std::env::temp_dir().join(format!("melon-tick-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp folder");
+    let mut game = start(false, &dir);
+    for line in std::io::read_to_string(std::io::stdin()).expect("script").lines() {
+        let mut words = line.split(' ');
+        let word = words.next().unwrap_or("");
+        let v: Vec<i32> = words.map(|w| w.parse().expect("number")).collect();
+        let Game { app, stage, log, now } = &mut game;
+        match word {
+            "start" => game = start(v[0] == 1, &dir),
+            "button" => app.input.push_button(v[0], v[1] == 1),
+            "wheel" => app.input.push_wheel(v[0]),
+            "key" => app.input.push_key(KeyEvent { code: v[0], down: v[1] == 1, ch: '\0' }, false),
+            "pick" => {
+                stage.borrow_mut().pick = match v[..] {
+                    [] => None,
+                    [id] => Some(Pick::Entity(id)),
+                    _ => Some(Pick::Block { x: v[0], y: v[1], z: v[2], face: v[3] }),
+                }
+            }
+            "block" => drop(stage.borrow_mut().blocks.insert((v[0], v[1], v[2]), v[3] as u8)),
+            "item" => stage.borrow_mut().items[v[0] as usize] = v[1],
+            "result" => {
+                let mut s = stage.borrow_mut();
+                (s.use_result, s.air_result, s.consumed) = (v[0] == 1, v[1] == 1, v[2]);
+            }
+            "player" => {
+                let mut s = stage.borrow_mut();
+                (s.health, s.asleep) = (v[0], v[1] == 1);
+            }
+            "active" => app.set_active(v[0] == 1),
+            "unfocused" => {
+                // The window was active until now, then lost focus for this long.
+                app.set_active(true);
+                app.check_focus();
+                app.set_active(false);
+                let before = now.get();
+                wait(now, v[0] as i64);
+                app.check_focus();
+                now.set(before);
+                app.set_active(true);
+            }
+            "gap" => wait(now, v[0] as i64),
+            _ => {
+                app.update_paused();
+                app.tick();
+                let requests = app.take_requests();
+                let state = app.tick_state(stage.borrow().slot);
+                let mut lines = std::mem::take(&mut log.borrow_mut().lines);
+                lines.extend(requests.iter().map(|r| match r {
+                    HostRequest::Grab(on) => format!("grab {on}"),
+                    HostRequest::Fullscreen(_) => "fullscreen".into(),
+                    HostRequest::Exit => "exit".into(),
+                }));
+                lines.push(state);
+                println!("{{\"log\":{lines:?}}}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

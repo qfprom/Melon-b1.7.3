@@ -1,9 +1,9 @@
-﻿/// Java-compatible java.util.Random (LCG) for Beta parity.
-/// Algorithm reference: java.util.Random (public spec).
-#[derive(Debug, Clone)]
+//! `java.util.Random`, bit for bit (algorithm from its public specification).
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct JavaRandom {
     seed: i64,
-    pub calls: u64,
+    spare_gaussian: Option<f64>,
 }
 
 const MULTIPLIER: i64 = 0x5DEECE66D;
@@ -12,19 +12,16 @@ const MASK: i64 = (1i64 << 48) - 1;
 
 impl JavaRandom {
     pub fn new(seed: i64) -> Self {
-        let mut r = Self { seed: 0, calls: 0 };
-        r.set_seed(seed);
-        r
+        Self { seed: (seed ^ MULTIPLIER) & MASK, spare_gaussian: None }
     }
 
     pub fn set_seed(&mut self, seed: i64) {
-        self.seed = (seed ^ MULTIPLIER) & MASK;
+        *self = Self::new(seed);
     }
 
-    fn next(&mut self, bits: i32) -> i32 {
-        self.calls += 1;
-        self.seed = (self.seed.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND)) & MASK;
-        ((self.seed as u64) >> (48 - bits)) as i32
+    fn next(&mut self, bits: u32) -> i32 {
+        self.seed = self.seed.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND) & MASK;
+        (self.seed >> (48 - bits)) as i32
     }
 
     pub fn next_i32(&mut self) -> i32 {
@@ -33,21 +30,22 @@ impl JavaRandom {
 
     pub fn next_i32_bound(&mut self, bound: i32) -> i32 {
         assert!(bound > 0, "bound must be positive");
-        // power of two
-        if (bound & -bound) == bound {
-            return (((bound as i64) * (self.next(31) as i64)) >> 31) as i32;
+        if bound & (bound - 1) == 0 {
+            return ((bound as i64 * self.next(31) as i64) >> 31) as i32;
         }
         loop {
             let bits = self.next(31);
             let val = bits % bound;
-            if bits - val + (bound - 1) >= 0 {
+            // Java relies on this sum wrapping to reject the uneven tail of the range.
+            if (bits - val).wrapping_add(bound - 1) >= 0 {
                 return val;
             }
         }
     }
 
     pub fn next_long(&mut self) -> i64 {
-        ((self.next_i32() as i64) << 32) + (self.next_i32() as i64)
+        let high = self.next(32) as i64;
+        (high << 32).wrapping_add(self.next(32) as i64)
     }
 
     pub fn next_bool(&mut self) -> bool {
@@ -55,17 +53,34 @@ impl JavaRandom {
     }
 
     pub fn next_f32(&mut self) -> f32 {
-        self.next(24) as f32 / ((1u32 << 24) as f32)
+        self.next(24) as f32 / (1u32 << 24) as f32
     }
 
     pub fn next_f64(&mut self) -> f64 {
-        let top = (self.next(26) as i64) << 27;
-        let bottom = self.next(27) as i64;
-        ((top + bottom) as f64) / ((1u64 << 53) as f64)
+        let high = (self.next(26) as i64) << 27;
+        (high + self.next(27) as i64) as f64 / (1u64 << 53) as f64
     }
 
-    /// Returns current internal seed state (for debugging/parity checks).
-    pub fn seed_state(&self) -> i64 { self.seed }
+    pub fn next_gaussian(&mut self) -> f64 {
+        if let Some(g) = self.spare_gaussian.take() {
+            return g;
+        }
+        loop {
+            let a = 2.0 * self.next_f64() - 1.0;
+            let b = 2.0 * self.next_f64() - 1.0;
+            let s = a * a + b * b;
+            if s < 1.0 && s != 0.0 {
+                let m = (-2.0 * crate::math_helper::ln(s) / s).sqrt();
+                self.spare_gaussian = Some(b * m);
+                return a * m;
+            }
+        }
+    }
+
+    /// Current internal 48-bit state, for debugging and parity checks.
+    pub fn seed_state(&self) -> i64 {
+        self.seed
+    }
 }
 
 #[cfg(test)]
@@ -101,5 +116,14 @@ mod tests {
         assert_eq!(r.next_i32(), -1155869325);
         assert_eq!(r.next_i32_bound(16), 1);
         assert_eq!(r.next_bool(), false);
+    }
+
+    #[test]
+    fn bound_near_int_max_does_not_overflow() {
+        let mut r = JavaRandom::new(12345);
+        for _ in 0..1000 {
+            let v = r.next_i32_bound((1 << 30) + 1);
+            assert!((0..=1 << 30).contains(&v));
+        }
     }
 }

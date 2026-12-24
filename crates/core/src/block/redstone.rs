@@ -742,7 +742,7 @@ fn prime_and_clear(world: &mut World, x: i32, y: i32, z: i32) {
 
 /// Pitch and last power of a note block. The state is made on the first look, as Beta does: a note block
 /// that replaces a lit torch hears the torch go out before it is fully placed.
-fn note_state(world: &mut World, x: i32, y: i32, z: i32) -> Option<(&mut i8, &mut bool)> {
+fn note_state(world: &mut World, x: i32, y: i32, z: i32) -> Option<(&mut u8, &mut bool)> {
     let fresh = TileEntity::Note { note: 0, powered: false };
     match world.tile_entities.entry((x, y, z)).or_insert(fresh) {
         TileEntity::Note { note, powered } => Some((note, powered)),

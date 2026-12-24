@@ -6,7 +6,7 @@ use crate::world::World;
 pub enum TileEntity {
     Unknown(String),
     /// Note block: pitch 0..=24, and whether it had power at the last look.
-    Note { note: i8, powered: bool },
+    Note { note: u8, powered: bool },
 }
 
 impl TileEntity {

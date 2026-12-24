@@ -84,14 +84,16 @@ def sees_same(a, b):
     """Two `view` lines, number by number."""
     a, b = a.split(), b.split()
     names = 4 if a[1] in ("entities", "hand", "overlays", "figure") and len(a) > 18 else 2
+    # With F3 on, a number floats over each mob: how many entities the program had made before. Beta counts
+    # particles as well, so the digits, how many there are, and the width of the plates behind them differ.
+    # Only how they are drawn and their height and colour are compared.
+    is_number = a[1] == "entities" and a[2].startswith(("font/default.png|770,771", "|770,771|off|nowrite"))
+    if is_number:
+        a[3:4] = b[3:4] = ["any"]
     if len(a) != len(b) or a[:names] != b[:names]:
         return False
-    # With F3 on, a number floats over each mob: how many entities the program had made before. Beta counts
-    # particles as well, so its digits and the width of the plate behind it are not compared.
-    is_number = a[1] == "entities" and a[2].startswith("font/default.png|770,771")
-    is_plate = a[1] == "entities" and a[2].startswith("|770,771|off|nowrite") and int(a[3]) == 6
     for k, (x, y) in enumerate(zip(map(int, a[names:]), map(int, b[names:]))):
-        if is_number and (k in (1, 5) or 6 <= k < 10) or is_plate and k in (1, 5):
+        if is_number and (k < 2 or 3 < k < 10):
             continue
         limit = PLACE + abs(x) * 2e-5 if names == 2 or k < 6 else TEXTURE if k < 10 else COLOR
         if abs(x - y) > limit:

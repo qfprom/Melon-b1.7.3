@@ -274,7 +274,7 @@ impl Behavior for PlayerBehavior {
     fn lose_health(&self, e: &mut Entity, amount: i32) {
         let p = e.player_mut();
         let total = amount * (25 - p.inventory.armor_value()) + p.armor_remainder;
-        for stat in p.inventory.damage_armor(amount as i16).into_iter().filter_map(stats::broken) { p.stats.count(stat, 1); }
+        for stat in p.inventory.damage_armor(amount.min(i16::MAX as i32) as i16).into_iter().filter_map(stats::broken) { p.stats.count(stat, 1); }
         p.armor_remainder = total % 25;
         e.living.health -= total / 25;
     }

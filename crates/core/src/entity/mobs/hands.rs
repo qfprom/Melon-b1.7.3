@@ -14,7 +14,7 @@ fn put(player: &mut Entity, s: Option<ItemStack>) {
 
 pub fn use_up_one(player: &mut Entity) {
     let Some(mut s) = held(player) else { return };
-    s.count -= 1;
+    s.use_one();
     put(player, (s.count > 0).then_some(s));
 }
 

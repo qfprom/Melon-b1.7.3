@@ -1,0 +1,18 @@
+package org.lwjgl.input;
+
+import java.util.ArrayDeque;
+
+/** Stands in for LWJGL's keyboard, so that a script can press the keys. */
+public class Keyboard {
+    /** {key, 1 for down} */
+    public static final ArrayDeque<int[]> events = new ArrayDeque<>();
+    static int[] now = {0, 0};
+
+    public static boolean next() { int[] e = events.poll(); if (e == null) return false; now = e; return true; }
+    public static int getEventKey() { return now[0]; }
+    public static boolean getEventKeyState() { return now[1] == 1; }
+    public static char getEventCharacter() { return 0; }
+    public static boolean isKeyDown(int key) { return false; }
+    public static void enableRepeatEvents(boolean on) { }
+    public static String getKeyName(int key) { return "" + key; }
+}

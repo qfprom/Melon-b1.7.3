@@ -320,10 +320,10 @@ def mob(s, pos):
     return s.entity("mob:" + s.r.choice(ANIMALS), pos)
 
 
-def tough_player(s, pos, **kw):
-    """Beta keeps a dead player's body in its player list, where mobs still look at it. Not what is tested here."""
+def fighter(s, pos, **kw):
+    """A player who may outlast every blow. The others die: mobs go on looking at them until they respawn."""
     who = s.entity("player", pos, **kw)
-    s.add("health", who, 1000)
+    if s.r.random() < 0.5: s.add("health", who, 1000)
     return who
 
 
@@ -331,7 +331,7 @@ def fights(s):
     """Projectiles, blasts and blows against things that can be hurt."""
     terrain(s, 0.05)
     s.add("ready")
-    who = [tough_player(s, spot(s, 5.0, 66.0, 66.5), pitch=s.r.uniform(-10, 20)) for _ in range(2)]
+    who = [fighter(s, spot(s, 5.0, 66.0, 66.5), pitch=s.r.uniform(-10, 20)) for _ in range(2)]
     crowd = [mob(s, spot(s, 5.0, 65.0, 66.0)) for _ in range(4)]
     shots = []
     for _ in range(4):
@@ -399,7 +399,7 @@ def booms_near(s):
     terrain(s, 0.25, SOLID + [20, 44, 53, 85])
     s.add("ready")
     for _ in range(2):
-        tough_player(s, spot(s, 6.0, 66.0, 67.0))
+        fighter(s, spot(s, 6.0, 66.0, 67.0))
     for _ in range(5):
         mob(s, spot(s, 6.0, 64.5, 66.0))
     for _ in range(2):

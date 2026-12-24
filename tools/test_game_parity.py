@@ -19,7 +19,7 @@ and Math.sin and Math.cos run as StrictMath. Nothing else in the game's code cha
 import glob, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from game_cases import cases
+import game_cases, journey_cases
 from oracle_lib import JAR, ROOT
 from player_harness import LWJGL, describe
 
@@ -70,16 +70,20 @@ def explain(script, tick, saves=(".", ".")):
 def other_worlds(script, more):
     """The script itself, then the same in `more` other worlds."""
     head, body = script.split("\n", 1)
-    _, name, seed = head.split()
-    return [script] + [f"case {name}+{n} {int(seed) + 1000003 * n}\n{body}" for n in range(1, more + 1)]
+    kind, name, seed = head.split()
+    return [script] + [f"{kind} {name}+{n} {int(seed) + 1000003 * n}\n{body}" for n in range(1, more + 1)]
+
+
+def options(scripts):
+    """The scripts that the command line asks for."""
+    wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
+    more = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--seeds=")), 0)
+    return [w for s in scripts if not wanted or any(re.search(w, s.split()[1]) for w in wanted) for w in other_worlds(s, more)]
 
 
 def main():
     verbose = "-v" in sys.argv
-    wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
-    scripts = [c for c in cases() if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
-    more = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--seeds=")), 0)
-    scripts = [w for s in scripts for w in other_worlds(s, more)]
+    scripts = options([*game_cases.cases(), *journey_cases.cases()])
     if not scripts:
         sys.exit("game: no case matches")
     build()

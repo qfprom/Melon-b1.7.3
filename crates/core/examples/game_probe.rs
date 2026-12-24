@@ -299,6 +299,10 @@ impl Probe {
     fn land(&self, detail: bool) {
         let w = &self.game.as_ref().unwrap().world;
         let mut all: Vec<_> = w.chunks.values().collect();
+        if detail {
+            all.sort_by_key(|c| c.order);
+            println!("  loaded{}", all.iter().map(|c| format!(" {},{}", c.x, c.z)).collect::<String>());
+        }
         all.sort_by_key(|c| (c.x, c.z));
         let mut h = [(); 5].map(|_| Hash::new());
         for c in all {

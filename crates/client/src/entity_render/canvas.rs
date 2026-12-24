@@ -99,11 +99,23 @@ fn normalized(v: [f32; 3]) -> [f32; 3] {
 
 /// Normals are stored as signed bytes in one integer, with two flaws that show in the lighting. Positive x uses a
 /// factor of 128, which wraps: faces pointing exactly along +x are lit as if they pointed along -x. And a negative
-/// component sets every bit above its own byte, so the components after it come out as -1/127 or their complement.
-pub fn packed_normal(n: [f32; 3]) -> [f32; 3] {
+/// component sets every bit above its own byte, so the components after it come out one less.
+fn normal_bytes(n: [f32; 3]) -> [i8; 3] {
     let byte = |v: f32, k: f32| (v * k) as i32 as i8 as i32;
     let packed = byte(n[0], 128.0) | byte(n[1], 127.0) << 8 | byte(n[2], 127.0) << 16;
-    [0, 8, 16].map(|s| ((packed >> s) as i8 as f32 / 127.0).max(-1.0))
+    [0, 8, 16].map(|s| (packed >> s) as i8)
+}
+
+/// The normal of a face drawn from vertex arrays: blocks, icons, paintings. The driver doubles each byte to 16 bits,
+/// so 127 falls a little short of 1. `tools/test_gl_lighting.py` measures this and [`listed_normal`].
+pub fn packed_normal(n: [f32; 3]) -> [f32; 3] {
+    normal_bytes(n).map(|b| f32::from(i16::from_ne_bytes([b as u8; 2])) / 32767.0)
+}
+
+/// The normal of a face kept in a display list, which all models are. Here the driver uses OpenGL's old rule for
+/// signed bytes, which has no exact zero.
+pub fn listed_normal(n: [f32; 3]) -> [f32; 3] {
+    normal_bytes(n).map(|b| (2.0 * f32::from(b) + 1.0) / 255.0)
 }
 
 impl Canvas {

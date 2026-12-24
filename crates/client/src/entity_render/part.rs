@@ -1,6 +1,6 @@
 //! Textured boxes, the building block of every entity model.
 
-use super::canvas::{packed_normal, Canvas};
+use super::canvas::{listed_normal, Canvas};
 
 /// Model units per block.
 pub const UNIT: f32 = 1.0 / 16.0;
@@ -77,7 +77,7 @@ impl BoxDef {
             let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
             let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             let n = if len < 1e-4 { [0.0; 3] } else { n.map(|v| v / len) };
-            c.quad(q, packed_normal(n));
+            c.quad(q, listed_normal(n));
         }
     }
 }

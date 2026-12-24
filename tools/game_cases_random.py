@@ -7,22 +7,31 @@ import random
 ITEMS = [n for n in range(1, 97) if n not in (8, 9, 10, 11, 26, 34, 36, 51, 55, 59, 60, 62, 63, 64, 68, 71, 74, 75, 83, 90, 92, 93, 94, 95)] + [*(n for n in range(256, 360) if n != 355), 2256, 2257]
 # What stands around on the floor, as (block, metadata).
 BLOCKS = [(1, 0), (3, 0), (4, 0), (12, 0), (13, 0), (17, 1), (18, 0), (20, 0), (23, 2), (25, 0), (27, 0), (28, 0), (29, 1), (30, 0), (33, 1), (35, 5), (44, 0), (46, 0), (47, 0), (50, 5), (53, 1),
-          (54, 0), (58, 0), (61, 2), (66, 0), (69, 5), (70, 0), (72, 0), (76, 5), (78, 0), (79, 0), (80, 0), (81, 0), (84, 0), (85, 0), (86, 0), (87, 0), (88, 0), (89, 0), (96, 0), (9, 0), (11, 0), (2, 0)]
+          (54, 0), (58, 0), (61, 2), (66, 0), (69, 5), (70, 0), (72, 0), (76, 5), (78, 0), (79, 0), (80, 0), (81, 0), (84, 0), (85, 0), (86, 0), (87, 0), (88, 0), (89, 0), (96, 0), (9, 0), (11, 0), (2, 0),
+          (55, 0), (55, 0), (93, 0), (93, 5), (64, 0), (52, 0), (92, 0), (51, 0), (39, 0), (31, 1), (6, 0), (22, 0), (49, 0), (8, 0), (10, 0)]
 MOBS = ("Zombie", "Skeleton", "Creeper", "Spider", "Pig", "Sheep", "Cow", "Chicken", "Wolf", "Slime", "PigZombie", "Squid")
 
 
-def wear(id):
-    return {256: 250, 257: 250, 258: 250, 267: 250, 346: 64, 359: 238}.get(id, 32)
+def things(r, slots):
+    """Something random in each of these slots."""
+    out = []
+    for slot in slots:
+        id = r.choice(ITEMS)
+        out.append(f"give {slot} {id} {r.choice((1, 2, 5, 64)) if id < 256 or id in (262, 263, 264, 265, 280, 287, 288, 295, 331, 332, 341, 344, 348, 351, 352) else 1} {r.randrange(16) if id in (35, 351) else 0}")
+    return out
 
 
 def script(r, hall, length):
-    out = [f"difficulty {r.randrange(4)}", *hall, f"time {r.choice((1000, 6000, 12500, 14000, 18000))}"]
-    out += [f"block {r.randint(-5, 5)} {r.choice((0, 0, 0, 1))} {r.choice((-4, -3, -2, 2, 3, 4))} {id} {meta}" for id, meta in r.sample(BLOCKS, 14)]
-    for slot in range(20):
-        id = r.choice(ITEMS)
-        out.append(f"give {slot} {id} {r.choice((1, 2, 5, 64)) if id < 256 or id in (262, 263, 264, 265, 280, 287, 288, 295, 331, 332, 341, 344, 348, 351, 352) else 1} {r.randrange(16) if id in (35, 351) else 0}")
+    """On the cleared floor or, one time in three, wherever the player starts."""
+    out = [f"difficulty {r.randrange(4)}", *(hall if r.random() < .67 else ()), f"time {r.choice((1000, 6000, 12500, 14000, 18000))}"]
+    out += [f"block {r.randint(-5, 5)} {r.choice((0, 0, 0, 1))} {r.choice((-4, -3, -2, 2, 3, 4))} {id} {meta}" for id, meta in r.sample(BLOCKS, 18)]
+    if r.random() < .5:
+        x, z = r.randint(-3, 0), r.choice((-2, -1, 1, 2))
+        out += [f"fill {x} 0 {z} {x + r.randint(2, 6)} 0 {z} 66"]
+    out += things(r, range(20))
     held = {}
-    for _ in range(length):
+    for n in range(length):
+        if n % 20 == 19: out += things(r, r.sample(range(9), 5))
         k = r.random()
         if k < .25: out += [f"look {r.randrange(-180, 180)} {r.choice((-60, -20, 0, 10, 20, 30, 40, 45, 50, 60, 80, 90))}", f"tick {r.randint(0, 2)}"]
         elif k < .45: out += [f"select {r.randrange(9)}", *["press r", f"tick {r.randint(1, 6)}"] * r.randint(1, 3)]

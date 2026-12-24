@@ -85,6 +85,11 @@ def things(lines):
     # A ring of repeaters that turns a dispenser on and off.
     clock = ("block 3 0 5 1 0", "block 4 0 5 76 1", "block 5 0 5 55 0", "block 5 0 6 94 2", "block 5 0 7 55 0", "block 4 0 7 93 7", "block 3 0 7 55 0", "block 3 0 6 93 4")
     yield lines("redstone-clock", 63, CALM, *HALL, *clock, "tick 200", "block 5 0 4 23 2", "tick 100", "block 6 0 5 25 0", "tick 100", "block 4 0 5 0 0", "tick 40")
+    # A window stays open for one more tick when its owner dies, and may still be clicked.
+    for n, (block, slot) in enumerate(((None, 36), (58, 37), (54, 54))):
+        opening = ("inventory",) if block is None else (f"block 0 0 2 {block} 0", "look 0 30", "tick 1", "press r")
+        yield lines(f"death-at-window-{n}", 94 + n, CALM, *HALL, "give 0 4 9 0", "give 1 5 9 0", *opening, "tick 2", f"click {slot} 0 0", "click 1 1 0", "click 2 1 0", "hurt 30",
+                    f"click {slot + 1} 1 0", "tick 1", "tick 1", "respawn", "tick 20")
     # The held button repeats and opens the window while he walks and sneaks.
     yield lines("window-from-held-button", 92, CALM, *HALL, "block 0 0 6 54 0", "give 0 280 1 0", "look 0 30", "press r", "hold r 1", "move s 1", "move f 1", *again(12, "tick 5", "close"), "hold r 0", "tick 5")
     yield lines("dispenser-fires", 64, CALM, *HALL, "block 0 1 4 23 2", "block 0 0 4 1 0", "give 0 262 30 0", "give 1 344 9 0", "give 2 332 9 0", "give 3 1 9 0", "look 0 0", "tick 2", "press r", "tick 2",

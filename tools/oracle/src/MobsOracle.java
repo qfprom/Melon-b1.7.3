@@ -170,6 +170,8 @@ public class MobsOracle {
                 s.append(" hurt=").append(m.by).append('/').append(m.aa).append(" die=").append(m.ad).append(" atk=").append(m.ae).append(" age=").append(m.av)
                  .append(" body=").append(hx(m.H)).append(" in=").append(hx(m.aw)).append(',').append(hx(m.ax)).append(',').append(hx(m.ay)).append(" jump=").append(m.az ? 1 : 0)
                  .append(" look=").append(idx(m.Z())).append(" w=").append(hx(m.bg)).append(',').append(hx(m.bh));
+                iz hand = m.r_();
+                s.append(" hand=").append(hand == null ? "-" : hand.c + "," + hand.a + "," + hand.i());
                 if (e instanceof ii c) {
                     s.append(" tgt=").append(idx(c.d));
                     Field f = ii.class.getDeclaredField("a"); f.setAccessible(true);

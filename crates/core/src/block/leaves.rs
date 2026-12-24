@@ -3,11 +3,18 @@ use super::ids::*;
 use super::Behavior;
 use crate::world::World;
 use crate::BlockPos;
+use std::cell::Cell;
 
 /// Metadata bit of leaves that must check for a log at their next tick.
 const CHECK: u8 = 8;
 /// How far leaves may be from a log, in steps from leaf to leaf.
 const REACH: i32 = 4;
+
+thread_local! {
+    /// Whether the leaves checked last had a log. At the edge of the loaded land Beta cannot look for one and takes
+    /// this old answer, whichever tree it was about.
+    static SUPPORTED: Cell<bool> = const { Cell::new(true) };
+}
 
 /// Mark leaves within `r` as needing a check.
 fn wake_leaves(w: &mut World, p: BlockPos, r: i32) {
@@ -55,7 +62,8 @@ impl Behavior for Leaves {
         if w.remote { return; }
         let meta = w.meta_at(p);
         if meta & CHECK == 0 { return; }
-        if !w.loaded_around(p, REACH + 1) || has_log(w, p) {
+        if w.loaded_around(p, REACH + 1) { SUPPORTED.set(has_log(w, p)); }
+        if SUPPORTED.get() {
             w.set_meta_raw(p.x, p.y, p.z, meta & !CHECK);
         } else {
             super::plants::uproot(w, p, id);

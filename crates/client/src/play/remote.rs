@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 type At = (i32, i32, i32);
 
 const TICK: Duration = Duration::from_millis(50);
+const STEPS_PER_FRAME: u32 = 10;
 /// A server never says how hard it is. Beta assumes the worst.
 const DIFFICULTY: u8 = 3;
 /// Entities that wait for their chunk, tried per tick.
@@ -909,7 +910,14 @@ impl Loader for RemoteLoader {
                 Err(TryRecvError::Disconnected) => Self::failed("The connection thread stopped".into()),
             };
         };
+        let mut steps = 0;
         while Instant::now() >= self.next_tick {
+            if steps == STEPS_PER_FRAME {
+                // Too slow to catch up: forget the ticks that are missing, as the game's timer does.
+                self.next_tick = Instant::now();
+                break;
+            }
+            steps += 1;
             self.next_tick += TICK;
             session.step();
             let over = session.hands.out.iter().find_map(|e| match e {

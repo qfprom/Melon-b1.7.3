@@ -90,6 +90,8 @@ public class Capture {
             case "award" -> { for (int n = 1; n < p.length; n++) mc.I.a((ny) ep.e.get(i(p[n])), 1); }
             case "count" -> mc.I.a(jl.a(i(p[1])), i(p[2]));
             case "toast" -> mc.u.a((ny) ep.e.get(i(p[1])));
+            // The angle at which dropped items start is random, in the order chunks load.
+            case "hover" -> { for (Object e : w.b) if (e instanceof hl item) item.d = Float.parseFloat(p[1]); }
             case "open" -> mc.a(screen(p[1], rest));
             case "particle" -> { for (int n = 0; n < i(p[2]); n++) w.a(p[1], d(p[3]), d(p[4]), d(p[5]), d(p[6]), d(p[7]), d(p[8])); }
             case "crumbs" -> mc.j.a(i(p[1]), i(p[2]), i(p[3]), i(p[4]), i(p[5]));

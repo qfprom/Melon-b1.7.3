@@ -30,13 +30,14 @@
 //! shot <path>                save the last frame as PNG
 //! pointer 640 300            move the pointer; down 0, up 0: press and release a button
 //! keydown W, keyup W         press and release a key
-//! chat, record, toast, award, count, open, particle, crumbs, leave: see `stepped_command`
+//! chat, record, toast, award, count, hover, open, particle, crumbs, leave: see `stepped_command`
 //! ```
 
 use crate::app::{App, Scripted};
 use crate::gui::model::ACHIEVEMENT_BASE;
 use crate::input::{key_by_name, KeyEvent};
 use crate::plug::{Screen, StartRequest, WorldEvent};
+use melon_core::entity::EntityKind;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -224,6 +225,16 @@ fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Optio
             "count" => {
                 let (stat, amount) = (whole(0)?, whole(1)?);
                 app.session().ok_or("no world")?.count(stat, amount);
+            }
+            // Dropped items start at a random angle, drawn in the order chunks load. That order is not Beta's,
+            // so a script gives all of them the same angle.
+            "hover" => {
+                let angle = real(0)? as f32;
+                for e in &mut app.session().ok_or("no world")?.world_mut().entities {
+                    if let EntityKind::Item(item) = &mut e.kind {
+                        item.hover_start = angle;
+                    }
+                }
             }
             "open" => {
                 let screen = match word_at(0)? {

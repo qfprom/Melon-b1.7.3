@@ -19,6 +19,11 @@ USE = ["step 1 1", "down 1", "step 1 1", "up 1", "step 1 1"]
 # The figure in the inventory follows the pointer one frame late.
 AWAY = ["pointer 4 4", "frames 2 1"]
 
+
+def film(pictures, ticks=1, partial=0.5):
+    """Several pictures of something that moves, this many ticks apart. The scene's name gets a number for each."""
+    return [f"step {ticks} {partial}", "snap"] * pictures
+
 # ---------------------------------------------------------------------------------------------- worlds
 
 FLOOR = 100
@@ -318,6 +323,50 @@ def again(prefix, *names):
     return [Scene(f"{prefix}_{s.name}", s.commands, s.world, s.at, s.settle, s.goals, s.first, s.after, **s.level) for s in terrain() if s.name in names]
 
 
+def moving():
+    def at(name, **level):
+        place = {k: level.pop(k) for k in ("back", "pitch", "up") if k in level}
+        return dict(world="workshop", at=in_room(ROOMS.index(name), **place), time=NOON) | level
+    def land(place, up, yaw, pitch, **level):
+        return dict(world="land", at=(place, up, yaw, pitch), time=NOON) | level
+    fuse = dict(world="studio", at=in_room([m[0] for m in MOBS].index("tnt_primed"), back=0.6, pitch=15), time=NOON)
+    return [
+        Scene("walk", ["step 1 0.5", "keydown W"] + film(8, 2), after=["keyup W"], **at("empty", pitch=20)),
+        Scene("walk_seen", ["keydown W"] + film(5, 3), first=key("F5"), after=["keyup W"] + key("F5"), items=IRON, **at("empty", pitch=20)),
+        Scene("jump", ["step 1 0.5", "keydown SPACE"] + film(8, 2), after=["keyup SPACE"], **at("empty", pitch=20)),
+        Scene("swing", ["step 1 0.5", "down 0"] + film(7), after=["up 0"], items=[(0, 276, 1, 0)], **at("empty", pitch=-20)),
+        Scene("dig", ["step 1 0.5", "down 0"] + film(10, 3), after=["up 0"], **at("empty", pitch=60)),
+        Scene("place", USE + film(6), items=[(0, 1, 5, 0)], **at("empty", pitch=50)),
+        Scene("shoot", USE + film(6), items=[(0, 261, 1, 0), (9, 262, 5, 0)], **at("empty", pitch=-5)),
+        Scene("throw", USE + film(6), items=[(0, 332, 5, 0)], **at("empty", pitch=-5)),
+        Scene("water_and_lava", film(8, 4), **at("fluids", back=1.2, pitch=25)),
+        Scene("fire", film(6, 2), **at("fire", back=1.2, pitch=25)),
+        Scene("portal", film(6, 3), **at("portal", back=1.2, pitch=10)),
+        Scene("in_portal", film(8, 5), **at("portal", back=4.5, pitch=10)),
+        Scene("machines", film(5, 5), **at("redstone", back=1.2, pitch=25)),
+        Scene("spawner", film(5, 3), **at("spawner", back=1.2, pitch=25)),
+        Scene("pain", film(8), hurt=9, **at("empty", pitch=20)),
+        Scene("explosion", ["step 36 0.5"] + film(12), **fuse),
+        Scene("rain", film(6, 2), first=DARKEN["first"], rain=True, **land("top", 0, 200, 5)),
+        Scene("dive", film(12, 2), **land("sea", 1.5, 0, 30)),
+        Scene("clouds_drift", film(4, 20), **land("top", 45, 45, -10)),
+    ]
+
+
+def sizes(prefix):
+    """A few scenes for other windows and GUI scales."""
+    hand = dict(world="workshop", at=in_room(ROOMS.index("empty"), pitch=20), time=NOON, items=BAG + IRON)
+    chat = ["chat <Player> Hello there", "step 2 1"]
+    return [
+        Scene(f"{prefix}_title", ["open title", "step 1 1"] + AWAY),
+        Scene(f"{prefix}_hud", chat, **hand),
+        Scene(f"{prefix}_inventory", key("E") + AWAY, **hand),
+        Scene(f"{prefix}_pause", key("ESCAPE") + AWAY, **hand),
+        Scene(f"{prefix}_debug", key("F3"), after=key("F3"), **hand),
+        Scene(f"{prefix}_land", world="land", at=("top", 0, 200, 10), time=2000),
+    ]
+
+
 NORMAL, SHORT = {"viewDistance": 1}, {"viewDistance": 2}
 GROUPS = [
     Group("menus", menus(), worlds=("land", "winter")),
@@ -330,6 +379,10 @@ GROUPS = [
     Group("hands", hands(), SHORT),
     Group("particles", particles(), SHORT),
     Group("terrain", terrain(), NORMAL),
+    Group("moving", moving(), SHORT),
+    Group("full_hd", sizes("full_hd"), SHORT, size=(1920, 1080)),
+    *(Group(f"scale_{n}", sizes(f"scale_{n}"), SHORT | {"guiScale": n}) for n in (1, 2, 3)),
+    *(Group(f"full_hd_scale_{n}", sizes(f"full_hd_scale_{n}"), SHORT | {"guiScale": n}, size=(1920, 1080)) for n in (1, 2, 3)),
     Group("far", again("far", "land_noon", "land_sunset"), {"viewDistance": 0}),
     Group("tiny", again("tiny", "land_noon", "land_sunset"), {"viewDistance": 3}),
     Group("fast", again("fast", "land_noon", "land_rain", "water_surface"), {"viewDistance": 1, "fancyGraphics": "false"}),

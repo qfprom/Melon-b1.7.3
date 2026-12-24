@@ -447,7 +447,9 @@ impl App {
             Scripted::Toast(index) => self.parts.gui.achievement(index, now),
             Scripted::Screen(screen) => self.open_screen(screen),
             Scripted::Title => {
-                self.leave_world();
+                if self.leave_world().is_err() {
+                    eprintln!("{NOT_SAVED}");
+                }
                 self.open_screen(Some(Screen::MainMenu));
             }
             Scripted::Event(event) => {

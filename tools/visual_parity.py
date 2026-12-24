@@ -24,6 +24,7 @@ OURS = os.path.join(ROOT, "target", "release", "melon-client.exe" if os.name == 
 SEED = 1
 EYES = 1.6200000047683716  # 1.62 as a 32-bit float, like the game's. With less, the feet are in the floor.
 CELL = 32
+CLEAR_SHARE = 0.1
 ANSWER_TIME = 600  # seconds for one command
 # Also below normal priority, so that the PC stays usable.
 QUIET = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
@@ -298,6 +299,12 @@ def standing(at, places):
 
 # --- playing ----------------------------------------------------------------------------------------
 
+def pictures(scene):
+    """The names of a scene's pictures."""
+    taken = scene.commands.count("snap")
+    return [f"{scene.name}.{n + 1}" for n in range(taken)] or [scene.name]
+
+
 def play(kind, group, wanted):
     """Plays a group on one game. Returns {scene: error or None}."""
     base = os.path.join(WORK, "run", kind.name)
@@ -308,8 +315,9 @@ def play(kind, group, wanted):
     game = None
     for scene in wanted:
         picture = os.path.join(WORK, kind.name, scene.name + ".png")
-        if os.path.exists(picture):
-            os.remove(picture)
+        for old in pictures(scene):
+            if os.path.exists(old := os.path.join(WORK, kind.name, old + ".png")):
+                os.remove(old)
         try:
             if game is None:
                 game = kind(home, group.size, 600 + 120 * len(wanted))
@@ -324,10 +332,17 @@ def play(kind, group, wanted):
                 for command in scene.first:
                     game.run(command)
                 game.run(f"settle {scene.settle}")
-            for command in scene.commands:
-                game.run(command)
+                game.run("hover 1")
             os.makedirs(os.path.dirname(picture), exist_ok=True)
-            game.run(f"shot {picture}")
+            taken = 0
+            for command in scene.commands:
+                if command == "snap":
+                    taken += 1
+                    game.run("shot " + os.path.join(WORK, kind.name, f"{scene.name}.{taken}.png"))
+                else:
+                    game.run(command)
+            if not taken:
+                game.run(f"shot {picture}")
             for command in scene.after:
                 game.run(command)
             if scene.world:
@@ -415,21 +430,25 @@ def main():
         ours = play(OurGame, group, wanted)
         for s in wanted:
             error = jar.get(s.name) or ours.get(s.name)
-            try:
-                r = {"error": error} if error else compare(s.name)
-            except (Failed, OSError) as e:
-                r = {"error": str(e)}
-            results[s.name] = {"group": group.name, **r}
-            if "error" in r:
-                print(f"{s.name:28} FAILED {r['error']}", flush=True)
-            else:
-                print(f"{s.name:28} {r['differ']:9.3f} {r['clear']:9.3f} {r['largest']:7}  {' '.join(map(str, r['worst']))}, {r['worst_mean']:.1f}", flush=True)
+            for name in pictures(s):
+                try:
+                    r = {"error": error} if error else compare(name)
+                except (Failed, OSError) as e:
+                    r = {"error": str(e)}
+                results[name] = {"group": group.name, **r}
+                if "error" in r:
+                    print(f"{name:28} FAILED {r['error']}", flush=True)
+                else:
+                    print(f"{name:28} {r['differ']:9.3f} {r['clear']:9.3f} {r['largest']:7}  {' '.join(map(str, r['worst']))}, {r['worst_mean']:.1f}", flush=True)
     with open(os.path.join(WORK, "report.json"), "w") as f:
         json.dump(results, f, indent=1)
     same = sum(r.get("largest") == 0 for r in results.values())
     failed = sum("error" in r for r in results.values())
-    print(f"{total} scenes: {same} equal in every pixel, {total - same - failed} differ, {failed} failed, {time.time() - started:.0f} s. Pictures in {WORK}")
-    return 0 if same == total else 1
+    clear = sorted((r for r in results.items() if r[1].get("clear", 0) > CLEAR_SHARE), key=lambda r: -r[1]["clear"])
+    print(f"over {CLEAR_SHARE} % of pixels off by more than 8: {', '.join(f'{name} {r['clear']:.2f}' for name, r in clear) or 'none'}")
+    print(f"{total} scenes, {len(results)} pictures: {same} equal in every pixel, {len(results) - same - failed} differ, {failed} failed, "
+          f"{time.time() - started:.0f} s. Pictures in {WORK}")
+    return 0 if same == len(results) else 1
 
 
 if __name__ == "__main__":

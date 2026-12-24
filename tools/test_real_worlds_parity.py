@@ -30,28 +30,28 @@ def walk():
 
 
 def dig():
-    yield from ("give 0 278 1 0", "select 0", "tick 2")
+    yield from ("revive", "give 0 278 1 0", "select 0", "tick 2")
     for look in ("0 80", "90 30", "200 45", "0 90"):
-        yield from (f"look {look}", "press l", "hold l 1", "tick 90", "hold l 0", "tick 10")
+        yield from ("revive", f"look {look}", "press l", "hold l 1", "tick 90", "hold l 0", "tick 10")
     yield from ("give 1 4 20 0", "select 1", "look 45 70", "tick 2", "press r", "tick 10", "look 135 60", "press r", "tick 10")
 
 
 def fight():
-    yield from ("give 0 276 1 0", "select 0", "wear 0 313", "wear 1 312", "wear 2 311", "wear 3 310", "health 20")
+    yield from ("revive", "give 0 276 1 0", "select 0", "wear 0 313", "wear 1 312", "wear 2 311", "wear 3 310", "health 20")
     for n, mob in enumerate(("Zombie", "Spider", "Skeleton", "Creeper", "Pig", "Slime")):
         yield f"summon {mob} {(2, -2)[n % 2]} 1 {(1, -2, 2)[n % 3]}"
     for n in range(24):
-        yield from (f"look {n * 75 % 360} 15", "press l", "tick 12")
-    yield from ("give 2 261 1 0", "give 3 262 20 0", "select 2")
+        yield from ("revive", f"look {n * 75 % 360} 15", "press l", "tick 12")
+    yield from ("revive", "give 2 261 1 0", "give 3 262 20 0", "select 2")
     for n in range(8):
-        yield from (f"look {n * 100 % 360} 0", "press r", "tick 12")
+        yield from ("revive", f"look {n * 100 % 360} 0", "press r", "tick 12")
 
 
 # Each part starts from the world as it was found.
 PARTS = {
     "stand": ("tick 2000", "quit", "open", "tick 200", "quit"),
-    "play": ("tick 100", *walk(), *walk(), *dig(), *fight(), "tick 200", "quit", "open", "tick 200", "quit"),
-    "night": ("time 14000", "tick 600", *fight(), "quit"),
+    "play": ("revive", "tick 100", *walk(), "revive", *walk(), *dig(), *fight(), "tick 200", "quit", "open", "tick 200", "quit"),
+    "night": ("revive", "time 14000", "tick 600", *fight(), "quit"),
 }
 
 

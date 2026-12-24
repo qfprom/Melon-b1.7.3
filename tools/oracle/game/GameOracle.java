@@ -112,6 +112,7 @@ public class GameOracle {
             case "health" -> me.Y = i(p[1]);
             case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
+            case "revive" -> { if (me.Y <= 0) run(new String[]{"respawn"}, "respawn"); }
             default -> throw new IllegalArgumentException(p[0]);
         }
     }

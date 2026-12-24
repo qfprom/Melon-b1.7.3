@@ -354,9 +354,13 @@ pub fn can_place_on_face(world: &World, x: i32, y: i32, z: i32, id: u8, face: u8
 
 // --- hooks ---
 
+// On a joined client (`remote`) the server works the circuits, and most of these hooks do nothing. The guards
+// sit where Beta has them. A button press has none.
+
 /// The block was stored.
 pub fn on_placed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     match id {
+        WIRE if world.remote => {}
         WIRE => {
             update_network(world, x, y, z);
             world.notify_neighbors(x, y + 1, z, id);
@@ -387,6 +391,7 @@ fn notify_around(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 pub fn on_removed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     let meta = world.block_meta(x, y, z);
     match id {
+        WIRE if world.remote => {}
         WIRE => {
             world.notify_neighbors(x, y + 1, z, id);
             world.notify_neighbors(x, y - 1, z, id);
@@ -450,6 +455,7 @@ pub fn on_placed_by(world: &mut World, x: i32, y: i32, z: i32, id: u8, yaw: f32)
 
 pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u8) {
     match id {
+        WIRE if world.remote => {}
         WIRE if can_place_at(world, x, y, z, id) => update_network(world, x, y, z),
         STONE_PLATE | WOODEN_PLATE if can_place_at(world, x, y, z, id) => {}
         WIRE | STONE_PLATE | WOODEN_PLATE => pop_off(world, x, y, z, id),
@@ -488,6 +494,7 @@ pub fn update_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
                 if !input { world.schedule_tick(x, y, z, REPEATER_ON, repeater_delay(meta)); }
             }
         }
+        BUTTON | STONE_PLATE | WOODEN_PLATE if world.remote => {}
         BUTTON if meta & 8 != 0 => {
             world.set_meta_notify(x, y, z, meta & 7);
             notify_mount(world, x, y, z, id, meta);
@@ -504,6 +511,7 @@ pub fn update_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 pub fn on_activated(world: &mut World, x: i32, y: i32, z: i32, id: u8) -> bool {
     let meta = world.block_meta(x, y, z);
     match id {
+        LEVER if world.remote => {}
         LEVER | BUTTON => {
             if id == BUTTON && meta & 8 != 0 { return true; }
             world.set_meta_notify(x, y, z, meta ^ 8);
@@ -529,7 +537,7 @@ pub fn on_clicked(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 }
 
 pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8, entity: &Entity) {
-    if matches!(id, STONE_PLATE | WOODEN_PLATE) && world.block_meta(x, y, z) != 1 { update_plate(world, x, y, z, id, Some(entity)); }
+    if matches!(id, STONE_PLATE | WOODEN_PLATE) && !world.remote && world.block_meta(x, y, z) != 1 { update_plate(world, x, y, z, id, Some(entity)); }
 }
 
 // --- redstone ore ---

@@ -26,9 +26,6 @@ pub fn step_sound(id: u8) -> (&'static str, f32, f32) {
     (sound.step(), sound.volume(), sound.pitch())
 }
 
-/// Part of the cell above a liquid's surface.
-pub fn liquid_gap(meta: u8) -> f32 { (if meta >= 8 { 0 } else { meta } + 1) as f32 / 9.0 }
-
 // --- searching a box ---
 
 /// Block cells a box reaches into, in the order Beta visits them: x, then y, then z.
@@ -47,17 +44,10 @@ pub fn any_block(world: &World, b: &Aabb, test: impl Fn(u8, u8, i32) -> bool) ->
     cells(b).any(|(x, y, z)| test(world.block_id(x, y, z), world.block_meta(x, y, z), y))
 }
 
-pub fn any_liquid(world: &World, b: &Aabb) -> bool {
-    // Beta reaches one cell further on the negative side of each axis.
-    let low = |v: f64| if v < 0.0 { v - 1.0 } else { v };
-    let b = Aabb::new(low(b.min_x), low(b.min_y), low(b.min_z), b.max_x, b.max_y, b.max_z);
-    any_block(world, &b, |id, _, _| is_liquid(id))
-}
+pub fn any_liquid(world: &World, b: &Aabb) -> bool { world.has_liquid_in(b) }
 
 /// Is there fire or lava in the box?
-pub fn is_burning(world: &World, b: &Aabb) -> bool {
-    is_area_loaded(world, b) && any_block(world, b, |id, _, _| is_lava(id) || id == 51)
-}
+pub fn is_burning(world: &World, b: &Aabb) -> bool { world.is_burning_in(b) }
 
 /// Is the box in water? The current carries `e` along.
 pub fn wade(world: &World, b: &Aabb, e: &mut Entity) -> bool {
@@ -67,7 +57,7 @@ pub fn wade(world: &World, b: &Aabb, e: &mut Entity) -> bool {
     let mut flow = Vec3::ZERO;
     for (x, y, z) in cells(b) {
         if !is_water(world.block_id(x, y, z)) { continue; }
-        if top < ((y + 1) as f32 - liquid_gap(world.block_meta(x, y, z))) as f64 { continue; }
+        if top < ((y + 1) as f32 - fluids::empty_part(world.block_meta(x, y, z))) as f64 { continue; }
         wet = true;
         let f = water_flow(world, x, y, z);
         flow = flow.add(f.x, f.y, f.z);
@@ -99,9 +89,7 @@ pub fn obstacles(world: &World, e: &Entity, area: &Aabb) -> Vec<Aabb> {
 }
 
 /// Do any entities that block placement stand here?
-pub fn is_occupied(world: &World, area: &Aabb) -> bool {
-    world.entities_in_aabb(area).into_iter().any(|id| world.entity(id).is_some_and(|e| !e.dead && e.prevents_spawning))
-}
+pub fn is_occupied(world: &World, area: &Aabb) -> bool { !world.is_free_of_entities(area) }
 
 /// The closest player within `range`, or at any distance when `range` is negative.
 pub fn closest_player(world: &World, x: f64, y: f64, z: f64, range: f64) -> Option<&Entity> {

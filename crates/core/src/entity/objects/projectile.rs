@@ -213,7 +213,7 @@ pub(super) fn tick_arrow(e: &mut Entity, world: &mut World) {
     let (owner, grace) = (a.shooter, a.ticks_in_air < 5);
     match scan(e, world, owner, grace, true) {
         Some(Hit::Entity(id)) => {
-            if world.with_entity(id, |other, world| strike(other, world, owner, 4)) == Some(true) {
+            if strike(world, id, owner, 4) {
                 hit_sound(e, world);
                 e.remove(world);
             } else {
@@ -276,7 +276,7 @@ pub(super) fn tick_thrown(e: &mut Entity, world: &mut World) {
     if lodged(e, world) { return; }
     let Some((owner, grace)) = flight(e).map(|p| (p.shooter, p.ticks_in_air < 5)) else { return };
     if let Some(hit) = scan(e, world, owner, grace, false) {
-        if let Hit::Entity(id) = hit { world.with_entity(id, |other, world| strike(other, world, owner, 0)); }
+        if let Hit::Entity(id) = hit { strike(world, id, owner, 0); }
         if matches!(e.kind, EntityKind::Egg(_)) && !world.remote && e.rand.next_i32_bound(8) == 0 {
             let chicks = if e.rand.next_i32_bound(32) == 0 { 4 } else { 1 };
             for _ in 0..chicks { hatch(e, world); }
@@ -305,7 +305,7 @@ pub(super) fn tick_fireball(e: &mut Entity, world: &mut World) {
     let (owner, grace, push) = (f.projectile.shooter, f.projectile.ticks_in_air < 25, (f.accel_x, f.accel_y, f.accel_z));
     if let Some(hit) = scan(e, world, owner, grace, false) {
         if !world.remote {
-            if let Hit::Entity(id) = hit { world.with_entity(id, |other, world| strike(other, world, owner, 0)); }
+            if let Hit::Entity(id) = hit { strike(world, id, owner, 0); }
             crate::explosion::explode(world, None, e.x, e.y, e.z, 1.0, true);
             // The blast also throws the fireball itself. It has no distance to the centre, so Beta divides by zero.
             (e.motion_x, e.motion_y, e.motion_z) = (f64::NAN, f64::NAN, f64::NAN);

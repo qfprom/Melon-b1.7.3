@@ -79,7 +79,7 @@ impl Furnace {
 
     fn use_one(&mut self, slot: usize) {
         if let Some(s) = &mut self.slots[slot] {
-            s.count -= 1;
+            s.use_one();
             if s.count <= 0 { self.slots[slot] = None; }
         }
     }

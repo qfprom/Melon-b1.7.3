@@ -24,6 +24,7 @@ import java.util.*;
  *   ray X Y Z X Y Z LIQUIDS SOLID  report what a ray hits
  *   display X Y Z          one round of idle block effects around a viewer
  *   unload CX CZ, load CX CZ  save a chunk and take it out of the world; bring it back from the save
+ *   remote                 from here on act as a client that joined a server does
  *   full                   light everything, then run whole game ticks: entities, weather, light, random block ticks
  *   touch X Y Z N          entity N is inside the block
  *   tick N                 run N world ticks
@@ -485,6 +486,7 @@ public class CircuitOracle {
             case "unload": unload(a[1], a[2]); break;
             case "load": load(a[1], a[2]); break;
             case "full": light(); break;
+            case "remote": w.B = true; break;
             case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
             case "ent": {
                 sn old = ents.remove(a[1]);

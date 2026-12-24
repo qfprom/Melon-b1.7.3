@@ -35,6 +35,7 @@ impl Probe {
     fn new(name: &str) -> Self {
         let mut world = World::with_seed(0);
         for cx in -4..8 { for cz in -4..8 { world.put_chunk(Chunk::new(cx, cz)); } }
+        world.rand = JavaRandom::new(0);
         redstone::reset_shared_state();
         pistons::reset_shared_state();
         Self { world, name: name.into(), area: [0; 6], last: None, tick: 0, entities: BTreeMap::new() }

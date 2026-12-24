@@ -18,6 +18,12 @@ pub(super) fn distance_sq(e: &Entity, x: f64, y: f64, z: f64) -> f64 {
 
 fn layer(y: f64) -> i32 { (y / 16.0).floor() as i32 }
 
+/// Whether an entity holds on to another: as its target, as what it looks at, or as who sent it off.
+fn knows(e: &Entity, id: i32) -> bool {
+    let ghast = match &e.kind { EntityKind::Ghast(g) => g.target, _ => None };
+    [e.living.target, e.living.look_target, ghast, shot_by(e)].contains(&Some(id))
+}
+
 impl World {
     pub(crate) fn take_entity_id(&mut self) -> i32 {
         self.next_entity_id += 1;
@@ -96,7 +102,13 @@ impl World {
         self.events.push(Event::EntityRemoved { id });
         let still_flying = |id: i32| self.entities.iter().any(|p| shot_by(p) == Some(id));
         if e.is_player() && e.dead || still_flying(id) { self.departed.push(e.clone()); }
-        if shot_by(&e).is_some() { self.departed.retain(|d| d.is_player() && d.dead || still_flying(d.id)); }
+        if e.is_player() || shot_by(&e).is_some() {
+            self.departed.retain(|d| match &d.kind {
+                // The body of somebody who plays on in a new one goes once nothing asks for it any more.
+                EntityKind::Player(p) if d.dead => !p.gone || !p.stats.is_empty() || self.entities.iter().any(|e| knows(e, d.id)),
+                _ => still_flying(d.id),
+            });
+        }
         Some(e)
     }
 

@@ -746,6 +746,7 @@ mod tests {
             game.tick();
             assert_eq!(game.world.players().count(), 1);
             assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+            assert!(game.world.departed.len() <= 1, "bodies pile up");
         }
     }
 }

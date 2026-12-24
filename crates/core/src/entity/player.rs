@@ -138,6 +138,7 @@ pub struct Stats {
 impl Stats {
     pub fn add(&mut self, stat: Stat, n: i32) { self.counts[stat as usize] += n; }
     pub fn get(&self, stat: Stat) -> i32 { self.counts[stat as usize] }
+    pub fn is_empty(&self) -> bool { *self == Self::default() }
     pub fn count(&mut self, id: StatId, n: i32) { self.others.push((id, n)); }
 
     /// Take everything counted since the last time, by its number in the save format.

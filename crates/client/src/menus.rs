@@ -344,6 +344,7 @@ impl plug::Gui for Menus {
         }
         let ((mx, my), height) = (frame.mouse, ctx.size.window.1);
         let layers = self.run(ctx, |gui| {
+            gui.set_mouse_down(0, frame.pressed);
             gui.view.hide_gui = frame.hide_hud;
             gui.view.show_debug = frame.debug.is_some();
             if let Some(d) = &frame.debug {

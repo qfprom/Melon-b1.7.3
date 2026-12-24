@@ -180,6 +180,8 @@ impl Session for Local {
         }
     }
     fn pick_block(&mut self, x: i32, y: i32, z: i32) {
+        // The block may be far away, and looking at it loads its chunk.
+        self.game.world.load_chunk(x >> 4, z >> 4);
         let id = self.block_id(x, y, z);
         if let Some(e) = self.game.player_mut() {
             e.player_mut().inventory.select_item(super::picked_item(id));

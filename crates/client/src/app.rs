@@ -856,8 +856,12 @@ impl App {
     }
 
     fn pick_block(&mut self) {
-        if let (Some(Pick::Block { x, y, z, .. }), Some(s)) = (self.pick, &mut self.session) {
-            s.pick_block(x, y, z);
+        let Some(s) = &mut self.session else { return };
+        match self.pick {
+            Some(Pick::Block { x, y, z, .. }) => s.pick_block(x, y, z),
+            // Beta looks at the block of the hit without asking what was hit, and for an entity that is this one.
+            Some(Pick::Entity(_)) => s.pick_block(0, 0, 0),
+            None => {}
         }
     }
 

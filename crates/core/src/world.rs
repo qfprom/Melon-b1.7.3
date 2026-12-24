@@ -3,7 +3,7 @@
 //! Every rule that changes a block goes through [`World::set_block_raw`] or one of the `notify`
 //! variants, so heights, light, block callbacks and redraw events cannot get out of step.
 
-use crate::dimension::{evaporate_pitch, Dimension, EVAPORATE_VOLUME};
+use crate::dimension::Dimension;
 use crate::entity::{unseeded, Entity};
 use crate::item::MapStore;
 use crate::events::Event;
@@ -63,6 +63,8 @@ pub enum BlockCall {
 /// `(world, call, x, y, z, id)`
 pub type BlockHook = Arc<dyn Fn(&mut World, BlockCall, i32, i32, i32, u8) + Send + Sync>;
 
+type Afterwards = Box<dyn FnOnce(&mut World) + Send + Sync>;
+
 pub struct World {
     pub chunks: ChunkMap,
     /// The shared world random. Block ticks, spawning and weather all draw from it, in tick order.
@@ -121,6 +123,9 @@ pub struct World {
     pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
     next_chunk: u32,
+    /// How many entities are lifted out by [`World::with_entity`] just now, and what waits for their return.
+    lifted: u32,
+    afterwards: Vec<Afterwards>,
     /// Entity ID to position in `entities`. Only a hint: checked on use.
     entity_index: HashMap<i32, usize>,
     /// Entity ID to the chunk section that lists it.
@@ -162,7 +167,7 @@ impl World {
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, hold_saves: false, guesses: Vec::new(), left: Vec::new(), block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0,
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
             entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
@@ -465,13 +470,6 @@ impl World {
     pub fn spawn_particle(&mut self, name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64) {
         self.events.push(Event::Particle { name, x, y, z, vx, vy, vz });
     }
-    /// Water poured out at a cell where it cannot stay (`rules().evaporates_water()`) boils away.
-    pub fn evaporate(&mut self, x: i32, y: i32, z: i32) {
-        let pitch = evaporate_pitch(&mut self.rand);
-        self.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, "random.fizz", EVAPORATE_VOLUME, pitch);
-        self.smoke(x, y, z, None);
-    }
-
     /// Eight puffs of steam spread over a cell, at a fixed height above its floor or any height.
     /// Beta places them with a random of their own, so the shared one must not be touched.
     pub(crate) fn smoke(&mut self, x: i32, y: i32, z: i32, height: Option<f64>) {

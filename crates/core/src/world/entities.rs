@@ -28,13 +28,16 @@ impl World {
     /// Give out IDs from here on. The worlds of a server share one range.
     pub fn number_entities_from(&mut self, id: i32) { self.next_entity_id = self.next_entity_id.max(id); }
 
-    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter).
+    /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter, and the
+    /// chunk is made for them).
     /// An ID of 0 asks the world to pick one.
     pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
         let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
         if !e.is_player() && !self.has_chunk(cx, cz) { return -1; }
         if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
+        // A player brings his chunk with him. What lives there is in the list before he is.
+        if !self.remote && !self.has_chunk(cx, cz) { self.load_chunk(cx, cz); }
         self.departed.retain(|p| p.id != e.id);
         let id = e.id;
         self.enter_section(id, cx, layer(e.y), cz);
@@ -103,21 +106,35 @@ impl World {
 
     /// Run `f` with the entity lifted out of the world, so it can use both. A stand-in with the same
     /// ID, position and box stays behind. When something makes the stand-in get off its vehicle, or takes
-    /// away its rider, the entity follows as soon as it is back.
+    /// away its rider, the entity follows as soon as it is back. Nothing else that happens to a stand-in is
+    /// passed on, so whatever may reach everybody around goes through [`World::once_all_are_back`].
     pub fn with_entity<R>(&mut self, id: i32, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
         let i = self.index_of(id)?;
         let real = &self.entities[i];
+        if real.kind == EntityKind::None {
+            debug_assert!(false, "entity {id} is already lifted out of the world");
+            return None;
+        }
         let stand_in = Entity {
             id, x: real.x, y: real.y, z: real.z, width: real.width, height: real.height, y_offset: real.y_offset,
             aabb: real.aabb, rider: real.rider, vehicle: real.vehicle, ..Entity::default()
         };
         let seats = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
+        self.lifted += 1;
         // A server that fails at one player goes on without him, so not even then may the entity get lost.
         let out = catch_unwind(AssertUnwindSafe(|| f(&mut e, self)));
+        self.lifted -= 1;
         self.follow_stand_in(&mut e, seats);
         if let Some(i) = self.index_of(id) { self.entities[i] = e; }
-        Some(out.unwrap_or_else(|fault| resume_unwind(fault)))
+        let out = out.unwrap_or_else(|fault| resume_unwind(fault));
+        while self.lifted == 0 && !self.afterwards.is_empty() { self.afterwards.remove(0)(self); }
+        Some(out)
+    }
+
+    /// Run `f` when no entity is lifted out of the world any more, which may be now.
+    pub fn once_all_are_back(&mut self, f: impl FnOnce(&mut World) + Send + Sync + 'static) {
+        if self.lifted == 0 { f(self) } else { self.afterwards.push(Box::new(f)) }
     }
 
     /// Pass on what happened to the stand-in of a lifted entity since it had this `(rider, vehicle)`: it died,
@@ -258,6 +275,11 @@ impl World {
 
     pub fn set_tile_entity(&mut self, x: i32, y: i32, z: i32, tile: TileEntity) { self.tile_entities.insert((x, y, z), tile); }
     pub fn remove_tile_entity(&mut self, x: i32, y: i32, z: i32) -> Option<TileEntity> { self.tile_entities.remove(&(x, y, z)) }
+
+    /// What a tile entity holds has changed, so its chunk must be saved. Its block may be the same as before.
+    pub fn touch_tile_entity(&mut self, x: i32, y: i32, z: i32) {
+        if let Some(c) = self.chunks.get_mut(&(x >> 4, z >> 4)).filter(|_| (0..128).contains(&y)) { c.modified = true; }
+    }
 
     /// Tick all tile entities, moving blocks included, in the order they were added.
     pub fn tick_tile_entities(&mut self) {

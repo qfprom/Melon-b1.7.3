@@ -656,7 +656,7 @@ pub fn start_digging(e: &mut Entity, world: &mut World, (x, y, z): BlockAt, face
     let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
     if world.block_id(x + dx, y + dy, z + dz) == FIRE {
         world.events.push(Event::Aux { except: Some(e.id), kind: 1004, x: x + dx, y: y + dy, z: z + dz, data: 0 });
-        world.set_block_notify(x + dx, y + dy, z + dz, 0, 0);
+        world.set_block_id_notify(x + dx, y + dy, z + dz, 0);
     }
     let id = world.block_id(x, y, z);
     if id == 0 { return; }
@@ -699,7 +699,7 @@ pub fn stop_digging(e: &mut Entity) {
 pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> bool {
     let (id, meta) = (world.block_id(x, y, z), world.block_meta(x, y, z));
     world.play_aux(2001, x, y, z, id as i32 + meta as i32 * 256);
-    let broken = world.set_block_notify(x, y, z, 0, 0);
+    let broken = world.set_block_id_notify(x, y, z, 0);
     if broken && id != 0 { block::on_broken(world, x, y, z, id, meta); }
     let p = e.player_mut();
     let harvests = crate::tools::can_harvest_block(&p.inventory, id);
@@ -737,10 +737,10 @@ pub fn use_bed(e: &mut Entity, world: &mut World, (mut x, y, mut z): BlockAt) ->
         meta = world.block_meta(x, y, z);
     }
     if e.player().dimension == -1 {
-        world.set_block_notify(x, y, z, 0, 0);
+        world.set_block_id_notify(x, y, z, 0);
         let (dx, dz) = BED_DIRECTIONS[meta as usize & 3];
         (x, z) = (x + dx, z + dz);
-        if world.block_id(x, y, z) == BED { world.set_block_notify(x, y, z, 0, 0); }
+        if world.block_id(x, y, z) == BED { world.set_block_id_notify(x, y, z, 0); }
         return BedUse::Explodes(Vec3::new((x as f32 + 0.5) as f64, (y as f32 + 0.5) as f64, (z as f32 + 0.5) as f64));
     }
     if meta & 4 != 0 {

@@ -1,6 +1,6 @@
 //! `server.properties`.
 
-use melon_core::save::replace_file;
+use melon_core::disk::replace_file;
 use std::fs;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};

@@ -1,6 +1,6 @@
 //! Name and address lists with one entry per line: ops, bans and the white list.
 
-use melon_core::save::replace_file;
+use melon_core::disk::replace_file;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;

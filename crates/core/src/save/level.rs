@@ -134,9 +134,9 @@ impl WorldStorage {
     /// Fails when another program has opened the world since. Every save checks this first.
     pub fn check_session_lock(&self) -> Result<()> {
         let bytes = fs::read(self.dir.join("session.lock"))
-            .map_err(|_| MelonError::Message("Failed to check session lock, aborting".into()))?;
+            .map_err(|_| MelonError::SessionLost("Failed to check session lock, aborting".into()))?;
         if bytes.get(..8) != Some(&self.lock_stamp.to_be_bytes()[..]) {
-            return Err(MelonError::Message("The save is being accessed from another location, aborting".into()));
+            return Err(MelonError::SessionLost("The save is being accessed from another location, aborting".into()));
         }
         Ok(())
     }
@@ -193,7 +193,7 @@ impl WorldStorage {
     pub fn save_player(&self, name: &str, player: &PlayerRecord) -> Result<()> {
         let path = self.player_file(name)?;
         fs::create_dir_all(self.dir.join("players"))?;
-        replace_file(&path, &nbt::write_gzip(&NamedTag::root(player.to_nbt()))?)?;
+        crate::disk::replace_file(&path, &nbt::write_gzip(&NamedTag::root(player.to_nbt()))?)?;
         Ok(())
     }
 
@@ -218,6 +218,5 @@ impl WorldStorage {
         Ok(self.dir.join("players").join(format!("{name}.dat")))
     }
 }
-
 
 pub(super) fn data_file(world_dir: &Path, name: &str) -> PathBuf { world_dir.join("data").join(format!("{name}.dat")) }

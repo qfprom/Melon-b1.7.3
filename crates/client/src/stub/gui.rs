@@ -33,7 +33,7 @@ impl Menus {
                 entries.push(("Quit Game", GuiAction::Quit));
             }
             Some(Screen::Pause) => {
-                entries.push(("Back to game", GuiAction::Close));
+                entries.push(("Back to game", GuiAction::Resume));
                 entries.push(("Save and quit to title", GuiAction::LeaveWorld));
             }
             Some(Screen::GameOver) => {
@@ -111,15 +111,18 @@ impl Gui for Menus {
     }
 
     fn key(&mut self, ch: char, code: i32, ctx: &mut GuiContext) {
-        let closes = !matches!(self.open, Some(Screen::MainMenu | Screen::GameOver | Screen::Disconnected { .. }));
+        let closes = !matches!(self.open, Some(Screen::MainMenu | Screen::GameOver | Screen::Sleeping | Screen::Disconnected { .. }));
         if code == key::ESCAPE && closes {
-            ctx.actions.push(GuiAction::Close);
+            let own_escape = matches!(self.open, Some(Screen::Chat | Screen::Inventory));
+            ctx.actions.push(if own_escape { GuiAction::Close } else { GuiAction::Resume });
         } else if self.open == Some(Screen::Inventory) && code == ctx.options.key(crate::options::Bind::Inventory) {
             ctx.actions.push(GuiAction::Close);
         } else if self.open == Some(Screen::Chat) {
             match code {
                 key::RETURN => {
-                    ctx.actions.push(GuiAction::Chat(self.typed.trim().into()));
+                    if !self.typed.trim().is_empty() {
+                        ctx.actions.push(GuiAction::Chat(self.typed.trim().into()));
+                    }
                     ctx.actions.push(GuiAction::Close);
                 }
                 key::BACK => drop(self.typed.pop()),
@@ -145,7 +148,12 @@ impl Gui for Menus {
         self.overlay = self.overlay.take().filter(|o| o.1 > 1).map(|(text, left)| (text, left - 1));
     }
 
-    fn tick_screen(&mut self, _: &mut GuiContext) {}
+    fn tick_screen(&mut self, ctx: &mut GuiContext) {
+        let dead = ctx.session.as_ref().is_some_and(|s| s.player().health <= 0);
+        if dead && self.open == Some(Screen::Inventory) {
+            ctx.actions.push(GuiAction::Close);
+        }
+    }
 
     fn chat_line(&mut self, text: &str) {
         self.chat.push((text.into(), CHAT_TICKS));

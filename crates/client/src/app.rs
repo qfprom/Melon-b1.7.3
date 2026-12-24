@@ -98,6 +98,7 @@ pub struct App {
     frames_this_second: u32,
     second_started_ms: i64,
     graph: FrameGraph,
+    // SWARM-STUB: Beta draws these from the world's generator. Use `World::rand` once it exists.
     effects_rng: JavaRandom,
     pub driver: Driver,
 }
@@ -151,6 +152,10 @@ impl App {
             config,
         };
         app.parts.audio.options_changed(&app.options);
+        if app.options.sound != 0.0 || app.options.music != 0.0 {
+            // Beta writes the file while it opens the sound card, so it exists from the first start.
+            app.options_file.save(&app.options);
+        }
         app.load_sounds();
         app.open_screen(Some(Screen::MainMenu));
         app
@@ -220,6 +225,16 @@ impl App {
         self.loader = Some((loader, Progress { percent: -1, ..Default::default() }));
     }
 
+    /// Everything key presses can switch, in the order the tick harness prints it.
+    pub fn tick_state(&self, slot: i32) -> String {
+        let screen = self.parts.gui.screen().map_or("none".into(), |s| s.name);
+        format!(
+            "state {screen} {} {} {} {} {} {slot} {} {}",
+            self.captured, self.hide_hud, self.show_debug, self.camera.third_person, self.camera.cinematic,
+            self.options.render_distance, self.paused
+        )
+    }
+
     /// One JSON line describing the client, for scripts.
     pub fn state_json(&self) -> String {
         use crate::control::json_string;
@@ -272,7 +287,6 @@ impl App {
         let tick_start = (self.clock)().mono_ns;
         if self.loader.is_none() {
             for _ in 0..self.timer.ticks {
-                self.ticks += 1;
                 self.tick();
             }
         }
@@ -300,8 +314,7 @@ impl App {
         self.check_screenshot_key();
         self.take_screenshots();
 
-        self.paused = self.session.as_ref().is_some_and(|s| !s.is_remote())
-            && self.parts.gui.screen().is_some_and(|s| s.pauses_game);
+        self.update_paused();
         self.count_frame();
         self.pace();
     }
@@ -313,7 +326,14 @@ impl App {
         self.driver = driver;
     }
 
-    fn check_focus(&mut self) {
+    /// Single player stops while a screen that pauses the game is open.
+    pub fn update_paused(&mut self) {
+        self.paused = self.session.as_ref().is_some_and(|s| !s.is_remote())
+            && self.parts.gui.screen().is_some_and(|s| s.pauses_game);
+    }
+
+    /// Open the pause menu when the window has been without focus for a while.
+    pub fn check_focus(&mut self) {
         let now = (self.clock)().wall_ms;
         if self.active {
             self.last_active_ms = now;
@@ -516,6 +536,10 @@ impl App {
     fn apply(&mut self, action: GuiAction) {
         match action {
             GuiAction::Close => self.open_screen(None),
+            GuiAction::Resume => {
+                self.open_screen(None);
+                self.capture_mouse();
+            }
             GuiAction::Open(screen) => self.open_screen(Some(screen)),
             GuiAction::Start(request) => self.start(request),
             GuiAction::LeaveWorld => {
@@ -577,7 +601,9 @@ impl App {
 
     // ------------------------------------------------------------------ tick
 
-    fn tick(&mut self) {
+    /// One client tick. `frame` calls this as often as the timer asks for.
+    pub fn tick(&mut self) {
+        self.ticks += 1;
         self.run_driver();
         self.with_gui(|gui, ctx| gui.tick_hud(ctx));
         if let Some(s) = &self.session {
@@ -787,11 +813,11 @@ impl App {
         let Some(s) = self.session.as_deref_mut() else { return };
         match self.pick {
             Some(Pick::Block { x, y, z, face }) if held => {
-                let cue = self.digging.hold(s, x, y, z, face);
+                let audio = &mut self.parts.audio;
+                self.digging.hold(s, x, y, z, face, &mut |cue| {
+                    audio.play_at(cue.name, cue.pos.map(|v| v as f32), cue.volume, cue.pitch);
+                });
                 self.parts.renderer.world_event(&WorldEvent::BlockHit { x, y, z, face }, s);
-                if let Some(cue) = cue {
-                    self.parts.audio.play_at(cue.name, cue.pos.map(|v| v as f32), cue.volume, cue.pitch);
-                }
                 self.play_events();
             }
             _ => self.digging.stop(s.is_remote()),
@@ -834,16 +860,14 @@ impl App {
                 }
                 WorldEvent::Record { name, x, y, z } => self.play_record(name.as_deref(), x, y, z),
                 WorldEvent::Effect { id: 1005, x, y, z, data } => self.play_record(blocks::record_name(data), x, y, z),
+                WorldEvent::Effect { id: 2000, x, y, z, data } => {
+                    for (pos, motion) in blocks::dispenser_smoke(x, y, z, data, &mut self.effects_rng) {
+                        self.parts.renderer.world_event(&WorldEvent::Particle { name: "smoke".into(), pos, motion }, s);
+                    }
+                }
                 WorldEvent::Effect { id, x, y, z, data } => {
                     let coin = self.effects_rng.next_f64();
-                    if let Some(cue) = blocks::effect(id, x, y, z, data, &mut self.effects_rng, coin) {
-                        if id == 2001 {
-                            // Block breaks skip the distance check.
-                            self.parts.audio.play_at(cue.name, cue.pos.map(|v| v as f32), cue.volume, cue.pitch);
-                        } else {
-                            self.parts.audio.play_in_world(cue.name, cue.pos, cue.volume, cue.pitch, ears);
-                        }
-                    }
+                    self.parts.audio.play_effect(id, [x, y, z], data, &mut self.effects_rng, coin, ears);
                     self.parts.renderer.world_event(&event, s);
                 }
                 WorldEvent::BlockChanged { x, y, z } => self.parts.renderer.block_changed(x, y, z),

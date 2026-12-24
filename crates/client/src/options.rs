@@ -361,6 +361,10 @@ fn parse_java_float(text: &str) -> Option<f32> {
         "NaN" => f32::NAN,
         "Infinity" => f32::INFINITY,
         _ => {
+            if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
+                let value = parse_hex_float(hex)?;
+                return Some(if negative { -value } else { value });
+            }
             let digits = body.strip_suffix(['f', 'F', 'd', 'D']).unwrap_or(body);
             // Rust also accepts words like "inf" and a second sign, which Java rejects.
             if !digits.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-'))
@@ -372,6 +376,21 @@ fn parse_java_float(text: &str) -> Option<f32> {
         }
     };
     Some(if negative { -magnitude } else { magnitude })
+}
+
+/// The part after `0x` in Java's hexadecimal floats: digits and a required power of two, `1.8p3`.
+fn parse_hex_float(text: &str) -> Option<f32> {
+    let (digits, power) = text.split_once(['p', 'P'])?;
+    let power: i32 = power.strip_suffix(['f', 'F', 'd', 'D']).unwrap_or(power).parse().ok()?;
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    if whole.len() + fraction.len() == 0 {
+        return None;
+    }
+    let mut value = 0.0f64;
+    for c in whole.chars().chain(fraction.chars()) {
+        value = value * 16.0 + c.to_digit(16)? as f64;
+    }
+    Some((value * 2f64.powi(power.saturating_sub(4 * fraction.len() as i32))) as f32)
 }
 
 /// Format a float the way Java prints it: `0.5`, `1.0`, `1.0E-4`.

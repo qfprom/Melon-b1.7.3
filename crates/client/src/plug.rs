@@ -73,7 +73,8 @@ pub enum WorldEvent {
     Sound { name: String, x: f64, y: f64, z: f64, volume: f32, pitch: f32 },
     /// Start a record (`Some("13")`) or stop it (`None`).
     Record { name: Option<String>, x: i32, y: i32, z: i32 },
-    /// Numbered world effect: 1000-1005 sounds, 2000 smoke, 2001 block break.
+    /// Numbered world effect: 1000-1005 sounds, 2000 smoke, 2001 block break. The
+    /// shell plays the sounds and turns 2000 into particles; the renderer only has to act on 2001.
     Effect { id: i32, x: i32, y: i32, z: i32, data: i32 },
     Particle { name: String, pos: [f64; 3], motion: [f64; 3] },
     /// A block changed; meshes that contain it are stale.
@@ -208,6 +209,9 @@ pub struct ScreenInfo {
 pub enum GuiAction {
     /// Close the screen and return to the game, or to the main menu when there is none.
     Close,
+    /// Close and take the mouse again, even if closing led to the game over screen first. The pause
+    /// menu and every screen without its own Escape handling do this.
+    Resume,
     Open(Screen),
     Start(StartRequest),
     /// Save and leave the world, then show the main menu.

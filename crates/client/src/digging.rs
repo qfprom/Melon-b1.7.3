@@ -67,15 +67,15 @@ impl Digging {
         }
     }
 
-    /// The button is held on a block for one more tick.
-    pub fn hold(&mut self, s: &mut dyn Session, x: i32, y: i32, z: i32, face: i32) -> Option<Cue> {
+    /// The button is held on a block for one more tick. `play` gets the tapping sound.
+    pub fn hold(&mut self, s: &mut dyn Session, x: i32, y: i32, z: i32, face: i32, play: &mut dyn FnMut(Cue)) {
         let remote = s.is_remote();
         if remote && !self.active {
-            return None;
+            return;
         }
         if self.pause > 0 {
             self.pause -= 1;
-            return None;
+            return;
         }
         if self.target != (x, y, z) {
             if remote {
@@ -83,15 +83,17 @@ impl Digging {
             } else {
                 self.retarget(x, y, z);
             }
-            return None;
+            return;
         }
         let id = s.block_id(x, y, z);
         if id == 0 {
             self.active = false;
-            return None;
+            return;
         }
         self.progress += s.dig_speed(x, y, z);
-        let cue = (self.ticks % 4.0 == 0.0).then(|| blocks::digging(id, x, y, z));
+        if self.ticks % 4.0 == 0.0 {
+            play(blocks::digging(id, x, y, z));
+        }
         self.ticks += 1.0;
         if self.progress >= 1.0 {
             self.active = false;
@@ -101,7 +103,6 @@ impl Digging {
             self.ticks = 0.0;
             self.pause = PAUSE_AFTER_BREAK;
         }
-        cue
     }
 
     fn retarget(&mut self, x: i32, y: i32, z: i32) {

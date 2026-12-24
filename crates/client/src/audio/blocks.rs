@@ -86,6 +86,24 @@ pub fn effect(id: i32, x: i32, y: i32, z: i32, data: i32, rng: &mut JavaRandom, 
     })
 }
 
+/// Places and speeds of the smoke a dispenser blows out (effect 2000). `data` is the side it faces,
+/// as a cell of a 3x3 grid. All ten puffs draw from the world's generator.
+pub fn dispenser_smoke(x: i32, y: i32, z: i32, data: i32, rng: &mut JavaRandom) -> [([f64; 3], [f64; 3]); 10] {
+    let side = [data % 3 - 1, data / 3 % 3 - 1].map(f64::from);
+    let mouth = [x as f64 + side[0] * 0.6 + 0.5, y as f64 + 0.5, z as f64 + side[1] * 0.6 + 0.5];
+    std::array::from_fn(|_| {
+        let speed = rng.next_f64() * 0.2 + 0.01;
+        let mut spread = || rng.next_f64() - 0.5;
+        let pos = [
+            mouth[0] + side[0] * 0.01 + spread() * side[1] * 0.5,
+            mouth[1] + spread() * 0.5,
+            mouth[2] + side[1] * 0.01 + spread() * side[0] * 0.5,
+        ];
+        let motion = [side[0] * speed, -0.03, side[1] * speed].map(|v| v + rng.next_gaussian() * 0.01);
+        (pos, motion)
+    })
+}
+
 /// Name of the record an item holds, for effect 1005.
 pub fn record_name(item: i32) -> Option<&'static str> {
     match item {

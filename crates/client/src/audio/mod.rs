@@ -248,6 +248,17 @@ impl SoundManager {
         }
     }
 
+    /// The sound of a numbered world effect. See [`blocks::effect`] for `rng` and `coin`.
+    pub fn play_effect(&mut self, id: i32, at: [i32; 3], data: i32, rng: &mut JavaRandom, coin: f64, ears: [f64; 3]) {
+        let Some(cue) = blocks::effect(id, at[0], at[1], at[2], data, rng, coin) else { return };
+        if id == 2001 {
+            // Block breaks skip the distance check.
+            self.play_at(cue.name, cue.pos.map(|v| v as f32), cue.volume, cue.pitch);
+        } else {
+            self.play_in_world(cue.name, cue.pos, cue.volume, cue.pitch, ears);
+        }
+    }
+
     /// Interface sounds: buttons, portals. These are a quarter as loud as their nominal volume.
     pub fn play_interface(&mut self, name: &str, volume: f32, pitch: f32) {
         if !self.started || self.sound_volume == 0.0 {

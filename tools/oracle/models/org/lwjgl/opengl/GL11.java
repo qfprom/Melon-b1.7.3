@@ -21,7 +21,7 @@ public class GL11 {
     /** Every display list called, in order, for tools that need to know what was drawn. */
     public static final List<Integer> calledLists = new ArrayList<>();
 
-    static final Set<Integer> enabled = new HashSet<>();
+    public static final Set<Integer> enabled = new HashSet<>();
     static double[] modelView, texMatrix;
     static final Deque<double[]> stack = new ArrayDeque<>();
     static int matrixMode, blendSrc, blendDst, depthFunc, texture, nextList = 1, nextTex = 100000;

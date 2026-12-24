@@ -467,8 +467,8 @@ impl Live {
         }
     }
 
-    /// Window pixel over the middle of a slot or button of the open screen.
-    fn point(&mut self, what: &str, number: i32) -> (i32, i32) {
+    /// Window pixel over the middle of a slot or button of the open screen, if it has that one.
+    fn point(&mut self, what: &str, number: i32) -> Option<(i32, i32)> {
         let size = self.app.size();
         let (w, h) = (size.width, size.height);
         let (x, y) = match (what, number) {
@@ -483,7 +483,7 @@ impl Live {
                     block::Screen::LargeChest(..) => ContainerKind::Chest(6),
                 };
                 let height = if let ContainerKind::Chest(rows) = kind { 114 + rows * 18 } else { 166 };
-                let slot = kind.slots()[number as usize];
+                let slot = *kind.slots().get(number as usize)?;
                 ((w - 176) / 2 + slot.0 + 8, (h - height) / 2 + slot.1 + 8)
             }
             ("button", _) => {
@@ -502,7 +502,7 @@ impl Live {
             }
             _ => (1, 1),
         };
-        ((x * SIZE.0 + SIZE.0 / 2) / w, SIZE.1 - 1 - ((h - 1 - y) * SIZE.1 + SIZE.1 / 2) / h)
+        Some(((x * SIZE.0 + SIZE.0 / 2) / w, SIZE.1 - 1 - ((h - 1 - y) * SIZE.1 + SIZE.1 / 2) / h))
     }
 
     fn run(&mut self, line: &str, words: &[&str]) {
@@ -523,8 +523,9 @@ impl Live {
             }
             "point" if no_screen => {}
             "point" => {
-                let (x, y) = self.point(words[1], n(2));
-                self.app.input.move_pointer(x, y);
+                if let Some((x, y)) = self.point(words[1], n(2)) {
+                    self.app.input.move_pointer(x, y);
+                }
             }
             "turn" => {
                 input.add_motion(n(1).into(), n(2).into());

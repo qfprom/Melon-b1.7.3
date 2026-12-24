@@ -158,6 +158,7 @@ public class GameOracle {
         if (mc.r == null) return;
         if (what.equals("slot") && number >= 0) {
             dw all = ((id) mc.r).j;
+            if (number >= all.e.size()) return; // A slot of a window that shrank.
             gp slot = (gp) all.e.get(number);
             x = (mc.r.c - (Integer) get(id.class, mc.r, "a")) / 2 + slot.b + 8;
             y = (mc.r.d - (Integer) get(id.class, mc.r, "i")) / 2 + slot.c + 8;

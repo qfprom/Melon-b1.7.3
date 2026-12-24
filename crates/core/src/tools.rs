@@ -9,10 +9,8 @@ pub fn tool_speed(tool: u16, block: u8) -> f32 { item::dig_speed(tool as i16, bl
 /// Does the block drop its item when broken with `tool`?
 pub fn can_harvest(tool: u16, block: u8) -> bool { drops_by_hand(block) || item::can_harvest(tool as i16, block) }
 
-/// Everything but stone, metal, snow and web gives its drops to a bare hand.
-pub fn drops_by_hand(block: u8) -> bool {
-    !matches!(block, 1 | 4 | 7 | 14..=16 | 21..=24 | 30 | 41..=45 | 48 | 49 | 52 | 56 | 57 | 61 | 62 | 67 | 70 | 71 | 73 | 74 | 78 | 80 | 87 | 89)
-}
+/// Does the block's material give its drops to a bare hand?
+pub fn drops_by_hand(block: u8) -> bool { crate::block::info(block).material.harvested_by_hand() }
 
 pub fn can_harvest_block(inventory: &Inventory, block: u8) -> bool { drops_by_hand(block) || inventory.can_harvest(block) }
 

@@ -1,7 +1,7 @@
 //! Values taken from the real Beta 1.7.3 jar. The full comparison is tools/test_worldgen_parity.py;
 //! these tests catch regressions without Java.
 
-use melon_core::gen_level::finished_chunk;
+use melon_core::game::finished_chunk;
 use melon_core::worldgen::{Climate, OverworldGenerator};
 
 fn fnv(data: &[u8]) -> u64 {
@@ -42,7 +42,7 @@ fn shape_and_surface() {
 fn finished_chunks() {
     let hash = |seed, x, z| {
         let c = finished_chunk(seed, x, z);
-        [fnv(&c.blocks), fnv(&c.meta), fnv(&c.heights)]
+        [fnv(&c.blocks), fnv(c.data.as_raw()), fnv(&c.height_map)]
     };
     assert_eq!(hash(404, 0, 0), [0x7c2f9983c21d0c5c, 0x481b0437ba835e4c, 0x2794e7a27f95b725]);
     assert_eq!(hash(1337, -7, -5), [0xfda6c1d429ecfa01, 0x9c1bda7f8c872325, 0x47144ac77070968f]);
@@ -141,8 +141,8 @@ fn basic_lighting_sets_sky_and_torch_light() {
     let mut w = melon_core::world::World::new();
     for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
         let mut c = melon_core::world::Chunk::new(x, z);
-        c.generate_flat().unwrap();
-        c.recalc_basic_lighting().unwrap();
+        for x in 0..16 { for z in 0..16 { c.set_block_id(x, 4, z, 1).unwrap(); } }
+        c.init_sky_light();
         w.put_chunk(c);
     }
     w.set_block_raw(5, 5, 5, 50, 0);

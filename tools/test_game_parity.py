@@ -19,29 +19,35 @@ and Math.sin and Math.cos run as StrictMath. Nothing else in the game's code cha
 import glob, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from game_cases import cases
+import game_cases, journey_cases
 from oracle_lib import JAR, ROOT
 from player_harness import LWJGL, describe
 
 CLASSES = os.path.join(ROOT, ".local", "oracle-game")
+# tools/test_live_parity.py changes these to run another probe.
+EXAMPLE, JAVA_FLAGS = ("melon-core", "game_probe"), []
 PROBE = os.path.join(ROOT, "target", "release", "examples", "game_probe" + (".exe" if os.name == "nt" else ""))
+
+
+def java_sources():
+    return glob.glob(os.path.join(ROOT, "tools/oracle/game/*.java"))
 
 
 def build():
     os.makedirs(CLASSES, exist_ok=True)
-    sources = glob.glob(os.path.join(ROOT, "tools/oracle/game/*.java")) + [os.path.join(ROOT, "tools/oracle/src", f"{n}.java") for n in ("Det", "DetLoader")]
-    subprocess.run(["javac", "-nowarn", "-cp", JAR, "-d", CLASSES, *sources], check=True)
-    run = subprocess.run(["cargo", "build", "--release", "-q", "-p", "melon-core", "--example", "game_probe"], cwd=ROOT, capture_output=True, text=True, timeout=1200)
+    sources = java_sources() + [os.path.join(ROOT, "tools/oracle/src", f"{n}.java") for n in ("Det", "DetLoader")]
+    subprocess.run(["javac", "-nowarn", "-XDignore.symbol.file", "-cp", JAR, "-d", CLASSES, *sources], check=True)
+    run = subprocess.run(["cargo", "build", "--release", "-q", "--offline", "-p", EXAMPLE[0], "--example", EXAMPLE[1]], cwd=ROOT, capture_output=True, text=True, timeout=1200)
     if run.returncode:
-        sys.exit(f"game: probe does not build\n{run.stderr[-3000:]}")
+        sys.exit(f"{EXAMPLE[1]} does not build\n{run.stderr[-3000:]}")
 
 
 def play(script, detail="0-0", saves=(".", ".")):
     """Output lines and complaints of both sides. `saves`: where each side keeps the worlds of a `saved` script."""
-    java = subprocess.run(["java", "-Xmx1g", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", f"-Ddetail={detail}", f"-Dsaves={saves[0]}",
+    java = subprocess.run(["java", "-Xmx1g", "--add-opens", "java.base/java.util=ALL-UNNAMED", "-Dstrict=true", *JAVA_FLAGS, f"-Ddetail={detail}", f"-Dsaves={saves[0]}",
                            "-cp", os.pathsep.join([CLASSES, JAR, LWJGL]), "DetLoader", "GameOracle"],
-                          input=script, capture_output=True, text=True, timeout=600)
-    ours = subprocess.run([PROBE], input=script, capture_output=True, text=True, timeout=600, env={**os.environ, "MELON_DETAIL": detail, "MELON_SAVES": saves[1]})
+                          input=script, capture_output=True, text=True, timeout=3000)
+    ours = subprocess.run([PROBE], input=script, capture_output=True, text=True, timeout=3000, env={**os.environ, "MELON_DETAIL": detail, "MELON_SAVES": saves[1]})
     return java.stdout.splitlines(), ours.stdout.splitlines(), java, ours
 
 
@@ -70,16 +76,24 @@ def explain(script, tick, saves=(".", ".")):
 def other_worlds(script, more):
     """The script itself, then the same in `more` other worlds."""
     head, body = script.split("\n", 1)
-    _, name, seed, *rest = head.split()
-    return [script] + [" ".join(["case", f"{name}+{n}", str(int(seed) + 1000003 * n), *rest]) + f"\n{body}" for n in range(1, more + 1)]
+    kind, name, seed, *rest = head.split()
+    return [script] + [" ".join([kind, f"{name}+{n}", str(int(seed) + 1000003 * n), *rest]) + f"\n{body}" for n in range(1, more + 1)]
+
+
+def cases():
+    return [*game_cases.cases(), *journey_cases.cases()]
+
+
+def options(scripts):
+    """The scripts that the command line asks for."""
+    wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
+    more = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--seeds=")), 0)
+    return [w for s in scripts if not wanted or any(re.search(w, s.split()[1]) for w in wanted) for w in other_worlds(s, more)]
 
 
 def main(name="game"):
     verbose = "-v" in sys.argv
-    wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
-    scripts = [c for c in cases() if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
-    more = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--seeds=")), 0)
-    scripts = [w for s in scripts for w in other_worlds(s, more)]
+    scripts = options(cases())
     if not scripts:
         sys.exit(f"{name}: no case matches")
     build()

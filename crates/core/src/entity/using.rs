@@ -57,9 +57,14 @@ pub fn use_block(world: &mut World, player: i32, (x, y, z): (i32, i32, i32), fac
     let id = world.block_id(x, y, z);
     let stack = held(world, player);
     if id > 0 && world.with_entity(player, |e, w| block::on_activated(w, x, y, z, id, e)) == Some(true) { return true; }
+    let before = stack;
     let (Some(mut stack), Some(user)) = (stack, world.entity(player).map(user_of)) else { return false };
     let used = use_on_block(&mut WorldHands { world, player }, &user, &mut stack, x, y, z, face);
-    if let Some(e) = world.entity_mut(player) { e.player_mut().inventory.set_selected(Some(stack)); }
+    if let Some(e) = world.entity_mut(player) {
+        let p = e.player_mut();
+        p.inventory.set_selected(Some(stack));
+        p.note_wear(before);
+    }
     used
 }
 
@@ -67,9 +72,14 @@ pub fn use_block(world: &mut World, player: i32, (x, y, z): (i32, i32, i32), fac
 pub fn use_item(world: &mut World, player: i32) -> bool {
     let Some(e) = world.entity_mut(player) else { return false };
     let user = user_of(e);
+    let before = e.player().held();
     let mut inventory = std::mem::take(&mut e.player_mut().inventory);
     let used = use_on_air(&mut WorldHands { world, player }, &user, &mut inventory);
-    if let Some(e) = world.entity_mut(player) { e.player_mut().inventory = inventory; }
+    if let Some(e) = world.entity_mut(player) {
+        let p = e.player_mut();
+        p.inventory = inventory;
+        p.note_wear(before);
+    }
     used
 }
 
@@ -142,19 +152,22 @@ fn places(at: Screen) -> Vec<BlockPos> {
 /// Run `f` with the storage behind a window. It works on a copy, which goes back to where it came from.
 fn with_storage<R>(world: &mut World, at: Screen, lost: &mut Lost, f: impl FnOnce(&mut World, &mut dyn Storage) -> R) -> R {
     if let Screen::Cart(id) = at { return with_cargo(world, id, &mut lost[0], f); }
-    let empty = match at {
+    // Made only when needed: an empty dispenser draws a seed.
+    let empty = || match at {
         Screen::Furnace(_) => TileEntity::Furnace(Default::default()),
         Screen::Dispenser(_) => TileEntity::Dispenser(Default::default()),
         _ => TileEntity::Chest(Default::default()),
     };
-    let same_kind = |t: &&TileEntity| std::mem::discriminant(*t) == std::mem::discriminant(&empty);
+    let same_kind = |t: &&TileEntity| matches!((at, *t),
+        (Screen::Furnace(_), TileEntity::Furnace(_)) | (Screen::Dispenser(_), TileEntity::Dispenser(_))
+        | (Screen::Chest(_) | Screen::LargeChest(..), TileEntity::Chest(_)));
     let places = places(at);
     // A store that is neither here nor remembered counts as lost and empty, so that no slot is ever missing.
     let mut stores: Vec<TileEntity> = places.iter().zip(lost.iter_mut()).map(|(p, lost)| match lost {
         Some(tile) => tile.clone(),
         None => match world.tile_entities.get(&(p.x, p.y, p.z)).filter(same_kind) {
             Some(tile) => tile.clone(),
-            None => lost.insert(empty.clone()).clone(),
+            None => lost.insert(empty()).clone(),
         },
     }).collect();
     let mut halves = stores.iter_mut().filter_map(TileEntity::storage_mut);
@@ -166,7 +179,7 @@ fn with_storage<R>(world: &mut World, at: Screen, lost: &mut Lost, f: impl FnOnc
     for ((p, tile), lost) in places.into_iter().zip(stores).zip(lost) {
         if lost.is_some() { *lost = Some(tile); continue; }
         world.tile_entities.insert((p.x, p.y, p.z), tile);
-        if let Some(c) = world.chunks.get_mut(&(p.x >> 4, p.z >> 4)) { c.modified = true; }
+        world.touch_tile_entity(p.x, p.y, p.z);
     }
     out
 }
@@ -260,12 +273,15 @@ pub(super) fn update_maps(e: &mut Entity, world: &mut World) {
     let selected = e.player().inventory.selected;
     for slot in 0..e.player().inventory.slots.len() {
         let Some(mut stack) = e.player().inventory.slots[slot].filter(is_map) else { continue };
+        // A map without data gets its number before anyone asks who carries it.
+        maps.of(&mut stack, (world.spawn.0, world.spawn.2), world.dimension);
+        e.player_mut().inventory.slots[slot] = Some(stack);
         let player = &*e;
-        maps.tick(&mut stack, &me, slot == selected, (world.spawn.0, world.spawn.2), &*world, |id, map| {
+        maps.tick(&mut stack, &me, (world.spawn.0, world.spawn.2), world.dimension, |id, map| {
             let who = if id == player.id { Some(player) } else { world.entity(id) };
             who.filter(|w| w.is_player() && !w.dead && w.player().inventory.contains(map)).map(holder)
         });
-        e.player_mut().inventory.slots[slot] = Some(stack);
+        if slot == selected { maps.explore(stack.damage, world, &me); }
     }
     world.maps = maps;
     if world.maps.last_id != numbered { world.keep_map_number(); }

@@ -53,6 +53,24 @@ public class MixOracle {
         }
         throw new IllegalStateException("the sound library did not finish its commands");
     }
+    /** Wait until a stream that was started plays. In the game there is a tick or more before anything asks. */
+    static void begin(SoundSystem system) throws Exception {
+        settle(system);
+        Library library = (Library) ShellOracle.get(SoundSystem.class, "soundLibrary", system);
+        for (int i = 0; i < 400 && startsStream(library); i++) Thread.sleep(5);
+    }
+
+    /** A stream has its channel, but its thread has not begun to fill it. */
+    static boolean startsStream(Library library) {
+        synchronized (SoundSystemConfig.THREAD_SYNC) {
+            for (Object o : library.getSources().values()) {
+                Source s = (Source) o;
+                if (s.toStream && s.channel != null && s.channel.attachedSource == s && s.active() && !s.stopped() && !s.playing()) return true;
+            }
+        }
+        return false;
+    }
+
     static boolean anyPlaying(Library library) {
         synchronized (SoundSystemConfig.THREAD_SYNC) {
             for (Object o : library.getSources().values()) if (((Source) o).playing()) return true;
@@ -66,7 +84,7 @@ public class MixOracle {
     /**
      * `sound NAME FILE`, `record NAME FILE` and `music NAME FILE` register files, `volumes MUSIC SOUND`;
      * `listen X Y Z YAW` moves the player; `world NAME X Y Z VOLUME PITCH`, `interface NAME VOLUME PITCH`,
-     * `disc NAME X Y Z` (`-` for none) and `song` play; `end SOURCE` ends one; `playing` lists the sources that play; `show` prints the settings; `stop` silences everything.
+     * `disc NAME X Y Z` (`-` for none) and `song` play; `end SOURCE` ends one that plays; `playing` lists the sources that play; `show` prints the settings; `stop` silences everything.
      */
     static void calls(BufferedReader in) throws Exception {
         yo sound = new yo();
@@ -91,21 +109,29 @@ public class MixOracle {
                     player.aU = player.aS = f[4];
                     sound.a(player, 1.0F);
                     break;
-                case "world": sound.b(w[1], f[2], f[3], f[4], f[5], f[6]); break;
-                case "interface": sound.a(w[1], f[2], f[3]); break;
-                case "disc": sound.a(w[1].equals("-") ? null : w[1], f[2], f[3], f[4], 1.0F, 1.0F); break;
-                case "song": ShellOracle.set(yo.class, "i", sound, 0); sound.c(); break;
-                case "end": system.stop(w[1]); break;
+                // The library starts sounds after all other waiting commands, so what replaces what in a burst depends on
+                // how fast its thread wakes up. One at a time there is only one outcome.
+                case "world": sound.b(w[1], f[2], f[3], f[4], f[5], f[6]); settle(system); break;
+                case "interface": sound.a(w[1], f[2], f[3]); settle(system); break;
+                case "disc": sound.a(w[1].equals("-") ? null : w[1], f[2], f[3], f[4], 1.0F, 1.0F); begin(system); break;
+                case "song": ShellOracle.set(yo.class, "i", sound, 0); sound.c(); begin(system); break;
+                case "end":
+                    // Beta only ever stops what plays. The library would stop whoever has the channel now.
+                    settle(system);
+                    if (system.playing(w[1])) system.stop(w[1]);
+                    break;
                 case "playing": {
                     settle(system);
                     Library library = (Library) ShellOracle.get(SoundSystem.class, "soundLibrary", system);
-                    // Streams start on their own thread; give them time to do so, and to be seen stopping.
+                    // Streams stop on their own thread; give it time to notice.
                     Thread.sleep(60);
                     TreeSet<String> names = new TreeSet<>();
                     synchronized (SoundSystemConfig.THREAD_SYNC) {
                         for (Object o : library.getSources().values()) if (((Source) o).playing()) names.add('"' + ((Source) o).sourcename + '"');
                     }
-                    System.out.println("{\"playing\":" + names + "}");
+                    StringBuilder owners = new StringBuilder();
+                    for (String n : (String[]) ShellOracle.get(Library.class, "normalChannelSourceNames", library)) owners.append(owners.length() == 0 ? "\"" : ",\"").append(n == null || n.isEmpty() ? "" : n).append('"');
+                    System.out.println("{\"playing\":" + names + ",\"next\":" + ShellOracle.get(Library.class, "nextNormalChannel", library) + ",\"channels\":[" + owners + "]}");
                     break;
                 }
                 case "stop":

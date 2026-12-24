@@ -126,7 +126,7 @@ pub struct PickedUp {
 }
 
 /// A running world, single player or remote. All coordinates and angles use Beta's conventions.
-pub trait Session {
+pub trait Session: std::any::Any {
     fn is_remote(&self) -> bool;
     fn world(&self) -> &World;
     fn world_mut(&mut self) -> &mut World;

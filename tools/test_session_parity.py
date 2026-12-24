@@ -2,7 +2,7 @@
 """Harness: long sessions with quits and reloads. The real client and ours play the same script, each in a saves folder
 of its own.
 
-    python tools/test_session_parity.py [-v] [case name regex ...]
+    python tools/test_session_parity.py [-v] [--seeds=n] [case name regex ...]
 
 Compared after every tick: all that tools/test_game_parity.py compares. Compared at every quit: the whole world folder,
 which is every tag of level.dat, map and chunk files in their order, which chunks are there, and when each was last saved.
@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_game_parity as game
 from oracle_lib import ROOT
-from session_cases import cases
+import journey_cases, session_cases
 
 WORK = os.path.join(ROOT, ".local", "session-parity")
 
@@ -147,29 +147,27 @@ def check(script):
 
 def main():
     verbose = "-v" in sys.argv
-    wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
-    scripts = [c for c in cases() if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
+    scripts = game.options([*session_cases.cases(), *journey_cases.sessions()])
     if not scripts:
         sys.exit("session: no case matches")
     game.build()
-    with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(check, scripts))
     failed = 0
-    for script, (count, problem, tick, entries, found, saves) in zip(scripts, results):
-        bad = bool(problem or found)
-        failed += bad
-        print(f"{'FAIL' if bad else 'ok  '} {script.split()[1]:16} {count:6} lines, {script.split().count('quit')} saves with {entries} files and chunks")
-        if problem:
-            print(f"     {problem}")
-        for f in found[:None if verbose else 6]:
-            print(f"     {f}")
-        if len(found) > 6 and not verbose:
-            print(f"     and {len(found) - 6} more in the saves")
-        if verbose and tick is not None:
-            for s in saves:
-                shutil.rmtree(s)
-                os.makedirs(s)
-            game.explain(script, tick, saves)
+    with ThreadPoolExecutor(2) as pool:
+        for script, (count, problem, tick, entries, found, saves) in zip(scripts, pool.map(check, scripts)):
+            bad = bool(problem or found)
+            failed += bad
+            print(f"{'FAIL' if bad else 'ok  '} {script.split()[1]:16} {count:6} lines, {script.split().count('quit')} saves with {entries} files and chunks", flush=True)
+            if problem:
+                print(f"     {problem}")
+            for f in found[:None if verbose else 6]:
+                print(f"     {f}")
+            if len(found) > 6 and not verbose:
+                print(f"     and {len(found) - 6} more in the saves")
+            if verbose and tick is not None:
+                for s in saves:
+                    shutil.rmtree(s)
+                    os.makedirs(s)
+                game.explain(script, tick, saves)
     print(f"session: {len(scripts) - failed}/{len(scripts)} sessions identical")
     sys.exit(bool(failed))
 

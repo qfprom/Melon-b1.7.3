@@ -47,7 +47,7 @@ fn scene_options(o: &Options, third_person: bool) -> SceneOptions {
 }
 
 /// The player as the camera follows him.
-fn viewer(session: &dyn Session) -> Viewer {
+pub fn viewer(session: &dyn Session) -> Viewer {
     let v = session.player();
     let base = Viewer {
         pos: v.pos,

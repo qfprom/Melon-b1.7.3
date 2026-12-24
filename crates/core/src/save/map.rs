@@ -1,5 +1,6 @@
 //! Map items: `data/map_N.dat` and the id counter in `data/idcounts.dat`.
 
+use crate::disk::replace_file;
 use crate::nbt::{self, Compound, NamedTag, NbtTag};
 use crate::Result;
 use std::fs;
@@ -70,10 +71,14 @@ impl MapStorage {
     pub fn open(world_dir: &Path) -> Self {
         let mut next_ids = Vec::new();
         // Unlike all other files this one is not compressed.
-        if let Ok(root) = fs::read(file(world_dir, "idcounts")).map_err(Into::into).and_then(nbt::from_bytes) {
-            for (name, tag) in root.iter() {
-                if let NbtTag::Short(id) = tag { next_ids.push((name.clone(), *id)); }
+        match fs::read(file(world_dir, "idcounts")).map_err(Into::into).and_then(nbt::from_bytes) {
+            Ok(root) => {
+                for (name, tag) in root.iter() {
+                    if let NbtTag::Short(id) = tag { next_ids.push((name.clone(), *id)); }
+                }
             }
+            // The game starts at 0 again, and new maps take the place of old ones. Count on from those instead.
+            Err(_) => next_ids.extend(last_map_file(world_dir).map(|id| ("map".to_string(), id))),
         }
         Self { world_dir: world_dir.to_path_buf(), next_ids }
     }
@@ -93,7 +98,7 @@ impl MapStorage {
         let mut root = Compound::new();
         for (name, last) in &self.next_ids { root.put(name, *last); }
         fs::create_dir_all(self.world_dir.join("data"))?;
-        fs::write(file(&self.world_dir, "idcounts"), nbt::to_bytes(&root)?)?;
+        replace_file(&file(&self.world_dir, "idcounts"), &nbt::to_bytes(&root)?)?;
         Ok(id)
     }
 
@@ -111,9 +116,35 @@ impl MapStorage {
         let mut root = Compound::new();
         root.put("data", map.to_nbt());
         fs::create_dir_all(self.world_dir.join("data"))?;
-        fs::write(file(&self.world_dir, &format!("map_{id}")), nbt::write_gzip(&NamedTag::root(root))?)?;
+        replace_file(&file(&self.world_dir, &format!("map_{id}")), &nbt::write_gzip(&NamedTag::root(root))?)?;
         Ok(())
     }
 }
 
+/// Highest number among the map files.
+fn last_map_file(world_dir: &Path) -> Option<i16> {
+    let files = fs::read_dir(world_dir.join("data")).ok()?.flatten();
+    files.filter_map(|f| f.file_name().to_str()?.strip_prefix("map_")?.strip_suffix(".dat")?.parse().ok()).max()
+}
+
 fn file(world_dir: &Path, name: &str) -> PathBuf { super::level::data_file(world_dir, name) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_counter_does_not_hand_out_numbers_again() {
+        let dir = std::env::temp_dir().join(format!("melon-maps-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut maps = MapStorage::open(&dir);
+        for id in 0..12 {
+            assert_eq!(maps.next_id("map").unwrap(), id);
+            maps.save_map(id, &MapRecord::default()).unwrap();
+        }
+        assert_eq!(MapStorage::open(&dir).last_id("map"), 11);
+        fs::write(file(&dir, "idcounts"), [10, 0]).unwrap();
+        assert_eq!(MapStorage::open(&dir).next_id("map").unwrap(), 12);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

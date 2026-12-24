@@ -35,7 +35,7 @@ impl World {
 
     /// Store a block with metadata 0 and notify. Nothing happens if the same ID is already there.
     pub fn put_id(&mut self, p: BlockPos, id: u8) -> bool {
-        self.id_at(p) != id && self.set_block_notify(p.x, p.y, p.z, id, 0)
+        self.set_block_id_notify(p.x, p.y, p.z, id)
     }
     pub fn put(&mut self, p: BlockPos, id: u8, meta: u8) -> bool { self.set_block_notify(p.x, p.y, p.z, id, meta) }
     pub fn clear(&mut self, p: BlockPos) -> bool { self.put_id(p, 0) }

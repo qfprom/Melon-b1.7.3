@@ -44,17 +44,10 @@ pub fn any_block(world: &World, b: &Aabb, test: impl Fn(u8, u8, i32) -> bool) ->
     cells(b).any(|(x, y, z)| test(world.block_id(x, y, z), world.block_meta(x, y, z), y))
 }
 
-pub fn any_liquid(world: &World, b: &Aabb) -> bool {
-    // Beta reaches one cell further on the negative side of each axis.
-    let low = |v: f64| if v < 0.0 { v - 1.0 } else { v };
-    let b = Aabb::new(low(b.min_x), low(b.min_y), low(b.min_z), b.max_x, b.max_y, b.max_z);
-    any_block(world, &b, |id, _, _| is_liquid(id))
-}
+pub fn any_liquid(world: &World, b: &Aabb) -> bool { world.has_liquid_in(b) }
 
 /// Is there fire or lava in the box?
-pub fn is_burning(world: &World, b: &Aabb) -> bool {
-    is_area_loaded(world, b) && any_block(world, b, |id, _, _| is_lava(id) || id == 51)
-}
+pub fn is_burning(world: &World, b: &Aabb) -> bool { world.is_burning_in(b) }
 
 /// Is the box in water? The current carries `e` along.
 pub fn wade(world: &World, b: &Aabb, e: &mut Entity) -> bool {
@@ -96,9 +89,7 @@ pub fn obstacles(world: &World, e: &Entity, area: &Aabb) -> Vec<Aabb> {
 }
 
 /// Do any entities that block placement stand here?
-pub fn is_occupied(world: &World, area: &Aabb) -> bool {
-    world.entities_in_aabb(area).into_iter().any(|id| world.entity(id).is_some_and(|e| !e.dead && e.prevents_spawning))
-}
+pub fn is_occupied(world: &World, area: &Aabb) -> bool { !world.is_free_of_entities(area) }
 
 /// The closest player within `range`, or at any distance when `range` is negative.
 pub fn closest_player(world: &World, x: f64, y: f64, z: f64, range: f64) -> Option<&Entity> {

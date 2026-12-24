@@ -2,7 +2,7 @@
 
 use crate::entity_render::hand::{self, Hand, MAP_TEXTURE};
 use crate::entity_render::item::Stack;
-use crate::entity_render::living::{self, Cape, Living, Mob, Player, Sleep, Wolf};
+use crate::entity_render::living::{self, ArmorPoses, Cape, Living, Mob, Player, Sleep, Wolf};
 use crate::entity_render::objects::{self, Angler, Body, CartKind, DroppedItem, Rocking, Track};
 use crate::entity_render::tiles::{self, MovingPiston, DRAW_DISTANCE};
 use crate::entity_render::{Canvas, Font, Span, Surroundings, View};
@@ -14,10 +14,11 @@ use melon_core::block;
 use melon_core::entity::kind::EntityKind;
 use melon_core::entity::objects::minecart::{track_point, track_point_ahead};
 use melon_core::entity::{mobs, Entity, PlayerData};
-use melon_core::item::{def, ItemStack};
+use melon_core::item::ItemStack;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use melon_core::Vec3d;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -33,7 +34,12 @@ pub struct Figures {
     font: Rc<Font>,
     /// The item in the hand on screen, which lags behind the selected one.
     held: Option<ItemStack>,
+    /// Slot that `held` lies in.
+    from: usize,
+    /// Slot the hand has settled on. It stays the old one when an equal item is taken over from another slot.
     slot: usize,
+    /// [`PlayerData::worn`] as of the last tick.
+    worn: i32,
     raised: Span<f32>,
     /// Colours of the map picture that is loaded.
     /// Pixels of the map in hand, and whether its picture is mixed for 3D glasses.
@@ -41,6 +47,9 @@ pub struct Figures {
     textures: Vec<(String, Image)>,
     /// The mobs that turn inside spawners, by name.
     caged: HashMap<String, Option<(Entity, Living)>>,
+    armor_poses: Rc<Cell<ArmorPoses>>,
+    /// A slime has been drawn, see [`Canvas::normalize`].
+    normalize: bool,
     /// Entities drawn in the last frame.
     drawn: usize,
 }
@@ -54,16 +63,7 @@ fn array(v: Vec3d) -> [f64; 3] {
 }
 
 fn position(e: &Entity) -> Span<[f64; 3]> {
-    Span([e.prev_x, e.prev_y, e.prev_z], [e.x, e.y, e.z])
-}
-
-/// Same item object in Beta's eyes: use wears a tool down without swapping it.
-fn is_same(a: Option<ItemStack>, b: Option<ItemStack>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => a.id == b.id && (a.damage == b.damage || def(a.id).is_some_and(|d| d.max_damage > 0 && !d.subtypes)),
-        _ => false,
-    }
+    Span(e.drawn_from, [e.x, e.y, e.z])
 }
 
 /// Direction of the bed a player lies in.
@@ -98,6 +98,7 @@ fn player(e: &Entity, p: &PlayerData, world: &World) -> Player {
             yaw: bed_direction(world, p).map_or(0.0, |d| [90.0, 0.0, 270.0, 180.0][usize::from(d)]),
         }),
         fishing: p.fishing_hook.is_some(),
+        armor_poses: Rc::default(),
         // Beta downloads capes from a server that is long gone.
         cape: None::<Cape>,
     }
@@ -191,18 +192,35 @@ impl Figures {
         Self {
             font,
             held: None,
+            from: 0,
             slot: 0,
+            worn: 0,
             raised: Span::default(),
             map: (Vec::new(), false),
             textures: Vec::new(),
             caged: HashMap::new(),
+            armor_poses: Rc::default(),
+            normalize: false,
             drawn: 0,
         }
+    }
+
+    /// All players share the armour models, the one on the inventory screen too.
+    fn dress(&self, living: &mut Living) {
+        if let Mob::Player(p) = &mut living.mob {
+            p.armor_poses = self.armor_poses.clone();
+        }
+    }
+
+    /// The item in the hand on screen, and how far it is raised.
+    pub fn in_hand(&self) -> (Option<ItemStack>, Span<f32>) {
+        (self.held, self.raised)
     }
 
     fn entity(&self, c: &mut Canvas, e: &Entity, frame: &WorldFrame, view: &View, sight: &Sight) {
         let world = frame.session.world();
         if let Some(mut living) = creature(e, world) {
+            self.dress(&mut living);
             if let EntityKind::Player(p) = &e.kind {
                 living.label = (!p.local && !frame.hide_hud).then(|| p.name.clone());
             } else if frame.show_debug {
@@ -224,7 +242,7 @@ impl Figures {
             EntityKind::Fireball(_) => objects::fireball(c, view, &b),
             EntityKind::FishingHook(h) => {
                 let angler = h.projectile.shooter.and_then(|id| world.entity(id)).map(|a| Angler {
-                    pos: position(a),
+                    pos: Span([a.prev_x, a.prev_y, a.prev_z], [a.x, a.y, a.z]),
                     yaw: Span(a.prev_yaw, a.yaw),
                     pitch: Span(a.prev_pitch, a.pitch),
                     body_yaw: Span(a.living.prev_body_yaw, a.living.body_yaw),
@@ -389,6 +407,7 @@ impl EntityModels for Figures {
     }
 
     fn draw(&mut self, stage: Stage, frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {
+        c.normalize = self.normalize;
         let view = view(frame, options, sight.camera);
         match stage {
             Stage::Entities => {
@@ -404,7 +423,7 @@ impl EntityModels for Figures {
                     let sees = matches!(e.kind, EntityKind::FishingHook(_))
                         || (sight.sees)([b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z]);
                     let is_shown = Some(e.id) != viewer || frame.camera.third_person || frame.player.sleeping;
-                    if in_range(e, sight.camera) && sees && is_shown && world.has_chunk(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) {
+                    if in_range(e, sight.camera) && sees && is_shown && world.counts_as_loaded(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) {
                         self.drawn += 1;
                         self.entity(c, e, frame, &view, sight);
                     }
@@ -415,6 +434,7 @@ impl EntityModels for Figures {
             Stage::Hand => {}
             Stage::Overlays => self.overlays(c, frame),
         }
+        self.normalize = c.normalize;
     }
 
     fn picked_up(&mut self, item: &PickedUp, at: [f64; 3], frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {
@@ -439,6 +459,8 @@ impl EntityModels for Figures {
     fn figure(&mut self, figure: &EntityView, frame: &WorldFrame, options: &Options, world: &dyn Surroundings, c: &mut Canvas) {
         let Some(e) = frame.session.player_entity() else { return };
         let Some(mut living) = creature(e, frame.session.world()) else { return };
+        self.dress(&mut living);
+        c.normalize = self.normalize;
         living.pos = Span::still(living.pos.1);
         living.body_yaw = Span::still(figure.body_yaw);
         living.head_yaw = Span::still(figure.yaw);
@@ -472,17 +494,27 @@ impl EntityModels for Figures {
 
     fn tick(&mut self, session: &dyn Session) {
         let Some(e) = session.player_entity() else { return };
-        let inventory = &e.player().inventory;
-        let now = inventory.selected_stack();
-        let is_same = self.slot == inventory.selected && is_same(self.held, now) || self.held.is_none() && now.is_none();
-        if is_same {
-            self.held = now;
+        let p = e.player();
+        let (now, selected) = (p.held(), p.inventory.selected);
+        // The wear of the thing in hand is no change of things. A new body starts to count at 0.
+        let wear = (p.worn - std::mem::replace(&mut self.worn, p.worn)).max(0);
+        if let (Some(held), Some(there)) = (&mut self.held, p.inventory.slots[self.from]) {
+            if there.id == held.id && i32::from(there.damage) == i32::from(held.damage) + wear {
+                held.damage = there.damage;
+            }
+        }
+        let is_equal = self.held.zip(now).is_some_and(|(a, b)| (a.id, a.damage) == (b.id, b.damage));
+        // An equal item in another slot is taken over at once, and only the next tick notices the other slot.
+        let is_taken_over = is_equal && self.from != selected;
+        let is_same = is_taken_over || is_equal && self.slot == selected || self.held.is_none() && now.is_none();
+        if is_equal {
+            (self.held, self.from) = (now, selected);
         }
         let target = if is_same { 1.0 } else { 0.0 };
         self.raised.0 = self.raised.1;
         self.raised.1 += (target - self.raised.1).clamp(-RAISE_STEP, RAISE_STEP);
         if self.raised.1 < 0.1 {
-            (self.held, self.slot) = (now, inventory.selected);
+            (self.held, self.from, self.slot) = (now, selected, selected);
         }
     }
 }

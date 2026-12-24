@@ -76,7 +76,7 @@ impl Behavior for Sapling {
 /// Turn the sapling into a tree, or put it back if there is no room. Also used by bone meal.
 pub fn grow_sapling(w: &mut World, p: BlockPos) {
     let kind = w.meta_at(p) & 3;
-    w.set_block_raw(p.x, p.y, p.z, AIR, 0);
+    w.set_block_id(p.x, p.y, p.z, AIR);
     let big = !matches!(kind, 1 | 2) && w.rand.next_i32_bound(10) == 0;
     if !glue::grow_tree(w, p, kind, big) { w.set_block_raw(p.x, p.y, p.z, SAPLING, kind); }
 }

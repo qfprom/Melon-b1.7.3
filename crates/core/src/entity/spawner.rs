@@ -261,12 +261,17 @@ impl MobSpawner {
             let mz = corner.2 + (r.next_f64() - r.next_f64()) * 4.0;
             mob.place(mx, my, mz, r.next_f32() * 360.0, 0.0);
             if !mob.behavior().can_spawn(&mut mob, world) { continue; }
+            // Refused where no chunk is loaded, but it still shows its cloud.
+            let mut refused = (!world.has_chunk((mx / 16.0).floor() as i32, (mz / 16.0).floor() as i32)).then(|| mob.clone());
             let id = world.spawn_entity(mob);
             for _ in 0..20 {
                 let mut spot = |c: f64| c + 0.5 + (world.rand.next_f32() - 0.5) as f64 * 2.0;
                 flames(&mut (spot(corner.0), spot(corner.1), spot(corner.2)), world);
             }
-            super::with_entity(world, id, |m, w| living::puff(m, w, 10.0));
+            match &mut refused {
+                Some(mob) => living::puff(mob, world, 10.0),
+                None => { super::with_entity(world, id, |m, w| living::puff(m, w, 10.0)); }
+            }
             self.rest(world);
         }
     }

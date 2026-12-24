@@ -274,13 +274,12 @@ impl Probe {
                 let meta = w.block_meta(x, y, z);
                 if w.set_block_notify(x, y, z, 0, 0) { block::on_broken(w, x, y, z, here, meta); }
             }
-            "put" => {
-                let store = w.tile_entity_mut(x, y, z).and_then(|t| t.storage_mut()).expect("a container");
-                store.set(n(4) as usize, Some(ItemStack::new(n(5) as i16, n(6) as i8, n(7) as i16)));
-            }
-            "spawner" => match w.tile_entity_mut(x, y, z) {
-                Some(TileEntity::MobSpawner(s)) => (s.mob, s.delay) = (p[4].into(), n(5)),
-                other => panic!("no spawner but {other:?}"),
+            "put" => if let Some(store) = w.tile_entity_mut(x, y, z).and_then(|t| t.storage_mut()) {
+                let slot = n(4) as usize;
+                if slot < store.len() { store.set(slot, Some(ItemStack::new(n(5) as i16, n(6) as i8, n(7) as i16))); }
+            },
+            "spawner" => if let Some(TileEntity::MobSpawner(s)) = w.tile_entity_mut(x, y, z) {
+                (s.mob, s.delay) = (p[4].into(), n(5));
             },
             "ray" => {
                 let hit = w.ray_trace(Vec3d::new(f(1), f(2), f(3)), Vec3d::new(f(4), f(5), f(6)), n(7) == 1, n(8) == 1);
@@ -288,14 +287,21 @@ impl Probe {
                 let _ = writeln!(out, "{{\"c\":\"{}\",\"t\":{},\"ray\":\"{text}\"}}", self.name, self.tick);
             }
             "display" => w.display_ticks(x, y, z),
+            "unload" if self.away.contains_key(&(x, y)) => {}
+            "load" if !self.away.contains_key(&(x, y)) => {}
             "unload" => {
+                let events = self.events();
+                self.log.extend(events);
+                let w = &mut self.world;
                 let record = chunk_to_record(w, &w.chunks[&(x, y)]);
                 w.unload_chunk(x, y);
                 self.away.insert((x, y), record);
             }
             "load" => {
                 let record = self.away.remove(&(x, y)).expect("an unloaded chunk");
+                let known = w.events.len();
                 w.insert_loaded(chunk_from_record(LoadedChunk { record, needs_sky_light: false, needs_block_light: false }));
+                w.events.truncate(known);
             }
             "full" => self.light(),
             "btick" => block::update_tick(w, x, y, z, here),

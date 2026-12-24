@@ -116,7 +116,14 @@ public class SessionOracle {
         Game() { super(null, null, null, 0, 0, false); }
 
         static Game start(String name) throws Exception {
-            Game g = (Game) UNSAFE.allocateInstance(Game.class);
+            Game g = fill((Game) UNSAFE.allocateInstance(Game.class), name);
+            g.net = new Handler(g);
+            g.net.b(new mp(name));
+            return g;
+        }
+
+        /** Give a bare game its silent parts. */
+        static Game fill(Game g, String name) throws Exception {
             g.who = name;
             g.k = new gr(name, "");
             g.input = new Input();
@@ -126,8 +133,6 @@ public class SessionOracle {
             g.v = chat;
             g.j = (dn) UNSAFE.allocateInstance(Particles.class);
             g.B = (yo) UNSAFE.allocateInstance(Sound.class);
-            g.net = new Handler(g);
-            g.net.b(new mp(name));
             return g;
         }
 

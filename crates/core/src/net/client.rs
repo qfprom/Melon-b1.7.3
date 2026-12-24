@@ -29,6 +29,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const PREDICTION_TICKS: u32 = 80;
 /// Ticks between two finished blocks.
 const DIG_DELAY: u32 = 5;
+/// Spawn point until the server names one.
+const DEFAULT_SPAWN: (i32, i32, i32) = (8, 64, 8);
 const KEEP_ALIVE_TICKS: u32 = 20;
 
 /// The local player as the application moves it.
@@ -98,7 +100,7 @@ impl RemoteEntity {
             EntityKind::Minecart(_) => 5,
             EntityKind::Boat => 7,
             _ => {
-                (self.pos, self.yaw, self.pitch) = (target, yaw, pitch);
+                (self.pos, self.yaw, self.pitch) = (target, yaw % 360.0, pitch % 360.0);
                 0
             }
         };
@@ -109,13 +111,13 @@ impl RemoteEntity {
         if self.steps == 0 {
             return;
         }
-        let part = 1.0 / self.steps as f64;
+        let steps = self.steps as f64;
         for (pos, target) in self.pos.iter_mut().zip(self.target) {
-            *pos += (target - *pos) * part;
+            *pos += (target - *pos) / steps;
         }
         let turn = (self.target_yaw as f64 - self.yaw as f64 + 180.0).rem_euclid(360.0) - 180.0;
-        self.yaw = (self.yaw as f64 + turn * part) as f32;
-        self.pitch = (self.pitch as f64 + (self.target_pitch - self.pitch) as f64 * part) as f32;
+        self.yaw = (self.yaw as f64 + turn / steps) as f32 % 360.0;
+        self.pitch = (self.pitch as f64 + (self.target_pitch as f64 - self.pitch as f64) / steps) as f32 % 360.0;
         self.steps -= 1;
     }
 
@@ -144,6 +146,8 @@ pub enum ClientEvent {
     WindowOpened { kind: WindowKind, title: String },
     /// The server closed the window.
     WindowClosed,
+    /// The player got onto an entity or off it. After getting off, the body belongs on top of the old vehicle.
+    Riding { vehicle: Option<i32> },
     /// The player lies down on this block.
     Sleeping { bed: (i32, i32, i32) },
     /// The bed is blocked or gone.
@@ -256,7 +260,7 @@ impl NetClient {
             entity_id: 0,
             dimension: 0,
             time: 0,
-            spawn: (8, 64, 8),
+            spawn: DEFAULT_SPAWN,
             raining: false,
             health: None,
             vehicle: None,
@@ -330,9 +334,7 @@ impl NetClient {
         match self.stage {
             Stage::Playing => {
                 self.sync_slot();
-                self.entities.values_mut().for_each(RemoteEntity::tick);
                 self.report_body(body);
-                self.time += 1;
             }
             Stage::Loading => {
                 self.waiting += 1;
@@ -341,6 +343,10 @@ impl NetClient {
                 }
             }
             Stage::Login | Stage::Over => {}
+        }
+        if matches!(self.stage, Stage::Loading | Stage::Playing) {
+            self.entities.values_mut().for_each(RemoteEntity::tick);
+            self.time += 1;
         }
         self.conn.pump();
         for packet in self.conn.tick() {
@@ -447,6 +453,14 @@ impl NetClient {
 
     fn act(&mut self, packet: Packet) {
         if self.stage == Stage::Playing {
+            self.conn.send(packet);
+        }
+    }
+
+    /// For actions with the held item: the server has to know the slot first. The start of digging is no such action
+    /// in the game either; a new slot reaches the server on the next tick then.
+    fn act_with_item(&mut self, packet: Packet) {
+        if self.stage == Stage::Playing {
             self.sync_slot();
             self.conn.send(packet);
         }
@@ -524,13 +538,13 @@ impl NetClient {
 
     /// Use the held item on a block, or activate the block. The caller predicts the outcome.
     pub fn use_on_block(&mut self, (x, y, z): (i32, i32, i32), face: u8) {
-        self.act(Packet::PlayerBlockPlacement { x, y: y as u8, z, direction: face, item: self.held_item() });
+        self.act_with_item(Packet::PlayerBlockPlacement { x, y: y as u8, z, direction: face, item: self.held_item() });
     }
 
     /// Use the held item in the air: eat, throw, draw a bow.
     pub fn use_item(&mut self) {
         let item = self.held_item();
-        self.act(Packet::PlayerBlockPlacement { x: -1, y: 255, z: -1, direction: 255, item });
+        self.act_with_item(Packet::PlayerBlockPlacement { x: -1, y: 255, z: -1, direction: 255, item });
     }
 
     /// Throw one of the held item. The server reports the rest of the stack.
@@ -539,12 +553,12 @@ impl NetClient {
     }
 
     pub fn attack(&mut self, target_id: i32) {
-        self.act(Packet::UseEntity { user_id: self.entity_id, target_id, attack: 1 });
+        self.act_with_item(Packet::UseEntity { user_id: self.entity_id, target_id, attack: 1 });
     }
 
     /// Right click on an entity.
     pub fn interact(&mut self, target_id: i32) {
-        self.act(Packet::UseEntity { user_id: self.entity_id, target_id, attack: 0 });
+        self.act_with_item(Packet::UseEntity { user_id: self.entity_id, target_id, attack: 0 });
     }
 
     pub fn leave_bed(&mut self) {
@@ -612,11 +626,10 @@ impl NetClient {
         self.conn.send(Packet::WindowClick { window_id, slot, button, action, shift, item });
     }
 
-    /// Close the window in front. What lies in the crafting grid and on the cursor falls out on the server.
+    /// Close the window in front. The cursor and the crafting grid fall out on the server, which then reports the
+    /// empty grid of the own window. Until then the grid keeps its content here, as in the game.
     pub fn close_window(&mut self) {
-        let mut window = self.window();
-        window.close();
-        self.store(&window);
+        self.cursor = None;
         let window_id = self.front().id;
         self.open = None;
         self.act(Packet::CloseWindow { window_id });
@@ -724,8 +737,11 @@ impl NetClient {
             self.entities.clear();
             self.predictions.clear();
             self.raining = false;
+            self.time = 0;
             world.reset(dimension);
         }
+        // The game forgets the spawn point on every respawn.
+        self.spawn = DEFAULT_SPAWN;
         self.inventory = [None; INVENTORY_SIZE];
         self.cursor = None;
         self.held = 0;
@@ -840,6 +856,36 @@ impl NetClient {
         }
     }
 
+    fn set_vehicle(&mut self, rider: i32, vehicle: Option<i32>) {
+        if rider == self.entity_id {
+            if self.vehicle != vehicle {
+                self.vehicle = vehicle;
+                self.events.push(ClientEvent::Riding { vehicle });
+            }
+        } else if let Some(e) = self.entities.get_mut(&rider) {
+            e.vehicle = vehicle;
+        }
+    }
+
+    fn riders(&self, vehicle: i32) -> Vec<i32> {
+        let own = (self.vehicle == Some(vehicle)).then_some(self.entity_id);
+        own.into_iter().chain(self.entities.values().filter(|e| e.vehicle == Some(vehicle)).map(|e| e.id)).collect()
+    }
+
+    /// A vehicle carries one rider. To attach a rider to its own vehicle again means to get off.
+    fn attach(&mut self, rider: i32, vehicle: Option<i32>) {
+        let riders = vehicle.map_or(Vec::new(), |v| self.riders(v));
+        let again = riders.contains(&rider);
+        riders.into_iter().for_each(|r| self.set_vehicle(r, None));
+        self.set_vehicle(rider, vehicle.filter(|_| !again));
+    }
+
+    fn forget(&mut self, id: i32) {
+        if self.entities.remove(&id).is_some() {
+            self.riders(id).into_iter().for_each(|r| self.set_vehicle(r, None));
+        }
+    }
+
     fn receive_entity(&mut self, packet: Packet, body: &mut Body) {
         const UNIT: f64 = 1.0 / 32.0;
         let degrees = |v: i8| (v as i32 * 360) as f32 / 256.0;
@@ -857,9 +903,7 @@ impl NetClient {
                     e.motion = motion;
                 }
             }
-            Packet::DestroyEntity { entity_id } => {
-                self.entities.remove(&entity_id);
-            }
+            Packet::DestroyEntity { entity_id } => self.forget(entity_id),
             Packet::EntityMove { entity_id, .. } | Packet::EntityLook { entity_id, .. } | Packet::EntityMoveLook { entity_id, .. } => {
                 let (step, look) = match packet {
                     Packet::EntityMove { dx, dy, dz, .. } => ([dx, dy, dz], None),
@@ -891,17 +935,12 @@ impl NetClient {
             }
             Packet::AttachEntity { entity_id, vehicle_id } => {
                 let known = vehicle_id == own || self.entities.contains_key(&vehicle_id);
-                let vehicle = known.then_some(vehicle_id);
-                if entity_id == own {
-                    self.vehicle = vehicle;
-                } else if let Some(e) = self.entities.get_mut(&entity_id) {
-                    e.vehicle = vehicle;
-                }
+                self.attach(entity_id, known.then_some(vehicle_id));
             }
             Packet::CollectItem { item_entity_id, .. } => {
                 if self.entities.contains_key(&item_entity_id) {
                     self.events.push(ClientEvent::Effect(packet));
-                    self.entities.remove(&item_entity_id);
+                    self.forget(item_entity_id);
                 }
             }
             Packet::EntityStatus { .. } => self.events.push(ClientEvent::Effect(packet)),

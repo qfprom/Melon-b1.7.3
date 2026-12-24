@@ -156,7 +156,7 @@ impl Game {
     pub fn player_mut(&mut self) -> Option<&mut Entity> { self.world.entity_mut(self.player_id) }
 
     pub fn player_chunk(&self) -> (i32, i32) {
-        self.player().map_or((self.world.spawn.0 >> 4, self.world.spawn.2 >> 4), |p| {
+        self.world.entity_or_departed(self.player_id).map_or((self.world.spawn.0 >> 4, self.world.spawn.2 >> 4), |p| {
             ((p.x / 16.0).floor() as i32, (p.z / 16.0).floor() as i32)
         })
     }

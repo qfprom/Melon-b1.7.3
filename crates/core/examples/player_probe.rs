@@ -1,4 +1,4 @@
-//! Rust side of tools/test_player_parity.py: reads the script of tools/player_cases.py on stdin, steps the
+//! Rust side of tools/player_harness.py: reads the script of tools/player_cases.py on stdin, steps the
 //! player and a plain living entity, and prints every field as raw bits. Twin of tools/oracle/src/PlayerOracle.java.
 use melon_core::entity::player::*;
 use melon_core::entity::{living, unseeded, with_entity, Attacker, Entity, EntityKind};
@@ -95,7 +95,6 @@ impl Probe {
             }
             "turn" => self.me(|e, _| e.turn(f(w[1]), f(w[2]))),
             "tick" => for _ in 0..i(w[1]) { self.tick(); },
-            "live" => for _ in 0..i(w[1]) { if self.world.entity(self.known[0]).is_none() { break; } self.tick(); },
             "quiet" => self.quiet = w[1] == "1",
             "hit" => {
                 let by = attacker(w[2], d(w[3]), d(w[4]));

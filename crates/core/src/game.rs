@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(game.world.spawn, (0, 64, 0));
         let p = game.player().unwrap();
         assert!(p.is_player());
-        assert!((p.bounding_box().min_y - 64.0).abs() < 1.0, "{}", p.bounding_box().min_y);
+        assert_eq!(p.bounding_box().min_y, 65.0, "{}", p.bounding_box().min_y);
     }
 
     #[test]

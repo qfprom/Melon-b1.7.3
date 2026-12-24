@@ -656,7 +656,7 @@ pub fn use_bed(e: &mut Entity, world: &mut World, (mut x, y, mut z): BlockAt) ->
     }
     if meta & 4 != 0 {
         let is_sleeper = |o: &Entity| matches!(&o.kind, EntityKind::Player(p) if p.sleeping && p.bed == Some((x, y, z)));
-        if world.entities.iter().any(is_sleeper) {
+        if is_sleeper(e) || world.entities.iter().any(is_sleeper) {
             say_to_player(world, "tile.bed.occupied");
             return BedUse::Done;
         }

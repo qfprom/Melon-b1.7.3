@@ -29,6 +29,7 @@ impl World {
         if !e.is_player() && !self.has_chunk(cx, cz) { return -1; }
         if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
+        self.departed.retain(|p| p.id != e.id);
         let id = e.id;
         self.enter_section(id, cx, layer(e.y), cz);
         self.entity_index.insert(id, self.entities.len());
@@ -46,6 +47,9 @@ impl World {
 
     pub fn entity(&self, id: i32) -> Option<&Entity> { self.index_of(id).map(|i| &self.entities[i]) }
     pub fn entity_mut(&mut self, id: i32) -> Option<&mut Entity> { self.index_of(id).map(|i| &mut self.entities[i]) }
+
+    /// An entity, or a dead player who is waiting to respawn.
+    pub fn entity_or_departed(&self, id: i32) -> Option<&Entity> { self.entity(id).or_else(|| self.departed.iter().find(|e| e.id == id)) }
 
     /// Mark an entity for removal. It leaves the list at its next turn, as in Beta.
     pub fn remove_entity(&mut self, id: i32) {
@@ -68,6 +72,7 @@ impl World {
         let e = self.entities.remove(self.index_of(id)?);
         self.entity_index.remove(&id);
         self.events.push(Event::EntityRemoved { id });
+        if e.is_player() && e.dead { self.departed.push(e.clone()); }
         Some(e)
     }
 
@@ -138,7 +143,7 @@ impl World {
     /// ID of the player nearest to a point, no further than `range` (negative: any distance).
     pub fn closest_player(&self, x: f64, y: f64, z: f64, range: f64) -> Option<i32> {
         let mut best: Option<(f64, i32)> = None;
-        for p in self.entities.iter().filter(|e| e.is_player()) {
+        for p in self.entities.iter().chain(&self.departed).filter(|e| e.is_player()) {
             let d = distance_sq(p, x, y, z);
             if (range < 0.0 || d < range * range) && best.is_none_or(|(b, _)| d < b) { best = Some((d, p.id)); }
         }

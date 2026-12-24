@@ -158,6 +158,16 @@ impl Probe {
                 self.dump(true);
                 self.flush();
             }
+            "visit" => {
+                let mut empty = World::with_seed(0);
+                for at in p[1..].chunks(2) {
+                    let mut e = new_player("p");
+                    e.place(num(at[0]), 64.0, num(at[1]), 0.0, 0.0);
+                    empty.spawn_entity(e);
+                }
+                spawn_tick(&mut empty, true, true);
+                self.run(&["order"], "order");
+            }
             "order" => {
                 let all: String = spawner::last_chunks().iter().map(|(x, z)| format!(" {x},{z}")).collect();
                 writeln!(self.out, "order{all}").unwrap();

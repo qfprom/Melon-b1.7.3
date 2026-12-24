@@ -9,7 +9,7 @@ Commands, one per line (see MobsOracle.run for the authority):
   tick n / state / quiet 0|1                    run, dump, drop sounds and particles from the output
   hit mob damage attacker|-1 / use mob item count damage / ride a b|-1 / move mob x y z / bolt mob
   path mob x y z range / pathto a b range / canspawn mob
-  storm / spawn hostile peaceful rounds / ambush / spawner x y z Kind delay / clear / order
+  storm / spawn hostile peaceful rounds / ambush / spawner x y z Kind delay / clear / order / visit x z ...
   save mob / reload mob
 Entities are numbered in the order they appear.
 """
@@ -141,6 +141,15 @@ def cases():
         holes = [f"fill {x} {y} {z} {x + 9} {y + 2} {z + 9} 0 0" for x in range(-150, 140, 25) for z in range(-150, 140, 25) for y in (12, 34)]
         out.append(case(f"spawn-next-world-{i}", *crowd, "spawn 1 1 1", "order", "spawn 1 1 2", "order", f"world {i + 5} {NIGHT} 2 12 63 {i % 2}", *holes, f"go {i + 77} keep",
                         "player 3 64 3", "spawn 1 1 1", "order", "spawn 1 1 25", "order", seed=i * 977 + 11, radius=12, height=63, difficulty=2, build=holes))
+    # Where the size of the table matters: far out, and after more players than before.
+    for i in range(4):
+        rng = random.Random(3900 + i)
+        lines = []
+        for n in range(30):
+            places = [(rng.choice([0, 8192, -8192, 16384, 40000, 1000000]) + rng.randint(-300, 300), rng.choice([0, 0, 8192, -30000]) + rng.randint(-300, 300))
+                      for _ in range(rng.choice([1, 1, 1, 2, 1 + n // 3]))]
+            lines.append("visit " + " ".join(f"{x} {z}" for x, z in places))
+        out.append(case(f"spawn-order-{i}", "player 3 64 3", *lines, seed=i + 5))
     for i in range(20):
         rng = random.Random(3000 + i)
         out.append(case(f"ambush-{i}", "player 0.5 20 0.5", *["ambush"] * 5, "tick 20", seed=i + 1, build=rough(rng, n=25) + ["fill -1 20 0 -1 20 0 26 0"]))

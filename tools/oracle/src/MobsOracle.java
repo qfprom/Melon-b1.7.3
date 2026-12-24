@@ -12,6 +12,7 @@ public class MobsOracle {
     static PrintStream out;
     static MobWorld world;
     static MobPlayer player;
+    static boolean full;
     static List<sn> known = new ArrayList<>();
     static List<String> events = new ArrayList<>();
     static boolean quiet;
@@ -96,6 +97,15 @@ public class MobsOracle {
                 for (int k = 0; k < i(p[3]); k++) { world.k(); int n = cq.a(world, p[1].equals("1"), p[2].equals("1")); out.println("spawned " + n + " " + rng(world.r)); dump(true); events.clear(); world.v(); }
             }
             case "ambush" -> { boolean r = cq.a(world, world.d); out.println("ambush " + r + " " + rng(world.r)); dump(true); flush(); }
+            // visit x z ...: a round with players at these places and no room for mobs, for the order alone
+            case "visit" -> {
+                List<Object> all = new ArrayList<Object>(world.d);
+                world.d.clear();
+                for (int k = 1; k < p.length; k += 2) { MobPlayer who = new MobPlayer(world, "p"); who.c(d(p[k]), 64, d(p[k + 1]), 0f, 0f); world.d.add(who); }
+                full = true; cq.a(world, true, true); full = false;
+                world.d.clear(); world.d.addAll(all);
+                run(new String[]{"order"}, "order");
+            }
             case "order" -> {
                 Field f = cq.class.getDeclaredField("b"); f.setAccessible(true);
                 StringBuilder s = new StringBuilder("order");
@@ -279,6 +289,7 @@ class MobWorld extends fd {
     Flat flat;
     MobWorld(long seed, boolean nether) { super(new NoSave(), "w", xa.a(nether ? -1 : 0), seed); }
     protected cl b() { flat = new Flat(this); return flat; }
+    public int b(Class kind) { return MobsOracle.full ? 1 << 20 : super.b(kind); }
 }
 
 /** Flat ground plus whatever `fill` put on top, inside a square of chunks. Everything outside is empty and absent. */

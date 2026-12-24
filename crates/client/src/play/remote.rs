@@ -13,7 +13,6 @@ use crate::gui::{Stack, Window};
 use crate::input::MoveInput;
 use crate::options::Options;
 use crate::plug::*;
-use melon_core::block;
 use melon_core::entity::{living, mobs, objects, player, using, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::explosion::{break_blocks, Explosion};
@@ -635,8 +634,7 @@ impl Session for Remote {
         self.with_player(|e, _| e.turn(yaw, pitch));
     }
 
-    fn tick(&mut self, input: MoveInput, options: &Options) {
-        block::set_fancy_leaves(options.fancy_graphics);
+    fn tick(&mut self, input: MoveInput, _options: &Options) {
         self.with_player(|e, _| e.player_mut().controls = hands::controls(input));
         let charge = |s: &Self| s.e().map_or(0.0, |e| e.player().portal.charge);
         let before = charge(self);

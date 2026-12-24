@@ -14,6 +14,7 @@ use crate::options::{Bind, Effect, Options, OptionsFile, Setting};
 use crate::plug::*;
 use crate::screenshot;
 use crate::timer::{Now, Timer};
+use melon_core::block;
 use melon_core::java_random::JavaRandom;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -120,6 +121,7 @@ impl App {
         config: Config, parts: Parts, mut clock: Box<dyn FnMut() -> Now>, options_file: OptionsFile, options: Options,
     ) -> Self {
         let now = clock();
+        block::set_fancy_leaves(false);
         let mut app = App {
             options,
             options_file,
@@ -468,10 +470,17 @@ impl App {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.session = Some(session);
         self.new_player();
-        self.parts.renderer.world_changed();
+        self.show_world();
         self.open_screen(None);
         // Clicks made while loading are stale.
         self.last_tick_ms = 0;
+    }
+
+    /// Hand a world to the renderer. Leaves follow the graphics option only from here on, so what was generated
+    /// before treats them as the previous world did.
+    fn show_world(&mut self) {
+        block::set_fancy_leaves(self.options.fancy_graphics);
+        self.parts.renderer.world_changed();
     }
 
     /// State that belongs to the player entity and starts over with a new one.
@@ -628,7 +637,10 @@ impl App {
         match effect {
             Effect::None => {}
             Effect::Sound => self.parts.audio.options_changed(&self.options),
-            Effect::ReloadChunks => self.parts.renderer.reload_chunks(),
+            Effect::ReloadChunks => {
+                block::set_fancy_leaves(self.options.fancy_graphics);
+                self.parts.renderer.reload_chunks();
+            }
             Effect::ReloadTextures => self.parts.renderer.reload_textures(),
         }
     }
@@ -916,7 +928,7 @@ impl App {
                 WorldEvent::Interface { name, pitch } => self.parts.audio.play_interface(&name, 1.0, pitch),
                 WorldEvent::WorldChanged => {
                     self.parts.audio.play_record(None, [0.0; 3], 0.0);
-                    self.parts.renderer.world_changed();
+                    self.show_world();
                     self.new_player();
                 }
                 WorldEvent::NewPlayer => self.new_player(),

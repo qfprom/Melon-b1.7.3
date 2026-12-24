@@ -8,7 +8,6 @@ use crate::gui::Window;
 use crate::input::MoveInput;
 use crate::options::Options;
 use crate::plug::*;
-use melon_core::block;
 use melon_core::entity::{player, using, Entity};
 use melon_core::game::Game;
 use melon_core::item::{ItemStack, MapData, MapMarker as Marker};
@@ -97,7 +96,6 @@ impl Session for Local {
     }
 
     fn tick(&mut self, input: MoveInput, options: &Options) {
-        block::set_fancy_leaves(options.fancy_graphics);
         self.game.world.difficulty = options.difficulty as u8;
         self.game.load_radius = super::load_radius(options);
         if let Some(e) = self.game.player_mut() {

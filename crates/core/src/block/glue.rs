@@ -81,8 +81,9 @@ pub fn use_bed(world: &mut World, user: &mut Entity, bed: BlockPos) {
         explode(world, at.x, at.y, at.z, 5.0, true);
     }
 }
+/// Blow up. The one who touched the block gets hurt like everyone else, so he must be back in the world first.
 pub fn explode(world: &mut World, x: f64, y: f64, z: f64, power: f32, fire: bool) {
-    crate::explosion::explode(world, None, x, y, z, power, fire);
+    world.once_all_are_back(move |world| { crate::explosion::explode(world, None, x, y, z, power, fire); });
 }
 
 // --- weather (agent 2) ---

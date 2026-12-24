@@ -220,6 +220,8 @@ impl Game {
         let Some(p) = self.player() else { return; };
         let (to, at) = destination(self.world.rules(), [p.x, p.y, p.z]);
         self.enter(to, at, watch);
+        // The dead are not led to a portal.
+        if !self.player().is_some_and(|p| p.is_alive()) { return; }
         // Beta seeds the random of each arrival from the clock.
         let seed = unseeded::new_seed();
         let feet = Teleporter::new(seed).arrive(&mut self.world.reactor(), at);
@@ -261,9 +263,9 @@ impl Game {
         let p = player.player_mut();
         // Keys held down on the way count again once they are pressed anew.
         (p.dimension, p.controls) = (to.id(), Default::default());
-        self.world.spawn_entity(player);
         self.workers = start_workers(&self.world);
-        self.build_terrain(watch);
+        self.build_terrain((player.x, player.z), watch);
+        self.world.spawn_entity(player);
     }
 
     /// Bring a dead player back, beside the bed he last slept in, else at the world spawn. Dying where
@@ -290,14 +292,16 @@ impl Game {
         self.world.remove_entity(self.player_id);
         let Some(body) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
         let player = player::respawn(&mut self.world, &body);
+        let at = (player.x, player.z);
         self.player_id = self.world.spawn_entity(player);
-        self.build_terrain(watch);
+        self.build_terrain(at, watch);
     }
 
-    /// Make the land around the player before he sees it.
-    fn build_terrain(&mut self, watch: Watch) {
+    /// Make the land around where the player will be before he sees it.
+    fn build_terrain(&mut self, (x, z): (f64, f64), watch: Watch) {
         watch(Stage::BuildingTerrain, None);
-        self.load_around_player(ENTRY_RADIUS, |done| watch(Stage::BuildingTerrain, Some(done)));
+        let centre = (x as i32 >> 4, z as i32 >> 4);
+        load_square(&mut self.world, &mut self.workers, centre, ENTRY_RADIUS, |done| watch(Stage::BuildingTerrain, Some(done)));
         watch(Stage::Simulating, None);
     }
 

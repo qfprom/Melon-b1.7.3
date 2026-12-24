@@ -30,7 +30,7 @@ fn chunk_of(x: i32, z: i32) -> (i32, i32) {
 
 /// World operations that server packets cause on a client.
 pub trait ClientWorld {
-    /// Create an empty chunk or drop one.
+    /// Create an empty chunk, also in place of one that is there, or drop one.
     fn prepare_chunk(&mut self, cx: i32, cz: i32, load: bool);
     /// Overwrite a box with blocks, metadata and light.
     fn apply_region(&mut self, region: &Region, raw: &[u8]);
@@ -52,9 +52,10 @@ pub trait ClientWorld {
 
 impl ClientWorld for World {
     fn prepare_chunk(&mut self, cx: i32, cz: i32, load: bool) {
+        self.tile_entities.take_chunk(cx, cz);
         if !load {
             self.remove_chunk(cx, cz);
-        } else if !self.has_chunk(cx, cz) {
+        } else {
             let mut chunk = Chunk::new(cx, cz);
             // The game fills new client chunks with full sky light.
             chunk.sky_light = NibbleArray::from_raw(vec![0xFF; chunk.sky_light.as_raw().len()]);

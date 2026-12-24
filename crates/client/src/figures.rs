@@ -416,7 +416,7 @@ impl EntityModels for Figures {
                     let sees = matches!(e.kind, EntityKind::FishingHook(_))
                         || (sight.sees)([b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z]);
                     let is_shown = Some(e.id) != viewer || frame.camera.third_person || frame.player.sleeping;
-                    if in_range(e, sight.camera) && sees && is_shown && world.has_chunk(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) {
+                    if in_range(e, sight.camera) && sees && is_shown && world.counts_as_loaded(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) {
                         self.drawn += 1;
                         self.entity(c, e, frame, &view, sight);
                     }

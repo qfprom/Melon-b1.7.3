@@ -269,13 +269,16 @@ impl World {
 
     /// Is the block's chunk loaded and `y` inside the world?
     pub fn is_loaded(&self, x: i32, y: i32, z: i32) -> bool {
-        (0..128).contains(&y) && self.has_chunk(x >> 4, z >> 4)
+        (0..128).contains(&y) && self.counts_as_loaded(x >> 4, z >> 4)
     }
+
+    /// In a server's world every chunk counts as loaded, as in Beta. One that is not there reads as air.
+    pub fn counts_as_loaded(&self, cx: i32, cz: i32) -> bool { self.remote || self.has_chunk(cx, cz) }
 
     /// Are all chunks touching this inclusive block box loaded?
     pub fn area_loaded(&self, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32) -> bool {
         if y1 < 0 || y0 >= 128 { return false; }
-        (x0 >> 4..=x1 >> 4).all(|cx| (z0 >> 4..=z1 >> 4).all(|cz| self.has_chunk(cx, cz)))
+        self.remote || (x0 >> 4..=x1 >> 4).all(|cx| (z0 >> 4..=z1 >> 4).all(|cz| self.has_chunk(cx, cz)))
     }
 
     /// The y above the highest light-dimming block of a column; 0 if its chunk is not loaded.

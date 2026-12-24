@@ -9,6 +9,7 @@
 //!
 //! Pistons that trigger each other depend on all of this.
 
+use super::CoordBuild;
 use crate::tile_entity::{Piston, TileEntity};
 use std::collections::{HashMap, HashSet};
 
@@ -24,8 +25,8 @@ struct Record {
 
 #[derive(Debug, Clone, Default)]
 pub struct TileEntities {
-    records: HashMap<u32, Record>,
-    at: HashMap<Pos, u32>,
+    records: HashMap<u32, Record, CoordBuild>,
+    at: HashMap<Pos, u32, CoordBuild>,
     order: Vec<u32>,
     late: Vec<u32>,
     ticking: bool,

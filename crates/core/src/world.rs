@@ -36,7 +36,7 @@ pub use provider::*;
 pub use ticks::{ScheduledTick, TickQueue};
 pub use trace::{clip_box, RayHit};
 
-/// Multiply-mix hasher for chunk coordinates. Ticks waiting for a cell use it too.
+/// Multiply-mix hasher for coordinates and other small numbers the game counts out itself.
 #[derive(Default, Clone, Copy)]
 pub struct CoordHasher(u64);
 
@@ -47,6 +47,7 @@ impl Hasher for CoordHasher {
         self.0 = (self.0.rotate_left(29) ^ v as u32 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     }
     fn write_u8(&mut self, v: u8) { self.write_i32(v as i32); }
+    fn write_u32(&mut self, v: u32) { self.write_i32(v as i32); }
 }
 
 pub type CoordBuild = BuildHasherDefault<CoordHasher>;
@@ -114,9 +115,9 @@ pub struct World {
     pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
     /// Entity ID to position in `entities`. Only a hint: checked on use.
-    entity_index: HashMap<i32, usize>,
+    entity_index: HashMap<i32, usize, CoordBuild>,
     /// Entity ID to the chunk section that lists it.
-    entity_home: HashMap<i32, (i32, i32, i32)>,
+    entity_home: HashMap<i32, (i32, i32, i32), CoordBuild>,
     /// Where shared reads found no chunk although Beta would have made one. See [`World::reach`].
     missed: Cell<(u32, (i32, i32))>,
     first_missed: Cell<Option<(i32, i32)>>,
@@ -155,7 +156,7 @@ impl World {
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
             ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
-            entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
+            entity_index: HashMap::default(), entity_home: HashMap::default(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
 

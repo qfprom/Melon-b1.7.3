@@ -6,7 +6,7 @@ use crate::entity::{spawner, unseeded};
 use crate::events::Event;
 use crate::lighting::LightKind;
 use crate::weather::DAY_LENGTH;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 /// At most this many scheduled ticks run in one world tick.
 const SCHEDULED_PER_TICK: usize = 1000;
@@ -25,27 +25,25 @@ pub struct ScheduledTick { pub x: i32, pub y: i32, pub z: i32, pub id: u8, pub t
 /// once per cell.
 #[derive(Default)]
 pub struct TickQueue {
-    due: BTreeMap<(i64, u64), ScheduledTick>,
+    /// By due time. Blocks use few different delays, so there are few times, each with many ticks.
+    due: BTreeMap<i64, VecDeque<ScheduledTick>>,
     waiting: HashSet<(i32, i32, i32, u8), super::CoordBuild>,
-    next: u64,
 }
 
 impl TickQueue {
-    pub fn len(&self) -> usize { self.due.len() }
-    pub fn is_empty(&self) -> bool { self.due.is_empty() }
-    pub fn iter(&self) -> impl Iterator<Item = &ScheduledTick> { self.due.values() }
+    pub fn len(&self) -> usize { self.waiting.len() }
+    pub fn is_empty(&self) -> bool { self.waiting.is_empty() }
+    pub fn iter(&self) -> impl Iterator<Item = &ScheduledTick> { self.due.values().flatten() }
 
     fn push(&mut self, tick: ScheduledTick) {
-        if self.waiting.insert((tick.x, tick.y, tick.z, tick.id)) {
-            self.due.insert((tick.time, self.next), tick);
-            self.next += 1;
-        }
+        if self.waiting.insert((tick.x, tick.y, tick.z, tick.id)) { self.due.entry(tick.time).or_default().push_back(tick); }
     }
 
     fn pop(&mut self, now: Option<i64>) -> Option<ScheduledTick> {
-        let first = self.due.first_entry()?;
-        if now.is_some_and(|now| first.key().0 > now) { return None; }
-        let tick = first.remove();
+        let mut first = self.due.first_entry()?;
+        if now.is_some_and(|now| *first.key() > now) { return None; }
+        let tick = first.get_mut().pop_front()?;
+        if first.get().is_empty() { first.remove(); }
         self.waiting.remove(&(tick.x, tick.y, tick.z, tick.id));
         Some(tick)
     }

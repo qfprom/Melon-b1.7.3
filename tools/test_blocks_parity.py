@@ -109,7 +109,6 @@ def traces(c, rnd):
         for m in metas(i):
             x, y, z = c.spot()
             c("raw %d %d %d %d %d" % (x, y, z, i, m))
-            c("shape %d %d %d" % (x, y, z))  # settles the remembered box of ladders
             for _ in range(6):
                 line = [rnd.randint(-12, 28) for _ in range(6)]
                 c("trace %d %d %d %s" % (x, y, z, " ".join(map(str, line))))
@@ -145,6 +144,25 @@ def shared(c, rnd):
         ends = " ".join(str(rnd.randint(-12, 28)) for _ in range(6))
         c(rnd.choice(["trace %s %s" % (at, ends), "trace %s %s" % (at, ends), "ray %s %s 0 0" % (at, ends), "ray %s %s 0 1" % (at, ends),
                       "outline " + at, "collide " + at, "canplace %s 65 %d %d" % (at, rnd.randrange(6), rnd.randrange(2))]) if n >= 6 else "trace %s %s" % (at, ends))
+    # A player in a shaft one block wide: a ladder fits beside him when the last one touched would not be in his way.
+    c.world(1)
+    x, y, z = 4, 60, 4
+    for dx in range(-1, 2):
+        for dz in range(-1, 2):
+            for dy in range(-1, 4):
+                if dx or dz or dy < 0:
+                    c("raw %d %d %d 1 0" % (x + dx, y + dy, z + dz))
+    for m in range(2, 6):
+        c("raw 8 60 %d 65 %d" % (m, m))
+    for n in range(600):
+        if n % 5 == 0:
+            c("stand %d %d %d %d %d" % (x, y, z, rnd.randint(5, 11), rnd.randint(5, 11)))
+        dy = rnd.randrange(3)
+        if rnd.random() < 0.2:
+            c("raw %d %d %d 0 %d" % (x, y + dy, z, rnd.randrange(6)))
+        if rnd.random() < 0.6:
+            c("%s 8 60 %d" % (rnd.choice(["outline", "collide"]), rnd.randint(2, 5)))
+        c("canplace %d %d %d 65 %d %d" % (x, y + dy, z, rnd.randrange(6), rnd.random() < 0.1))
 
 
 def heard(c, rnd):

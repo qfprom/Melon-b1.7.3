@@ -212,6 +212,13 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             return Some(b.delta());
         }
         "exploded" => { block::on_exploded(&mut b.w, x, y, z, here); return Some(b.delta()); }
+        "stand" => {
+            let (px, pz) = (x as f64 + a(4) as f64 / 16.0, z as f64 + a(5) as f64 / 16.0);
+            let id = b.w.entities.iter().find(|e| e.is_player()).map(|e| e.id).unwrap_or_else(|| b.w.spawn_entity(Entity { x: px, y: y as f64, z: pz, ..new_player("p") }));
+            let e = b.w.entity_mut(id).unwrap();
+            e.place(px, y as f64, pz, 0.0, 0.0);
+            return Some(boxed(&e.aabb));
+        }
         "canplace" => {
             let (id, face) = (a(4) as u8, a(5) as u8);
             return Some(format!("{} {} {}", block::can_player_place(&b.w, x, y, z, id, face, a(6) != 0),

@@ -141,6 +141,7 @@ public class BlocksOracle {
     static Listener listener;
     static OpenRandom rand;
     static boolean showMotion, heard;
+    static Player stander;
     static int held;
     static Map<Long, byte[]> seenBlocks, seenMeta;
 
@@ -356,6 +357,11 @@ public class BlocksOracle {
             }
             case "broken": { int m = world.e(x, y, z); if (b == null) return "air"; world.b(x, y, z, 0, 0); b.c(world, x, y, z, m); return delta(); }
             case "exploded": if (b == null) return "air"; b.d(world, x, y, z); return delta();
+            case "stand": {
+                if (stander == null || stander.aI != world) { stander = new Player(world); stander.c(x + a[4] / 16.0, y, z + a[5] / 16.0, 0f, 0f); world.b(stander); }
+                else stander.c(x + a[4] / 16.0, y, z + a[5] / 16.0, 0f, 0f);
+                return box(stander.aW);
+            }
             case "canplace": return world.a(a[4], x, y, z, a[6] != 0, a[5]) + " " + uu.m[a[4]].a(world, x, y, z) + " " + uu.m[a[4]].a(world, x, y, z, a[5]);
             case "canstay": return b == null ? "air" : "" + b.g(world, x, y, z);
             case "place": {

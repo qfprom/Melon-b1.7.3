@@ -76,7 +76,7 @@ impl Session for Scripted {
         self.add(format!("tick {} {} {} {}", bits(m.strafe), bits(m.forward), m.jump, m.sneak));
     }
     fn drain_events(&mut self, _: &mut Vec<WorldEvent>) {}
-    fn pick(&self, _: f32) -> Option<Pick> {
+    fn pick(&mut self, _: f32) -> Option<Pick> {
         self.stage.borrow().pick
     }
     fn held(&self) -> Option<(i32, i32)> {

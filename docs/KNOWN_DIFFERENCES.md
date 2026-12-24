@@ -41,6 +41,8 @@ Harnesses: `tools/test_{fluids,redstone,pistons,rails,tile_order,circuit_effects
 
 ## sound and options (`python tools/test_client_mix_parity.py`, `test_client_options_parity.py`)
 - Depends on real time: which playing sound gives up its channel when many sounds start in one burst. Paul's sound library queues commands for its own thread. That thread first runs all waiting commands and then starts the sounds, so the answer depends on when it wakes up. With both sides settled after each sound, 250 of 250 crowds choose the same channels; without that, 243 of 250 answers differed.
+- Beta's drawing can make chunks. A falling block or lit TNT is drawn in its first tick somewhere between 0, 0, 0 and its place, and the search for ground under its shadow loads (or generates) the chunk there if it is less than 256 blocks away. Which chunk it is depends on the moment of the frame, so two runs of Beta differ too. Ours never loads land to draw. The live harness stops Beta from doing it.
+- The number over each mob with F3 on is the count of entities the program had made before it. Beta counts every particle too, so the numbers differ from ours and from one Beta run to the next.
 - `options.txt` with a slider value above 33 million, which only a hand edit can put there: Java 8 may print one digit more than needed (`3.3773528E7`), Java 19 and later and ours print the shortest (`3.377353E7`). For 224,911 values from -1 to 1, and all slider positions, Java 8 and Java 25 print the same, and the harness compares ours with Java 25.
 
 ## world and whole games

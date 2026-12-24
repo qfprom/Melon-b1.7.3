@@ -50,8 +50,28 @@ public class LiveEyes implements GameOracle.Eyes {
         m.invoke(o, a);
     }
 
-    @SuppressWarnings("unchecked")
+    /** The world's chunks while drawing: one that is not there is empty, and is not made. */
+    record Drawn(cl chunks, lm empty) implements cl {
+        public boolean a(int x, int z) { return chunks.a(x, z); }
+        public lm b(int x, int z) { return chunks.a(x, z) ? chunks.b(x, z) : empty; }
+        public lm c(int x, int z) { return b(x, z); }
+        public void a(cl from, int x, int z) { }
+        public boolean a(boolean all, yb progress) { return true; }
+        public boolean a() { return false; }
+        public boolean b() { return false; }
+        public String c() { return "drawn"; }
+    }
+
+    /** The shadow of a thing that is new makes Beta load land on the way from 0, 0, 0; see docs/KNOWN_DIFFERENCES.md. */
     public void look(float partial, int pointerX, int pointerY, List<String> out) throws Exception {
+        call(px.class, mc.t, "a", partial); // Aiming in each frame does make land.
+        Object chunks = GameOracle.get(fd.class, mc.f, "v");
+        GameOracle.set(fd.class, mc.f, "v", new Drawn((cl) chunks, new li(mc.f, new byte[32768], 0, 0)));
+        try { draw(partial, pointerX, pointerY, out); } finally { GameOracle.set(fd.class, mc.f, "v", chunks); }
+    }
+
+    @SuppressWarnings("unchecked")
+    void draw(float partial, int pointerX, int pointerY, List<String> out) throws Exception {
         ls who = mc.i;
         StringBuilder s = new StringBuilder("  view eye");
         for (double v : new double[]{who.aJ + (who.aM - who.aJ) * partial, who.aK + (who.aN - who.aK) * partial, who.aL + (who.aO - who.aL) * partial}) number(s, v);

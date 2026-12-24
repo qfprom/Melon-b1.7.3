@@ -380,6 +380,7 @@ impl Live {
         let seeds = Seeds { manager: 0, sounds: 0, records: 0, music: 0 };
         let player_seed = Rc::new(Cell::new(seed_of_player(probe.seed)));
         let player = game.borrow().as_ref().map_or(0, |g| g.player_id);
+        let username = game.borrow().as_ref().and_then(|g| g.player()).map_or("Player".into(), |e| e.player().name.clone());
         let heard = Rc::new(RefCell::new(Vec::new()));
         let mut audio = SoundManager::new(Box::new(Ears(heard.clone())), seeds, &options);
         for name in SOUNDS.split_whitespace() {
@@ -402,7 +403,7 @@ impl Live {
             sessions: Box::new(Starter { game, records: records.clone() }),
             audio,
         };
-        let config = Config { dir: dir.into(), resources: None, username: "Player".into(), size: SIZE, fullscreen: false, ignore_focus: true };
+        let config = Config { dir: dir.into(), resources: None, username, size: SIZE, fullscreen: false, ignore_focus: true };
         let now = Rc::new(Cell::new(Now { wall_ms: 1_000_000, mono_ns: 0 }));
         let clock = now.clone();
         let mut app = App::new(config, parts, Box::new(move || clock.get()));

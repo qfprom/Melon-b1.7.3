@@ -509,7 +509,7 @@ impl App {
         let hide_hud = self.hide_hud;
         let mut layers = Vec::new();
 
-        if let Some(s) = self.session.as_deref().filter(|_| self.loader.is_none()) {
+        if let Some(s) = self.session.as_deref_mut().filter(|_| self.loader.is_none()) {
             self.pick = s.pick(partial);
         }
 
@@ -861,7 +861,7 @@ impl App {
             self.parts.sessions.save_stats();
         }
         self.with_gui(|gui, ctx| gui.tick_hud(ctx));
-        if let Some(s) = &self.session {
+        if let Some(s) = &mut self.session {
             self.pick = s.pick(1.0);
             if !self.paused {
                 self.digging.settle();

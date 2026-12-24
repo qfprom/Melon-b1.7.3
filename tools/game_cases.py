@@ -184,6 +184,11 @@ def live_cases():
     yield lines("map", 50, "difficulty 0", "give 0 358 1 0", "look 0 50", "tick 30", "move f 1", "tick 40", "move f 0", "look 0 0", "tick 10", "press l", "tick 10")
     yield lines("fishing", 51, "difficulty 0", *HALL, "give 0 346 1 0", "look 0 10", "tick 10", "press r", "tick 40", f"tap {f5}", "tick 5", "press r", "tick 20")
     yield lines("portal", 52, "difficulty 0", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "tick 5", "tp 0 0 1", "tick 100", "tick 60")
+    # Into land that is not there yet: by a jump, by a respawn far from the bed, and through a portal and back.
+    yield lines("jump-far", 53, "difficulty 0", "tick 5", "look 40 20", "goto 700 70 -520", "tick 6", "turn 900 0", "goto 1200 64 300", "tick 20")
+    yield lines("respawn-far", 54, "difficulty 0", "tick 5", "goto 900 90 -700", "tick 10", "look 200 10", "health 0", "tick 30", "respawn", "tick 3", "turn 700 0", "tick 20")
+    yield lines("portal-far", 55, "difficulty 0", "tick 5", "goto 640 100 640", "tick 2", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "tick 5",
+                "tp 0 0 1", "tick 100", "move f 1", "tick 30", "move f 0", "move b 1", "tick 60", "move b 0", "tick 120")
 
     yield lines("pause", 40, "difficulty 0", "move f 1", "tick 20", "tap 1", "tick 30", "button 4", "tick 10", "move f 0", "move f 1", "tick 20",
                 "hold l 1", "tick 5", "tap 1", "tick 5", "tap 1", "tick 20", "hold l 0", "tick 5")

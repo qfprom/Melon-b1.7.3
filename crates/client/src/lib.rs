@@ -6,6 +6,8 @@ pub mod audio;
 pub mod control;
 pub mod digging;
 pub mod entity_render;
+#[cfg(feature = "extras")]
+pub mod extras;
 pub mod figures;
 pub mod gui;
 pub mod host;

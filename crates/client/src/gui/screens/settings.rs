@@ -42,6 +42,8 @@ impl Screen for OptionsMenu {
     fn init(&mut self, cx: &mut Cx) {
         let (x, y) = (cx.w / 2 - 100, cx.h / 6);
         let mut list = option_grid(cx, &GENERAL);
+        #[cfg(feature = "extras")]
+        list.push(crate::extras::fov_slider(cx.w / 2 + 5, y + 48));
         list.push(Button::new(101, x, y + 108, &cx.text("options.video")));
         list.push(Button::new(100, x, y + 132, &cx.text("options.controls")));
         list.push(done(cx));
@@ -57,6 +59,10 @@ impl Screen for OptionsMenu {
             100 => cx.open(Controls::default()),
             _ => cx.nav(Nav::Back),
         }
+    }
+    #[cfg(feature = "extras")]
+    fn on_close(&mut self, _cx: &mut Cx) {
+        crate::extras::save();
     }
     fn draw(&mut self, cx: &mut Cx, c: &mut Canvas, mx: i32, my: i32, _partial: f32) {
         cx.background(c);

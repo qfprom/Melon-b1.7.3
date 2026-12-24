@@ -5,7 +5,7 @@ use crate::entity::{spawner::Habitat, Entity};
 use crate::events::Event;
 use crate::item::MapData;
 use crate::tile_entity::TileEntity;
-use crate::Result;
+use crate::{MelonError, Result};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
@@ -180,7 +180,7 @@ impl World {
         far.sort_unstable();
         for (cx, cz) in far.into_iter().take(limit) {
             // A chunk that could not be saved stays, or what happened in it would be lost.
-            if self.save_chunk(cx, cz) { self.unload_chunk(cx, cz); }
+            if self.save_chunk(cx, cz).is_ok() { self.unload_chunk(cx, cz); }
         }
     }
 
@@ -197,62 +197,82 @@ impl World {
         self.tile_entities.in_chunk(cx, cz).into_iter().map(|(p, t)| (p, t.clone())).collect()
     }
 
-    /// Write one chunk. Returns false if that failed; the chunk then still counts as changed.
-    fn save_chunk(&mut self, cx: i32, cz: i32) -> bool {
-        let Some(mut store) = self.store.take() else { return false; };
+    /// Write one chunk. If that fails, the chunk still counts as changed.
+    fn save_chunk(&mut self, cx: i32, cz: i32) -> Result<()> {
+        let Some(mut store) = self.store.take() else { return Err(MelonError::Message("this world is not saved".into())); };
         let done = store.save_chunk(self, cx, cz);
         self.store = Some(store);
-        match done {
+        match &done {
             Ok(()) => {
                 if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
                     (c.modified, c.last_save) = (false, self.time);
                     c.had_entities = c.sections.iter().any(|s| !s.is_empty());
                 }
-                true
             }
-            Err(e) => { crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"); false }
+            Err(e) => crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"),
         }
+        done
     }
 
     /// Save the level, then the chunks that need it: a few of them during play, or all when leaving.
-    /// Returns false if something could not be written.
+    /// Returns false if something could not be written. The rest is still saved then, unless the world now
+    /// belongs to another program. Events tell either.
     pub fn save_chunks(&mut self, all: bool) -> bool {
         if self.store.is_none() { return true; }
-        if !self.save_level() { return false; }
-        self.chunks_to_save(all).into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+        let level = self.save_level();
+        self.write_chunks(all, level.err()).1
+    }
+
+    /// Save all chunks and nothing else, for a dimension the player is not in.
+    pub(crate) fn save_land(&mut self) -> bool { self.write_chunks(true, None).1 }
+
+    /// Write the chunks that need it, up to a routine autosave's share if not `all`. `failure` is what went wrong
+    /// before. Returns how many were written, and whether all went well.
+    fn write_chunks(&mut self, all: bool, mut failure: Option<MelonError>) -> (usize, bool) {
+        let mut written = 0;
+        for (cx, cz) in self.chunks_to_save(all) {
+            if matches!(failure, Some(MelonError::SessionLost(_))) || !all && written == CHUNKS_PER_AUTOSAVE { break; }
+            // Chunks that fail do not count, or they would keep the others from their turn.
+            match self.save_chunk(cx, cz) {
+                Ok(()) => written += 1,
+                Err(lost @ MelonError::SessionLost(_)) => failure = Some(lost),
+                Err(e) => { failure.get_or_insert(e); }
+            }
+        }
+        let ok = failure.is_none();
+        match failure {
+            None => {}
+            Some(MelonError::SessionLost(_)) => self.events.push(Event::SaveConflict),
+            Some(e) => self.events.push(Event::SaveFailed { error: e.to_string() }),
+        }
+        (written, ok)
     }
 
     /// Save a little, for a menu that calls this in every frame: the level and the maps if this is the `first`
     /// call, then the next chunks a routine autosave would write. True once it had fewer than its share to do.
     pub fn save_step(&mut self, first: bool) -> bool {
         if self.store.is_none() { return true; }
-        if first { self.save_level(); }
-        let chunks = self.chunks_to_save(false);
-        for &(cx, cz) in &chunks { self.save_chunk(cx, cz); }
-        chunks.len() < CHUNKS_PER_AUTOSAVE
+        let level = if first { self.save_level() } else { Ok(()) };
+        self.write_chunks(false, level.err()).0 < CHUNKS_PER_AUTOSAVE
     }
 
     /// Write what belongs to the whole world: the level with the player, and the maps.
-    fn save_level(&mut self) -> bool {
-        let Some(mut store) = self.store.take() else { return true; };
+    fn save_level(&mut self) -> Result<()> {
+        let Some(mut store) = self.store.take() else { return Ok(()); };
         let level = store.save_level(self);
         self.store = Some(store);
-        if let Err(e) = level {
-            crate::log_warn!("world", "the level was not saved: {e}");
-            return false;
-        }
-        self.save_maps();
-        true
+        if let Err(e) = &level { crate::log_warn!("world", "the level was not saved: {e}"); }
+        if matches!(level, Err(MelonError::SessionLost(_))) { return level; }
+        level.and(self.save_maps())
     }
 
-    /// Chunks that need saving: all of them, or as many as a routine autosave writes.
+    /// Chunks that need saving in a routine autosave, or before leaving if `all`. Those loaded first come first.
     fn chunks_to_save(&self, all: bool) -> Vec<(i32, i32)> {
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
             c.modified || c.had_entities && self.time >= c.last_save + wait
         }).map(|(&at, c)| (c.order, at)).collect();
         wanted.sort_unstable();
-        if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }
         wanted.into_iter().map(|(_, at)| at).collect()
     }
 
@@ -281,14 +301,16 @@ impl World {
         }
     }
 
-    fn save_maps(&mut self) {
-        let Some(store) = &mut self.store else { return };
+    fn save_maps(&mut self) -> Result<()> {
+        let Some(store) = &mut self.store else { return Ok(()) };
+        let mut done = Ok(());
         for (&id, map) in self.maps.maps.iter_mut().filter(|(_, m)| m.changed) {
             match store.save_map(id, map) {
                 Ok(()) => map.changed = false,
-                Err(e) => crate::log_warn!("world", "map {id} was not saved: {e}"),
+                Err(e) => { crate::log_warn!("world", "map {id} was not saved: {e}"); done = Err(e); }
             }
         }
+        done
     }
 
     // --- climate and spawn ---

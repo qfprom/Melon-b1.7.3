@@ -66,6 +66,8 @@ pub enum MelonError {
     Parse(String),
     Config(String),
     Message(String),
+    /// Another program opened the world, or its lock cannot be read. Nothing may be written any more.
+    SessionLost(String),
 }
 
 impl fmt::Display for MelonError {
@@ -74,7 +76,7 @@ impl fmt::Display for MelonError {
             MelonError::Io(e) => write!(f, "io error: {e}"),
             MelonError::Parse(e) => write!(f, "parse error: {e}"),
             MelonError::Config(e) => write!(f, "config error: {e}"),
-            MelonError::Message(e) => write!(f, "{e}"),
+            MelonError::Message(e) | MelonError::SessionLost(e) => write!(f, "{e}"),
         }
     }
 }

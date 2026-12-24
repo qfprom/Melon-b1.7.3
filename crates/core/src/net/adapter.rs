@@ -886,6 +886,72 @@ impl ServerWorld {
         Some(self.tiles.entry(at).or_insert(fresh))
     }
 
+    /// Pick the world spawn: a column near the origin with sand on top.
+    // SWARM-STUB: the game asks the raw terrain, without a limit. The attempt limit keeps the start of a server short.
+    pub fn find_spawn(&mut self, ids: &mut EntityIds) -> Pos {
+        let (mut x, mut z) = (0, 0);
+        for _ in 0..60 {
+            self.load_chunk(x >> 4, z >> 4, ids);
+            let y = self.surface(x, z);
+            if self.block((x, y - 1, z)).0 == 12 {
+                return (x, 64, z);
+            }
+            x += self.random.next_i32_bound(64) - self.random.next_i32_bound(64);
+            z += self.random.next_i32_bound(64) - self.random.next_i32_bound(64);
+        }
+        (0, 64, 0)
+    }
+
+    /// A free place next to a bed for its owner, or `None` when the bed is gone or walled in.
+    pub fn bed_exit(&self, head: Pos) -> Option<Pos> {
+        let (id, meta) = self.block(head);
+        if id != 26 {
+            return None;
+        }
+        let (dx, dz) = bed_step(meta);
+        let open = |at: Pos| !crate::blocks::is_solid(self.block(at).0);
+        (0..=1).find_map(|half| {
+            let (cx, cz) = (head.0 - dx * half, head.2 - dz * half);
+            (cx - 1..=cx + 1).flat_map(|x| (cz - 1..=cz + 1).map(move |z| (x, head.1, z))).find(|&at| {
+                crate::blocks::is_opaque(self.block(offset(at, 0)).0) && open(at) && open(offset(at, 1))
+            })
+        })
+    }
+
+    /// Where a traveler to this dimension comes out, building a portal when none is near.
+    // SWARM-STUB: the portal search and frame builder of the dimensions owner replace this.
+    pub fn portal_exit(&mut self, x: f64, z: f64, ids: &mut EntityIds) -> [f64; 3] {
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        let (cx, cz) = chunk_of(bx, bz);
+        for ox in -1..=1 {
+            for oz in -1..=1 {
+                self.load_chunk(cx + ox, cz + oz, ids);
+            }
+        }
+        let near = (bx - 16..=bx + 16)
+            .flat_map(|x| (bz - 16..=bz + 16).flat_map(move |z| (1..WORLD_HEIGHT).map(move |y| (x, y, z))))
+            .filter(|&at| self.block(at).0 == 90 && self.block(offset(at, 0)).0 != 90)
+            .min_by_key(|at| (at.0 - bx).pow(2) + (at.2 - bz).pow(2));
+        let at = near.unwrap_or_else(|| {
+            let top = if self.dimension == 0 { WORLD_HEIGHT - 6 } else { 100 };
+            let floor = (30..top).find(|&y| {
+                crate::blocks::is_solid(self.block((bx, y - 1, bz)).0) && (y..y + 3).all(|y| self.block((bx, y, bz)).0 == 0)
+            });
+            let y = floor.unwrap_or(70);
+            for dx in -1..=2 {
+                for dy in -1..=3 {
+                    for dz in -1..=1 {
+                        let frame = dx == -1 || dx == 2 || dy == -1 || dy == 3;
+                        let block = match (dz == 0, frame) { (true, true) => 49, (true, false) => 90, _ if dy == -1 => 49, _ => 0 };
+                        self.set_block((bx + dx, y + dy, bz + dz), block, 0);
+                    }
+                }
+            }
+            (bx, y, bz)
+        });
+        [at.0 as f64 + 0.5, at.1 as f64, at.2 as f64 + 0.5]
+    }
+
     // Entities
 
     pub fn spawn_item(&mut self, pos: [f64; 3], motion: [f64; 3], stack: WireItem, pickup_delay: i32, ids: &mut EntityIds) -> i32 {

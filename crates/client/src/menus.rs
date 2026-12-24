@@ -15,7 +15,9 @@ const OPEN_INVENTORY: usize = 0;
 /// Screens that show statistics, and the ones leading there.
 const SHOWS_STATS: [&str; 3] = ["pause", "achievements", "stats"];
 /// Screens that list the saved worlds, and the ones leading there.
-const SHOWS_WORLDS: [&str; 5] = ["title", "worlds", "create", "rename", "confirm"];
+/// Screens that lead to the list of worlds. The list itself must not change while it shows, because its rows are
+/// known by their place.
+const LEADS_TO_WORLDS: [&str; 4] = ["title", "create", "rename", "confirm"];
 
 pub struct Menus {
     gui: gui::Gui,
@@ -290,6 +292,9 @@ impl plug::Gui for Menus {
     fn resize(&mut self, ctx: &mut GuiContext) {
         let (w, h) = ctx.size.window;
         self.new_pause = true;
+        if self.name() == "worlds" {
+            self.list_worlds();
+        }
         self.run(ctx, |gui| gui.resize(w, h));
     }
 
@@ -298,7 +303,7 @@ impl plug::Gui for Menus {
     }
 
     fn mouse_down(&mut self, x: i32, y: i32, button: i32, ctx: &mut GuiContext) {
-        if SHOWS_WORLDS.contains(&self.name()) {
+        if LEADS_TO_WORLDS.contains(&self.name()) {
             self.list_worlds();
         }
         self.run(ctx, |gui| {

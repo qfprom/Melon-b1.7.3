@@ -491,6 +491,10 @@ impl Renderer {
 
     fn load_image(&self, name: &str) -> Option<Image> {
         let path = strip_flags(name).0;
+        // Beta reads its font past the texture pack.
+        if path.trim_start_matches('/') == "font/default.png" {
+            return self.archives.last()?.image(path);
+        }
         self.archives.iter().find_map(|a| a.image(path))
     }
 
@@ -504,9 +508,9 @@ impl Renderer {
         self.archives.last()?.image(strip_flags(path).0)
     }
 
-    /// Any file of the active pack or the jar (`font.txt`, language files, ...).
+    /// A file of the jar that no texture pack replaces (`font.txt`, language files, ...).
     pub fn resource(&self, path: &str) -> Option<Vec<u8>> {
-        self.archives.iter().find_map(|a| a.read(path))
+        self.archives.last()?.read(path)
     }
 
     /// Creates or replaces a texture under a name that batches can refer to.

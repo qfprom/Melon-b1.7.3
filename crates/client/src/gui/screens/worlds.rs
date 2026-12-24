@@ -49,7 +49,8 @@ pub struct SelectWorld {
     list: Option<(ScrollList, WorldRows)>,
     /// A world is already starting.
     started: bool,
-    deleting: bool,
+    /// Folder that the question on top is about.
+    deleting: Option<String>,
 }
 
 impl SelectWorld {
@@ -96,7 +97,7 @@ impl Screen for SelectWorld {
             0 => cx.nav(Nav::Back),
             1 => self.play(cx, index),
             2 => {
-                self.deleting = true;
+                self.deleting = Some(cx.view.worlds[index as usize].folder.clone());
                 let warning = format!("'{}' {}", title_of(cx, index), cx.text("selectWorld.deleteWarning"));
                 let labels = [cx.text("selectWorld.deleteButton"), cx.text("gui.cancel")];
                 cx.open(Confirm::new([cx.text("selectWorld.deleteQuestion"), warning], labels, index));
@@ -106,9 +107,9 @@ impl Screen for SelectWorld {
         }
     }
 
-    fn answered(&mut self, cx: &mut Cx, yes: bool, index: i32) {
-        if std::mem::take(&mut self.deleting) && yes {
-            let folder = cx.view.worlds.remove(index as usize).folder;
+    fn answered(&mut self, cx: &mut Cx, yes: bool, _index: i32) {
+        if let Some(folder) = self.deleting.take().filter(|_| yes) {
+            cx.view.worlds.retain(|w| w.folder != folder);
             cx.act(Action::DeleteWorld { folder });
         }
     }

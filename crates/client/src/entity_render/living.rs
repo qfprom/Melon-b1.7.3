@@ -601,12 +601,13 @@ pub fn draw(c: &mut Canvas, view: &View, world: &dyn Surroundings, font: &Font, 
     c.pop();
 
     if let Some(text) = &e.label {
-        let (sneaking, asleep) = match &e.mob {
-            Mob::Player(p) => (p.sneaking, p.sleeping.is_some()),
-            _ => (false, false),
+        let (sneaking, asleep, is_player) = match &e.mob {
+            Mob::Player(p) => (p.sneaking, p.sleeping.is_some(), true),
+            _ => (false, false, false),
         };
         let d = (0..3).map(|i| ((e.pos.1[i] - view.viewer[i]) as f32).powi(2)).sum::<f32>().sqrt();
-        if d < if sneaking { 32.0 } else { 64.0 } {
+        // The number of a mob also shows at the very limit.
+        if d < if sneaking { 32.0 } else { 64.0 } || !is_player && d == 64.0 {
             let drop = if asleep && !sneaking { 1.5 } else { 0.0 };
             name_tag(c, view, font, text, [at[0] as f32, (y - drop) as f32, at[2] as f32], sneaking);
         }

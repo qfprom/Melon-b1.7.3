@@ -1,0 +1,138 @@
+"""Shared runner for the fluid, redstone, piston and rail harnesses.
+
+A case is a list of script commands (see tools/oracle/src/CircuitOracle.java). The same script runs in
+the real jar and in Melon, and every output line must be equal: all changed cells (ID and metadata) of
+every tick, the world's random state, items, sounds and note/piston actions in order, positions of test
+entities, power queries and fluid currents.
+
+Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink (reduce the first failure).
+"""
+import argparse, json, os, random, subprocess, sys
+sys.path.insert(0, os.path.dirname(__file__))
+from oracle_lib import run_oracle, run_probe
+
+STONE, LEVER, BUTTON = 1, 69, 77
+
+
+class Case:
+    """Collects the script of one case."""
+    def __init__(self, name, box):
+        self.name, self.lines = name, []
+        self.box = box
+        self.add("box", *box)
+
+    def add(self, *words):
+        self.lines.append(" ".join(str(w) for w in words))
+        return self
+
+    def fill(self, x0, y0, z0, x1, y1, z1, block=STONE, meta=0):
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                for z in range(z0, z1 + 1):
+                    self.add("init", x, y, z, block, meta)
+        return self
+
+    def script(self):
+        return "\n".join([f"case {self.name}"] + self.lines) + "\n"
+
+
+def run_both(cases):
+    text = "".join(c.script() for c in cases)
+    try:
+        return run_oracle("CircuitOracle", text), run_probe("circuits_probe", [], text)
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"{e.cmd[0]} failed:\n{(e.stderr or '')[-3000:]}")
+
+
+def split(lines):
+    out = {}
+    for line in lines:
+        d = json.loads(line)
+        out.setdefault(d["c"], []).append(d)
+    return out
+
+
+def first_difference(beta, ours):
+    """Index and description of the first line that differs, or None."""
+    if beta and "crash" in beta[-1]:
+        # Beta itself died here, so there is nothing to compare with from this point on.
+        beta = beta[:-1]
+        ours = ours[:len(beta)]
+    for i, (b, m) in enumerate(zip(beta, ours)):
+        if b != m:
+            parts = []
+            for key in b:
+                if b[key] == m.get(key):
+                    continue
+                if isinstance(b[key], list):
+                    only_b = [v for v in b[key] if v not in m[key]]
+                    only_m = [v for v in m[key] if v not in b[key]]
+                    parts.append(f"{key}: beta {only_b[:6]} melon {only_m[:6]}" if only_b or only_m else f"{key}: order differs {b[key][:6]} / {m[key][:6]}")
+                else:
+                    pairs = list(enumerate(zip(str(b[key]).split(), str(m.get(key)).split())))
+                    parts.append(f"{key}: (index, (beta, melon)) {[p for p in pairs if p[1][0] != p[1][1]][:6]}")
+            return i, f"tick {b['t']}: " + "; ".join(parts)
+    if len(beta) != len(ours):
+        return min(len(beta), len(ours)), f"line count beta {len(beta)} melon {len(ours)}"
+    return None
+
+
+def shrink(case):
+    """Remove commands while the case still fails."""
+    def fails(lines):
+        c = Case(case.name, case.box)
+        c.lines = lines
+        beta, ours = run_both([c])
+        return first_difference([json.loads(l) for l in beta], [json.loads(l) for l in ours])
+    lines, size = case.lines, max(1, len(case.lines) // 2)
+    while True:
+        i = 0
+        while i < len(lines):
+            shorter = lines[:i] + lines[i + size:]
+            if shorter and lines[0] in shorter and fails(shorter):
+                lines = shorter
+            else:
+                i += size
+        if size == 1:
+            break
+        size //= 2
+    print("smallest failing script:")
+    print("\n".join("  " + l for l in lines))
+    print("  -> " + fails(lines)[1])
+
+
+def main(title, fixed, fuzz, count):
+    """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case."""
+    p = argparse.ArgumentParser()
+    p.add_argument("--cases", type=int, default=count)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--only")
+    p.add_argument("--shrink", action="store_true")
+    a = p.parse_args()
+    cases = fixed() + [fuzz(random.Random(f"{title}-{a.seed}-{i}"), f"fuzz{i}") for i in range(a.cases)]
+    if a.only:
+        cases = [c for c in cases if c.name == a.only]
+    assert cases and len({c.name for c in cases}) == len(cases)
+    beta, ours, bad, ticks, cells, crashes = {}, {}, [], 0, 0, []
+    for i in range(0, len(cases), 100):
+        b, m = run_both(cases[i:i + 100])
+        beta.update(split(b))
+        ours.update(split(m))
+    for c in cases:
+        b, m = beta.get(c.name, []), ours.get(c.name, [])
+        ticks += len(b)
+        if b and "crash" in b[-1]:
+            crashes.append(c.name)
+        cells += sum(len(l.get("d", [])) for l in b)
+        # A case with no output has compared nothing, so it counts as a failure.
+        diff = first_difference(b, m) if b else (0, "no output")
+        if diff:
+            bad.append((c, diff[1]))
+    print(f"{title}: {len(cases)} cases, {ticks} reports, {cells} cell changes compared, {len(bad)} cases differ")
+    if crashes:
+        print(f"  Beta itself crashed in {len(crashes)} cases, compared up to there: {crashes[:20]}")
+    for c, why in bad[:15]:
+        print(f"  {c.name}: {why}")
+    if a.shrink and bad:
+        shrink(min((c for c, _ in bad), key=lambda c: len(c.lines)))
+    sys.exit(1 if bad else 0)

@@ -89,12 +89,15 @@ public class CircuitOracle {
                 event("item " + i.a.c + " " + i.a.a + " " + i.a.i() + " " + hex(e.aM) + " " + hex(e.aN) + " " + hex(e.aO));
             } else if (e instanceof qw) event("tnt " + ((qw) e).a + " " + hex(e.aM) + " " + hex(e.aN) + " " + hex(e.aO));
             else event("entity " + e.getClass().getName());
+            // A stand-in that holds still but can lie on plates and be pushed.
+            if (e instanceof hl) add(new TItem(this, e.aM, e.aN, e.aO));
+            else if (e instanceof qw) add(new TTnt(this, e.aM, e.aN, e.aO));
             return true;
         }
         void add(sn e) { super.b(e); }
         void drop(sn e) { b.remove(e); this.c(e.bG, e.bI).b(e); }
         public void d(int x, int y, int z, int a, int b) {
-            event("act " + x + " " + y + " " + z + " " + a(x, y, z) + " " + a + " " + b);
+            event("act " + x + " " + y + " " + z + " " + a + " " + b);
             super.d(x, y, z, a, b);
         }
         void step() {
@@ -127,17 +130,26 @@ public class CircuitOracle {
     }
 
     // Test entities move freely: pushing them is about the piston, not about entity collision.
+    static void shift(sn e, double x, double y, double z) {
+        w.c(e.bG, e.bI).b(e);
+        e.e(e.aM + x, e.aN + y, e.aO + z);
+        w.c(in.b(e.aM / 16.0D), in.b(e.aO / 16.0D)).a(e);
+    }
+    static class TTnt extends qw {
+        TTnt(fd w, double x, double y, double z) { super(w, x, y, z); }
+        public void b(double x, double y, double z) { shift(this, x, y, z); }
+    }
     static class TItem extends hl {
         TItem(fd w, double x, double y, double z) { super(w, x, y, z, new iz(1, 1, 0)); }
-        public void b(double x, double y, double z) { e(aM + x, aN + y, aO + z); }
+        public void b(double x, double y, double z) { shift(this, x, y, z); }
     }
     static class TCart extends yl {
         TCart(fd w, double x, double y, double z) { super(w); e(x, y, z); }
-        public void b(double x, double y, double z) { e(aM + x, aN + y, aO + z); }
+        public void b(double x, double y, double z) { shift(this, x, y, z); }
     }
     static class TMob extends wh {
         TMob(fd w, double x, double y, double z) { super(w); e(x, y, z); }
-        public void b(double x, double y, double z) { e(aM + x, aN + y, aO + z); }
+        public void b(double x, double y, double z) { shift(this, x, y, z); }
     }
 
     static void fresh() throws Exception {
@@ -229,53 +241,65 @@ public class CircuitOracle {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false);
         uu.m[1].getClass();
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
+        boolean crashed = false;
         for (String line; (line = in.readLine()) != null; ) {
             String[] p = line.trim().split(" ");
-            if (p[0].isEmpty()) continue;
-            int[] a = new int[p.length];
-            for (int i = 1; i < p.length; i++) try { a[i] = Integer.parseInt(p[i]); } catch (NumberFormatException e) { }
-            uu b = p.length > 3 && !p[0].equals("ent") && !p[0].equals("box") && w != null ? uu.m[w.a(a[1], a[2], a[3])] : null;
-            switch (p[0]) {
-                case "case": fresh(); name = p[1]; break;
-                case "seed": w.r = new SRand(Long.parseLong(p[1])); break;
-                case "box": for (int i = 0; i < 6; i++) box[i] = a[i + 1]; break;
-                case "init": {
-                    lm c = w.c(a[1] >> 4, a[3] >> 4);
-                    c.b[(a[1] & 15) << 11 | (a[3] & 15) << 7 | a[2]] = (byte) a[4];
-                    c.e.a(a[1] & 15, a[2], a[3] & 15, a[5]);
-                    break;
-                }
-                case "raw": w.a(a[1], a[2], a[3], a[4], a[5]); break;
-                case "set": w.b(a[1], a[2], a[3], a[4], a[5]); break;
-                case "place":
-                    if (w.a(a[4], a[1], a[2], a[3], true, a[5]) && w.f(a[1], a[2], a[3], a[4])) {
-                        TMob m = new TMob(w, a[1] + 0.5D, a[2], a[3] + 0.5D);
-                        m.aS = a[6];
-                        uu.m[a[4]].e(w, a[1], a[2], a[3], a[5]);
-                        if (uu.m[a[4]] instanceof jq) w.d(a[1], a[2], a[3], a[5]);
-                        else uu.m[a[4]].a(w, a[1], a[2], a[3], m);
-                    }
-                    break;
-                case "use": if (b != null) b.a(w, a[1], a[2], a[3], (gs) null); break;
-                case "hit": if (b != null) b.b(w, a[1], a[2], a[3], (gs) null); break;
-                case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
-                case "ent": {
-                    sn old = ents.remove(a[1]);
-                    if (old != null) w.drop(old);
-                    if (p[2].equals("none")) break;
-                    double x = Double.parseDouble(p[3]), y = Double.parseDouble(p[4]), z = Double.parseDouble(p[5]);
-                    sn e = p[2].equals("item") ? new TItem(w, x, y, z) : p[2].equals("mob") ? new TMob(w, x, y, z) : new TCart(w, x, y, z);
-                    ents.put(a[1], e);
-                    w.add(e);
-                    break;
-                }
-                case "touch": if (b != null && ents.get(a[4]) != null) b.a(w, a[1], a[2], a[3], ents.get(a[4])); break;
-                case "tick": for (int i = 0; i < a[1]; i++) { report(); w.step(); tick++; } report(); break;
-                case "power": power(); break;
-                case "flow": flow(); break;
-                default: throw new IllegalArgumentException(line);
+            if (p[0].equals("case")) crashed = false;
+            if (p[0].isEmpty() || crashed) continue;
+            try {
+                run(p);
+            } catch (NullPointerException | StackOverflowError | ArrayIndexOutOfBoundsException e) {
+                // the real game would have crashed here: say so and skip the rest of the case
+                crashed = true;
+                out.println("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"crash\":\"" + e.getClass().getSimpleName() + "\"}");
             }
         }
         out.flush();
+    }
+
+    static void run(String[] p) throws Exception {
+        int[] a = new int[p.length];
+        for (int i = 1; i < p.length; i++) try { a[i] = Integer.parseInt(p[i]); } catch (NumberFormatException e) { }
+        uu b = p.length > 3 && !p[0].equals("ent") && !p[0].equals("box") && w != null ? uu.m[w.a(a[1], a[2], a[3])] : null;
+        switch (p[0]) {
+            case "case": fresh(); name = p[1]; break;
+            case "seed": w.r = new SRand(Long.parseLong(p[1])); break;
+            case "box": for (int i = 0; i < 6; i++) box[i] = a[i + 1]; break;
+            case "init": {
+                lm c = w.c(a[1] >> 4, a[3] >> 4);
+                c.b[(a[1] & 15) << 11 | (a[3] & 15) << 7 | a[2]] = (byte) a[4];
+                c.e.a(a[1] & 15, a[2], a[3] & 15, a[5]);
+                break;
+            }
+            case "raw": w.a(a[1], a[2], a[3], a[4], a[5]); break;
+            case "set": w.b(a[1], a[2], a[3], a[4], a[5]); break;
+            case "place":
+                if (w.a(a[4], a[1], a[2], a[3], true, a[5]) && w.f(a[1], a[2], a[3], a[4])) {
+                    TMob m = new TMob(w, a[1] + 0.5D, a[2], a[3] + 0.5D);
+                    m.aS = a[6];
+                    uu.m[a[4]].e(w, a[1], a[2], a[3], a[5]);
+                    if (uu.m[a[4]] instanceof jq) w.d(a[1], a[2], a[3], a[5]);
+                    else uu.m[a[4]].a(w, a[1], a[2], a[3], m);
+                }
+                break;
+            case "use": if (b != null) b.a(w, a[1], a[2], a[3], (gs) null); break;
+            case "hit": if (b != null) b.b(w, a[1], a[2], a[3], (gs) null); break;
+            case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
+            case "ent": {
+                sn old = ents.remove(a[1]);
+                if (old != null) w.drop(old);
+                if (p[2].equals("none")) break;
+                double x = Double.parseDouble(p[3]), y = Double.parseDouble(p[4]), z = Double.parseDouble(p[5]);
+                sn e = p[2].equals("item") ? new TItem(w, x, y, z) : p[2].equals("mob") ? new TMob(w, x, y, z) : new TCart(w, x, y, z);
+                ents.put(a[1], e);
+                w.add(e);
+                break;
+            }
+            case "touch": if (b != null && ents.get(a[4]) != null) b.a(w, a[1], a[2], a[3], ents.get(a[4])); break;
+            case "tick": for (int i = 0; i < a[1]; i++) { report(); w.step(); tick++; } report(); break;
+            case "power": power(); break;
+            case "flow": flow(); break;
+            default: throw new IllegalArgumentException(p[0]);
+        }
     }
 }

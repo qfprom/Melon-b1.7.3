@@ -313,7 +313,7 @@ fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
 }
 
 fn player(game: &Game) {
-    let Some(e) = game.world.entity_or_departed(game.player_id) else { return println!("  me nowhere") };
+    let Some(e) = game.player() else { return println!("  me nowhere") };
     let p = e.player();
     let mut s = format!("  me {} dead {} held {} slots", e.living.health, e.dead as i32, p.inventory.selected);
     for t in p.inventory.slots.iter().chain(&p.inventory.armor) { write!(s, " {}", stack(*t)).unwrap(); }
@@ -327,4 +327,8 @@ fn player(game: &Game) {
     write!(s, " bed {} {} score {} stats", p.sleeping as i32, p.sleep_timer, p.score).unwrap();
     for (id, n) in game.stats.iter() { if !(1000..=1003).contains(&id) { write!(s, " {id}:{n}").unwrap(); } }
     println!("{s}");
+    s = "  eyes".into();
+    for v in [e.x, e.y, e.z, e.prev_x, e.prev_y, e.prev_z] { write!(s, " {:x}", v.to_bits()).unwrap(); }
+    for v in [e.yaw, e.pitch, e.prev_yaw, e.prev_pitch] { write!(s, " {:x}", v.to_bits()).unwrap(); }
+    println!("{s} fallen {}", e.living.death_time);
 }

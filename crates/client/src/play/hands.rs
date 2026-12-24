@@ -184,7 +184,8 @@ pub fn controls(input: MoveInput) -> Controls {
 }
 
 pub fn pick(world: &World, id: i32, partial: f32) -> Option<Pick> {
-    Some(match player::aim(world.entity(id)?, world, partial)? {
+    // A dead body still aims after it has left the world.
+    Some(match player::aim(world.entity_or_departed(id)?, world, partial)? {
         Target::Block(b) => Pick::Block { x: b.x, y: b.y, z: b.z, face: b.face.into() },
         Target::Entity(id) => Pick::Entity(id),
     })

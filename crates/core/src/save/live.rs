@@ -448,6 +448,9 @@ mod tests {
         game.world.finish_lighting();
         let near = game.player_chunk();
         let chunk = game.world.chunks[&near].clone();
+        assert!(!game.save_step(true));
+        while !game.save_step(false) {}
+        assert!(game.save_step(false), "nothing is left");
         assert!(game.save());
         drop(game);
         assert!(saves.join("w/DIM-1/region").is_dir());

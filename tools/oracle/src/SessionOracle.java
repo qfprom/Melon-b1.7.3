@@ -353,7 +353,8 @@ public class SessionOracle {
         check("operator command", until(40, () -> a.f.t() >= 5000 && b.f.t() >= 5000) >= 0, a.f.t());
         a.say("/give bob 264 5");
         check("give", fetch(b, 264) && b.count(264) == 5, b.count(264));
-        near(b, 12.5, 8.5);
+        // His body must stay out of x = 11, where slabs go later.
+        exactly(b, 12.6, 8.5);
 
         // Digging: dirt by hand takes 0.75 s.
         a.hold(0);
@@ -399,6 +400,15 @@ public class SessionOracle {
         b.use(11, 64, 7, 1);
         ticks(10);
         check("slabs join", a.block(11, 64, 7) == 43 && a.block(11, 65, 7) == 0, a.block(11, 64, 7) + " own view " + b.block(11, 64, 7) + " " + b.block(11, 65, 7) + " bob " + b.place() + " alice " + a.place() + " slot " + b.h.c.c + " has " + show(b.h.c.b()));
+
+        // Half inside the cell the client refuses to place there, and so must the server.
+        exactly(b, 12.15, 8.0);
+        int slabs = b.count(44);
+        b.use(11, 63, 8, 1);
+        b.net.b(new gx(11, 63, 8, 1, b.h.c.b()));
+        ticks(10);
+        check("no slab inside a body", b.place().startsWith("12.1") && a.block(11, 64, 8) == 0 && b.block(11, 64, 8) == 0 && b.count(44) == slabs, b.place() + " " + a.block(11, 64, 8) + " " + b.count(44));
+        exactly(b, 12.6, 8.5);
 
         // A sign.
         a.hold(2);
@@ -614,6 +624,20 @@ public class SessionOracle {
         a.say("/stop");
         t = until(60, () -> a.kicked != null && again.kicked != null);
         check("stop", t >= 0 && a.kicked.equals("Server closed"), a.kicked);
+    }
+
+    /** Walk close to a place and end within a few centimeters of it. */
+    static void exactly(Game g, double x, double z) throws Exception {
+        near(g, x, z);
+        for (int i = 0; i < 60; i++) {
+            double dx = x - g.h.aM, dz = z - g.h.aO, far = Math.hypot(dx, dz);
+            if (far < 0.02) break;
+            g.look((float) Math.toDegrees(Math.atan2(-dx, dz)), 0);
+            g.input.b = (float) Math.min(1, far * 3);
+            ticks(1);
+            g.input.b = 0;
+            ticks(4);
+        }
     }
 
     /** Walk to a place on the flat ground around obstacles: along z = 3.5 or x first where nothing stands. */

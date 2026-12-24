@@ -27,7 +27,7 @@ def lines(name, seed, *script):
 
 
 # A lit stone hall high above the ground: nothing of the landscape matters in it.
-HALL = ("fill -9 60 -9 9 60 9 1", "tp 0 61 0", "tick 5")
+HALL = ("fill -9 39 -9 9 39 9 1", "tp 0 40 0", "tick 5")
 
 
 def cases():
@@ -50,8 +50,8 @@ def cases():
     yield lines("windows", 14, "difficulty 0", *HALL, "block 0 0 2 58 0", "block 1 0 2 54 0", "block -1 0 2 61 0", "look 0 30",
                 "give 0 17 5 0", "give 1 263 8 0", "tick 5", "inventory", "tick 3", "click 36 0 0", "click 1 1 0", "tick 2", "click 0 0 1", "tick 2",
                 "close", "tick 5", "press r", "tick 3", "click 37 0 0", "click 5 1 0", "tick 3", "close", "tick 30",
-                "look 45 30", "tick 3", "press r", "tick 3", "click 31 0 1", "click 32 0 1", "tick 40", "close", "tick 10",
-                "look -45 30", "tick 3", "press r", "tick 3", "click 54 0 1", "tick 3", "close", "drop", "tick 40")
+                "look 27 30", "tick 3", "press r", "tick 3", "click 31 0 1", "click 32 0 1", "tick 40", "close", "tick 10",
+                "look -27 30", "tick 3", "press r", "tick 3", "click 54 0 1", "tick 3", "close", "drop", "tick 40")
     yield lines("bed", 15, "difficulty 0", *HALL, "block 0 0 2 26 0", "block 0 0 3 26 8", "time 13500", "look 0 40", "tick 5", "press r", "tick 160",
                 "health 0", "tick 30", "respawn", "tick 40")
 

@@ -213,6 +213,23 @@ impl World {
     /// Save the level, then the chunks that need it: a few of them during play, or all when leaving.
     /// Returns false if something could not be written.
     pub fn save_chunks(&mut self, all: bool) -> bool {
+        if self.store.is_none() { return true; }
+        if !self.save_level() { return false; }
+        self.chunks_to_save(all).into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+    }
+
+    /// Save a little, for a menu that calls this in every frame: the level and the maps if this is the `first`
+    /// call, then the next chunks a routine autosave would write. True once it had fewer than its share to do.
+    pub fn save_step(&mut self, first: bool) -> bool {
+        if self.store.is_none() { return true; }
+        if first { self.save_level(); }
+        let chunks = self.chunks_to_save(false);
+        for &(cx, cz) in &chunks { self.save_chunk(cx, cz); }
+        chunks.len() < CHUNKS_PER_AUTOSAVE
+    }
+
+    /// Write what belongs to the whole world: the level with the player, and the maps.
+    fn save_level(&mut self) -> bool {
         let Some(mut store) = self.store.take() else { return true; };
         let level = store.save_level(self);
         self.store = Some(store);
@@ -221,6 +238,11 @@ impl World {
             return false;
         }
         self.save_maps();
+        true
+    }
+
+    /// Chunks that need saving: all of them, or as many as a routine autosave writes.
+    fn chunks_to_save(&self, all: bool) -> Vec<(i32, i32)> {
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
             let alive = c.sections.iter().any(|s| !s.is_empty());
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
@@ -228,7 +250,7 @@ impl World {
         }).map(|(&at, _)| at).collect();
         wanted.sort_unstable();
         if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }
-        wanted.into_iter().fold(true, |ok, (cx, cz)| self.save_chunk(cx, cz) && ok)
+        wanted
     }
 
     // --- maps ---

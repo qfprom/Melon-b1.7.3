@@ -1187,7 +1187,6 @@ impl App {
 
     fn reload_sounds(&mut self) {
         self.parts.audio.reset(Seeds::from_time());
-        self.parts.audio.options_changed(&self.options);
         self.load_sounds();
     }
 

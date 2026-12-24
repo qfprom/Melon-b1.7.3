@@ -2,7 +2,7 @@
 
 Script lines: `start REMOTE`, input (`button N DOWN`, `wheel AMOUNT`, `key CODE DOWN`), world state
 (`pick`, `pick ENTITY`, `pick X Y Z FACE`, `block X Y Z ID`, `item SLOT COUNT ID DAMAGE`, `wear AMOUNT` of
-what is in hand while the game is not paused, `result USE AIR CONSUMED`, `player HEALTH ASLEEP`), focus
+what is in hand while the game is not paused; blocks never wear, so it skips them, `result USE AIR CONSUMED`, `player HEALTH ASLEEP`), focus
 (`active ON`, `unfocused MS`), `gap MS` since the last tick, and `tick`, which prints the calls made and
 the state after it. Session, renderer and GUI are stand-ins on both sides, but the item on screen and its
 height come from the real hand; screens on our side are the stub menus. F3+S makes both sides

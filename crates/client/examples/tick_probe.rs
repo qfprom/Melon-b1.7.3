@@ -317,7 +317,7 @@ fn main() {
             "wear" => {
                 app.update_paused();
                 if !app.state_json().contains("\"paused\":true") {
-                    player(app).use_held(|s, _| s.damage += v[0] as i16);
+                    player(app).use_held(|s, _| if s.id > 255 { s.damage += v[0] as i16 });
                 }
             }
             "result" => {

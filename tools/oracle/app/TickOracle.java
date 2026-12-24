@@ -278,7 +278,7 @@ public class TickOracle {
                     iz old = player.c.a[v[1]];
                     if (old != null && v[2] > 0 && old.c == v[3] && old.i() == v[4]) { old.a = v[2]; break; }
                     player.c.a[v[1]] = v[2] > 0 ? new iz(v[3], v[2], v[4]) : null; break;
-                case "wear": if ((client.l() || client.r == null || !client.r.c()) && player.c.b() != null) player.c.b().b(player.c.b().i() + v[1]); break;
+                case "wear": if ((client.l() || client.r == null || !client.r.c()) && player.c.b() != null && player.c.b().c > 255) player.c.b().b(player.c.b().i() + v[1]); break;
                 case "result": useResult = v[1] == 1; airResult = v[2] == 1; consumed = v[3]; break;
                 case "player": player.Y = v[1]; player.asleep = v[2] == 1; break;
                 case "active": Display.active = v[1] == 1; break;

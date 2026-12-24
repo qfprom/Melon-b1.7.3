@@ -455,6 +455,13 @@ impl EntityModels for Figures {
         self.raised.1 = 0.0;
     }
 
+    fn before_hand(&mut self, session: &mut dyn Session) {
+        const MAP: i16 = 358;
+        if let Some(stack) = self.held.as_mut().filter(|s| s.id == MAP) {
+            session.number_map(stack, self.slot);
+        }
+    }
+
     fn tick(&mut self, session: &dyn Session) {
         let Some(e) = session.player_entity() else { return };
         let inventory = &e.player().inventory;

@@ -402,6 +402,11 @@ impl App {
         };
         self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));
 
+        if !self.camera.third_person && !hide_hud {
+            if let Some(s) = self.session.as_deref_mut().filter(|s| !s.player().sleeping) {
+                self.parts.models.before_hand(s);
+            }
+        }
         let world = self.session.as_deref().filter(|_| self.loader.is_none()).map(|s| WorldFrame {
             session: s, player: s.player(), camera: self.camera, partial, paused: self.paused,
             pick: self.pick, dig_progress, hide_hud,

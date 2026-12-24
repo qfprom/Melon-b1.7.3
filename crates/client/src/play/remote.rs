@@ -16,7 +16,7 @@ use crate::plug::*;
 use melon_core::entity::{living, mobs, objects, player, using, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::explosion::{break_blocks, Explosion};
-use melon_core::item::{ItemStack, MapData};
+use melon_core::item::ItemStack;
 use melon_core::net::adapter::ClientWorld;
 use melon_core::net::client::{Body, ClientEvent, NetClient, News, RemoteEntity};
 use melon_core::net::entity::EntityKind as Report;
@@ -141,7 +141,10 @@ impl ClientWorld for Land<'_> {
     }
 
     fn reset(&mut self, dimension: i8) {
+        // Maps belong to the connection.
+        let maps = std::mem::take(&mut self.world.maps);
         *self.world = blank_world(self.world.seed, dimension.into());
+        self.world.maps = maps;
         self.waiting.clear();
     }
 }
@@ -376,7 +379,7 @@ impl Remote {
                 world.strike_lightning(x, y, z);
             }
             Packet::MapData { item_id: MAP, map_id, data } => {
-                world.maps.maps.entry(map_id).or_insert_with(MapData::default).apply_packet(&data);
+                world.maps.received(map_id).apply_packet(&data);
             }
             Packet::Statistic { statistic, amount } if !is_own_stat(statistic) => self.hands.count(statistic, amount.into()),
             _ => {}
@@ -769,7 +772,9 @@ impl Session for Remote {
         Window { slots, cursor: shown(window.cursor), burn, burn_max, cook, ..Window::default() }
     }
     fn click_window(&mut self, slot: i32, button: i32, shift: bool) {
-        self.net.click(slot as i16, button as i8, shift);
+        for _ in 0..self.net.click(slot as i16, button as i8, shift) {
+            self.hands.count(stats::DROP, 1);
+        }
         self.receive_inventory();
     }
     fn leave_window(&mut self) {
@@ -793,6 +798,22 @@ impl Session for Remote {
     }
     fn map(&self, stack: &ItemStack) -> Option<(MapView, &[u8])> {
         self.world.maps.maps.get(&stack.damage).map(|m| map_view(stack.damage, m))
+    }
+    fn number_map(&mut self, stack: &mut ItemStack, slot: usize) {
+        if self.world.maps.is_known(stack.damage) {
+            return;
+        }
+        let before = *stack;
+        let (x, _, z) = self.world.spawn;
+        self.world.maps.of(stack, (x, z), self.world.dimension);
+        let damage = stack.damage;
+        self.with_player(|e, _| {
+            // The stack of the inventory is the one that is drawn, unless it was replaced a moment ago.
+            if let Some(own) = e.player_mut().inventory.slots[slot].as_mut().filter(|s| **s == before) {
+                own.damage = damage;
+            }
+        });
+        self.send_inventory();
     }
     fn left_by_menu(&mut self) {
         self.hands.count(stats::LEAVE_GAME, 1);

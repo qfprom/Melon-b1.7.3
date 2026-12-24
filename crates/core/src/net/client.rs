@@ -656,9 +656,10 @@ impl NetClient {
     }
 
     /// Click into the window in front. The result shows at once, and the server checks it.
-    pub fn click(&mut self, slot: i16, button: i8, shift: bool) {
+    /// Returns how many stacks this threw out of the window.
+    pub fn click(&mut self, slot: i16, button: i8, shift: bool) -> usize {
         if self.stage != Stage::Playing {
-            return;
+            return 0;
         }
         let mut window = self.window();
         let front = self.front();
@@ -667,6 +668,7 @@ impl NetClient {
         let item = window.click(slot, button, shift);
         self.store(&window);
         self.conn.send(Packet::WindowClick { window_id, slot, button, action, shift, item });
+        window.dropped.len()
     }
 
     /// Close the window in front. The cursor and the crafting grid fall out on the server, which then reports the

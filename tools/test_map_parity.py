@@ -2,6 +2,7 @@
 
 Maps are crafted, found without data or given with any scale, then carried by up to three players over
 made-up land. After each tick the centre, scale, markers, unsent rows per player and all pixels are compared.
+Further cases send map packets to a client and draw maps there, known or not, and compare its numbering and maps.
 Exit 0 when everything matches. Usage: python tools/test_map_parity.py
 """
 import random
@@ -34,5 +35,19 @@ def map_case(kind):
         steps.append(f"{rng.randrange(count)}:{int(rng.random() < 0.85)}:{'+'.join(states)}")
     return f"map {kind} {center[0]} {center[1]} {scale} {map_dimension} {dimension} {land} {count} {','.join(steps)}"
 
-cases = [map_case(kind) for kind in ["have"] * 100 + ["craft"] * 30 + ["make"] * 20]
-compare("map", cases, f"{sum(c.count(',') + 1 for c in cases)} ticks", 150)
+def packet_case():
+    """Few numbers, so that some packets hit a map that the client has made by then."""
+    def step():
+        number = rng.randrange(8)
+        if rng.random() < 0.25:
+            return f"d{number}"
+        if rng.random() < 0.3:
+            data = [1] + [rng.randrange(256) for _ in range(3 * rng.randrange(4))]
+        else:
+            start = rng.randrange(128)
+            data = [0, rng.randrange(128), start] + [rng.randrange(56) for _ in range(rng.randint(1, 128 - start))]
+        return f"p{number}.{bytes(data).hex()}"
+    return f"mapnet {rng.choice((0, -1))} {','.join(step() for _ in range(rng.randint(5, 25)))}"
+
+cases = [map_case(kind) for kind in ["have"] * 100 + ["craft"] * 30 + ["make"] * 20] + [packet_case() for _ in range(60)]
+compare("map", cases, f"{sum(c.count(',') + 1 for c in cases)} steps", 210)

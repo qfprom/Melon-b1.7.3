@@ -209,6 +209,8 @@ pub trait Session {
     fn stats(&self) -> HashMap<i32, i32> {
         HashMap::new()
     }
+    /// Before the map in hand is drawn. Beta's client gives a map without data a number of its own.
+    fn number_map(&mut self, _stack: &mut ItemStack, _slot: usize) {}
     /// What a held map shows, and its pixels.
     fn map(&self, _stack: &ItemStack) -> Option<(MapView, &[u8])> {
         None
@@ -505,6 +507,8 @@ pub struct Sight<'a> {
 }
 
 pub trait EntityModels {
+    /// The hand is about to be drawn.
+    fn before_hand(&mut self, _session: &mut dyn Session) {}
     /// Add what belongs to this stage.
     fn draw(&mut self, stage: Stage, world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas);
     /// An item on its way to whoever picked it up.

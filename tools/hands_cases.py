@@ -1,9 +1,12 @@
 """Scripts for tools/test_hands_parity.py, in the language of tools/game_cases.py: windows and items in hand."""
 import random
-from game_cases import HALL, lines
+from game_cases import lines
 
-# Nothing but the hands is on trial here, and the land of this seed is known to match.
-SEED = 7
+# "hands" after the seed: the world's random numbers start anew each tick as well, and only the player and what is
+# near him is compared. Nothing else of the world is on trial here.
+SEED = "7 hands"
+# A lit stone hall high above the ground, but below the height limit, and time to land on its floor.
+HALL = ("fill -9 45 -9 9 45 9 1", "tp 0 46 0", "tick 12")
 
 
 def windows():

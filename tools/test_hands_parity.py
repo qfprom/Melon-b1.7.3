@@ -4,7 +4,8 @@
     python tools/test_hands_parity.py [-v] [case name regex ...]
 
 Runs the scripts of tools/hands_cases.py the way tools/test_game_parity.py does, so the code under test is the one
-the game itself runs, from the mouse button on. Everything the game harness sees is compared after every tick.
+the game itself runs, from the mouse button on. The player, his things, windows and
+statistics, and entities, blocks and stores near him are compared after every tick.
 """
 import test_game_parity
 from hands_cases import cases

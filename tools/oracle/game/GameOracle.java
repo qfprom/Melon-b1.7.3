@@ -16,6 +16,8 @@ public class GameOracle {
     static Mc mc;
     static long seed, count;
     static int from, to;
+    /** Only the player and what is near him matters: see tools/hands_cases.py. */
+    static boolean hands;
 
     public static void main(String[] a) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false, "UTF-8");
@@ -44,10 +46,10 @@ public class GameOracle {
         dc me = mc == null ? null : mc.h;
         int x = me == null ? 0 : in.b(me.aM), y = me == null ? 0 : in.b(me.aW.b), z = me == null ? 0 : in.b(me.aO);
         switch (p[0]) {
-            // case <name> <seed>
+            // case <name> <seed> [hands]
             case "case" -> {
                 out.println(line);
-                seed = Long.parseLong(p[2]); count = 0;
+                seed = Long.parseLong(p[2]); count = 0; hands = p.length > 3;
                 Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
@@ -94,6 +96,7 @@ public class GameOracle {
         long s = seed * 31 + count;
         Det.reset(s);
         for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
+        if (hands && mc.f != null) { mc.f.r = new Random(s); set(fd.class, mc.f, "g", (int) s); }
         if (mc.f != null) for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
     }
 
@@ -113,6 +116,7 @@ public class GameOracle {
     static void dump(boolean land) throws Exception {
         boolean detail = count >= from && count <= to;
         fd w = mc.f;
+        if (hands) { out.println("t " + count); player(); near(detail); return; }
         StringBuilder s = new StringBuilder("t ").append(count).append(" time ").append(w.t()).append(" rand ").append(rng(w.r));
         s.append(" cells ").append(get(fd.class, w, "g")).append(" cave ").append(get(fd.class, w, "Q")).append(" dark ").append(w.f);
         ei g = (ei) get(fd.class, w, "x");
@@ -173,6 +177,28 @@ public class GameOracle {
         for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
         for (Map.Entry<Integer, Object> e : totals.entrySet()) if (e.getKey() < 1000 || e.getKey() > 1003) s.append(' ').append(e.getKey()).append(':').append(e.getValue());
         out.println(s);
+    }
+
+    static void near(boolean detail) throws Exception {
+        int X = in.b(mc.h.aM), Y = in.b(mc.h.aN), Z = in.b(mc.h.aO), number = 0;
+        Hash things = new Hash(), blocks = new Hash();
+        for (Object o : mc.f.b) {
+            sn e = (sn) o;
+            if (Math.abs(e.aM - X) > 8 || Math.abs(e.aN - Y) > 8 || Math.abs(e.aO - Z) > 8) continue;
+            String l = entity(e); things.text(l); number++;
+            if (detail) out.println("  " + l);
+        }
+        for (int x = X - 5; x <= X + 5; x++) for (int y = Y - 4; y <= Y + 4; y++) for (int z = Z - 5; z <= Z + 5; z++) {
+            int id = mc.f.a(x, y, z), meta = mc.f.e(x, y, z);
+            blocks.i(id * 16 + meta);
+            if (detail && id != 0) out.println("  block " + (x - X) + " " + (y - Y) + " " + (z - Z) + " " + id + " " + meta);
+        }
+        List<String> tiles = new ArrayList<>();
+        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
+        Collections.sort(tiles);
+        Hash stores = new Hash();
+        for (String l : tiles) { stores.text(l); if (detail) out.println("  tile " + l); }
+        out.println("  near " + number + " " + things + " blocks " + blocks + " tiles " + tiles.size() + " " + stores);
     }
 
     static void land(boolean detail) throws Exception {

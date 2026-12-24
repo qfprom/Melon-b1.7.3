@@ -11,12 +11,12 @@ use melon_core::world::World;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
 
-struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64 }
+struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64, hands: bool }
 
 fn main() {
     let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
     let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
-    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap() };
+    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), hands: false };
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -40,8 +40,9 @@ impl Hash {
     fn text(&mut self, s: &str) { for c in s.bytes() { self.i(c as i32); } }
 }
 
-fn reset(world: &mut World, seed: i64, count: i64) {
+fn reset(world: &mut World, seed: i64, count: i64, hands: bool) {
     let s = seed.wrapping_mul(31).wrapping_add(count);
+    if hands { (world.rand, world.tick_seed) = (JavaRandom::new(s), s as i32); }
     unseeded::reset(s);
     seed_block_rand(s);
     let dispensers: Vec<_> = world.tile_entities.iter().filter(|(_, t)| matches!(t, TileEntity::Dispenser(_))).map(|(at, _)| at).collect();
@@ -52,7 +53,7 @@ impl Probe {
     fn run(&mut self, p: &[&str], line: &str) {
         if p[0] == "case" {
             println!("{line}");
-            (self.seed, self.count) = (p[2].parse().unwrap(), 0);
+            (self.seed, self.count, self.hands) = (p[2].parse().unwrap(), 0, p.len() > 3);
             unseeded::reset(self.seed);
             let source = unsaved_terrain();
             let (generator, _) = source(self.seed, melon_core::dimension::Dimension::Overworld);
@@ -68,10 +69,10 @@ impl Probe {
             self.game = Some(game);
             return self.dump(true);
         }
-        let (seed, count) = (self.seed, self.count);
+        let (seed, count, hands) = (self.seed, self.count, self.hands);
         let game = self.game.as_mut().expect("case comes first");
         // All unseeded randomness starts anew before each change, as before each tick.
-        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "respawn") { reset(&mut game.world, seed, count); }
+        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "respawn") { reset(&mut game.world, seed, count, hands); }
         let (x, y, z) = game.player().map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
         let id = game.player_id;
         match p[0] {
@@ -127,11 +128,11 @@ impl Probe {
     fn tick(&mut self) {
         self.count += 1;
         let game = self.game.as_mut().unwrap();
-        reset(&mut game.world, self.seed, self.count);
+        reset(&mut game.world, self.seed, self.count, self.hands);
         game.tick();
         game.world.drain_events();
         let (missed, at) = game.world.missed_reads();
-        if missed > 0 { eprintln!("tick {}: {missed} reads outside loaded chunks, the last in chunk {at:?}", self.count); }
+        if missed > 0 && !self.hands { eprintln!("tick {}: {missed} reads outside loaded chunks, the last in chunk {at:?}", self.count); }
         self.dump(self.count % 20 == 0 || (self.from..=self.to).contains(&self.count));
     }
 
@@ -139,6 +140,11 @@ impl Probe {
         let detail = (self.from..=self.to).contains(&self.count);
         let game = self.game.as_ref().unwrap();
         let w = &game.world;
+        if self.hands {
+            println!("t {}", self.count);
+            player(game);
+            return near(game, detail);
+        }
         let mut s = format!("t {} time {} rand {:x} cells {} cave {} dark {}", self.count, w.time, w.rand.seed_state(), w.tick_seed, w.cave_sound_wait, w.sky_darkening);
         let sky = &w.weather;
         write!(s, " weather {} {} {} {}", sky.raining as i32, sky.rain_time, sky.thundering as i32, sky.thunder_time).unwrap();
@@ -176,6 +182,31 @@ impl Probe {
         }
         println!("  land {}", h.map(|h| format!("{:x}", h.0)).join(" "));
     }
+}
+
+/// Things, blocks and stores around the player.
+fn near(game: &Game, detail: bool) {
+    let w = &game.world;
+    let Some(me) = w.entity_or_departed(game.player_id) else { return };
+    let (x, y, z) = (me.x.floor() as i32, me.y.floor() as i32, me.z.floor() as i32);
+    let show = |lines: &[String], prefix: &str| {
+        let mut h = Hash::new();
+        for l in lines { h.text(l); if detail { println!("  {prefix}{l}"); } }
+        format!("{} {:x}", lines.len(), h.0)
+    };
+    let close = |e: &&Entity| (e.x - x as f64).abs() <= 8.0 && (e.y - y as f64).abs() <= 8.0 && (e.z - z as f64).abs() <= 8.0;
+    let things = show(&w.entities.iter().filter(close).map(entity).collect::<Vec<_>>(), "");
+    let mut blocks = Hash::new();
+    for bx in x - 5..=x + 5 { for by in y - 4..=y + 4 { for bz in z - 5..=z + 5 {
+        let (id, meta) = (w.block_id(bx, by, bz), w.block_meta(bx, by, bz));
+        blocks.i(id as i32 * 16 + meta as i32);
+        if detail && id != 0 { println!("  block {} {} {} {id} {meta}", bx - x, by - y, bz - z); }
+    } } }
+    let mut tiles: Vec<_> = w.tile_entities.iter()
+        .filter(|((tx, ty, tz), t)| !matches!(t, TileEntity::Piston(_)) && (tx - x).abs() <= 5 && (ty - y).abs() <= 4 && (tz - z).abs() <= 5)
+        .map(|(at, t)| tile(at, t)).collect();
+    tiles.sort();
+    println!("  near {things} blocks {:x} tiles {}", blocks.0, show(&tiles, "tile "));
 }
 
 fn entity(e: &Entity) -> String {

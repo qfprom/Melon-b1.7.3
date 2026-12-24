@@ -261,7 +261,7 @@ pub fn swing_limbs(e: &mut Entity) {
 }
 
 /// The body follows the direction of travel and never strays far from the head.
-fn turn_body(e: &mut Entity) {
+pub(super) fn turn_body(e: &mut Entity) {
     let (dx, dz) = (e.x - e.prev_x, e.z - e.prev_z);
     let moved = sqrt_d(dx * dx + dz * dz);
     let l = &mut e.living;

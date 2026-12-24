@@ -196,7 +196,7 @@ impl World {
     /// Take over time, weather and the count of entities from the dimension the player comes from. All
     /// dimensions share them.
     pub fn follow_clock(&mut self, from: &World) {
-        self.next_entity_id = self.next_entity_id.max(from.next_entity_id);
+        self.follow_entity_ids(from);
         self.time = from.time;
         self.weather = Weather::default();
         let (now, then) = (&mut self.weather, &from.weather);
@@ -204,6 +204,9 @@ impl World {
         self.weather.resume();
         self.refresh_sky_darkening();
     }
+
+    /// Number new entities after those of another dimension.
+    pub fn follow_entity_ids(&mut self, other: &World) { self.next_entity_id = self.next_entity_id.max(other.next_entity_id); }
 
     pub fn set_dimension(&mut self, dimension: i32) {
         self.dimension = dimension;

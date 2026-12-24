@@ -169,13 +169,10 @@ pub struct PlayerBehavior;
 impl Behavior for PlayerBehavior {
     fn tick(&self, e: &mut Entity, world: &mut World) {
         lie_in_bed(e, world);
-        living::tick(e, world);
-        using::check_window(e, world);
-        trail_cape(e);
-        let riding = e.vehicle.is_some();
-        let p = e.player_mut();
-        p.stats.add(Stat::TicksPlayed, 1);
-        if !riding { p.ride_start = None; }
+        self.base_tick(e, world);
+        if e.player().local { meet_portal(e, world); }
+        // A journey starts here. The player does the rest of his tick where he arrives.
+        if !e.player().wants_travel { finish_tick(e, world); }
     }
 
     fn tick_ridden(&self, e: &mut Entity, world: &mut World) {
@@ -299,8 +296,20 @@ impl Behavior for PlayerBehavior {
 
 // --- ticking ---
 
-/// What the local player's keys and surroundings do before the common living update.
-fn steer(e: &mut Entity, world: &mut World) {
+/// The part of a player's tick that comes after a journey, if there is one.
+pub fn finish_tick(e: &mut Entity, world: &mut World) {
+    e.behavior().update(e, world);
+    living::turn_body(e);
+    using::check_window(e, world);
+    trail_cape(e);
+    let riding = e.vehicle.is_some();
+    let p = e.player_mut();
+    p.stats.add(Stat::TicksPlayed, 1);
+    if !riding { p.ride_start = None; }
+}
+
+/// Stand in a portal, or recover from it.
+fn meet_portal(e: &mut Entity, world: &mut World) {
     let mut step = e.player_mut().portal.tick();
     if world.remote && step.travel {
         // The server decides about the journey, so the fade just stays full.
@@ -316,7 +325,10 @@ fn steer(e: &mut Entity, world: &mut World) {
         portal_sound(e, world, "portal.travel");
         e.player_mut().wants_travel = true;
     }
+}
 
+/// What the local player's keys and surroundings do before the common living update.
+fn steer(e: &mut Entity, world: &mut World) {
     let p = e.player_mut();
     if p.controls.sneak && e.y_slide < 0.2 { e.y_slide = 0.2; }
     let side = e.width as f64 * 0.35;

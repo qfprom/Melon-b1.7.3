@@ -150,6 +150,45 @@ def live_cases():
 
         tap <key>        press and let go of a key, by its LWJGL number
         button <number>  click a button of the open screen
+        type <letters>   write on the open sign
     """
+    f1, f3, f5, sneak = 59, 61, 63, 42
+    night = ("difficulty 2", "time 18000")
+    yield lines("dead-for-long", 41, "difficulty 0", *HALL, "give 0 1 5 0", "summon Pig 3 0 0", "summon Cow -3 0 2", "move f 1", "tick 8", "hurt 40",
+                "tick 90", "respawn", "move f 0", "tick 30")
+    # What mobs carry, wear and look like, by day and at night, from the eyes and from behind.
+    yield lines("lineup", 42, "time 18000", "difficulty 1", *HALL, "summon Skeleton 0 0 6", "summon PigZombie 3 0 6", "summon Slime -3 0 6",
+                "tick 20", f"tap {f5}", "tick 20", f"tap {f3}", "tick 10", f"tap {f1}", "tick 10", f"tap {f1}", f"tap {f3}", "time 6000", "tick 20",
+                f"tap {f5}", "tick 5")
+    yield lines("dressed", 43, "time 18000", "difficulty 0", *HALL, "wear 0 301", "wear 1 304", "wear 2 311", "wear 3 86", "give 0 276 1 0", "give 1 1 9 0",
+                "give 2 50 9 0", "give 3 261 1 0", "give 4 346 1 0", "tick 5", "inventory", "tick 12", "click 36 0 0", "tick 3", "click 36 0 0", "close", "tick 3",
+                f"tap {f5}", *[l for n in range(6) for l in (f"select {n}", "tick 12")], f"key {sneak} 1", "move f 1", "tick 15", "move f 0", f"key {sneak} 0",
+                f"tap {f5}", *[l for n in range(6) for l in (f"select {n}", "tick 12")], "press l", "tick 10")
+    yield lines("furniture", 44, "difficulty 0", *HALL, "block 0 0 4 63 8", "block 2 0 4 52 0", "block -2 0 4 54 0", "summon Minecart 3 0 3", "summon Boat -3 0 3", "block 5 0 5 46 0", "give 0 259 1 0",
+                "give 1 321 1 0", "block 1 1 2 1 0", "block 1 2 2 1 0", "tick 60", "look 0 20", "tick 5", "select 1", "look -27 -10", "press r", "tick 40")
+    yield lines("dispenser", 48, "difficulty 0", *HALL, "block 0 0 2 23 3", "look 0 30", "give 0 262 3 0", "give 1 344 3 0", "give 2 332 3 0", "give 3 4 2 0",
+                "tick 3", "press r", "tick 3", *(f"click {slot} 0 1" for slot in range(36, 40)), "close", "tp 2 0 -1", "tick 2",
+                *[l for _ in range(12) for l in ("block 1 0 2 76 5", "tick 6", "block 1 0 2 0 0", "tick 6")], "tick 20")
+    yield lines("rain-on-roof", 47, "difficulty 0", "time 6000", "fill -4 4 -4 4 4 4 1", "rain 600 0", "tick 300")
+    yield lines("sign", 45, "difficulty 0", *HALL, "look 0 60", "give 0 323 2 0", "tick 5", "press r", "tick 5", "type melon", "tick 3", "tap 200", "tap 28",
+                "type two", "tick 12", "button 0", "tick 10", "look 90 60", "tick 2", "press r", "tick 3", "type x", "tap 1", "tick 10")
+    yield lines("animals", 46, "difficulty 0", *HALL, "summon Pig 0 0 2", "look 0 25", "give 0 329 1 0", "give 1 4 9 0", "give 2 359 1 0", "tick 5", "press r", "tick 5",
+                "press r", "tick 40", "tap 42", "press r", "tick 10", "summon Sheep 0 0 2", "select 2", "tick 3", "press r", "tick 20", "press l", "tick 20")
+    yield lines("blocks", 47, "difficulty 0", *HALL, "look 0 50", "give 0 4 3 0", "give 1 50 5 0", "give 2 5 9 0", "give 3 326 1 0", "tick 5", "press r", "tick 6", "press m",
+                "tick 4", "wheel -120", "tick 2", "look 60 50", "press r", "tick 6", "press m", "tick 2", "wheel 120", "tick 2", "select 3", "look 120 50", "tick 3",
+                "press r", "tick 30", "press r", "tick 10", "drop", "tick 30")
+    yield lines("hurting", 48, "difficulty 0", *HALL, "hurt 3", "tick 25", "block 0 0 0 51 0", "tick 40", "block 0 0 0 9 0", "block 0 1 0 9 0", "tick 40",
+                "block 0 0 0 0 0", "block 0 1 0 12 0", "tick 30")
+    yield lines("riding", 49, "difficulty 0", *HALL, "fill 0 0 1 0 0 8 66", "block 0 0 0 66 0", "summon Minecart 0 0 1", "look 0 40", "tick 5", "press r", "tick 5",
+                "move f 1", "tick 40", "press r", "tick 20", "move f 0", "tick 10")
+    yield lines("map", 50, "difficulty 0", "give 0 358 1 0", "look 0 50", "tick 30", "move f 1", "tick 40", "move f 0", "look 0 0", "tick 10", "press l", "tick 10")
+    yield lines("fishing", 51, "difficulty 0", *HALL, "give 0 346 1 0", "look 0 10", "tick 10", "press r", "tick 40", f"tap {f5}", "tick 5", "press r", "tick 20")
+    yield lines("portal", 52, "difficulty 0", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "tick 5", "tp 0 0 1", "tick 100", "tick 60")
+    # Into land that is not there yet: by a jump, by a respawn far from the bed, and through a portal and back.
+    yield lines("jump-far", 53, "difficulty 0", "tick 5", "look 40 20", "goto 700 70 -520", "tick 6", "turn 900 0", "goto 1200 64 300", "tick 20")
+    yield lines("respawn-far", 54, "difficulty 0", "tick 5", "goto 900 90 -700", "tick 10", "look 200 10", "health 0", "tick 30", "respawn", "tick 3", "turn 700 0", "tick 20")
+    yield lines("portal-far", 55, "difficulty 0", "tick 5", "goto 640 100 640", "tick 2", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "tick 5",
+                "tp 0 0 1", "tick 100", "move f 1", "tick 30", "move f 0", "move b 1", "tick 60", "move b 0", "tick 120")
+
     yield lines("pause", 40, "difficulty 0", "move f 1", "tick 20", "tap 1", "tick 30", "button 4", "tick 10", "move f 0", "move f 1", "tick 20",
                 "hold l 1", "tick 5", "tap 1", "tick 5", "tap 1", "tick 20", "hold l 0", "tick 5")

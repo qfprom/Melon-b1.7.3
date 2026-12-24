@@ -6,7 +6,6 @@ pub mod client;
 pub mod codec;
 pub mod connection;
 pub mod entity;
-pub mod geom;
 mod inflate;
 pub mod region;
 pub mod window;

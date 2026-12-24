@@ -12,7 +12,6 @@ public class ClientOracle {
     static class Driver extends SessionOracle.Handler {
         final List<ki> script = new ArrayList<>();
         final List<ki> sent = new ArrayList<>();
-        boolean placed = false;
         Driver(SessionOracle.Game g) throws Exception { super(g); }
         @Override public void a() {
             for (ki p : script) p.a(this);
@@ -22,12 +21,9 @@ public class ClientOracle {
         @Override public void a(ig p) {
             // The base class answers through the connection. The reply is the packet itself, changed in place.
             super.a(p);
-            placed = true;
             sent.add(p);
-        }
-        @Override public void a(ox p) {
-            if (p.a != game.h.m) placed = false;
-            super.a(p);
+            // He goes on from there. What the script said about this tick is outdated.
+            ((Puppet) game.h).at = null;
         }
         @Override public void a(mn p) {
             // The screen of a container disappears with it.
@@ -50,10 +46,11 @@ public class ClientOracle {
                 aP = at[4]; aR = at[5];
                 aS = look[0]; aT = look[1];
                 aX = ground;
-                a.e = sneak;
                 at = null;
             }
-            if (((Driver) game.net).placed) am();
+            a.e = sneak;
+            // As in tk.w_. The chunks of a server's world are never missing, so he reports from the login on.
+            if (aI.i(in.b(aM), 64, in.b(aO))) am();
         }
     }
 
@@ -65,6 +62,11 @@ public class ClientOracle {
     }
 
     static class Game extends SessionOracle.Game {
+        /** The screen that waits for the terrain, while it is open. */
+        gg waiting;
+        @Override public void a(da screen) {
+            if (screen == null || screen instanceof gg) waiting = (gg) screen;
+        }
         @Override public void a(fd w) {
             if (w != null && !(c instanceof Hands)) c = new Hands(this, net);
             if (w != null) {
@@ -158,10 +160,12 @@ public class ClientOracle {
                 case "P": net.script.add(ki.a(new DataInputStream(new ByteArrayInputStream(unhex(w[1]))), false)); break;
                 case "N": g.c.a(); break;
                 case "T": {
-                    if (g.f == null) {
-                        net.a();
-                    } else {
-                        if (net.placed) g.c.c();
+                    // The order of Minecraft.k: the hands, the screen, and then the world, even if it came just now.
+                    if (g.f != null) g.c.c();
+                    gg waiting = ((Game) g).waiting;
+                    if (g.f == null) net.a();
+                    else if (waiting != null) waiting.a();
+                    if (g.f != null) {
                         g.f.q = 3;
                         g.f.g();
                         g.f.l();

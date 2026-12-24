@@ -15,7 +15,8 @@ const TICK_RADIUS: i32 = 9;
 const RANDOM_TICKS_PER_CHUNK: usize = 80;
 /// Blocks must have loaded chunks this far around to be ticked.
 const TICK_MARGIN: i32 = 8;
-const AUTOSAVE_PERIOD: i64 = 40;
+/// Some of the changed chunks are written whenever this many ticks have passed.
+pub const AUTOSAVE_PERIOD: i64 = 40;
 
 /// A block update waiting in the queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,7 +197,7 @@ impl World {
         spawner::spawn_tick(self, self.spawn_hostile, self.spawn_peaceful);
         if self.refresh_sky_darkening() { self.events.push(Event::SkyDarkeningChanged); }
         // The save still carries the time before this tick.
-        if (self.time + 1) % AUTOSAVE_PERIOD == 0 { self.save_chunks(false); }
+        if (self.time + 1) % AUTOSAVE_PERIOD == 0 && !self.hold_saves { self.save_chunks(false); }
         self.time += 1;
         self.run_scheduled_ticks(false);
         self.run_random_ticks();

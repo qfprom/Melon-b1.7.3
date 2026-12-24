@@ -212,6 +212,12 @@ impl WorldSource for TestWorld {
         let c = self.cell(x, y, z);
         moved(outline_box(c.id, c.meta), [x, y, z])
     }
+    /// A cactus has its full block, though its outline is narrower. A ladder keeps the bounds of the last ladder
+    /// something touched; nothing has touched one in a fresh scene.
+    fn block_bounds(&self, x: i32, y: i32, z: i32) -> [f64; 6] {
+        let c = self.cell(x, y, z);
+        if matches!(c.id, 65 | 81) { [0.0, 0.0, 0.0, 1.0, 1.0, 1.0] } else { outline_box(c.id, c.meta) }
+    }
     /// Good enough for straight lines through full blocks: fine steps, then the exact face.
     fn ray_hit(&self, from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
         let d: [f64; 3] = std::array::from_fn(|i| to[i] - from[i]);
@@ -221,9 +227,7 @@ impl WorldSource for TestWorld {
             let c = render::source::cell(self, at[0], at[1], at[2]);
             // rays pass through fluids and fire
             if !matches!(c.id, 0 | 51) && info::fluid(c.id).is_none() {
-                // Rays meet a cactus at its full block, though its outline is narrower. A ladder keeps the bounds of
-                // the last ladder something touched; nothing has touched one in a fresh scene.
-                let b = moved(if matches!(c.id, 65 | 81) { [0.0, 0.0, 0.0, 1.0, 1.0, 1.0] } else { outline_box(c.id, c.meta) }, at);
+                let b = moved(self.block_bounds(at[0], at[1], at[2]), at);
                 let mut best: Option<f64> = None;
                 for i in 0..3 {
                     for face in [b[i], b[i + 3]] {

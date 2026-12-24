@@ -21,7 +21,7 @@ from oracle_lib import ROOT
 
 TABLES = os.path.join(ROOT, "crates", "client", "src", "entity_render", "tables.rs")
 POS_TOL, UV_TOL = 3e-4, 1e-5
-COLOR_TOL = 1.01 / 255  # The tessellator truncates colours to bytes.
+COLOR_TOL = 1e-3  # Well below a step of 1/255: the tessellator keeps bytes, and so do we.
 
 
 def looks(name):
@@ -153,6 +153,16 @@ class Gen:
             c.span("tentacles", "j", "i", f(0, 1), f(0, 1))
         elif mob in ("skeleton", "pigzombie"):
             c.rust["held"] = {"skeleton": "261:0", "pigzombie": "283:0"}[mob]
+        return c
+
+    def creature(self, mob):
+        """The same mob, but our side starts from a real one of the core: `figures::creature` has to find its state."""
+        c = self.mob(mob if mob != "monster" else "generic")
+        c.group, c.rust_kind = "creature", "creature"
+        c.rust["name"] = dict(pigzombie="PigZombie").get(mob, mob.capitalize())
+        if mob == "monster":
+            c.java["class"] = "gz"
+        c.rust.pop("held", None)
         return c
 
     def player(self, still=False):
@@ -353,6 +363,21 @@ class Gen:
             c.both(mapSeed=r.randrange(1 << 30), mapName="map_7", markers=marks or None, ana=1 if r.random() < 0.4 else None)
         return c
 
+    def figure(self):
+        """The player in the inventory. Our side goes through its own inventory screen."""
+        c = self.living("player", "dc")
+        c.group, c.java_kind, c.rust_kind = "figure", "figure", "figure"
+        w, h = self.r.randint(320, 640), self.r.randint(240, 400)
+        c.both(w=w, h=h, mx=self.r.randrange(w), my=self.r.randrange(h))
+        self.flags(c, riding=self.chance(0.2))
+        c.java["sneak"] = c.rust["sneaking"] = int(self.chance(0.3))
+        if self.chance(0.7):
+            c.both(held=self.stack())
+        for slot in range(4):
+            if self.chance(0.5):
+                c.both(**{f"armor{slot}": "%d:0" % (298 + self.r.randrange(5) * 4 + 3 - slot)})
+        return c
+
     def overlay(self, which):
         c = self.living("player", "dc")
         c.group = c.java_kind = c.rust_kind = "overlay"
@@ -379,6 +404,9 @@ def cases(seed, rounds):
     for make in (g.item, g.thrown, g.fireball, g.arrow, g.hook, g.tnt, g.falling, g.boat, g.cart, g.lightning, g.sign, g.spawner, g.piston):
         out += [make() for _ in range(rounds)]
     out += [g.painting(art) for art in range(25)]
+    for mob in MOBS[1:] + ["monster"]:
+        out += [g.creature(mob) for _ in range(rounds // 4)]
+    out += [g.figure() for _ in range(rounds * 2)]
     # Every block and item once in each item form.
     for i, d in STACKS:
         stack = f"{i}:{d}"

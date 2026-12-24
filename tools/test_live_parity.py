@@ -15,6 +15,7 @@ import glob, os, re, sys
 import test_game_parity as game
 from game_cases import cases, live_cases
 from oracle_lib import ROOT
+import hands_cases
 
 KEYS = {**dict(zip("fblrjs", (17, 31, 30, 32, 57, 42))), "drop": 16, "inventory": 18, "escape": 1}
 
@@ -50,7 +51,7 @@ def as_events(script):
             click = [f"point slot {w[1]}", f"mouse {w[2]} 1", f"mouse {w[2]} 0", "tick 1"]
             out += ["key 42 1", *click, "key 42 0"] if w[3] == "1" else click
         elif w[0] == "close":
-            out += tap(KEYS["escape"]) + ["tick 1"]
+            out += ["escape", "tick 1"]
         elif w[0] == "button":
             out += [f"point {line}", "mouse 0 1", "mouse 0 0", "tick 1"]
         elif line == "tick 0":
@@ -59,6 +60,11 @@ def as_events(script):
             out += ["point button 1", "mouse 0 1", "mouse 0 0", "tick 1"]
         elif w[0] == "tap":
             out += tap(w[1])
+        elif w[0] == "write":
+            # Down to the line, the letters, and up again.
+            out += tap(208) * int(w[1]) + [e for c in w[2] for e in (f"key 30 1 {c}", "key 30 0")] + tap(200) * int(w[1])
+        elif w[0] == "type":
+            out += [e for c in w[1] for e in (f"key 30 1 {c}", f"key 30 0")]  # Only the character counts.
         else:
             out.append(line)
     return "\n".join(out) + "\n"
@@ -78,9 +84,17 @@ def sees_same(a, b):
     """Two `view` lines, number by number."""
     a, b = a.split(), b.split()
     names = 4 if a[1] in ("entities", "hand", "overlays", "figure") and len(a) > 18 else 2
+    # With F3 on, a number floats over each mob: how many entities the program had made before. Beta counts
+    # particles as well, so the digits, how many there are, and the width of the plates behind them differ.
+    # Only how they are drawn and their height and colour are compared.
+    is_number = a[1] == "entities" and a[2].startswith(("font/default.png|770,771", "|770,771|off|nowrite"))
+    if is_number:
+        a[3:4] = b[3:4] = ["any"]
     if len(a) != len(b) or a[:names] != b[:names]:
         return False
     for k, (x, y) in enumerate(zip(map(int, a[names:]), map(int, b[names:]))):
+        if is_number and (k < 2 or 3 < k < 10):
+            continue
         limit = PLACE + abs(x) * 2e-5 if names == 2 or k < 6 else TEXTURE if k < 10 else COLOR
         if abs(x - y) > limit:
             return False
@@ -100,6 +114,9 @@ def check(script):
         wrong = []
         for tick in range(max(map(len, sides))):
             a, b = (side[tick][what] if tick < len(side) else [] for side in sides)
+            # We collect fishing lines apart from the triangles; both are solid, so the order does not show.
+            if what == "view":
+                a, b = (sorted(s, key=lambda l: (l.split()[1] != "entities", l.startswith("  view entities line"))) for s in (a, b))
             if len(a) != len(b) or not all(x == y or same(x, y) for x, y in zip(a, b)):
                 k = next((k for k in range(min(len(a), len(b))) if a[k] != b[k] and not same(a[k], b[k])), min(len(a), len(b)))
                 wrong.append((tick, *(side[k] if k < len(side) else "<none>" for side in (a, b))))
@@ -129,5 +146,5 @@ if __name__ == "__main__":
     game.JAVA_FLAGS = ["-Dlive=true"]
     game.CLASSES = os.path.join(ROOT, ".local", "oracle-live")
     game.java_sources, game.check = java_sources, check
-    game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases()]]
+    game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases(), *hands_cases.cases()]]
     game.main("live")

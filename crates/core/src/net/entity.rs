@@ -1,6 +1,8 @@
 //! What the network needs to know about an entity: how to spawn it, how far and how often to report it.
 
-use super::wire::{Metadata, WireItem};
+use super::wire::{MetaValue, Metadata, WireItem};
+use crate::entity::objects::ARTS;
+use crate::entity::{Entity, EntityKind as Live};
 use crate::packets::Packet;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,7 +37,8 @@ pub struct EntityView {
     pub metadata: Metadata,
     /// Held item, then boots to helmet.
     pub equipment: [Option<WireItem>; 5],
-    pub vehicle: Option<i32>,
+    /// Bed that a player lies in.
+    pub bed: Option<(i32, i32, i32)>,
     /// A hit or an explosion changed the motion. The owner gets the new velocity as well.
     pub knocked: bool,
 }
@@ -92,7 +95,79 @@ pub fn velocity(motion: [f64; 3]) -> [i16; 3] {
     motion.map(|v| (v.clamp(-3.9, 3.9) * 8000.0) as i16)
 }
 
+fn kind_of(e: &Entity) -> Option<EntityKind> {
+    let shooter = |s: Option<i32>| s.unwrap_or(0);
+    Some(match &e.kind {
+        Live::Player(p) => EntityKind::Player { name: p.name.clone() },
+        Live::Item(i) => EntityKind::Item(i.stack.into()),
+        Live::Painting(p) => EntityKind::Painting {
+            title: ARTS.get(p.art)?.name.into(), x: p.x, y: p.y, z: p.z, direction: p.direction,
+        },
+        Live::Arrow(a) => EntityKind::Arrow { owner: shooter(a.shooter) },
+        Live::Snowball(_) => EntityKind::Snowball,
+        Live::Egg(_) => EntityKind::Egg,
+        Live::Fireball(f) => EntityKind::Fireball {
+            owner: shooter(f.projectile.shooter), acceleration: [f.accel_x, f.accel_y, f.accel_z],
+        },
+        Live::FishingHook(_) => EntityKind::FishingHook,
+        Live::FallingSand(s) => EntityKind::FallingBlock(s.block_id),
+        Live::PrimedTnt(_) => EntityKind::PrimedTnt,
+        Live::Minecart(c) => EntityKind::Minecart(c.cart_type as u8),
+        Live::Boat(_) => EntityKind::Boat,
+        // The two base classes have no number that a client knows.
+        Live::None | Live::Lightning(_) | Live::Mob | Live::Monster => return None,
+        mob => EntityKind::Mob(mob.type_id()),
+    })
+}
+
+/// The watched values: the common flags at 0, those of the kind from 16.
+fn metadata_of(e: &Entity) -> Metadata {
+    let bits = |all: &[bool]| all.iter().enumerate().fold(0i8, |b, (i, on)| b | (*on as i8) << i);
+    let mut out = vec![(0, MetaValue::Byte(e.flags as i8))];
+    let mut byte = |index: u8, value: i8| out.push((index, MetaValue::Byte(value)));
+    match &e.kind {
+        Live::Creeper(c) => {
+            byte(16, c.state as i8);
+            byte(17, c.powered as i8);
+        }
+        Live::Slime(s) => byte(16, s.size as i8),
+        Live::Ghast(g) => byte(16, g.charging as i8),
+        Live::Pig(p) => byte(16, p.saddled as i8),
+        Live::Sheep(s) => byte(16, s.color as i8 | (s.sheared as i8) << 4),
+        Live::Wolf(w) => {
+            byte(16, bits(&[w.sitting, w.angry, w.tamed]));
+            out.push((17, MetaValue::Text(w.owner.clone())));
+            out.push((18, MetaValue::Int(w.shown_health)));
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Only players have an inventory that others get to know. Clients give mobs their weapons by themselves.
+fn equipment_of(e: &Entity) -> [Option<WireItem>; 5] {
+    let Live::Player(p) = &e.kind else { return [None; 5] };
+    let [boots, legs, chest, helmet] = p.inventory.armor;
+    [p.held(), boots, legs, chest, helmet].map(|s| s.map(WireItem::from))
+}
+
 impl EntityView {
+    /// What a server shows of a living entity. `None` for what clients cannot be told about.
+    pub fn of(e: &Entity) -> Option<Self> {
+        Some(Self {
+            id: e.id,
+            kind: kind_of(e)?,
+            pos: [e.x, e.y, e.z],
+            motion: [e.motion_x, e.motion_y, e.motion_z],
+            yaw: e.yaw,
+            pitch: e.pitch,
+            metadata: metadata_of(e),
+            equipment: equipment_of(e),
+            bed: if let Live::Player(p) = &e.kind { p.bed.filter(|_| p.sleeping) } else { None },
+            knocked: e.velocity_changed,
+        })
+    }
+
     pub fn velocity_packet(&self) -> Packet {
         let [vx, vy, vz] = velocity(self.motion);
         Packet::EntityVelocity { entity_id: self.id, vx, vy, vz }

@@ -2,7 +2,6 @@
 //! rules on, so that springs flow, gravel drops, plants check their ground and containers spill as in play.
 
 use crate::block;
-use crate::java_random::JavaRandom;
 use crate::world::World;
 
 /// World edits used by populate and the teleporter.
@@ -19,7 +18,7 @@ pub trait EditSpace {
     fn mute(&mut self, on: bool);
     fn notify_neighbors(&mut self, x: i32, y: i32, z: i32, id: u8);
     /// Runs a liquid block's tick now, and every tick it asks for as well.
-    fn flow_now(&mut self, x: i32, y: i32, z: i32, id: u8, rand: &mut JavaRandom);
+    fn flow_now(&mut self, x: i32, y: i32, z: i32, id: u8);
 }
 
 impl EditSpace for World {
@@ -33,7 +32,7 @@ impl EditSpace for World {
 
     /// Beta hands the generator's random to this first tick, but only thinning lava would draw from it and a
     /// spring starts as a source. Everything the tick sets off draws from the world.
-    fn flow_now(&mut self, x: i32, y: i32, z: i32, id: u8, _: &mut JavaRandom) {
+    fn flow_now(&mut self, x: i32, y: i32, z: i32, id: u8) {
         self.immediate_ticks = true;
         block::update_tick(self, x, y, z, id);
         self.immediate_ticks = false;

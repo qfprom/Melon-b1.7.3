@@ -3,9 +3,17 @@
 
 
 use melon_client::entity_render::{hand, item, living, objects, text, tiles, Canvas, Font, Span, Surroundings, View};
+use melon_client::figures::{self, Figures};
+use melon_client::gui::{self, Gui, Lang, Resources};
+use melon_client::input::MoveInput;
+use melon_client::options::Options;
+use melon_client::plug::*;
 use melon_client::render::{batch::Blend, jar::Archive, Vertex};
+use melon_core::entity::{mobs::new_by_name, new_player, Entity, EntityKind};
+use melon_core::item::ItemStack;
 use std::collections::HashMap;
 use std::io::BufRead;
+use std::rc::Rc;
 
 struct Args(HashMap<String, String>);
 
@@ -167,6 +175,150 @@ fn living(a: &Args) -> living::Living {
     }
 }
 
+/// A real entity of the core in the state of the case.
+fn entity(a: &Args, mut e: Entity) -> Entity {
+    let (pos, yaw, pitch, body) = (a.path("pos"), a.span("head"), a.span("pitch"), a.span("body"));
+    if let EntityKind::Slime(s) = &mut e.kind {
+        s.size = a.i("size");
+        (e.width, e.height) = (0.6 * s.size as f32, 0.6 * s.size as f32);
+    }
+    e.set_position(pos.1[0], pos.1[1], pos.1[2]);
+    [e.prev_x, e.prev_y, e.prev_z] = pos.0;
+    e.drawn_from = pos.0;
+    (e.prev_yaw, e.yaw, e.prev_pitch, e.pitch) = (yaw.0, yaw.1, pitch.0, pitch.1);
+    e.ticks_existed = a.i("age");
+    e.fire = if a.on("burning") { 100 } else { 0 };
+    e.vehicle = a.on("riding").then_some(-1);
+    let (speed, swing) = (a.span("speed"), a.span("swing"));
+    let l = &mut e.living;
+    (l.prev_body_yaw, l.body_yaw) = (body.0, body.1);
+    (l.prev_limb_speed, l.limb_speed, l.limb_swing) = (speed.0, speed.1, a.f("limb"));
+    (l.prev_swing, l.swing) = (swing.0, swing.1);
+    (l.hurt_time, l.death_time) = (a.i("hurt"), a.i("death"));
+    let span = |k: &str| (a.span(k).0, a.span(k).1);
+    let ticks = |k: &str| (a.span_i(k).0, a.span_i(k).1);
+    match &mut e.kind {
+        EntityKind::Pig(p) => p.saddled = a.on("saddled"),
+        EntityKind::Sheep(s) => (s.color, s.sheared) = (a.i("wool") as u8, a.on("sheared")),
+        EntityKind::Wolf(w) => {
+            (w.sitting, w.angry, w.tamed, w.wet, w.shown_health) = (a.on("sitting"), a.on("angry"), a.on("tame"), a.on("wet"), a.i("health"));
+            ((w.prev_beg, w.beg), (w.prev_shake, w.shake)) = (span("tilt"), span("shake"));
+        }
+        EntityKind::Chicken(c) => ((c.prev_wing, c.wing), (c.prev_wing_target, c.wing_target)) = (span("flap"), span("spread")),
+        EntityKind::Creeper(c) => (c.powered, (c.prev_fuse, c.fuse)) = (a.on("charged"), ticks("fuse")),
+        EntityKind::Slime(s) => (s.prev_squish, s.squish) = span("squish"),
+        EntityKind::Ghast(g) => (g.charging, (g.prev_attack_counter, g.attack_counter)) = (a.on("firing"), ticks("charge")),
+        EntityKind::Squid(s) => {
+            ((s.prev_pitch, s.pitch), (s.prev_roll, s.roll), (s.prev_tentacle, s.tentacle)) = (span("tilt"), span("spin"), span("tentacles"))
+        }
+        EntityKind::Player(p) => {
+            let stack = |k: &str| a.stack(k).map(|s| ItemStack::new(s.id as i16, s.count as i8, s.damage as i16));
+            p.local = true;
+            p.controls.sneak = a.on("sneaking");
+            p.inventory.set_selected(stack("held"));
+            p.inventory.armor = [0, 1, 2, 3].map(|i| stack(&format!("armor{i}")));
+        }
+        _ => {}
+    }
+    e
+}
+
+/// The player in the inventory window, from our own screen to the model.
+fn figure(a: &Args, res: Resources) -> Canvas {
+    let mut world = melon_core::world::World::new();
+    let id = world.spawn_entity(entity(a, new_player("local")));
+    let session = Still { world, id };
+    let mut view = gui::View { in_world: true, ..Default::default() };
+    // One GUI pixel for each pixel of the window.
+    view.options.gui_scale = 1;
+    let mut figures = Figures::new(res.font.clone());
+    let mut screens = Gui::new(res, view, a.i("w"), a.i("h"), 0);
+    screens.open(gui::screens::Container::new(gui::screens::Kind::Inventory, ""));
+    screens.mouse_move(a.i("mx"), a.i("my"));
+    // The figure looks at the mouse of the frame before.
+    screens.frame(0, 1.0);
+    let layer = screens.frame(0, 1.0).screen.expect("the inventory");
+    let [figure] = &layer.entities[..] else { panic!("one figure") };
+    let options = Options { fancy_graphics: a.on("shadows"), ..Options::default() };
+    let frame = WorldFrame {
+        session: &session,
+        player: session.player(),
+        camera: CameraMode::default(),
+        partial: a.f("pt"),
+        paused: false,
+        pick: None,
+        dig_progress: 0.0,
+        hide_hud: false,
+        show_debug: false,
+    };
+    // The armour models remember the frame before.
+    figures.figure(figure, &frame, &options, &World, &mut Canvas::new());
+    let mut c = Canvas::in_space(figure.matrix, figure.lights);
+    c.normalize = a.on("norm");
+    figures.figure(figure, &frame, &options, &World, &mut c);
+    c
+}
+
+/// A session in which nothing happens.
+struct Still {
+    world: melon_core::world::World,
+    id: i32,
+}
+
+impl Session for Still {
+    fn is_remote(&self) -> bool {
+        false
+    }
+    fn world(&self) -> &melon_core::world::World {
+        &self.world
+    }
+    fn world_mut(&mut self) -> &mut melon_core::world::World {
+        &mut self.world
+    }
+    fn player(&self) -> PlayerView {
+        PlayerView::default()
+    }
+    fn player_entity(&self) -> Option<&Entity> {
+        self.world.entity(self.id)
+    }
+    fn turn(&mut self, _: f32, _: f32) {}
+    fn tick(&mut self, _: MoveInput, _: &Options, _: Show) {}
+    fn drain_events(&mut self, _: &mut Vec<WorldEvent>) {}
+    fn pick(&mut self, _: f32) -> Option<Pick> {
+        None
+    }
+    fn held(&self) -> Option<(i32, i32)> {
+        None
+    }
+    fn swing(&mut self) {}
+    fn attack(&mut self, _: i32) {}
+    fn interact(&mut self, _: i32) {}
+    fn use_on_block(&mut self, _: i32, _: i32, _: i32, _: i32) -> bool {
+        false
+    }
+    fn use_item(&mut self) -> bool {
+        false
+    }
+    fn block_id(&self, _: i32, _: i32, _: i32) -> u8 {
+        0
+    }
+    fn dig_speed(&self, _: i32, _: i32, _: i32) -> f32 {
+        0.0
+    }
+    fn hit_block(&mut self, _: i32, _: i32, _: i32, _: i32) {}
+    fn click_block(&mut self, _: i32, _: i32, _: i32) {}
+    fn break_block(&mut self, _: i32, _: i32, _: i32, _: i32, _: bool) {}
+    fn select_slot(&mut self, _: i32) {}
+    fn scroll_slot(&mut self, _: i32) {}
+    fn pick_block(&mut self, _: i32, _: i32, _: i32) {}
+    fn drop_item(&mut self) {}
+    fn respawn(&mut self, _: Show) {}
+    fn chat(&mut self, _: &str) {}
+    fn close(&mut self, _: Show) -> Result<(), Unsaved> {
+        Ok(())
+    }
+}
+
 fn body(a: &Args) -> objects::Body {
     objects::Body {
         pos: a.path("pos"),
@@ -213,6 +365,13 @@ fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
             }
             living::draw(c_, v, w, font, &e)
         }
+        "creature" => {
+            let e = entity(a, new_by_name(a.get("name").unwrap()).expect("a mob"));
+            let mut l = figures::creature(&e, &melon_core::world::World::new()).expect("a look");
+            l.light = a.f("light");
+            living::draw(c_, v, w, font, &l)
+        }
+        "figure" => c = figure(a, Resources { font: Rc::new(font.clone()), lang: Lang::parse([]), splashes: vec![] }),
         "item" => {
             let e = objects::DroppedItem { body: body(a), stack: a.stack("stack").unwrap(), age: a.i("age"), phase: a.f("phase") };
             objects::dropped_item(c_, v, w, &e)
@@ -332,6 +491,8 @@ fn blend(b: Blend) -> &'static str {
 }
 
 fn main() {
+    // As the oracle's blocks are.
+    melon_core::block::set_fancy_leaves(true);
     let jar = Archive::open_default().expect("Beta jar not found");
     let chars = String::from_utf8(jar.read("font.txt").unwrap()).unwrap();
     let mut font = Font::new(&jar.image(text::FONT_SHEET).unwrap(), melon_client::gui::lang::allowed_chars(&chars));

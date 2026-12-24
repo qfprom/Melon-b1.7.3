@@ -215,6 +215,18 @@ const META_END: u8 = 127;
 /// There are 32 indexes, so a longer list repeats itself. Beta reads on until its memory is full.
 const META_LIMIT: usize = 256;
 
+impl From<crate::item::ItemStack> for WireItem {
+    fn from(s: crate::item::ItemStack) -> Self {
+        Self::new(s.id, s.count, s.damage)
+    }
+}
+
+impl From<WireItem> for crate::item::ItemStack {
+    fn from(i: WireItem) -> Self {
+        Self::new(i.id, i.count, i.damage)
+    }
+}
+
 pub fn put_string(out: &mut Vec<u8>, text: &str) -> WireResult<()> {
     let len = units(text).count();
     if len > i16::MAX as usize {

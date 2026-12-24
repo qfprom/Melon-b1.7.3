@@ -39,6 +39,7 @@ pub struct Explosion {
 pub fn explode(world: &mut World, exploder: Option<&Entity>, x: f64, y: f64, z: f64, size: f32, fire: bool) -> Explosion {
     let blast = detonate(world, exploder, x, y, z, size, fire);
     break_blocks(world, &blast, true);
+    world.events.push(crate::events::Event::Exploded(blast.clone()));
     blast
 }
 

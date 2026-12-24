@@ -198,12 +198,22 @@ impl WorldStorage {
 
     pub fn save_player(&self, name: &str, player: &PlayerRecord) -> Result<()> {
         let path = self.player_file(name)?;
-        let temp = self.dir.join("players").join("_tmp_.dat");
         fs::create_dir_all(self.dir.join("players"))?;
-        fs::write(&temp, nbt::write_gzip(&NamedTag::root(player.to_nbt()))?)?;
-        if path.exists() { fs::remove_file(&path)?; }
-        fs::rename(temp, path)?;
+        crate::disk::replace_file(&path, &nbt::write_gzip(&NamedTag::root(player.to_nbt()))?)?;
         Ok(())
+    }
+
+    /// Move the file of a player who cannot be read out of the way. Returns its new place.
+    pub fn set_aside_player(&self, name: &str) -> Result<PathBuf> {
+        let path = self.player_file(name)?;
+        let mut number = 1;
+        let aside = loop {
+            let aside = path.with_extension(format!("dat_broken{number}"));
+            if !aside.exists() { break aside; }
+            number += 1;
+        };
+        fs::rename(path, &aside)?;
+        Ok(aside)
     }
 
     /// Names reach here from the network, so anything that could leave the folder is refused.

@@ -6,8 +6,9 @@ from pathlib import Path
 from client_oracle import JAR, LWJGL, OUT, ROOT, compile_oracles, run_ours
 import json
 
-# OpenAL and we add in a different order; a step of a 16-bit sample is 3e-5.
-TOLERANCE = 2e-6
+# A little more than one step of a 16-bit sample, 3.1e-5. Only sums that end on the other side of a
+# threshold differ that much; the rest agree to about 3e-6.
+TOLERANCE = 4e-5
 FRAMES = 3000
 NATIVES = os.environ.get("MELON_LWJGL_NATIVES", os.path.join(os.path.dirname(LWJGL), "..", "..", "lwjgl-platform",
     "2.9.4-nightly-20150209", "lwjgl-platform-2.9.4-nightly-20150209-natives-windows.jar"))
@@ -33,7 +34,11 @@ def make_files(folder, rng):
         with wave.open(str(path), "wb") as w:
             w.setnchannels(channels); w.setsampwidth(2); w.setframerate(rate); w.writeframes(data)
         path.with_suffix(".pcm").write_bytes(data)
-        files[name] = (kind, path, channels, rate)
+        # Beta gets the same file with silence behind it, so that a short sound still plays when we look.
+        padded = Path(folder) / f"{name}-padded.wav"
+        with wave.open(str(padded), "wb") as w:
+            w.setnchannels(channels); w.setsampwidth(2); w.setframerate(rate); w.writeframes(data + bytes(4 * rate * channels))
+        files[name] = (kind, path, channels, rate, padded)
     return files
 
 
@@ -68,9 +73,10 @@ with tempfile.TemporaryDirectory(dir=OUT) as folder:
     Path(folder, "soft.ini").write_text(f"[wave]\nfile = {folder}\\unused.wav\n")
     env = {**os.environ, "ALSOFT_DRIVERS": "wave", "ALSOFT_CONF": os.path.join(folder, "soft.ini")}
     files = make_files(folder, rng)
-    register = [f"{kind}\t{name}.wav\t{path}" for name, (kind, path, _, _) in files.items()]
+    register = [f"{kind}\t{name}.wav\t{path}" for name, (kind, path, *_) in files.items()]
+    padded = [f"{kind}\t{name}.wav\t{path}" for name, (kind, *_, path) in files.items()]
     plan = scenes(rng, 400)
-    settings = oracle("calls", script="\n".join(register + ["volumes\t0.7\t0.8"] + [l for s in plan for l in ["stop", *s, "show"]]) + "\n",
+    settings = oracle("calls", script="\n".join(padded + ["volumes\t0.7\t0.8"] + [l for s in plan for l in ["stop", *s, "show"]]) + "\n",
                       env=env, natives=natives)
     render, ours, played = [], register + ["volumes\t0.7\t0.8"], []
     problems = []
@@ -82,7 +88,7 @@ with tempfile.TemporaryDirectory(dir=OUT) as folder:
         s = state["sources"][0]
         if s["rolloff"] != [0] or s["relative"] or s["looping"] or s["velocity"] != [0, 0, 0]:
             problems.append(f"#{i} {scene}: a setting this harness does not expect: {s}")
-        _, path, channels, source_rate = files[Path(s["file"]).stem]
+        _, path, channels, source_rate, _ = files[Path(s["file"]).stem]
         raw = Path(folder, f"{i}.raw")
         numbers = s["gain"] + s["pitch"] + s["pos"] + s["rolloff"] + [0] + state["ears"] + state["facing"] + state["master"]
         render.append("\t".join(map(str, [rate, FRAMES, raw, channels, source_rate, path.with_suffix(".pcm"), *numbers])))

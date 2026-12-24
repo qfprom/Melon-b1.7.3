@@ -62,7 +62,8 @@ impl Engine {
 
     /// Mix the next frames of an offline engine into `out` (interleaved stereo).
     pub fn render(&mut self, out: &mut [f32], rate: u32) {
-        for part in out.chunks_mut(2 * 1024) {
+        // OpenAL mixes at most this many frames at a time.
+        for part in out.chunks_mut(2 * 2048) {
             if let Route::Here(worker) = &mut self.commands {
                 worker.feed_streams();
             }

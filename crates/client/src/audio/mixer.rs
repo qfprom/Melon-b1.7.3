@@ -45,12 +45,14 @@ pub struct MixSource {
     cursor: usize,
     fraction: u32,
     playing: bool,
+    /// Left and right level this source would reach in the next frame.
+    level: [f32; 2],
 }
 
 impl MixSource {
     pub fn new(audio: Audio, priority: bool, pos: [f32; 3], range: Option<f32>) -> Self {
         let streaming = matches!(audio, Audio::Stream(_));
-        MixSource { priority, streaming, pos, range, volume: 1.0, pitch: 1.0, audio, cursor: 0, fraction: 0, playing: false }
+        MixSource { priority, streaming, pos, range, volume: 1.0, pitch: 1.0, audio, cursor: 0, fraction: 0, playing: false, level: [0.0; 2] }
     }
 
     /// Volume factor from distance alone.
@@ -130,7 +132,14 @@ pub struct Mixer {
     effects: Channels,
     streams: Channels,
     listener: Listener,
+    /// Added to the output and fading, against the click of a start, a stop or a change of volume.
+    smoothing: [f32; 2],
 }
+
+/// Share of `smoothing` lost per frame.
+const FADE: f32 = 1.0 / 256.0;
+/// Smoothing below this is dropped.
+const FADED: f32 = 1.0 / 32768.0;
 
 impl Default for Mixer {
     fn default() -> Self {
@@ -139,13 +148,20 @@ impl Default for Mixer {
             effects: Channels::new(EFFECT_CHANNELS),
             streams: Channels::new(STREAM_CHANNELS),
             listener: Listener { pos: [0.0; 3], look: [0.0, 0.0, -1.0], up: [0.0, 1.0, 0.0] },
+            smoothing: [0.0; 2],
         }
     }
 }
 
 impl Mixer {
     pub fn insert(&mut self, name: String, source: MixSource) {
-        self.sources.insert(name, source);
+        if let Some(old) = self.sources.insert(name, source) {
+            self.smooth(old.level);
+        }
+    }
+
+    fn smooth(&mut self, jump: [f32; 2]) {
+        self.smoothing = [0, 1].map(|c| self.smoothing[c] + jump[c]);
     }
 
     pub fn get_mut(&mut self, name: &str) -> Option<&mut MixSource> {
@@ -208,10 +224,28 @@ impl Mixer {
     /// Mix the next frames into `out` (interleaved stereo).
     pub fn render(&mut self, out: &mut [f32], rate: u32) {
         out.fill(0.0);
-        for source in self.sources.values_mut().filter(|s| s.playing) {
-            let gain = source.distance_gain(self.listener.pos) * source.volume;
-            let pan = pan_gains(source.pos, &self.listener);
-            source.mix(out, rate, gain, pan);
+        for source in self.sources.values_mut() {
+            let before = std::mem::take(&mut source.level);
+            let first = if source.playing {
+                let gain = source.distance_gain(self.listener.pos) * source.volume;
+                source.mix(out, rate, gain, pan_gains(source.pos, &self.listener))
+            } else {
+                [0.0; 2]
+            };
+            for c in 0..2 {
+                self.smoothing[c] += before[c] - first[c];
+            }
+        }
+        for c in 0..2 {
+            // OpenAL forgot about negative values here, so only jumps down are smoothed.
+            if self.smoothing[c] < FADED {
+                self.smoothing[c] = 0.0;
+                continue;
+            }
+            for frame in out.chunks_exact_mut(2) {
+                frame[c] += self.smoothing[c];
+                self.smoothing[c] -= self.smoothing[c] * FADE;
+            }
         }
         for v in out {
             *v = v.clamp(-1.0, 1.0);
@@ -220,14 +254,15 @@ impl Mixer {
 }
 
 impl MixSource {
-    fn mix(&mut self, out: &mut [f32], rate: u32, gain: f32, pan: (f32, f32)) {
+    /// Adds the next frames to `out`. Returns the first one and keeps the one after the last in `level`.
+    fn mix(&mut self, out: &mut [f32], rate: u32, gain: f32, pan: (f32, f32)) -> [f32; 2] {
         let (channels, source_rate) = match &self.audio {
             Audio::Sample(s) => (s.channels, s.rate),
             Audio::Stream(b) => (b.channels, b.rate),
         };
         if channels == 0 {
             self.playing = false;
-            return;
+            return [0.0; 2];
         }
         let step = ((self.pitch * source_rate as f32 / rate as f32 * FRACTION_ONE as f32) as u32).max(1);
         let read = |frame: usize, channel: usize| -> Option<f32> {
@@ -240,28 +275,32 @@ impl MixSource {
         };
         let (mut at, mut fraction) = (self.cursor, self.fraction);
         let mut finished = false;
-        for frame in out.chunks_exact_mut(2) {
+        let level = |at: usize, fraction: u32| -> Option<[f32; 2]> {
             let blend = fraction as f32 * (1.0 / FRACTION_ONE as f32);
             let sample = |c: usize| -> Option<f32> {
                 let a = read(at, c)?;
                 let b = read(at + 1, c).unwrap_or(0.0);
                 Some(a + (b - a) * blend)
             };
-            let Some(first) = sample(0) else {
+            let first = sample(0)?;
+            Some(match channels {
+                1 => [first * (pan.0 * gain), first * (pan.1 * gain)],
+                _ => [first * gain, sample(1).unwrap_or(0.0) * gain],
+            })
+        };
+        let start = level(at, fraction).unwrap_or_default();
+        for frame in out.chunks_exact_mut(2) {
+            let Some(now) = level(at, fraction) else {
                 finished = true;
                 break;
             };
-            let (left, right) = if channels == 1 {
-                (first * pan.0, first * pan.1)
-            } else {
-                (first, sample(1).unwrap_or(0.0))
-            };
-            frame[0] += left * gain;
-            frame[1] += right * gain;
+            frame[0] += now[0];
+            frame[1] += now[1];
             fraction += step;
             at += (fraction >> FRACTION_BITS) as usize;
             fraction &= FRACTION_ONE - 1;
         }
+        let next = level(at, fraction).unwrap_or_default();
         (self.cursor, self.fraction) = (at, fraction);
         match &mut self.audio {
             Audio::Sample(_) => {
@@ -282,6 +321,8 @@ impl MixSource {
                 }
             }
         }
+        self.level = next;
+        start
     }
 }
 

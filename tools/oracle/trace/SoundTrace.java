@@ -1,3 +1,5 @@
+package trace;
+
 import java.io.*;
 import java.lang.classfile.*;
 import java.lang.classfile.instruction.InvokeInstruction;
@@ -13,8 +15,10 @@ import java.util.jar.JarFile;
 /**
  * Finds every place in the game that starts a sound, a record or a numbered effect.
  *
- * `java SoundTrace JAR` prints one place per line. As a Java agent (`-javaagent:trace.jar=JAR|FOLDER`) it
+ * `java trace.SoundTrace JAR` prints one place per line. As a Java agent (`-javaagent:trace.jar=JAR|FOLDER`) it
  * notes which of those places a run reaches and with which sound names, one file per process in FOLDER.
+ *
+ * It sits in a package because DetLoader would load a second copy of it otherwise.
  *
  * A place is `class.method(descriptor)#n`: the n-th such call inside that method.
  */
@@ -34,7 +38,7 @@ public class SoundTrace {
         };
     }
 
-    private static final ClassDesc STRING = ConstantDescs.CD_String, SELF = ClassDesc.of("SoundTrace");
+    private static final ClassDesc STRING = ConstantDescs.CD_String, SELF = ClassDesc.of("trace.SoundTrace");
     private static final Set<String> seen = ConcurrentHashMap.newKeySet();
     private static OutputStream out;
 

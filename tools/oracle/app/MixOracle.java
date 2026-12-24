@@ -53,6 +53,12 @@ public class MixOracle {
         }
         throw new IllegalStateException("the sound library did not finish its commands");
     }
+    static boolean anyPlaying(Library library) {
+        synchronized (SoundSystemConfig.THREAD_SYNC) {
+            for (Object o : library.getSources().values()) if (((Source) o).playing()) return true;
+        }
+        return false;
+    }
     record Field2(Class<?> owner, String name) {
         Object of(Object target) throws Exception { return ShellOracle.get(owner, name, target); }
     }
@@ -100,6 +106,8 @@ public class MixOracle {
                     Library library = (Library) ShellOracle.get(SoundSystem.class, "soundLibrary", system);
                     StringBuilder s = new StringBuilder("{\"sources\":[");
                     List<Source> playing = new ArrayList<>();
+                    // A stream only counts as playing once its own thread has filled the first buffers.
+                    for (int i = 0; i < 200 && !anyPlaying(library); i++) Thread.sleep(5);
                     synchronized (SoundSystemConfig.THREAD_SYNC) {
                         for (Object o : library.getSources().values()) {
                             Source source = (Source) o;

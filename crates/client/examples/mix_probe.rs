@@ -80,7 +80,8 @@ fn main() {
             }
             "check" => {
                 let raw = std::fs::read(w[3]).expect("OpenAL's samples");
-                let theirs: Vec<f32> = raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+                // Our mixer limits the sum to what a sound card takes; OpenAL does that one step later.
+                let theirs: Vec<f32> = raw.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap()).clamp(-1.0, 1.0)).collect();
                 let mut ours = vec![0.0; w[2].parse::<usize>().expect("number") * 2];
                 engine.0.borrow_mut().render(&mut ours, w[1].parse().expect("number"));
                 let off = |i: usize| (ours[i] - theirs[i]).abs();

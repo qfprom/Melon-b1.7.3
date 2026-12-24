@@ -142,6 +142,7 @@ impl Game {
 
     /// Continue in a world that is already set up. `player` makes the player entity for it.
     pub fn from_world(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity) -> Self {
+        world.played_here = true;
         let mut player = player(&mut world);
         (player.player_mut().local, player.player_mut().dimension) = (true, world.dimension);
         let player_id = world.spawn_entity(player);
@@ -255,7 +256,7 @@ impl Game {
         for cx in chunks(at[0]) {
             for cz in chunks(at[2]) { self.world.load_chunk(cx, cz); }
         }
-        let feet = Teleporter::new(seed).arrive(&mut self.world.reactor(), at);
+        let feet = Teleporter::new(seed).arrive(&mut self.world, at);
         if let (Some([x, y, z]), Some(p)) = (feet, self.world.entity_mut(self.player_id)) {
             p.place(x, y, z, p.yaw, 0.0);
             (p.motion_x, p.motion_y, p.motion_z) = (0.0, 0.0, 0.0);
@@ -482,7 +483,7 @@ impl Generator for Nether {
         if let Some(rand) = lock(&self.after).remove(&(cx, cz)) { *lock(&self.live).rand() = rand; }
     }
 
-    fn populate(&self, world: &mut World, cx: i32, cz: i32) { lock(&self.live).populate(&mut world.reactor(), cx, cz); }
+    fn populate(&self, world: &mut World, cx: i32, cz: i32) { lock(&self.live).populate(world, cx, cz); }
 
     fn lights_new_chunks(&self) -> bool { false }
 

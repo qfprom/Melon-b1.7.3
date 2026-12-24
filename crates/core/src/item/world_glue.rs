@@ -33,6 +33,7 @@ impl ItemWorld for WorldHands<'_> {
         crate::block::can_player_place(self.world, x, y, z, id, side, false)
     }
     fn set_block(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.world.set_block_notify(x, y, z, id, meta) }
+    fn set_block_id(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool { self.world.set_block_id_notify(x, y, z, id) }
     fn placed(&mut self, x: i32, y: i32, z: i32, id: u8, side: u8) {
         crate::block::on_placed_on_face(self.world, x, y, z, id, side);
         self.world.with_entity(self.player, |player, world| crate::block::on_placed_by(world, x, y, z, id, player));

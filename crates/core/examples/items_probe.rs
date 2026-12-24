@@ -82,6 +82,11 @@ impl ItemWorld for Mock {
         self.cells.insert((x, y, z), (id, meta));
         true
     }
+    fn set_block_id(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool {
+        self.say(format!("\"setid\",{x},{y},{z},{id}"));
+        self.cells.insert((x, y, z), (id, 0));
+        true
+    }
     fn placed(&mut self, _x: i32, _y: i32, _z: i32, _id: u8, _side: u8) {}
     fn pause_updates(&mut self, _paused: bool) {}
     fn notify_neighbors(&mut self, x: i32, y: i32, z: i32, id: u8) { self.say(format!("\"notify\",{x},{y},{z},{id}")); }

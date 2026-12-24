@@ -17,9 +17,9 @@ use std::sync::{Arc, LazyLock};
 
 mod chunk;
 mod coord_set;
+pub mod effects;
 mod entities;
 mod provider;
-mod reactions;
 pub mod tables;
 mod ticks;
 mod tiles;
@@ -88,6 +88,10 @@ pub struct World {
     pub weather: Weather,
     /// True on a client joined to a server: no block callbacks, no ticks, the server decides.
     pub remote: bool,
+    /// Single player: someone sees and hears this world right here, so it works out its own effects (see
+    /// [`effects`]). A server's world does not, nor does that of a client joined to one, which plays
+    /// the numbers the server sends.
+    pub played_here: bool,
     /// Run scheduled ticks at once instead of queueing them (used while populating chunks).
     pub immediate_ticks: bool,
     /// Suppresses neighbour notifications while a block edits several cells.
@@ -111,7 +115,6 @@ pub struct World {
     pub(crate) light: LightQueue,
     ticks: TickQueue,
     tick_area: ChunkCoordSet,
-    pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
     next_chunk: u32,
     /// How many entities are lifted out by [`World::with_entity`] just now, and what waits for their return.
@@ -154,11 +157,11 @@ impl World {
         Self {
             chunks: ChunkMap::default(), rand, seed, dimension: 0, time: 0, spawn: (0, 64, 0),
             entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: TileEntities::default(), events: Vec::new(),
-            weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
+            weather: Weather::default(), remote: false, played_here: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
             entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
@@ -187,7 +190,8 @@ impl World {
         let mut world = Self::with_generator(self.seed, generator);
         world.seed_from_clock();
         (world.store, world.spawn, world.difficulty) = (store, self.spawn, self.difficulty);
-        world.dimension = dimension.id();
+        world.next_entity_id = self.next_entity_id;
+        (world.dimension, world.played_here) = (dimension.id(), self.played_here);
         world.follow_clock(self);
         world
     }
@@ -447,23 +451,6 @@ impl World {
     }
     pub fn spawn_particle(&mut self, name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64) {
         self.events.push(Event::Particle { name, x, y, z, vx, vy, vz });
-    }
-    /// Eight puffs of steam spread over a cell, at a fixed height above its floor or any height.
-    /// Beta places them with a random of their own, so the shared one must not be touched.
-    pub(crate) fn smoke(&mut self, x: i32, y: i32, z: i32, height: Option<f64>) {
-        let mut rand = JavaRandom::new(self.time ^ (x as i64) << 40 ^ (z as i64) << 16 ^ y as i64);
-        for _ in 0..8 {
-            let [dx, dy, dz] = [(); 3].map(|_| rand.next_f64());
-            self.spawn_particle("largesmoke", x as f64 + dx, y as f64 + height.unwrap_or(dy), z as f64 + dz, 0.0, 0.0, 0.0);
-        }
-    }
-
-    pub fn play_aux(&mut self, kind: i32, x: i32, y: i32, z: i32, data: i32) {
-        self.events.push(Event::Aux { except: None, kind, x, y, z, data });
-    }
-    /// [`play_aux`](Self::play_aux) for something entity `except` already heard and saw locally.
-    pub fn play_aux_except(&mut self, except: i32, kind: i32, x: i32, y: i32, z: i32, data: i32) {
-        self.events.push(Event::Aux { except: Some(except), kind, x, y, z, data });
     }
     /// A block does something by itself: note block, piston.
     pub fn block_action(&mut self, x: i32, y: i32, z: i32, a: i32, b: i32) {

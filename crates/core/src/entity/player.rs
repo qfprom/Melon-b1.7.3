@@ -611,7 +611,7 @@ pub fn dig_strength(e: &Entity, world: &World, id: u8) -> f32 {
 pub fn start_digging(e: &mut Entity, world: &mut World, (x, y, z): BlockAt, face: u8) {
     let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
     if world.block_id(x + dx, y + dy, z + dz) == FIRE {
-        world.events.push(Event::Aux { except: Some(e.id), kind: 1004, x: x + dx, y: y + dy, z: z + dz, data: 0 });
+        world.play_aux_except(e.id, crate::world::effects::FIRE_OUT, x + dx, y + dy, z + dz, 0);
         world.set_block_id_notify(x + dx, y + dy, z + dz, 0);
     }
     let id = world.block_id(x, y, z);

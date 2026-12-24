@@ -5,7 +5,8 @@ use super::*;
 use crate::block;
 use crate::dimension::travel::{portal_pitch, PortalTimer};
 use crate::events::Event;
-use crate::item::{def, Inventory, ItemKind};
+use crate::item::usage::{self, UseTarget};
+use crate::item::Inventory;
 use crate::math_helper::atan;
 use crate::stats::{self, StatId};
 
@@ -71,6 +72,14 @@ pub struct PlayerData {
 
 impl PlayerData {
     pub fn held(&self) -> Option<ItemStack> { self.inventory.selected_stack() }
+
+    /// Apply an item rule to the stack in hand. What it counts goes to the statistics, and a stack it used up is gone.
+    pub fn use_held<R>(&mut self, rule: impl FnOnce(&mut ItemStack, &mut dyn FnMut(StatId)) -> R) -> Option<R> {
+        let mut held = self.held()?;
+        let result = rule(&mut held, &mut |stat| self.stats.count(stat, 1));
+        self.inventory.set_selected(Some(held));
+        Some(result)
+    }
 }
 
 /// Keys the local player holds down.
@@ -110,14 +119,12 @@ const STAT_IDS: [StatId; STAT_COUNT] = [
     stats::ON_A_RAIL, stats::KILL_ENEMY, stats::FLY_PIG,
 ];
 
-/// Pending statistics. Item and block counts are kept as (item ID, amount).
+/// Pending statistics. Mined blocks are kept as (block ID, amount).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Stats {
     counts: [i32; STAT_COUNT],
-    pub items_used: Vec<(i16, i32)>,
-    pub items_broken: Vec<(i16, i32)>,
     pub blocks_mined: Vec<(u8, i32)>,
-    /// Everything else, by its number in the save format.
+    /// Everything else, items used and broken among it, by its number in the save format.
     others: Vec<(StatId, i32)>,
 }
 
@@ -129,9 +136,7 @@ impl Stats {
     /// Take everything counted since the last time, by its number in the save format.
     pub fn take(&mut self) -> Vec<(StatId, i32)> {
         let all = std::mem::take(self);
-        let items = |list: Vec<(i16, i32)>, id: fn(i16) -> Option<StatId>| list.into_iter().filter_map(move |(i, n)| Some((id(i)?, n)));
         STAT_IDS.into_iter().zip(all.counts).filter(|&(_, n)| n != 0)
-            .chain(items(all.items_used, stats::used)).chain(items(all.items_broken, stats::broken))
             .chain(all.blocks_mined.into_iter().filter_map(|(b, n)| Some((stats::mined(b)?, n))))
             .chain(all.others).collect()
     }
@@ -262,7 +267,7 @@ impl Behavior for PlayerBehavior {
     fn lose_health(&self, e: &mut Entity, amount: i32) {
         let p = e.player_mut();
         let total = amount * (25 - p.inventory.armor_value()) + p.armor_remainder;
-        for id in p.inventory.damage_armor(amount as i16) { p.stats.items_broken.push((id, 1)); }
+        for stat in p.inventory.damage_armor(amount as i16).into_iter().filter_map(stats::broken) { p.stats.count(stat, 1); }
         p.armor_remainder = total % 25;
         e.living.health -= total / 25;
     }
@@ -420,13 +425,6 @@ pub fn throw_held_item(e: &mut Entity, world: &mut World) {
     throw_item(e, world, one, false);
 }
 
-fn wear_held_item(p: &mut PlayerData, amount: i16) {
-    let Some(mut held) = p.held() else { return };
-    if held.wear(amount) { p.stats.items_broken.push((held.id, 1)); }
-    p.stats.items_used.push((held.id, 1));
-    p.inventory.set_selected(Some(held));
-}
-
 /// Start the arm swing.
 pub fn swing_arm(e: &mut Entity) {
     let p = e.player_mut();
@@ -452,35 +450,30 @@ pub fn attack(e: &mut Entity, world: &mut World, target: i32) {
         p.stats.add(if matches!(victim.kind, EntityKind::Player(_)) { Stat::PlayerKills } else { Stat::MobKills }, 1);
         if victim.kind.is_monster() { p.stats.add(Stat::MonsterKill, 1); }
     }
-    match p.held().and_then(|s| def(s.id)).map(|d| d.kind) {
-        Some(ItemKind::Tool(..)) => wear_held_item(p, 2),
-        Some(ItemKind::Sword(_)) => wear_held_item(p, 1),
-        Some(ItemKind::Saddle) => { with_entity(world, target, |t, _| use_on(t, e)); }
-        _ => {}
-    }
+    with_entity(world, target, |t, _| apply_held(t, e, |stack, count, t| usage::hit_entity(count, stack, t)));
     if is_alive { mobs::rally_wolves(world, e, &victim, true); }
     e.player_mut().stats.add(Stat::DamageDealt, damage);
 }
 
 /// Right click on an entity: ride, milk, open, tame. Otherwise use the item in hand on it.
 pub fn interact(e: &mut Entity, world: &mut World, target: i32) {
-    with_entity(world, target, |t, w| if !t.behavior().interact(t, w, e) { use_on(t, e) });
+    with_entity(world, target, |t, w| if !t.behavior().interact(t, w, e) { apply_held(t, e, |stack, _, t| usage::use_on_entity(stack, t)) });
 }
 
-/// Items that work on an animal by themselves: saddles and dyes.
-fn use_on(target: &mut Entity, e: &mut Entity) {
-    let Some(mut held) = e.player().held() else { return };
-    match (def(held.id).map(|d| d.kind), &mut target.kind) {
-        (Some(ItemKind::Saddle), EntityKind::Pig(pig)) if !pig.saddled => pig.saddled = true,
-        (Some(ItemKind::Dye), EntityKind::Sheep(sheep)) => {
-            let color = !held.damage as u8 & 15;
-            if sheep.sheared || sheep.color == color { return; }
-            sheep.color = color;
-        }
-        _ => return,
+/// Let the item in hand work on an entity, by a rule of [`usage`]. Only saddles and dyes change the entity itself.
+fn apply_held(target: &mut Entity, e: &mut Entity, rule: impl FnOnce(&mut ItemStack, &mut dyn FnMut(StatId), UseTarget) -> Option<UseTarget>) {
+    if !target.is_living() { return; }
+    let before = match &target.kind {
+        EntityKind::Pig(pig) => UseTarget::Pig { saddled: pig.saddled },
+        EntityKind::Sheep(sheep) => UseTarget::Sheep { sheared: sheep.sheared, color: sheep.color },
+        _ => UseTarget::Other,
+    };
+    let after = e.player_mut().use_held(|stack, count| rule(stack, count, before)).flatten();
+    match (after, &mut target.kind) {
+        (Some(UseTarget::Pig { saddled }), EntityKind::Pig(pig)) => pig.saddled = saddled,
+        (Some(UseTarget::Sheep { color, .. }), EntityKind::Sheep(sheep)) => sheep.color = color,
+        _ => {}
     }
-    held.count -= 1;
-    e.player_mut().inventory.set_selected(Some(held));
 }
 
 // --- aiming ---
@@ -637,12 +630,7 @@ pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> boo
     if broken && id != 0 { block::on_broken(world, x, y, z, id, meta); }
     let p = e.player_mut();
     let harvests = crate::tools::can_harvest_block(&p.inventory, id);
-    match p.held().and_then(|s| def(s.id)).map(|d| d.kind) {
-        Some(ItemKind::Tool(..)) => wear_held_item(p, 1),
-        Some(ItemKind::Sword(_)) => wear_held_item(p, 2),
-        Some(ItemKind::Shears) if matches!(id, 18 | 30) => wear_held_item(p, 1),
-        _ => {}
-    }
+    p.use_held(|stack, count| usage::hit_block(count, stack, id));
     if broken && harvests {
         e.player_mut().stats.blocks_mined.push((id, 1));
         block::harvest(world, x, y, z, id, meta, e);

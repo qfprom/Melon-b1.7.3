@@ -10,6 +10,7 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     turn <dx> <dy>                move the mouse
     drop, inventory               the Q and E keys
     click <slot> <button> <shift> click in the open window
+    try-click <slot> <button> <shift>, try-respawn    the same, but only with a window open or when dead
     close                         close the window
     write <line> <text>           type into the sign that is being edited
     respawn                       the button of the game over screen
@@ -22,6 +23,7 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
 Places are relative to the block the player's feet are in.
 """
 
+from game_cases_random import random_games
 from game_cases_things import things
 
 
@@ -83,3 +85,4 @@ def cases():
     yield lines("fluids", 34, "difficulty 0", *HALL, "block 2 0 0 8 0", "block -5 0 0 10 0", "tick 250")
 
     yield from things(lines)
+    yield from random_games(lines, HALL)

@@ -54,6 +54,7 @@ public class GameOracle {
                 Det.reset(seed);
                 fd world = new fd(new NoSave(), "w", seed, (xa) null);
                 mc.a(world, "Generating level", null);
+                mc.g(); // The menu that starts a game hands the mouse over; without it the first click would only take it.
                 set(sn.class, mc.h, "bs", new Random(seed + 77));
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
                 dump(true);
@@ -100,6 +101,8 @@ public class GameOracle {
         count++;
         reset();
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
+        // Beta drops mouse events that come over 200 ms of real time after the last tick; a script has no real time.
+        set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
         mc.k();
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
         dump(count % 20 == 0 || count >= from && count <= to);
@@ -162,6 +165,7 @@ public class GameOracle {
         s.append(" cursor ").append(stack(p.c.i()));
         s.append(" window ").append(p.e == p.d ? mc.r instanceof ue ? "own" : "-" : "open " + p.e.e.size());
         s.append(" swing ").append(p.j ? 1 : 0).append(' ').append(p.k);
+        s.append(" dips ").append(((Arm) mc.t.c).dips);
         s.append(" dig"); floats(s, (Float) get(os.class, mc.c, "f"), (Float) get(os.class, mc.c, "g"));
         s.append(" bed ").append(p.N() ? 1 : 0).append(' ').append(p.P()).append(" score ").append(p.g);
         s.append(" stats");
@@ -248,7 +252,11 @@ public class GameOracle {
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
     static class View extends px { View(Minecraft m) { super(m); } public void a() { } }
-    static class Arm extends ra { Arm() { super(null); } public void a() { } public void b() { } public void c() { } }
+    static class Arm extends ra {
+        int dips;
+        Arm() { super(null); }
+        public void a() { } public void b() { dips++; } public void c() { dips++; }
+    }
     static class Totals extends xi { Totals() { super(null, null); } public void b() { } public void c() { } public void d() { } }
     static class Control extends os {
         Control(Minecraft m) { super(m); }

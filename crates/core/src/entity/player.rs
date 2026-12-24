@@ -47,6 +47,8 @@ pub struct PlayerData {
     pub swinging: bool,
     pub swing_ticks: i32,
     pub digging: Digging,
+    /// Counts the clicks that make the hand sink and rise again. Drawing compares it with the value it saw last.
+    pub hand_dips: u32,
 
     pub portal: PortalTimer,
     /// The portal journey is due. Whoever owns the worlds clears this and moves the player.

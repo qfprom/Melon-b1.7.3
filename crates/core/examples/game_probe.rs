@@ -213,7 +213,7 @@ fn player(game: &Game) {
         Some(w) if w.at == Screen::Inventory => " window own".into(),
         Some(w) => format!(" window open {}", w.slots.slot_count()),
     };
-    write!(s, " swing {} {} dig {:x} {:x}", p.swinging as i32, p.swing_ticks, p.digging.progress.to_bits(), p.digging.prev_progress.to_bits()).unwrap();
+    write!(s, " swing {} {} dips {} dig {:x} {:x}", p.swinging as i32, p.swing_ticks, p.hand_dips, p.digging.progress.to_bits(), p.digging.prev_progress.to_bits()).unwrap();
     write!(s, " bed {} {} score {} stats", p.sleeping as i32, p.sleep_timer, p.score).unwrap();
     for (id, n) in game.stats.iter() { if !(1000..=1003).contains(&id) { write!(s, " {id}:{n}").unwrap(); } }
     println!("{s}");

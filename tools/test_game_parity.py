@@ -65,12 +65,12 @@ def explain(script, tick):
         print(*(f"    {name:5} {l[:1200]}" for l in side[:12]), sep="\n")
 
 
-def main():
+def main(name="game"):
     verbose = "-v" in sys.argv
     wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
     scripts = [c for c in cases() if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
     if not scripts:
-        sys.exit("game: no case matches")
+        sys.exit(f"{name}: no case matches")
     build()
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(check, scripts))
@@ -80,7 +80,7 @@ def main():
         print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""))
         if verbose and tick is not None:
             explain(script, tick)
-    print(f"game: {len(scripts) - failed}/{len(scripts)} games identical, {sum(r[0] for r in results)} lines compared")
+    print(f"{name}: {len(scripts) - failed}/{len(scripts)} games identical, {sum(r[0] for r in results)} lines compared")
     sys.exit(bool(failed))
 
 

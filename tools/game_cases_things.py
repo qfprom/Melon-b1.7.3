@@ -85,6 +85,11 @@ def things(lines):
     # A ring of repeaters that turns a dispenser on and off.
     clock = ("block 3 0 5 1 0", "block 4 0 5 76 1", "block 5 0 5 55 0", "block 5 0 6 94 2", "block 5 0 7 55 0", "block 4 0 7 93 7", "block 3 0 7 55 0", "block 3 0 6 93 4")
     yield lines("redstone-clock", 63, CALM, *HALL, *clock, "tick 200", "block 5 0 4 23 2", "tick 100", "block 6 0 5 25 0", "tick 100", "block 4 0 5 0 0", "tick 40")
+    # Plates laid behind the heels of somebody who just steps off their place.
+    steps = []
+    for n in range(12):
+        steps += ["to 0 0", "tick 2", "move f 1", "tick 4", "move f 0", "move b 1", f"tick {n}", "press r", "tick 1", "move b 0", "tick 25", "block 0 0 -1 0 0", "block 0 0 0 0 0", "tick 1"]
+    yield lines("plate-behind", 97, CALM, *HALL, "goto 0 100 0", "fill -2 -1 -3 2 -1 3 1", "tick 5", "give 0 72 64 0", "look 180 58", *steps)
     # A window stays open for one more tick when its owner dies, and may still be clicked.
     for n, (block, slot) in enumerate(((None, 36), (58, 37), (54, 54))):
         opening = ("inventory",) if block is None else (f"block 0 0 2 {block} 0", "look 0 30", "tick 1", "press r")

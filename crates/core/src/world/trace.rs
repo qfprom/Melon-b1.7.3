@@ -74,21 +74,14 @@ impl World {
     }
 
     fn ray_block(&self, [x, y, z]: [i32; 3], from: [f64; 3], to: Vec3d, liquids: bool, solid_only: bool) -> Option<RayHit> {
-        const FIRE: u8 = 51;
         let id = self.block_id(x, y, z);
-        if id == 0 || id == FIRE { return None; }
-        if tables::is_liquid(id) && !(liquids && self.block_meta(x, y, z) == 0) { return None; }
-        if solid_only && self.block_boxes(x, y, z).is_empty() { return None; }
-        block::pistons::aimed_at(self, crate::BlockPos::new(x, y, z), id);
-        // Work relative to the block, as Beta does, so rounding comes out the same.
-        let (dx, dy, dz) = (x as f64, y as f64, z as f64);
-        // The cactus outline is a pixel narrower than what rays hit.
-        const CACTUS: u8 = 81;
-        let bounds = if id == CACTUS { Aabb::new(0.0, 0.0, 0.0, 1.0, 1.0, 1.0) } else { block::selection_box(self, x, y, z).offset(-dx, -dy, -dz) };
-        let a = Vec3d::new(from[0] - dx, from[1] - dy, from[2] - dz);
-        let b = Vec3d::new(to.x - dx, to.y - dy, to.z - dz);
-        let (p, face) = clip_box(a, b, &bounds)?;
-        Some(RayHit { x, y, z, face, pos: Vec3d::new(p.x + dx, p.y + dy, p.z + dz) })
+        let p = crate::BlockPos::new(x, y, z);
+        // Asking for the box comes first: it may change where the ray meets the block.
+        if id == 0 || solid_only && block::shape::single_collision_box(self, p, id).is_none() { return None; }
+        if !block::is_targetable(id, self.block_meta(x, y, z), liquids) { return None; }
+        block::pistons::aimed_at(self, p, id);
+        let (face, pos) = block::ray_hit(self, x, y, z, Vec3d::new(from[0], from[1], from[2]), to)?;
+        Some(RayHit { x, y, z, face, pos })
     }
 
     /// All collision boxes of one block.

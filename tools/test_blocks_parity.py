@@ -144,7 +144,7 @@ def shared(c, rnd):
         at = "%d %d %d" % rnd.choice(spots)
         ends = " ".join(str(rnd.randint(-12, 28)) for _ in range(6))
         c(rnd.choice(["trace %s %s" % (at, ends), "trace %s %s" % (at, ends), "ray %s %s 0 0" % (at, ends), "ray %s %s 0 1" % (at, ends),
-                      "outline " + at, "collide " + at, "canplace %s 65 %d 0" % (at, rnd.randrange(6))]) if n >= 6 else "trace %s %s" % (at, ends))
+                      "outline " + at, "collide " + at, "canplace %s 65 %d %d" % (at, rnd.randrange(6), rnd.randrange(2))]) if n >= 6 else "trace %s %s" % (at, ends))
 
 
 def heard(c, rnd):

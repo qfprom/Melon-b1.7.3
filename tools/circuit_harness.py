@@ -5,7 +5,8 @@ the real jar and in Melon, and every output line must be equal: all changed cell
 every tick, the world's random state, items, sounds and note/piston actions in order, positions of test
 entities, power queries and fluid currents.
 
-Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink (reduce the first failure).
+Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink (reduce the first failure),
+--remote (the world of a client that joined a server, `World.remote` against Beta's `World.B`).
 """
 import argparse, hashlib, json, os, random, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -137,6 +138,13 @@ def shrink(case):
     print("  -> " + failures([lines])[0][1])
 
 
+def joined(case, when, at):
+    """The case with the world turned into a joined client's before line `at`."""
+    c = Case(f"{case.name}_{when}", case.box)
+    c.lines = case.lines[:at] + ["remote"] + case.lines[at:]
+    return c
+
+
 def main(title, fixed, fuzz, count, batch=100):
     """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case. `batch` cases share one run."""
     p = argparse.ArgumentParser()
@@ -144,8 +152,11 @@ def main(title, fixed, fuzz, count, batch=100):
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--only")
     p.add_argument("--shrink", action="store_true")
+    p.add_argument("--remote", action="store_true", help="every case in a client's world: joined at the start, and halfway")
     a = p.parse_args()
     cases = fixed() + [fuzz(random.Random(f"{title}-{a.seed}-{i}"), f"fuzz{i}") for i in range(a.cases)]
+    if a.remote:
+        cases = [v for c in cases for v in (joined(c, "start", 1), joined(c, "halfway", len(c.lines) // 2))]
     if a.only:
         cases = [c for c in cases if c.name == a.only]
     assert cases and len({c.name for c in cases}) == len(cases)

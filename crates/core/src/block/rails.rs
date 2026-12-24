@@ -182,6 +182,7 @@ impl Track {
 }
 
 fn settle(world: &mut World, x: i32, y: i32, z: i32, force: bool) {
+    if world.remote { return; } // the server decides
     // Removing the block that was here before can already have popped the new rail off. Beta crashes then.
     if !is_rail_at(world, x, y, z) { return; }
     let powered = is_powered(world, x, y, z);
@@ -191,6 +192,7 @@ fn settle(world: &mut World, x: i32, y: i32, z: i32, force: bool) {
 // --- hooks ---
 
 pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u8) {
+    if world.remote { return; }
     let meta = world.block_meta(x, y, z);
     let shape = shape(id, meta);
     let held = normal_at(world, x, y - 1, z) && match shape {
@@ -240,11 +242,11 @@ fn piece_powered(world: &World, (x, y, z): Pos, forward: bool, steps: i32, along
 }
 
 pub fn update_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if id == DETECTOR_RAIL && world.block_meta(x, y, z) & 8 != 0 { detect(world, x, y, z, None); }
+    if id == DETECTOR_RAIL && !world.remote && world.block_meta(x, y, z) & 8 != 0 { detect(world, x, y, z, None); }
 }
 
 pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8, entity: &Entity) {
-    if id == DETECTOR_RAIL && world.block_meta(x, y, z) & 8 == 0 { detect(world, x, y, z, Some(entity)); }
+    if id == DETECTOR_RAIL && !world.remote && world.block_meta(x, y, z) & 8 == 0 { detect(world, x, y, z, Some(entity)); }
 }
 
 /// Switch a detector rail by whether a minecart stands on it. `moving` is the entity that touches it while

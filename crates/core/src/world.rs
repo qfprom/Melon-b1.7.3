@@ -112,7 +112,6 @@ pub struct World {
     pub maps: MapStore,
     pub generator: Option<Arc<dyn Generator>>,
     pub store: Option<Box<dyn ChunkStore>>,
-    // SWARM-STUB: these two serve the client of a server.
     /// With `remote`: blocks that were changed here and not by the server, with what was there before. The
     /// connection takes them back unless the server confirms them.
     pub guesses: Vec<((i32, i32, i32), (u8, u8))>,

@@ -392,6 +392,9 @@ impl World {
         self.chunks.get(&key).map_or(0, |c| c.sky_light.at(cell(lx, y.clamp(0, 127) as usize, lz)))
     }
 
+    /// Is this column part of the world Beta lets anyone touch?
+    pub(crate) fn in_columns(&self, x: i32, z: i32) -> bool { in_bounds(x, 0, z) }
+
     pub fn block_light(&self, x: i32, y: i32, z: i32) -> u8 {
         if !in_bounds(x, 0, z) { return 0; }
         let (key, lx, lz) = split(x, z);

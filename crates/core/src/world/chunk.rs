@@ -3,7 +3,7 @@
 //! Cells are stored column first: index = x << 11 | z << 7 | y, the layout of the save files and of
 //! the chunk packet. The height map holds, per column, the y above the highest block that dims light.
 
-use crate::lighting::opacity;
+use crate::lighting::{opacity, LightKind};
 use crate::{MelonError, Result};
 
 pub const CHUNK_SIZE_X: usize = 16;
@@ -34,6 +34,13 @@ impl NibbleArray {
         let shift = (i & 1) * 4;
         let byte = &mut self.data[i >> 1];
         *byte = *byte & !(15 << shift) | (value & 15) << shift;
+    }
+
+    /// The 128 cells of the column at (x, z), two to a byte.
+    #[inline]
+    pub fn column(&self, x: usize, z: usize) -> &[u8; 64] {
+        let start = cell(x, 0, z) / 2;
+        self.data[start..start + 64].try_into().expect("64 bytes")
     }
 
     pub fn get(&self, x: usize, y: usize, z: usize) -> u8 { self.at(cell(x, y, z)) }
@@ -73,6 +80,10 @@ impl PartialEq for Chunk {
 impl Eq for Chunk {}
 
 impl Chunk {
+    pub fn light(&self, kind: LightKind) -> &NibbleArray {
+        match kind { LightKind::Sky => &self.sky_light, LightKind::Block => &self.block_light }
+    }
+
     pub fn new(x: i32, z: i32) -> Self { Self::from_blocks(x, z, vec![0; CHUNK_BLOCK_COUNT]) }
 
     /// A chunk straight from a terrain generator. Heights and light are still empty:

@@ -155,46 +155,67 @@ impl World {
         self.light.done.0 += 1;
         for x in lo[0]..=hi[0] {
             for z in lo[2]..=hi[2] {
-                // Light needs the chunks one block around the column.
-                if !self.area_loaded(x - 1, 0, z - 1, x + 1, 1, z + 1) { continue; }
+                // Light needs the chunks one block around the column. Mostly that is only its own.
+                let inside = |v: i32| (1..15).contains(&(v & 15));
+                let ready = if inside(x) && inside(z) { self.has_chunk(x >> 4, z >> 4) } else { self.area_loaded(x - 1, 0, z - 1, x + 1, 1, z + 1) };
+                if !ready { continue; }
                 self.light.done.1 += (y1 - y0 + 1).max(0) as u64;
-                for y in y0..=y1 { self.relight_cell(kind, x, y, z, [hi[0], y1, hi[2]]); }
+                self.relight_column(kind, x, z, y0, y1, [hi[0], y1, hi[2]]);
             }
         }
     }
 
-    fn relight_cell(&mut self, kind: LightKind, x: i32, y: i32, z: i32, hi: [i32; 3]) {
-        let c = &self.chunks[&(x >> 4, z >> 4)];
-        let id = c.blocks[cell((x & 15) as usize, y as usize, (z & 15) as usize)];
-        let (stored, own) = cell_light(c, kind, x, y, z);
-        let dim = opacity(id).max(1);
-        let value = if dim >= 15 && own == 0 { 0 } else {
-            let near = self.brightest_neighbor(c, kind, x, y, z);
-            near.saturating_sub(dim).max(own)
-        };
-        if stored == value { return; }
-        self.set_light(kind, x, y, z, value);
+    /// Set each cell of a column to the light it should have, from the bottom up.
+    fn relight_column(&mut self, kind: LightKind, x: i32, z: i32, mut y0: i32, y1: i32, hi: [i32; 3]) {
+        while let Some((y, value)) = self.first_wrong(kind, x, z, y0, y1) {
+            self.set_light(kind, x, y, z, value);
+            self.offer_around(kind, [x, y, z], hi, value.saturating_sub(1));
+            y0 = y + 1;
+        }
+    }
 
-        // Cells further along in this box get their turn anyway.
-        let pass = value.saturating_sub(1);
+    /// The lowest cell from `y0` to `y1` that does not have the light it should have, and that light.
+    fn first_wrong(&self, kind: LightKind, x: i32, z: i32, y0: i32, y1: i32) -> Option<(i32, u8)> {
+        let c = self.chunks.get(&(x >> 4, z >> 4))?;
+        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+        let blocks = &c.blocks[cell(lx, 0, lz)..][..128];
+        let here = c.light(kind).column(lx, lz);
+        // Everything from here up is open to the sky.
+        let open = if kind == LightKind::Sky { c.height_map[lz << 4 | lx] as usize } else { 128 };
+        let mut around = None;
+        (y0..=y1).find_map(|y| {
+            let at = y as usize;
+            let id = blocks[at];
+            let own = if at >= open { 15 } else if kind == LightKind::Block { block_emission(id) } else { 0 };
+            let dim = opacity(id).max(1);
+            // The neighbours only matter where they could add something. That leaves out most cells.
+            let value = if dim >= 15 || own == 15 { own } else {
+                let around = around.get_or_insert_with(|| {
+                    [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)].map(|(nx, nz)| self.light_column(kind, nx, nz))
+                });
+                // Above the top and below the bottom Beta reads the edge cell itself.
+                let along = half(here, at.saturating_sub(1)).max(half(here, (at + 1).min(127)));
+                around.iter().fold(along, |best, side| best.max(half(side, at))).saturating_sub(dim).max(own)
+            };
+            (half(here, at) != value).then_some((y, value))
+        })
+    }
+
+    /// Stored light of a whole column, two cells to a byte.
+    fn light_column(&self, kind: LightKind, x: i32, z: i32) -> &[u8; 64] {
+        if !self.in_columns(x, z) { return if kind == LightKind::Sky { &[0xFF; 64] } else { &[0; 64] }; }
+        self.chunks.get(&(x >> 4, z >> 4)).map_or(&[0; 64], |c| c.light(kind).column((x & 15) as usize, (z & 15) as usize))
+    }
+
+    /// Queue the neighbours of a changed cell that do not have the light they should get from it.
+    fn offer_around(&mut self, kind: LightKind, [x, y, z]: [i32; 3], hi: [i32; 3], pass: u8) {
         self.offer_light(kind, x - 1, y, z, pass);
         self.offer_light(kind, x, y - 1, z, pass);
         self.offer_light(kind, x, y, z - 1, pass);
+        // Cells further along in this box get their turn anyway.
         if x + 1 >= hi[0] { self.offer_light(kind, x + 1, y, z, pass); }
         if y + 1 >= hi[1] { self.offer_light(kind, x, y + 1, z, pass); }
         if z + 1 >= hi[2] { self.offer_light(kind, x, y, z + 1, pass); }
-    }
-
-    fn brightest_neighbor(&self, c: &Chunk, kind: LightKind, x: i32, y: i32, z: i32) -> u8 {
-        let grid = match kind { LightKind::Sky => &c.sky_light, LightKind::Block => &c.block_light };
-        let (lx, lz) = (x & 15, z & 15);
-        let i = cell(lx as usize, y as usize, lz as usize);
-        // Above the top and below the bottom Beta reads the edge cell itself.
-        let mut best = grid.at(if y > 0 { i - 1 } else { i }).max(grid.at(if y < 127 { i + 1 } else { i }));
-        best = best.max(if lx > 0 { grid.at(i - (1 << 11)) } else { self.light(kind, x - 1, y, z) });
-        best = best.max(if lx < 15 { grid.at(i + (1 << 11)) } else { self.light(kind, x + 1, y, z) });
-        best = best.max(if lz > 0 { grid.at(i - (1 << 7)) } else { self.light(kind, x, y, z - 1) });
-        best.max(if lz < 15 { grid.at(i + (1 << 7)) } else { self.light(kind, x, y, z + 1) })
     }
 
     // --- what block edits and new chunks queue ---
@@ -256,6 +277,10 @@ impl World {
         }
     }
 }
+
+/// The value of cell `y` in a column with two cells to a byte.
+#[inline(always)]
+fn half(column: &[u8; 64], y: usize) -> u8 { column[y >> 1 & 63] >> ((y & 1) * 4) & 15 }
 
 /// Stored light of a cell, and the light it makes itself (open sky or glow).
 fn cell_light(c: &Chunk, kind: LightKind, x: i32, y: i32, z: i32) -> (u8, u8) {

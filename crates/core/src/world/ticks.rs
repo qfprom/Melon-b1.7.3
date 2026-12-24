@@ -1,6 +1,6 @@
 //! The world's own clock work: scheduled block ticks, random block ticks, and the tick order.
 
-use super::{tables, BlockCall, World};
+use super::{cell, tables, BlockCall, World};
 use crate::block;
 use crate::entity::{spawner, unseeded};
 use crate::events::Event;
@@ -133,11 +133,18 @@ impl World {
             let r = self.next_cell();
             self.try_freeze(bx + (r & 15), bz + (r >> 8 & 15));
         }
-        for _ in 0..RANDOM_TICKS_PER_CHUNK {
-            let r = self.next_cell();
-            let (x, y, z) = (bx + (r & 15), r >> 16 & 127, bz + (r >> 8 & 15));
-            let id = self.block_id(x, y, z);
-            if tables::ticks_randomly(id) { self.call_block(BlockCall::Tick, x, y, z, id); }
+        // Most cells hold blocks that do not care. Looking at all of them in one go lets the processor fetch
+        // many at once. After each block tick the rest is looked at again, as it may have changed.
+        let mut cells = [0i32; RANDOM_TICKS_PER_CHUNK];
+        cells.fill_with(|| self.next_cell());
+        let mut from = 0;
+        while let Some(chunk) = self.chunks.get(&(cx, cz)) {
+            let id = |r: i32| chunk.blocks[cell((r & 15) as usize, (r >> 16 & 127) as usize, (r >> 8 & 15) as usize)];
+            let Some(n) = cells[from..].iter().position(|&r| tables::ticks_randomly(id(r))) else { break; };
+            let r = cells[from + n];
+            let id = id(r);
+            self.call_block(BlockCall::Tick, bx + (r & 15), r >> 16 & 127, bz + (r >> 8 & 15), id);
+            from += n + 1;
         }
     }
 

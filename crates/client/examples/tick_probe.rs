@@ -250,7 +250,7 @@ fn start(remote: bool, dir: &Path, sounds: &Path) -> Game {
     let figures = Rc::new(RefCell::new(Figures::new(resources().font)));
     let parts = Parts {
         renderer: Box::new(Watcher(log.clone())),
-        gui: Box::new(Menus::new(resources(), dir.join("saves"))),
+        gui: Box::new(Menus::new(resources(), dir.join("saves"), 0)),
         models: Box::new(Hand(log.clone(), figures.clone())),
         sessions: Box::new(Factory(stage.clone(), log.clone())),
         audio,
@@ -317,7 +317,7 @@ fn main() {
             "wear" => {
                 app.update_paused();
                 if !app.state_json().contains("\"paused\":true") {
-                    player(app).use_held(|s, _| s.damage += v[0] as i16);
+                    player(app).use_held(|s, _| if s.id > 255 { s.damage += v[0] as i16 });
                 }
             }
             "result" => {

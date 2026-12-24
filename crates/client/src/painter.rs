@@ -8,6 +8,7 @@ use crate::options::Options;
 use crate::play::source::{Climates, Source};
 use crate::plug::{self, EntityModels, Frame, GuiLayer, Image, PickedUp, Pick, Session, Sight, Span, WorldEvent, WorldFrame};
 use crate::render::camera::{Frustum, Viewer};
+use crate::render::particles::Particles;
 use crate::render::scene::{Scene, SceneOptions, Stage, Target, View};
 use crate::render::source::Sound;
 use crate::render::texture_pack::TexturePacks;
@@ -30,6 +31,8 @@ pub struct Painter {
     next_taken: u32,
     /// Entities drawn and entities in the world, for the debug screen.
     pub wait_for_chunks: bool,
+    /// Particles of each world start from this seed, for scripts that compare pictures.
+    pub fixed_seed: Option<i64>,
 }
 
 fn scene_options(o: &Options, third_person: bool) -> SceneOptions {
@@ -103,6 +106,7 @@ impl Painter {
             taken: HashMap::new(),
             next_taken: 0,
             wait_for_chunks: false,
+            fixed_seed: None,
         }
     }
 
@@ -185,12 +189,19 @@ pub fn show_splash(surface: &mut Renderer, options: &Options, (width, height): (
 }
 
 impl plug::Renderer for Painter {
+    fn finish_chunks(&mut self) {
+        self.wait_for_chunks = true;
+    }
+
     fn resize(&mut self, width: u32, height: u32) {
         self.surface.resize(width, height);
     }
 
     fn world_changed(&mut self) {
         self.scene.world_changed();
+        if let Some(seed) = self.fixed_seed {
+            self.scene.particles = Particles::new(seed);
+        }
         self.taken.clear();
     }
 

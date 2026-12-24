@@ -20,10 +20,24 @@
 //! panic                      fail, to test that the world is saved
 //! quit
 //! ```
+//!
+//! With `--stepped`, time moves only by these, and `wait` and the like are of no use:
+//!
+//! ```text
+//! step 20 [1.0]              20 times one tick and one frame, drawn at this part of a tick
+//! frames 2 [0.5]             two frames without a tick
+//! settle 100                 load and mesh all land in sight, and adapt to the light
+//! shot <path>                save the last frame as PNG
+//! pointer 640 300            move the pointer; down 0, up 0: press and release a button
+//! keydown W, keyup W         press and release a key
+//! chat, record, toast, award, count, hover, open, particle, crumbs, leave: see `stepped_command`
+//! ```
 
-use crate::app::App;
+use crate::app::{App, Scripted};
+use crate::gui::model::ACHIEVEMENT_BASE;
 use crate::input::{key_by_name, KeyEvent};
-use crate::plug::StartRequest;
+use crate::plug::{Screen, StartRequest, WorldEvent};
+use melon_core::entity::EntityKind;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -48,6 +62,8 @@ enum JobKind {
     Release { keys: Vec<i32>, button: Option<i32>, at: i32, shown: bool },
     Wait { until: i32 },
     WaitWorld,
+    /// Until all queued frames are drawn.
+    Turns,
 }
 
 /// Runs commands on the game thread.
@@ -108,6 +124,15 @@ impl Driver {
         let Request { line, reply } = request;
         let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
         let rest = rest.trim();
+        if app.stepped.is_some() {
+            if let Some(result) = stepped_command(word, rest, app) {
+                return match result {
+                    Ok(Some(job)) => self.finish_later(reply, Ok(job)),
+                    Ok(None) => drop(reply.send("ok".into())),
+                    Err(e) => drop(reply.send(format!("error {e}"))),
+                };
+            }
+        }
         let answer = match word {
             "state" => Ok(app.state_json()),
             "keys" => return self.finish_later(reply, press_keys(rest, app)),
@@ -161,12 +186,97 @@ impl Driver {
     }
 }
 
+/// Commands of stepped time, or `None` for all others. The real client knows the same ones
+/// (tools/oracle/capture/Capture.java).
+fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Option<JobKind>, String>> {
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let word_at = |i: usize| words.get(i).copied().ok_or_else(|| format!("{word} needs more words"));
+    let whole = |i: usize| word_at(i).and_then(|w| parse::<i32>(w, "number"));
+    let real = |i: usize| word_at(i).and_then(|w| parse::<f64>(w, "number"));
+    let mut run = || -> Result<Option<JobKind>, String> {
+        match word {
+            "step" | "frames" => {
+                let partial = words.get(1).map(|w| parse(w, "part of a tick")).transpose()?;
+                app.step(whole(0)?, (word == "step").into(), partial);
+                return Ok(Some(JobKind::Turns));
+            }
+            "settle" => app.settle(whole(0)?),
+            "shot" => app.save_picture(rest.as_ref())?,
+            "pointer" => app.input.move_pointer(whole(0)?, whole(1)?),
+            "down" => app.input.push_button(whole(0)?, true),
+            "up" => app.input.push_button(whole(0)?, false),
+            "keydown" | "keyup" => {
+                let name = word_at(0)?;
+                let code = key_by_name(name).ok_or_else(|| format!("unknown key {name:?}"))?;
+                let down = word == "keydown";
+                let ch = name.chars().next().filter(|_| down && name.len() == 1).map_or('\0', |c| c.to_ascii_lowercase());
+                app.input.push_key(KeyEvent { code, down, ch }, false);
+            }
+            "leave" => app.show(Scripted::Title),
+            "chat" => app.show(Scripted::Chat(rest.into())),
+            "record" => app.show(Scripted::Record(rest.into())),
+            "toast" => app.show(Scripted::Toast(whole(0)? as usize)),
+            "award" => {
+                for i in 0..words.len() {
+                    let goal = ACHIEVEMENT_BASE + whole(i)?;
+                    app.session().ok_or("no world")?.count(goal, 1);
+                }
+            }
+            "count" => {
+                let (stat, amount) = (whole(0)?, whole(1)?);
+                app.session().ok_or("no world")?.count(stat, amount);
+            }
+            // Dropped items start at a random angle, drawn in the order chunks load. That order is not Beta's,
+            // so a script gives all of them the same angle.
+            "hover" => {
+                let angle = real(0)? as f32;
+                for e in &mut app.session().ok_or("no world")?.world_mut().entities {
+                    if let EntityKind::Item(item) = &mut e.kind {
+                        item.hover_start = angle;
+                    }
+                }
+            }
+            "open" => {
+                let screen = match word_at(0)? {
+                    "none" => None,
+                    "title" => Some(Screen::MainMenu),
+                    "chat" => Some(Screen::Chat),
+                    "pause" => Some(Screen::Pause),
+                    "dead" => Some(Screen::GameOver),
+                    "sleep" => Some(Screen::Sleeping),
+                    "inventory" => Some(Screen::Inventory),
+                    "disconnected" => Some(Screen::Disconnected { title: "disconnect.disconnected".into(), reason: words[1..].join(" ") }),
+                    other => return Err(format!("unknown screen {other}")),
+                };
+                app.show(Scripted::Screen(screen));
+            }
+            "particle" => {
+                let (pos, motion) = ([real(2)?, real(3)?, real(4)?], [real(5)?, real(6)?, real(7)?]);
+                for _ in 0..whole(1)? {
+                    app.show(Scripted::Event(WorldEvent::Particle { name: word_at(0)?.into(), pos, motion }));
+                }
+            }
+            "crumbs" => {
+                let (x, y, z, data) = (whole(0)?, whole(1)?, whole(2)?, whole(3)? | whole(4)? << 8);
+                app.show(Scripted::Event(WorldEvent::Effect { id: 2001, x, y, z, data }));
+            }
+            _ => return Err(String::new()),
+        }
+        Ok(None)
+    };
+    match run() {
+        Err(e) if e.is_empty() => None,
+        result => Some(result),
+    }
+}
+
 /// Returns the job again when it is not finished.
 fn advance(job: Job, app: &mut App) -> Option<Job> {
     let done = match &job.kind {
         JobKind::Release { at, shown, button, .. } => app.ticks_run() >= *at && (*shown || button.is_none()),
         JobKind::Wait { until } => app.ticks_run() >= *until,
         JobKind::WaitWorld => !app.is_loading(),
+        JobKind::Turns => !app.has_turns(),
     };
     if !done {
         return Some(job);

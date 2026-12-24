@@ -130,6 +130,8 @@ pub const ACHIEVEMENTS: [Achievement; 16] = [
 ];
 
 pub const OPEN_INVENTORY: StatId = ACHIEVEMENT;
+/// Counted by the client itself, also in the world of a server: times, distances, jumps, drops, opened inventories.
+pub fn is_counted_by_client(id: StatId) -> bool { matches!(id, 1000..=1004 | 1100 | 2000..=2011) || id == OPEN_INVENTORY }
 pub const MINE_WOOD: StatId = ACHIEVEMENT + 1;
 pub const ON_A_RAIL: StatId = ACHIEVEMENT + 11;
 pub const KILL_ENEMY: StatId = ACHIEVEMENT + 13;

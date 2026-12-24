@@ -180,8 +180,12 @@ impl World {
 
     /// Save and drop every chunk more than `radius` chunks from all `centers`. At most `limit` at a time.
     pub fn unload_far_chunks(&mut self, centers: &[(i32, i32)], radius: i32, limit: usize) {
-        let near = |(x, z): (i32, i32)| centers.iter().any(|c| (x - c.0).abs() <= radius && (z - c.1).abs() <= radius);
-        let mut far: Vec<_> = self.chunks.keys().copied().filter(|&at| !near(at)).collect();
+        self.unload_chunks(limit, |(x, z)| centers.iter().any(|c| (x - c.0).abs() <= radius && (z - c.1).abs() <= radius));
+    }
+
+    /// Save and drop chunks that `keep` does not want, at most `limit` at a time.
+    pub fn unload_chunks(&mut self, limit: usize, keep: impl Fn((i32, i32)) -> bool) {
+        let mut far: Vec<_> = self.chunks.keys().copied().filter(|&at| !keep(at)).collect();
         far.sort_unstable();
         for (cx, cz) in far.into_iter().take(limit) {
             // A chunk that could not be saved stays, or what happened in it would be lost.
@@ -318,6 +322,15 @@ impl World {
             Ok(None) => {}
             Err(e) => crate::log_warn!("world", "map {id} cannot be read: {e}"),
         }
+    }
+
+    /// Before a map is drawn: one without data gets a number of its own and starts at the spawn, as in its first tick.
+    pub fn number_map(&mut self, stack: &mut crate::item::ItemStack) {
+        self.read_map(stack.damage);
+        if self.maps.is_known(stack.damage) { return; }
+        let (x, _, z) = self.spawn;
+        self.maps.of(stack, (x, z), self.dimension);
+        self.keep_map_number();
     }
 
     fn save_maps(&mut self) -> Result<()> {

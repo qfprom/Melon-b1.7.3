@@ -24,6 +24,16 @@ pub struct Window {
     lost: Lost,
 }
 
+impl Window {
+    pub fn new(at: Screen, slots: Container) -> Self { Self { at, slots, lost: Default::default() } }
+
+    /// Look at the slots together with what is behind them in the world.
+    pub fn with_storage<R>(&mut self, world: &mut World, f: impl FnOnce(&mut Container, &mut dyn Storage) -> R) -> R {
+        let Self { at, slots, lost } = self;
+        with_storage(world, *at, lost, |_, storage| f(slots, storage))
+    }
+}
+
 type Lost = [Option<TileEntity>; 2];
 
 // --- right click ---

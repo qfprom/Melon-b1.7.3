@@ -31,6 +31,8 @@ pub enum Event {
     EntityStatus { id: i32, status: i8 },
     /// Arm swing and similar (packet 18).
     EntityAnimation { id: i32, animation: i8 },
+    /// Something blew up. Its sound and smoke are events of their own.
+    Exploded(crate::explosion::Explosion),
     /// Entity `by` picked `count` things up (packet 22). A client shows the thing, which may have left the
     /// world by now, flying from here to it.
     PickedUp { id: i32, by: i32, count: i32, kind: Box<crate::entity::EntityKind>, at: [f64; 3], motion: [f64; 3], turn: [f32; 2] },

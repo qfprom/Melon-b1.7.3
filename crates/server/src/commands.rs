@@ -1,9 +1,10 @@
 //! Console commands. Operators use the same ones in chat.
 
-use crate::server::{is_item, Server};
+use crate::server::Server;
+use melon_core::entity::player::throw_item;
 use melon_core::log_info;
 use melon_core::net::chat::SECTION;
-use melon_core::net::wire::WireItem;
+use melon_core::item::{def, ItemStack};
 use std::io;
 
 const HELP: [&str; 21] = [
@@ -57,10 +58,12 @@ impl Server {
             ("save-off", _) => {
                 self.announce(by, "Disabling level saving..");
                 self.saving = false;
+                self.worlds.set_saving(false);
             }
             ("save-on", _) => {
                 self.announce(by, "Enabling level saving..");
                 self.saving = true;
+                self.worlds.set_saving(true);
             }
             ("op", [target]) => {
                 let result = self.ops.add(target);
@@ -105,8 +108,7 @@ impl Server {
                     self.reply(by, &format!("User {who} and {to} are in different dimensions. No tp."));
                 }
                 (Some(w), Some(t)) => {
-                    let target = &self.players[t];
-                    let (pos, yaw, pitch) = (target.pos, target.yaw, target.pitch);
+                    let Some((pos, yaw, pitch)) = self.entity(t).map(|e| ([e.x, e.y, e.z], e.yaw, e.pitch)) else { return };
                     self.teleport(w, pos, yaw, pitch);
                     self.announce(by, &format!("Teleporting {who} to {to}."));
                 }
@@ -114,10 +116,7 @@ impl Server {
             ("give", [target, id, count @ ..]) if count.len() < 2 => self.give(by, target, id, count.first()),
             ("time", [how @ ("add" | "set"), amount]) => match amount.parse::<i64>() {
                 Ok(amount) => {
-                    for dimension in &mut self.dimensions {
-                        let time = &mut dimension.world.level.time;
-                        *time = if *how == "add" { time.wrapping_add(amount) } else { amount };
-                    }
+                    self.worlds.set_time(|time| if *how == "add" { time.wrapping_add(amount) } else { amount });
                     let what = if *how == "add" { "Added" } else { "Set time to" };
                     self.announce(by, &format!("{what} {amount}{}", if *how == "add" { " to time" } else { "" }));
                 }
@@ -185,11 +184,11 @@ impl Server {
             return;
         };
         match id.parse::<i32>() {
-            Ok(id) if is_item(id) => {
+            Ok(id) if i16::try_from(id).is_ok_and(|id| id > 0 && def(id).is_some()) => {
                 let name = self.players[t].name.clone();
                 self.announce(by, &format!("Giving {name} some {id}"));
                 let count = count.and_then(|c| c.parse::<i64>().ok()).unwrap_or(1).clamp(1, 64) as i8;
-                self.throw(t, WireItem::new(id as i16, count, 0), false);
+                self.act(t, |e, world| throw_item(e, world, ItemStack::new(id as i16, count, 0), false));
             }
             Ok(id) => self.reply(by, &format!("There's no item with id {id}")),
             Err(_) => self.reply(by, &format!("There's no item with id {id}")),

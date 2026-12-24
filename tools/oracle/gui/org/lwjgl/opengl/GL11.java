@@ -210,6 +210,9 @@ public class GL11 {
     public static void glColorPointer(int n, boolean unsigned, int stride, ByteBuffer b) { col = b.slice(); }
     public static void glNormalPointer(int stride, ByteBuffer b) { nor = b.slice(); }
 
+    /** What NVIDIA's driver makes of a normal given as a byte. tools/test_gl_lighting.py measures it. */
+    static float byteNormal(byte b, boolean inList) { return inList ? (2 * b + 1) / 255f : (short) ((b & 255) * 257) / 32767f; }
+
     public static void glDrawArrays(int mode, int first, int count) {
         if (mode != 4 || count % 6 != 0) throw new IllegalStateException("mode " + mode + " x" + count);
         float[][] data = new float[count][];
@@ -219,7 +222,7 @@ public class GL11 {
             for (int k = 0; k < 3; k++) d[k] = pos.get(i * 8 + k);
             if (hasUv) { d[3] = uv.get(i * 8); d[4] = uv.get(i * 8 + 1); }
             if (hasCol) for (int k = 0; k < 4; k++) d[5 + k] = (col.get(i * 32 + k) & 255) / 255f;
-            if (hasNor) for (int k = 0; k < 3; k++) d[9 + k] = Math.max(-1, nor.get(i * 32 + k) / 127f);
+            if (hasNor) for (int k = 0; k < 3; k++) d[9 + k] = byteNormal(nor.get(i * 32 + k), compiling != null);
             data[i] = d;
         }
         if (!rec(() -> draw(data, hasUv, hasCol, hasNor))) draw(data, hasUv, hasCol, hasNor);

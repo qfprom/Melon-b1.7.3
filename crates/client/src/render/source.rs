@@ -68,6 +68,9 @@ pub trait WorldSource {
     fn collision_boxes(&self, area: [f64; 6]) -> Vec<[f64; 6]>;
     /// Outline of a block in world coordinates.
     fn selection_box(&self, x: i32, y: i32, z: i32) -> [f64; 6];
+    /// The box that the block's type has at the moment, relative to the block. Asking for the outline or for
+    /// collisions can change it for some types; asking for this never does.
+    fn block_bounds(&self, x: i32, y: i32, z: i32) -> [f64; 6];
     /// First block hit between two points.
     fn ray_hit(&self, from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]>;
 }

@@ -7,7 +7,7 @@
 use melon_core::digging::{Digging, Ground};
 use melon_core::java_random::JavaRandom;
 use melon_core::net::adapter::ClientWorld;
-use melon_core::net::client::{Body, NetClient, EYE_HEIGHT};
+use melon_core::net::client::{Body, ClientEvent, NetClient, EYE_HEIGHT};
 use melon_core::net::codec::StreamDecoder;
 use melon_core::net::region::{self, Region};
 use melon_core::net::wire::{MetaValue, WireItem};
@@ -89,7 +89,8 @@ impl Script {
         self.players.clear();
         self.window = None;
         self.chunks = (-REACH..=REACH).flat_map(|x| (-REACH..=REACH).map(move |z| (x, z))).collect();
-        self.loading = 8;
+        // Sometimes long enough for a keep-alive or two.
+        self.loading = 8 + self.below(40);
     }
 
     fn send(&mut self, packet: Packet) {
@@ -319,9 +320,29 @@ fn main() {
     let mut body = Body::standing(0.5, 70.0, 0.5);
     let mut digging: Option<((i32, i32, i32), i32)> = None;
     let mut hand = Digging::default();
+    // The player came into a world without chunks, where his first turn is skipped.
+    let mut fresh = false;
+    let enters = |e: &ClientEvent| matches!(e, ClientEvent::Joined { .. } | ClientEvent::Respawned { world_changed: true, .. });
 
     for tick in 0..ticks {
         let playing = net.is_playing();
+        let script_body = |body: &Body| {
+            println!(
+                "B {} {} {} {} {} {} {} {} {} {}", body.x, body.feet, body.eyes, body.z, body.yaw, body.pitch, body.on_ground,
+                body.sneaking, body.motion[0], body.motion[2],
+            );
+        };
+        if !playing && net.has_world() {
+            // He falls while the terrain is on its way.
+            if s.chance(3) {
+                body.feet -= s.below(60) as f64 / 20.0;
+                body.eyes = body.feet + EYE_HEIGHT;
+            }
+            if s.chance(6) {
+                body.yaw += s.below(40) as f32 - 20.0;
+            }
+            script_body(&body);
+        }
         // The player moves.
         if playing {
             if s.chance(2) {
@@ -340,10 +361,7 @@ fn main() {
             }
             body.on_ground = digging.is_some() || s.chance(2);
             body.motion = [s.below(100) as f64 / 400.0, 0.0, s.below(100) as f64 / 400.0];
-            println!(
-                "B {} {} {} {} {} {} {} {} {} {}", body.x, body.feet, body.eyes, body.z, body.yaw, body.pitch, body.on_ground,
-                body.sneaking, body.motion[0], body.motion[2],
-            );
+            script_body(&body);
             // Then it acts. These come after the movement packet of this tick on neither side: both queue in order.
             if let Some((at, left)) = digging {
                 println!("A dig {} {} {}", at.0, at.1, at.2);
@@ -454,7 +472,13 @@ fn main() {
         }
         println!("T");
         std::thread::sleep(Duration::from_millis(2));
-        net.tick(&mut world, &mut body);
+        if net.is_waiting() {
+            fresh |= net.wait(&mut world, &mut body).iter().any(enters);
+        }
+        if net.has_world() {
+            body.ticked = !std::mem::take(&mut fresh);
+            fresh |= net.tick(&mut world, &mut body).iter().any(enters);
+        }
         assert!(!net.is_over(), "the client gave up");
         stream.set_nonblocking(true).expect("nonblocking");
         std::thread::sleep(Duration::from_millis(1));

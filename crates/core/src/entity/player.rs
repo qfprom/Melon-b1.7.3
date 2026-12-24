@@ -35,6 +35,8 @@ pub struct PlayerData {
     pub gone: bool,
     /// This program's own player: moves by `controls`. Others are moved by the network.
     pub local: bool,
+    /// Set for the player of a connection on a dedicated server.
+    pub served: Option<Served>,
     pub controls: Controls,
     pub score: i32,
     /// 0 overworld, -1 Nether.
@@ -79,6 +81,16 @@ pub struct PlayerData {
     pub ride_start: Option<BlockAt>,
     /// Progress for the statistics screen since the last time it was taken.
     pub stats: Stats,
+}
+
+/// A player on a dedicated server. The client moves the body, so it ticks when a movement packet comes
+/// ([`tick_served`]) and not with the world, and its position is at the feet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Served {
+    /// Ticks without damage after entering the world.
+    pub safe_ticks: i32,
+    /// Whether other players can hurt this one.
+    pub pvp: bool,
 }
 
 impl PlayerData {
@@ -182,6 +194,10 @@ pub struct PlayerBehavior;
 
 impl Behavior for PlayerBehavior {
     fn tick(&self, e: &mut Entity, world: &mut World) {
+        if let Some(served) = &mut e.player_mut().served {
+            served.safe_ticks -= 1;
+            return;
+        }
         lie_in_bed(e, world);
         self.base_tick(e, world);
         if e.player().local { meet_portal(e, world); }
@@ -258,13 +274,16 @@ impl Behavior for PlayerBehavior {
 
     fn in_portal(&self, e: &mut Entity) { e.player_mut().portal.touch(); }
 
-    fn eye_height(&self, e: &Entity) -> f32 { if e.living.puppet { 0.0 } else { 0.12 } }
+    fn eye_height(&self, e: &Entity) -> f32 { if e.living.puppet { 0.0 } else if e.is_served() { 1.62 } else { 0.12 } }
     fn riding_height(&self, e: &Entity) -> f64 { (e.y_offset - 0.5) as f64 }
     fn is_inside_block(&self, e: &Entity, world: &World) -> bool { !e.player().sleeping && e.base_is_inside_block(world) }
     fn held_item(&self, e: &Entity) -> Option<ItemStack> { e.player().held() }
     fn despawns(&self, _e: &Entity) -> bool { false }
 
     fn hurt(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>, mut damage: i32) -> bool {
+        if e.player().served.as_ref().is_some_and(|s| s.safe_ticks > 0 || !s.pvp && by.is_some_and(|a| {
+            a.kind.is_player() || matches!(a.kind, EntityKind::Arrow(_)) && a.owner.as_ref().is_some_and(|o| o.kind.is_player())
+        })) { return false; }
         e.living.idle_ticks = 0;
         if e.living.health <= 0 { return false; }
         if e.player().sleeping && !world.remote { wake_up(e, world, true, false); }
@@ -290,6 +309,11 @@ impl Behavior for PlayerBehavior {
     }
 
     fn die(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>) {
+        if e.is_served() {
+            // A server only empties the pockets. It does not even tell the others about the death.
+            for s in e.player_mut().inventory.take_all() { throw_item(e, world, s, true); }
+            return;
+        }
         living::die(e, world, by);
         e.set_size(0.2, 0.2);
         e.set_position(e.x, e.y, e.z);
@@ -308,6 +332,33 @@ impl Behavior for PlayerBehavior {
 }
 
 // --- ticking ---
+
+fn tick_all(e: &mut Entity, world: &mut World) {
+    lie_in_bed(e, world);
+    e.behavior().base_tick(e, world);
+    finish_tick(e, world);
+}
+
+/// Make this the player of a connection, standing where it stands now.
+pub fn serve(e: &mut Entity, pvp: bool) {
+    let feet = e.aabb.min_y;
+    (e.y_offset, e.y_slide, e.step_height) = (0.0, 0.0, 0.0);
+    e.player_mut().served = Some(Served { safe_ticks: 60, pvp });
+    let (x, z, yaw, pitch) = (e.x, e.z, e.yaw, e.pitch);
+    e.place_exactly(x, feet, z, yaw, pitch);
+}
+
+/// The whole tick of a connection's player, portals included. Sets `wants_travel` like the local player's.
+pub fn tick_served(e: &mut Entity, world: &mut World, portals: bool) {
+    tick_all(e, world);
+    if !portals { return; }
+    let step = e.player_mut().portal.tick();
+    if step.interrupts {
+        using::close_window(world, e);
+        if e.vehicle.is_some() { e.mount(world, None); }
+    }
+    e.player_mut().wants_travel |= step.travel;
+}
 
 /// The view sways with the steps and tilts in the air.
 fn bob(e: &mut Entity) {
@@ -725,7 +776,7 @@ pub fn lie_down(e: &mut Entity, world: &mut World, bed: BlockAt) -> SleepResult 
 /// Get out of bed. `at_once` skips the slow clearing of the screen; `set_spawn` makes this bed the spawn point.
 pub fn wake_up(e: &mut Entity, world: &mut World, at_once: bool, set_spawn: bool) {
     e.set_size(0.6, 1.8);
-    e.y_offset = if e.living.puppet { 0.0 } else { 1.62 };
+    e.y_offset = if e.living.puppet || e.is_served() { 0.0 } else { 1.62 };
     let bed = e.player().bed;
     if let Some((x, y, z)) = bed.filter(|&(x, y, z)| world.block_id(x, y, z) == BED) {
         set_occupied(world, (x, y, z), false);

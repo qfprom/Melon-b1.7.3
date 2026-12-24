@@ -2,7 +2,7 @@
 
 use super::blocks::*;
 use super::nether_caves;
-use super::space::{mushroom_can_stay, EditSpace};
+use super::space::EditSpace;
 use crate::java_random::JavaRandom;
 use crate::noise::{Grid, OctaveNoise};
 
@@ -210,41 +210,44 @@ impl NetherGenerator {
             }
         }
     }
+}
 
-    /// Adds springs, fire, glowstone and mushrooms around the corner shared with (cx+1, cz+1). Those three
-    /// neighbours must be loaded.
-    pub fn populate(&mut self, w: &mut impl EditSpace, cx: i32, cz: i32) {
-        let r = &mut self.rand;
-        let spot = |r: &mut JavaRandom, height: i32, floor: i32| {
-            let x = cx * 16 + r.next_i32_bound(16) + 8;
-            let y = r.next_i32_bound(height) + floor;
-            let z = cz * 16 + r.next_i32_bound(16) + 8;
-            (x, y, z)
-        };
-        for _ in 0..8 {
-            let at = spot(r, 120, 4);
-            lava_spring(w, r, at);
-        }
-        let fires = nested(r) + 1;
-        for _ in 0..fires {
-            let at = spot(r, 120, 4);
-            fire_patch(w, r, at);
-        }
-        // Two glowstone passes: a few clusters off the floor and ceiling, then ten anywhere.
-        let clusters = nested(r);
-        for _ in 0..clusters {
-            let at = spot(r, 120, 4);
-            glowstone_cluster(w, r, at);
-        }
-        for _ in 0..10 {
-            let at = spot(r, 128, 0);
-            glowstone_cluster(w, r, at);
-        }
-        for id in [BROWN_MUSHROOM, RED_MUSHROOM] {
-            r.next_i32_bound(1); // a one in one chance, still drawn
-            let at = spot(r, 128, 0);
-            mushroom_patch(w, r, at, id);
-        }
+/// A draw from 0 up to the number given, without it.
+pub type Draw<'a> = dyn FnMut(i32) -> i32 + 'a;
+
+/// Adds springs, fire, glowstone and mushrooms around the corner shared with (cx+1, cz+1). Those three
+/// neighbours must be loaded. A feature may reach further and load chunks there, which populates others in the middle
+/// of this one. Beta has one random for all of that, so `r` must go on from where the inner ones left it.
+pub fn populate(w: &mut impl EditSpace, r: &mut Draw, cx: i32, cz: i32) {
+    let spot = |r: &mut Draw, height: i32, floor: i32| {
+        let x = cx * 16 + r(16) + 8;
+        let y = r(height) + floor;
+        let z = cz * 16 + r(16) + 8;
+        (x, y, z)
+    };
+    for _ in 0..8 {
+        let at = spot(r, 120, 4);
+        lava_spring(w, at);
+    }
+    let fires = nested(r) + 1;
+    for _ in 0..fires {
+        let at = spot(r, 120, 4);
+        fire_patch(w, r, at);
+    }
+    // Two glowstone passes: a few clusters off the floor and ceiling, then ten anywhere.
+    let clusters = nested(r);
+    for _ in 0..clusters {
+        let at = spot(r, 120, 4);
+        glowstone_cluster(w, r, at);
+    }
+    for _ in 0..10 {
+        let at = spot(r, 128, 0);
+        glowstone_cluster(w, r, at);
+    }
+    for id in [BROWN_MUSHROOM, RED_MUSHROOM] {
+        r(1); // a one in one chance, still drawn
+        let at = spot(r, 128, 0);
+        mushroom_patch(w, r, at, id);
     }
 }
 
@@ -258,22 +261,22 @@ pub fn due_after_load(cx: i32, cz: i32, loaded: impl Fn(i32, i32) -> bool) -> Ve
         .collect()
 }
 
-fn nested(r: &mut JavaRandom) -> i32 {
-    let bound = r.next_i32_bound(10) + 1;
-    r.next_i32_bound(bound)
+fn nested(r: &mut Draw) -> i32 {
+    let bound = r(10) + 1;
+    r(bound)
 }
 
 /// Offset scattered evenly around zero, up to `n - 1` each way.
-fn spread(r: &mut JavaRandom, n: i32) -> i32 {
-    r.next_i32_bound(n) - r.next_i32_bound(n)
+fn spread(r: &mut Draw, n: i32) -> i32 {
+    r(n) - r(n)
 }
 
-fn scatter(r: &mut JavaRandom, (x, y, z): (i32, i32, i32)) -> (i32, i32, i32) {
+fn scatter(r: &mut Draw, (x, y, z): (i32, i32, i32)) -> (i32, i32, i32) {
     (x + spread(r, 8), y + spread(r, 4), z + spread(r, 8))
 }
 
 /// Lava source in a netherrack pocket that is open on one side. It flows out at once.
-fn lava_spring(w: &mut impl EditSpace, r: &mut JavaRandom, (x, y, z): (i32, i32, i32)) {
+fn lava_spring(w: &mut impl EditSpace, (x, y, z): (i32, i32, i32)) {
     if w.id(x, y + 1, z) != NETHERRACK || !matches!(w.id(x, y, z), AIR | NETHERRACK) {
         return;
     }
@@ -281,11 +284,11 @@ fn lava_spring(w: &mut impl EditSpace, r: &mut JavaRandom, (x, y, z): (i32, i32,
     let count = |id| around.iter().filter(|&&(dx, dy, dz)| w.id(x + dx, y + dy, z + dz) == id).count();
     if count(NETHERRACK) == 4 && count(AIR) == 1 {
         w.set(x, y, z, FLOWING_LAVA);
-        w.flow_now(x, y, z, FLOWING_LAVA, r);
+        w.flow_now(x, y, z, FLOWING_LAVA);
     }
 }
 
-fn fire_patch(w: &mut impl EditSpace, r: &mut JavaRandom, at: (i32, i32, i32)) {
+fn fire_patch(w: &mut impl EditSpace, r: &mut Draw, at: (i32, i32, i32)) {
     for _ in 0..64 {
         let (x, y, z) = scatter(r, at);
         if w.id(x, y, z) == AIR && w.id(x, y - 1, z) == NETHERRACK {
@@ -295,13 +298,13 @@ fn fire_patch(w: &mut impl EditSpace, r: &mut JavaRandom, at: (i32, i32, i32)) {
 }
 
 /// Grows down from the ceiling by adding blocks that touch exactly one block already placed.
-fn glowstone_cluster(w: &mut impl EditSpace, r: &mut JavaRandom, (x, y, z): (i32, i32, i32)) {
+fn glowstone_cluster(w: &mut impl EditSpace, r: &mut Draw, (x, y, z): (i32, i32, i32)) {
     if w.id(x, y, z) != AIR || w.id(x, y + 1, z) != NETHERRACK {
         return;
     }
     w.set(x, y, z, GLOWSTONE);
     for _ in 0..1500 {
-        let (px, py, pz) = (x + spread(r, 8), y - r.next_i32_bound(12), z + spread(r, 8));
+        let (px, py, pz) = (x + spread(r, 8), y - r(12), z + spread(r, 8));
         if w.id(px, py, pz) != AIR {
             continue;
         }
@@ -315,10 +318,10 @@ fn glowstone_cluster(w: &mut impl EditSpace, r: &mut JavaRandom, (x, y, z): (i32
     }
 }
 
-fn mushroom_patch(w: &mut impl EditSpace, r: &mut JavaRandom, at: (i32, i32, i32), id: u8) {
+fn mushroom_patch(w: &mut impl EditSpace, r: &mut Draw, at: (i32, i32, i32), id: u8) {
     for _ in 0..64 {
         let (x, y, z) = scatter(r, at);
-        if w.id(x, y, z) == AIR && mushroom_can_stay(w, x, y, z) {
+        if w.id(x, y, z) == AIR && w.can_stay(x, y, z, id) {
             w.set_quiet(x, y, z, id);
         }
     }

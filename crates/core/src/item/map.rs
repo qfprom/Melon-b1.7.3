@@ -46,6 +46,8 @@ pub trait MapTerrain {
     /// First Y at the top of the column where light still passes unhindered.
     fn height(&self, x: i32, z: i32) -> i32;
     fn block(&self, x: i32, y: i32, z: i32) -> u8;
+    /// Called before each pixel is looked at. Drawing a map makes land that nobody has been to.
+    fn reach(&mut self, _x: i32, _z: i32) {}
 }
 
 /// A player marker. `x` and `z` are half pixels from the centre, `turn` is in sixteenths.
@@ -141,7 +143,7 @@ impl MapData {
     }
 
     /// Draw every 16th column of the circle around the player. Runs each tick while the map is in hand.
-    pub fn explore(&mut self, land: &dyn MapTerrain, x: f64, z: f64) {
+    pub fn explore(&mut self, land: &mut dyn MapTerrain, x: f64, z: f64) {
         if land.dimension() != self.dimension as i32 { return; }
         let blocks = 1 << self.scale;
         let half = MAP_SIZE / 2;
@@ -154,14 +156,16 @@ impl MapData {
         }
     }
 
-    fn draw_column(&mut self, land: &dyn MapTerrain, px: i32, column: i32, row: i32, radius: i32) {
+    fn draw_column(&mut self, land: &mut dyn MapTerrain, px: i32, column: i32, row: i32, radius: i32) {
         let blocks = 1 << self.scale;
         let world = |center: i32, pixel: i32| (center / blocks + pixel - MAP_SIZE / 2) * blocks;
         let (mut first, mut last) = (255, 0);
         // Shading compares each pixel with the one north of it, so the walk starts one row early.
         let mut north = 0.0;
         for pz in (row - radius - 1).max(-1)..(row + radius).min(MAP_SIZE) {
-            let area = Area::survey(land, world(self.center_x, px), world(self.center_z, pz), blocks);
+            let (x, z) = (world(self.center_x, px), world(self.center_z, pz));
+            land.reach(x, z);
+            let area = Area::survey(land, x, z, blocks);
             let checker = (px + pz) & 1;
             let pixel = area.pixel(north, blocks, checker);
             north = area.height;
@@ -276,14 +280,24 @@ impl MapStore {
         self.maps.entry(stack.damage).or_default()
     }
 
-    /// Inventory tick of a map, on the server or in single player. `in_hand` is the selected slot.
+    /// Client: the map that a packet for map `id` goes to. Beta's client does not know the number, so it makes a map
+    /// with its own next one, and does so again with every packet until its count reaches `id`.
+    pub fn received(&mut self, id: i16) -> &mut MapData {
+        let id = if self.maps.contains_key(&id) { id } else { self.insert(MapData::default()) };
+        self.maps.entry(id).or_default()
+    }
+
+    /// Inventory tick of a map, on the server or in single player. The one in hand is also [`MapStore::explore`]d.
     pub fn tick(
-        &mut self, stack: &mut ItemStack, holder: &MapHolder, in_hand: bool, spawn: (i32, i32), land: &dyn MapTerrain,
+        &mut self, stack: &mut ItemStack, holder: &MapHolder, spawn: (i32, i32), dimension: i32,
         carrier: impl Fn(i32, &ItemStack) -> Option<MapHolder>,
     ) {
-        let map = self.of(stack, spawn, land.dimension());
-        map.update_markers(holder, |id| carrier(id, stack));
-        if in_hand { map.explore(land, holder.x, holder.z); }
+        self.of(stack, spawn, dimension).update_markers(holder, |id| carrier(id, stack));
+    }
+
+    /// Draw the land around whoever holds map `id`.
+    pub fn explore(&mut self, id: i16, land: &mut dyn MapTerrain, holder: &MapHolder) {
+        if let Some(map) = self.maps.get_mut(&id) { map.explore(land, holder.x, holder.z); }
     }
 }
 

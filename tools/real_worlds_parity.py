@@ -94,7 +94,7 @@ def main():
         sys.exit("real worlds: nothing to play")
     game.build()
     failed = 0
-    with ThreadPoolExecutor(next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--jobs=")), 2)) as pool:
+    with ThreadPoolExecutor(next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--jobs=")), 1)) as pool:
         for (_, name, part), (script, saves, fresh, ticks, lines, problem, tick, entries, found) in zip(jobs, pool.map(check, jobs)):
             failed += bool(problem or found)
             print(f"{'FAIL' if problem or found else 'ok  '} {name}-{part:6} {ticks:5} ticks, {lines:6} lines, {entries} files and chunks saved", flush=True)

@@ -54,6 +54,11 @@ def hands():
     # A block that a piston moves through a painting takes it off the wall.
     yield lines("piston-painting", SEED, "difficulty 0", *HALL, "fill -3 0 2 3 4 2 1", "look 0 0", "give 0 321 1 0", "tick 2", "press r", "tick 5",
                 "block 3 0 1 1 0", "block 2 1 1 33 4", "block 1 1 1 1 0", "tick 2", "block 3 1 1 76 5", "tick 30")
+    # Blocks do not go where a boat or a minecart stands.
+    for item, floor in ((333, 1), (328, 66)):
+        yield lines(f"build-into-{item}", SEED, "difficulty 0", *HALL, f"block 0 0 1 {0 if floor == 1 else floor} 0", f"give 0 {item} 1 0", "give 1 12 4 0", "give 2 354 1 0",
+                    "look 0 50", "tick 2", "press r", "tick 20", *(w for yaw in (0, 30, -30, 60) for w in (f"look {yaw} 75", "select 1", "tick 2", "press r", "tick 6",
+                    "select 2", "tick 2", "press r", "tick 6")))
     # A furnace that lights and goes out while its window is open keeps the window and what is in it.
     yield lines("furnace-lights", SEED, "difficulty 0", *HALL, "block 0 0 2 61 0", "look 0 30", "give 0 15 3 0", "give 1 5 2 0", "tick 2", "press r", "tick 2",
                 "click 30 0 0", "click 0 0 0", "click 31 0 0", "click 1 0 0", "tick 150", "click 1 1 0", "tick 100", "click 2 0 0", "tick 200", "click 0 0 1",

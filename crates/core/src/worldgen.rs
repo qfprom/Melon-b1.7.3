@@ -68,7 +68,7 @@ impl BetaBiome {
 
     /// False for the two deserts and for snowy biomes.
     pub fn has_rain(self) -> bool {
-        !self.has_snow() && self != Self::Desert
+        !self.has_snow() && !matches!(self, Self::Desert | Self::Sky)
     }
 }
 
@@ -156,6 +156,10 @@ impl BiomeSource {
         Self::finish_temps(&mut t, &self.variation(x, z, w, d));
         t
     }
+
+    // SWARM-STUB: added by the client integrator for the renderer.
+    /// The plain temperature noise of one column, which the sky colour comes from.
+    pub fn sky_noise(&self, x: i32, z: i32) -> f64 { Self::sample(&self.temperature, x, z, 1, 1, 0.02500000037252903, 0.5)[0] }
 
     pub fn climate(&self, x: i32, z: i32, w: i32, d: i32) -> Climate {
         let variation = self.variation(x, z, w, d);

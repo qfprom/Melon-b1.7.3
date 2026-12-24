@@ -3,7 +3,8 @@
 Compares, byte for byte or bit for bit: Nether chunks before and after populate (with metadata, height map,
 scheduled ticks and the state of the world's generator), portal ignition and breaking, the teleporter's search
 and creation on fuzzed terrain, the client's own dimension switch, time in portal, compass and clock needles,
-portal block effects, bed explosions, colours, brightness tables and block classes. Sky terrain is compared before populate only.
+portal block effects, bed explosions, colours, brightness tables and block classes. Sky terrain is compared before populate here,
+and after it in test_worldgen_parity.py.
 
 Not covered: light. The oracle's light queue is not drained, so mushrooms always see light 0.
 
@@ -42,7 +43,7 @@ def cases(quick):
             if order:
                 r.shuffle(area)
             out.append(f"pop {seed} {r.randint(-9999, 9999)} " + " ".join(f"{x} {z}" for x, z in area))
-    for kind, n in [("ignite", 3000), ("broken", 3000), ("travel", 150), ("switch", 60), ("timer", 60),
+    for kind, n in [("ignite", 3000), ("broken", 3000), ("travel", 200), ("switch", 60), ("timer", 60),
                     ("needle", 60), ("bed", 80), ("effects", 200)]:
         out += [f"{kind} {SEED * 100000 + i}" for i in range(scale(n))]
     for _ in range(scale(3000)):

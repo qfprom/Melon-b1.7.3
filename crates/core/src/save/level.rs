@@ -100,11 +100,10 @@ impl LevelRecord {
     /// Writes through level.dat_new and keeps the previous file as level.dat_old.
     pub fn write(&self, world_dir: &Path) -> Result<()> {
         let [new, old, current] = ["level.dat_new", "level.dat_old", "level.dat"].map(|f| world_dir.join(f));
+        // Not forced to the disk: this runs every two seconds and would hold up the game for 5 to 25 ms. When a
+        // power failure leaves a damaged level.dat, `read` takes the old one.
         fs::write(&new, nbt::write_gzip(&NamedTag::root(self.to_nbt()))?)?;
-        if current.exists() {
-            if old.exists() { fs::remove_file(&old)?; }
-            fs::rename(&current, &old)?;
-        }
+        if current.exists() { fs::rename(&current, &old)?; }
         fs::rename(&new, &current)?;
         Ok(())
     }
@@ -170,9 +169,16 @@ impl WorldStorage {
     /// Saves a chunk and adds the file growth to the level's `SizeOnDisk`.
     pub fn save_chunk(&mut self, dimension: i32, chunk: &ChunkRecord, level: &mut LevelRecord) -> Result<()> {
         self.check_session_lock()?;
+        self.save_packed(dimension, (chunk.x, chunk.z), &chunk.pack()?, level)
+    }
+
+    /// Saves a chunk that [`ChunkRecord::pack`] has made ready.
+    pub fn save_packed(&mut self, dimension: i32, (x, z): (i32, i32), zlib: &[u8], level: &mut LevelRecord) -> Result<()> {
+        self.check_session_lock()?;
         let dir = self.dimension_dir(dimension);
-        self.regions.write(&dir, chunk.x, chunk.z, &chunk.to_bytes()?)?;
-        level.size_on_disk += self.regions.region(&dir, chunk.x, chunk.z)?.take_growth() as i64;
+        let region = self.regions.region(&dir, x, z)?;
+        region.write_packed(x & 31, z & 31, zlib)?;
+        level.size_on_disk += region.take_growth() as i64;
         Ok(())
     }
 

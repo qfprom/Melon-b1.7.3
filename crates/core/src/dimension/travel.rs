@@ -102,35 +102,14 @@ pub fn respawn_dimension(died_in: Dimension) -> Dimension {
 
 pub const BED_BLAST_POWER: f32 = 5.0;
 
-/// A bed used where players cannot respawn. Removes its head and returns the centre of a burning explosion of
-/// [`BED_BLAST_POWER`]. `None` when the bed is half missing.
-///
-/// The centre is one block past the pillow: the real game steps along the bed once more than needed.
-pub fn blow_up_bed(w: &mut impl EditSpace, (mut x, y, mut z): (i32, i32, i32), meta: u8) -> Option<[f64; 3]> {
-    let (dx, dz) = [(0, 1), (-1, 0), (0, -1), (1, 0)][(meta & 3) as usize];
-    if meta & 8 == 0 {
-        x += dx;
-        z += dz;
-        if w.id(x, y, z) != BED {
-            return None;
-        }
-    }
-    w.set(x, y, z, AIR);
-    x += dx;
-    z += dz;
-    if w.id(x, y, z) == BED {
-        w.set(x, y, z, AIR);
-    }
-    Some([x, y, z].map(|c| (c as f32 + 0.5) as f64))
-}
-
 /// Finds or builds the portal a traveller arrives at. Keep one per arrival: its generator picks the
 /// orientation of new portals and is seeded at random in the real game.
 pub struct Teleporter {
     rand: JavaRandom,
 }
 
-const SEARCH: i32 = 128;
+/// How many blocks each way a traveller looks for a portal.
+pub const SEARCH: i32 = 128;
 const BUILD: i32 = 16;
 
 fn centre(c: i32) -> f64 {
@@ -295,6 +274,8 @@ impl Teleporter {
                 let mut y = 127;
                 while y >= 0 {
                     if w.id(x, y, z) == AIR {
+                        // Beta's search for a small site (`turns` 2) does not stop at the bottom, and never
+                        // ends in a column that is open to the void.
                         while y > 0 && w.id(x, y - 1, z) == AIR {
                             y -= 1;
                         }

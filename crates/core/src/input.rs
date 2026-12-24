@@ -63,7 +63,8 @@ pub fn run(world: &mut World, id: i32, clicks: &mut Clicks, input: &mut Input) {
     clicks.next_tick();
     let actions = std::mem::take(&mut input.actions);
     // The crosshair stays where it was at the start of the tick, whatever the clicks change.
-    let target = world.look(|w| w.entity(id).and_then(|e| player::aim(e, w, 1.0)));
+    // Beta aims before it asks whether he lives or looks at a screen, and what the ray crosses gets loaded.
+    let target = world.look(|w| w.entity_or_departed(id).and_then(|e| player::aim(e, w, 1.0)));
     world.with_entity(id, |e, _| e.player_mut().digging.settle());
 
     let blocked = input.blocked;

@@ -1,9 +1,6 @@
 //! Draws a few batches without a window and writes a PNG: `render_batches out.png`.
 
-#[path = "../src/render/mod.rs"]
-#[allow(dead_code)]
-mod render;
-
+use melon_client::render;
 use render::{mat, Batch, Blend, Renderer, State, Vertex};
 
 fn main() {

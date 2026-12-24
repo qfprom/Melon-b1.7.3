@@ -140,7 +140,7 @@ pub fn dispense(w: &mut World, x: i32, y: i32, z: i32) {
         glue::spawn(w, Spawn::Item { item, x, y: y - 0.3, z, pickup_delay: 0, motion: Some(motion) });
         w.play_aux(1000, p.x, p.y, p.z, 0);
     }
-    w.play_aux(2000, p.x, p.y, p.z, dx + 1 + (dz + 1) * 3);
+    w.play_aux(crate::world::effects::SMOKE, p.x, p.y, p.z, dx + 1 + (dz + 1) * 3);
 }
 
 fn dispenser_powered(w: &World, p: BlockPos) -> bool { is_powered(w, p) || is_powered(w, p.up()) }

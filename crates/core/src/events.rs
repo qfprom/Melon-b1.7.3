@@ -13,7 +13,8 @@ pub enum Event {
     /// One particle, by Beta particle name ("smoke"), with its velocity.
     Particle { name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64 },
     /// Combined sound and particle effect with a numeric code (packet 61): 1000..=2004.
-    /// `except` is the entity that caused it and already played it locally.
+    /// `except` is the entity that caused it and already played it locally. In single player 1003, 1004 and
+    /// 2000 come as [`Event::Sound`] and [`Event::Particle`] instead: see `world::effects`.
     Aux { except: Option<i32>, kind: i32, x: i32, y: i32, z: i32, data: i32 },
     /// The block or metadata at one position changed and must be redrawn or sent.
     BlockChanged { x: i32, y: i32, z: i32 },
@@ -30,9 +31,9 @@ pub enum Event {
     EntityStatus { id: i32, status: i8 },
     /// Arm swing and similar (packet 18).
     EntityAnimation { id: i32, animation: i8 },
-    /// Entity `by` picked `count` things up (packet 22). A client shows `thing`, which may have left the
+    /// Entity `by` picked `count` things up (packet 22). A client shows the thing, which may have left the
     /// world by now, flying from here to it.
-    PickedUp { id: i32, by: i32, count: i32, thing: Box<crate::entity::EntityKind>, x: f64, y: f64, z: f64 },
+    PickedUp { id: i32, by: i32, count: i32, kind: Box<crate::entity::EntityKind>, at: [f64; 3], motion: [f64; 3], turn: [f32; 2] },
     /// Lightning struck here; the bolt is in `World::bolts`.
     Lightning { id: i32, x: f64, y: f64, z: f64 },
     /// Rain started (`true`) or stopped.

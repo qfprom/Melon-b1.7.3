@@ -16,10 +16,11 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, LazyLock};
 
 mod chunk;
+mod chunk_map;
 mod coord_set;
+pub mod effects;
 mod entities;
 mod provider;
-mod reactions;
 pub mod tables;
 mod ticks;
 mod tiles;
@@ -28,13 +29,14 @@ mod trace;
 pub use tiles::TileEntities;
 
 pub use chunk::*;
+pub use chunk_map::ChunkMap;
 pub use coord_set::{chunk_key, ChunkCoordSet};
 use entities::distance_sq;
 pub use provider::*;
 pub use ticks::{ScheduledTick, TickQueue};
 pub use trace::{clip_box, RayHit};
 
-/// Multiply-mix hasher for chunk coordinates. Block access goes through this map all the time.
+/// Multiply-mix hasher for coordinates and other small numbers the game counts out itself.
 #[derive(Default, Clone, Copy)]
 pub struct CoordHasher(u64);
 
@@ -45,10 +47,10 @@ impl Hasher for CoordHasher {
         self.0 = (self.0.rotate_left(29) ^ v as u32 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     }
     fn write_u8(&mut self, v: u8) { self.write_i32(v as i32); }
+    fn write_u32(&mut self, v: u32) { self.write_i32(v as i32); }
 }
 
 pub type CoordBuild = BuildHasherDefault<CoordHasher>;
-pub type ChunkMap = HashMap<(i32, i32), Chunk, CoordBuild>;
 
 /// A callback the world makes to the block in a cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +79,6 @@ pub struct World {
     /// Spawn point in block coordinates.
     pub spawn: (i32, i32, i32),
     pub entities: Vec<Entity>,
-    // SWARM-STUB: added by agent 5 for agent 2 to take over.
     /// Players who died and vanished but have not respawned: Beta still finds them as the closest player.
     /// Also whoever left while something they shot is still around: they still get the blame.
     pub departed: Vec<Entity>,
@@ -89,6 +90,10 @@ pub struct World {
     pub weather: Weather,
     /// True on a client joined to a server: no block callbacks, no ticks, the server decides.
     pub remote: bool,
+    /// Single player: someone sees and hears this world right here, so it works out its own effects (see
+    /// [`effects`]). A server's world does not, nor does that of a client joined to one, which plays
+    /// the numbers the server sends.
+    pub played_here: bool,
     /// Run scheduled ticks at once instead of queueing them (used while populating chunks).
     pub immediate_ticks: bool,
     /// Suppresses neighbour notifications while a block edits several cells.
@@ -107,21 +112,26 @@ pub struct World {
     pub maps: MapStore,
     pub generator: Option<Arc<dyn Generator>>,
     pub store: Option<Box<dyn ChunkStore>>,
+    // SWARM-STUB: these two serve the client of a server.
+    /// With `remote`: blocks that were changed here and not by the server, with what was there before. The
+    /// connection takes them back unless the server confirms them.
+    pub guesses: Vec<((i32, i32, i32), (u8, u8))>,
+    /// With `remote`: entities that left in their tick. The server may still have them.
+    pub left: Vec<Entity>,
     /// For harnesses and tests: when set, gets the callbacks the world makes instead of the blocks.
     pub block_hook: Option<BlockHook>,
     pub(crate) light: LightQueue,
     ticks: TickQueue,
     tick_area: ChunkCoordSet,
-    pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
     next_chunk: u32,
     /// How many entities are lifted out by [`World::with_entity`] just now, and what waits for their return.
     lifted: u32,
     afterwards: Vec<Afterwards>,
     /// Entity ID to position in `entities`. Only a hint: checked on use.
-    entity_index: HashMap<i32, usize>,
+    entity_index: HashMap<i32, usize, CoordBuild>,
     /// Entity ID to the chunk section that lists it.
-    entity_home: HashMap<i32, (i32, i32, i32)>,
+    entity_home: HashMap<i32, (i32, i32, i32), CoordBuild>,
     /// Where shared reads found no chunk although Beta would have made one. See [`World::reach`].
     missed: Cell<(u32, (i32, i32))>,
     first_missed: Cell<Option<(i32, i32)>>,
@@ -155,12 +165,12 @@ impl World {
         Self {
             chunks: ChunkMap::default(), rand, seed, dimension: 0, time: 0, spawn: (0, 64, 0),
             entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: TileEntities::default(), events: Vec::new(),
-            weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
+            weather: Weather::default(), remote: false, played_here: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
-            generator: None, store: None, block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
-            entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
+            generator: None, store: None, guesses: Vec::new(), left: Vec::new(), block_hook: None, light: LightQueue::default(),
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
+            entity_index: HashMap::default(), entity_home: HashMap::default(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
 
@@ -188,7 +198,8 @@ impl World {
         let mut world = Self::with_generator(self.seed, generator);
         world.seed_from_clock();
         (world.store, world.spawn, world.difficulty) = (store, self.spawn, self.difficulty);
-        world.dimension = dimension.id();
+        world.next_entity_id = self.next_entity_id;
+        (world.dimension, world.played_here) = (dimension.id(), self.played_here);
         world.follow_clock(self);
         world
     }
@@ -196,7 +207,7 @@ impl World {
     /// Take over time, weather and the count of entities from the dimension the player comes from. All
     /// dimensions share them.
     pub fn follow_clock(&mut self, from: &World) {
-        self.next_entity_id = self.next_entity_id.max(from.next_entity_id);
+        self.follow_entity_ids(from);
         self.time = from.time;
         self.weather = Weather::default();
         let (now, then) = (&mut self.weather, &from.weather);
@@ -204,6 +215,9 @@ impl World {
         self.weather.resume();
         self.refresh_sky_darkening();
     }
+
+    /// Number new entities after those of another dimension.
+    pub fn follow_entity_ids(&mut self, other: &World) { self.next_entity_id = self.next_entity_id.max(other.next_entity_id); }
 
     pub fn set_dimension(&mut self, dimension: i32) {
         self.dimension = dimension;
@@ -268,13 +282,16 @@ impl World {
 
     /// Is the block's chunk loaded and `y` inside the world?
     pub fn is_loaded(&self, x: i32, y: i32, z: i32) -> bool {
-        (0..128).contains(&y) && self.has_chunk(x >> 4, z >> 4)
+        (0..128).contains(&y) && self.counts_as_loaded(x >> 4, z >> 4)
     }
+
+    /// In a server's world every chunk counts as loaded, as in Beta. One that is not there reads as air.
+    pub fn counts_as_loaded(&self, cx: i32, cz: i32) -> bool { self.remote || self.has_chunk(cx, cz) }
 
     /// Are all chunks touching this inclusive block box loaded?
     pub fn area_loaded(&self, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32) -> bool {
         if y1 < 0 || y0 >= 128 { return false; }
-        (x0 >> 4..=x1 >> 4).all(|cx| (z0 >> 4..=z1 >> 4).all(|cz| self.has_chunk(cx, cz)))
+        self.remote || (x0 >> 4..=x1 >> 4).all(|cx| (z0 >> 4..=z1 >> 4).all(|cz| self.has_chunk(cx, cz)))
     }
 
     /// The y above the highest light-dimming block of a column; 0 if its chunk is not loaded.
@@ -298,19 +315,29 @@ impl World {
     /// neighbours are not told. Returns false when nothing changed.
     pub fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool {
         self.reach(x, z);
-        if self.block_id(x, y, z) == id && self.block_meta(x, y, z) == meta { return false; }
+        let before = (self.block_id(x, y, z), self.block_meta(x, y, z));
+        if before == (id, meta) { return false; }
         // On a joined client the old block is not told, but the new one is.
-        self.store_block(x, y, z, id, meta, !self.remote, true, self.has_sky())
+        let stored = self.store_block(x, y, z, id, meta, !self.remote, true, self.has_sky());
+        self.guess(stored, (x, y, z), before)
     }
 
     /// Like [`set_block_raw`](Self::set_block_raw) with metadata 0, except that a cell already
     /// holding this ID is left alone, metadata included.
     pub fn set_block_id(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool {
         self.reach(x, z);
-        if self.block_id(x, y, z) == id { return false; }
+        let before = (self.block_id(x, y, z), self.block_meta(x, y, z));
+        if before.0 == id { return false; }
         // The two Beta setters disagree on who is told on a joined client, and on whether heights
         // are kept up to date without a sky.
-        self.store_block(x, y, z, id, 0, true, !self.remote, true)
+        let stored = self.store_block(x, y, z, id, 0, true, !self.remote, true);
+        self.guess(stored, (x, y, z), before)
+    }
+
+    /// Note a change that the server has not confirmed. Passes `stored` on.
+    fn guess(&mut self, stored: bool, at: (i32, i32, i32), before: (u8, u8)) -> bool {
+        if stored && self.remote { self.guesses.push((at, before)); }
+        stored
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -318,14 +345,15 @@ impl World {
         if !in_bounds(x, y, z) { return false; }
         let height = self.height(x, z);
         let (key, lx, lz) = split(x, z);
-        let Some(c) = self.chunks.get_mut(&key) else { return false; };
+        let Some(c) = self.chunks.edit(&key) else { return false; };
         let i = cell(lx, y as usize, lz);
         let old = std::mem::replace(&mut c.blocks[i], id);
+        c.note_block(y as usize, id);
         c.modified = true;
         if old != 0 && tell_old { self.call_block(BlockCall::Removed, x, y, z, old); }
-        self.set_meta_raw(x, y, z, meta);
+        self.store_meta(x, y, z, meta);
         self.relight_after_edit(x, y, z, id, heights.then_some(height));
-        self.set_meta_raw(x, y, z, meta);
+        self.store_meta(x, y, z, meta);
         if id != 0 && tell_new { self.call_block(BlockCall::Placed, x, y, z, id); }
         true
     }
@@ -366,10 +394,16 @@ impl World {
     /// Change metadata only, without any callback or notification. Returns false if there is no such
     /// cell.
     pub fn set_meta_raw(&mut self, x: i32, y: i32, z: i32, meta: u8) -> bool {
+        let before = (self.block_id(x, y, z), self.block_meta(x, y, z));
+        let stored = self.store_meta(x, y, z, meta);
+        self.guess(stored, (x, y, z), before)
+    }
+
+    fn store_meta(&mut self, x: i32, y: i32, z: i32, meta: u8) -> bool {
         if !in_bounds(x, y, z) { return false; }
         self.reach(x, z);
         let (key, lx, lz) = split(x, z);
-        let Some(c) = self.chunks.get_mut(&key) else { return false; };
+        let Some(c) = self.chunks.edit(&key) else { return false; };
         c.data.set(lx, y as usize, lz, meta);
         c.modified = true;
         true
@@ -406,6 +440,9 @@ impl World {
         let (key, lx, lz) = split(x, z);
         self.chunks.get(&key).map_or(0, |c| c.sky_light.at(cell(lx, y.clamp(0, 127) as usize, lz)))
     }
+
+    /// Is this column part of the world Beta lets anyone touch?
+    pub(crate) fn in_columns(&self, x: i32, z: i32) -> bool { in_bounds(x, 0, z) }
 
     pub fn block_light(&self, x: i32, y: i32, z: i32) -> u8 {
         if !in_bounds(x, 0, z) { return 0; }
@@ -446,23 +483,6 @@ impl World {
     pub fn spawn_particle(&mut self, name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64) {
         self.events.push(Event::Particle { name, x, y, z, vx, vy, vz });
     }
-    /// Eight puffs of steam spread over a cell, at a fixed height above its floor or any height.
-    /// Beta places them with a random of their own, so the shared one must not be touched.
-    pub(crate) fn smoke(&mut self, x: i32, y: i32, z: i32, height: Option<f64>) {
-        let mut rand = JavaRandom::new(self.time ^ (x as i64) << 40 ^ (z as i64) << 16 ^ y as i64);
-        for _ in 0..8 {
-            let [dx, dy, dz] = [(); 3].map(|_| rand.next_f64());
-            self.spawn_particle("largesmoke", x as f64 + dx, y as f64 + height.unwrap_or(dy), z as f64 + dz, 0.0, 0.0, 0.0);
-        }
-    }
-
-    pub fn play_aux(&mut self, kind: i32, x: i32, y: i32, z: i32, data: i32) {
-        self.events.push(Event::Aux { except: None, kind, x, y, z, data });
-    }
-    /// [`play_aux`](Self::play_aux) for something entity `except` already heard and saw locally.
-    pub fn play_aux_except(&mut self, except: i32, kind: i32, x: i32, y: i32, z: i32, data: i32) {
-        self.events.push(Event::Aux { except: Some(except), kind, x, y, z, data });
-    }
     /// A block does something by itself: note block, piston.
     pub fn block_action(&mut self, x: i32, y: i32, z: i32, a: i32, b: i32) {
         self.events.push(Event::BlockAction { x, y, z, a, b });
@@ -486,7 +506,8 @@ impl World {
     // --- names used by older code; new code uses the methods above ---
 
     pub fn get_or_create_chunk(&mut self, cx: i32, cz: i32) -> &mut Chunk {
-        self.chunks.entry((cx, cz)).or_insert_with(|| Chunk::new(cx, cz))
+        if !self.has_chunk(cx, cz) { self.chunks.insert((cx, cz), Chunk::new(cx, cz)); }
+        self.chunks.get_mut(&(cx, cz)).expect("just made")
     }
     pub fn get_light(&self, x: i32, y: i32, z: i32) -> u8 { self.sky_light(x, y, z).max(self.block_light(x, y, z)) }
     pub fn get_block(&self, x: i32, y: i32, z: i32) -> Option<u8> { self.is_loaded(x, y, z).then(|| self.block_id(x, y, z)) }

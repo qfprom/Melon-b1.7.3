@@ -2,20 +2,20 @@
 through nights and storms, across the land, and quits at awkward moments. The commands are explained in game_cases.py.
 """
 from game_cases import HALL, lines
+from session_cases import PORTAL, QUIT, STEP, THROUGH
+from session_cases import lines as saved
 
-# A lit portal on the floor in front of the player, with a stone step up to it.
-PORTAL = ("fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0", "fill -1 0 2 2 0 2 1", "look 0 0")
-# Into the portal and through it, with the keys still down on arrival.
-INTO = ("move f 1", "move j 1", "tick 12", "move j 0", "tick 100")
-# Out of the portal, far enough for it to work again, and back in.
-AGAIN = ("move f 0", "tick 5", "move b 1", "tick 8", "move b 0", "tick 20", "move f 1", "tick 130")
+# Up the step and through the portal, with the keys still down on arrival.
+INTO = (*STEP, *THROUGH[:-1])
+# A new portal next to the one of the arrival, which may break by that, and through it.
+BACK = ("move f 0", "tick 25", "fill -5 0 2 5 5 9 0", "fill -5 -1 2 5 -1 9 1", "tp 0 0 3", *PORTAL, "tick 3", *INTO)
 
 
 def cases():
     yield lines("sleep", 211, "difficulty 0", *HALL, "block 0 0 2 26 0", "block 0 0 3 26 8", "time 13500", "look 0 40", "tick 5", "press r",
                 "tick 130", "press r", "tick 40")
-    # Nothing lights the floor, so something comes to the bed.
-    yield lines("sleep-disturbed", 212, "difficulty 2", *HALL, "block 0 0 2 26 0", "block 0 0 3 26 8", "time 13500", "look 0 40", "tick 5", "press r",
+    # A wide dark floor, so something finds its way to the bed.
+    yield lines("sleep-disturbed", 212, "difficulty 2", *HALL, "fill -24 0 -24 24 5 24 0", "fill -24 -1 -24 24 -1 24 1", "block 0 0 2 26 0", "block 0 0 3 26 8", "time 13500", "look 0 40", "tick 5", "press r",
                 "tick 130", "look 0 40", "press r", "tick 130")
 
     yield lines("thunderstorm", 221, "difficulty 2", "rain 3000 1", "time 1000", "tick 1500")
@@ -28,26 +28,20 @@ def cases():
     yield lines("trek", 231, "difficulty 1", *trek)
     # 3,200 blocks through the air, faster than the land behind can settle.
     flight = ["difficulty 1", "tp 0 30 0"]
-    for n in range(80):
-        flight += [f"tp 40 3 {n % 3 * 7}", "health 20", "tick 8"]
-    yield lines("flight", 232, *flight, "tick 100")
-
-
-def saved(name, seed, *script):
-    return "\n".join([f"saved {name} {seed}", *script]) + "\n"
-
-
-QUIT = ("quit", "open")
+    for n in range(40):
+        flight += [f"tp 80 3 {n % 3 * 7}", "health 20", "tick 5"]
+    yield lines("flight", 232, *flight, "tick 20")
 
 
 def sessions():
     # Beta only finds the land it left again in a save.
-    yield saved("nether-both-ways", 201, "difficulty 0", *HALL, *PORTAL, *INTO, *AGAIN, "move f 0", "tick 60", "quit")
-    yield saved("nether-hunted", 202, "difficulty 2", "time 14000", *HALL, "summon Zombie 6 0 6", "summon Skeleton -7 0 6", "summon Pig 5 0 -6",
-                *PORTAL, *INTO, "move f 0", "summon PigZombie 2 0 2", "summon Ghast 9 6 9", "tick 150", "move f 1", "tick 130", "move f 0", "tick 100", "quit")
+    yield saved("nether-both-ways", 201, "difficulty 0", *HALL, *PORTAL, *INTO, *BACK, "move f 0", "tick 60", *QUIT, "tick 30", *PORTAL, *INTO, "move f 0", "quit")
+    yield saved("nether-hunted", 202, "difficulty 2", "time 14000", *HALL, "wear 2 311", "summon Zombie 6 0 6", "summon Skeleton -7 0 6",
+                "summon Pig 5 0 -6", *PORTAL, *INTO, "move f 0", "health 20", "summon PigZombie 2 0 2", "summon Ghast 9 6 9", "tick 90", "health 20", *BACK,
+                "move f 0", "health 20", "tick 100", "quit")
     # The place across is often rock, lava or the edge of the roof.
     for n, (x, z) in enumerate(((-267, 12), (900, -700), (-1500, 1500))):
-        yield saved(f"nether-far-{n}", 203 + n, "difficulty 1", f"tp {x} 40 {z}", *HALL, *PORTAL, *INTO, "move f 0", "tick 40", "quit")
+        yield saved(f"nether-far-{n}", 203 + n, "difficulty 1", f"tp {x} 0 {z}", "health 20", *HALL, "health 20", *PORTAL, *INTO, *BACK, "move f 0", "tick 40", "quit")
 
     # The block next to a sticky piston is powered and let go; the quits fall into each stage of the movement.
     push = []

@@ -50,6 +50,9 @@ pub trait ItemWorld {
     /// The full check: the cell is replaceable, no entity is in the way and the block accepts this side.
     fn can_build(&self, id: u8, x: i32, y: i32, z: i32, side: u8) -> bool;
     fn set_block(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool;
+    /// Beta's other setter, for blocks without metadata: nothing happens where this ID already is, and a joined
+    /// client does not tell the new block until the server has answered.
+    fn set_block_id(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool;
     /// Placement callbacks: first the clicked side, then the builder's direction.
     fn placed(&mut self, x: i32, y: i32, z: i32, id: u8, side: u8);
     /// While paused, block changes do not notify neighbours.
@@ -152,13 +155,13 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
             };
             if w.can_place_at(REDSTONE_WIRE, x, y, z) {
                 stack.use_one();
-                w.set_block(x, y, z, REDSTONE_WIRE, 0);
+                w.set_block_id(x, y, z, REDSTONE_WIRE);
             }
             true
         }
         ItemKind::Seeds { crop } => {
             if side != TOP || clicked != FARMLAND || w.block(x, y + 1, z) != 0 { return false; }
-            w.set_block(x, y + 1, z, crop, 0);
+            w.set_block_id(x, y + 1, z, crop);
             stack.use_one();
             true
         }
@@ -167,7 +170,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
             if !bare_grass && clicked != DIRT { return false; }
             block_sound(w, x, y, z, FARMLAND);
             if w.remote() { return true; }
-            w.set_block(x, y, z, FARMLAND, 0);
+            w.set_block_id(x, y, z, FARMLAND);
             wear_in(w, stack, 1);
             true
         }
@@ -176,7 +179,7 @@ fn apply_to_block(w: &mut dyn ItemWorld, user: &ItemUser, stack: &mut ItemStack,
             if w.block(x, y, z) == 0 {
                 let pitch = w.item_rand().next_f32() * 0.4 + 0.8;
                 w.sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, "fire.ignite", 1.0, pitch);
-                w.set_block(x, y, z, FIRE, 0);
+                w.set_block_id(x, y, z, FIRE);
             }
             wear_in(w, stack, 1);
             true
@@ -247,8 +250,8 @@ fn place_block(w: &mut dyn ItemWorld, stack: &mut ItemStack, block: u8, at: (i32
     if stack.count == 0 { return false; }
     if own_item && y == 127 && w.solid_material(block) { return false; }
     if !w.can_build(block, x, y, z, side) { return !own_item; }
-    let meta = if own_item { placed_meta(stack.id, stack.damage) } else { 0 };
-    if w.set_block(x, y, z, block, meta as u8) {
+    let set = if own_item { w.set_block(x, y, z, block, placed_meta(stack.id, stack.damage) as u8) } else { w.set_block_id(x, y, z, block) };
+    if set {
         w.placed(x, y, z, block, side);
         block_sound(w, x, y, z, block);
         stack.use_one();
@@ -298,10 +301,9 @@ fn scatter_plants(w: &mut dyn ItemWorld, x: i32, y: i32, z: i32) {
             if w.block(px, py - 1, pz) != GRASS || w.normal_cube(px, py, pz) { continue 'walks; }
         }
         if w.block(px, py, pz) != 0 { continue; }
-        let (id, meta) = if w.item_rand().next_i32_bound(10) != 0 { (TALL_GRASS, 1) }
-            else if w.item_rand().next_i32_bound(3) != 0 { (DANDELION, 0) }
-            else { (ROSE, 0) };
-        w.set_block(px, py, pz, id, meta);
+        if w.item_rand().next_i32_bound(10) != 0 { w.set_block(px, py, pz, TALL_GRASS, 1); }
+        else if w.item_rand().next_i32_bound(3) != 0 { w.set_block_id(px, py, pz, DANDELION); }
+        else { w.set_block_id(px, py, pz, ROSE); }
     }
 }
 
@@ -411,7 +413,7 @@ fn use_bucket(w: &mut dyn ItemWorld, user: &ItemUser, fluid: i16) -> Option<i16>
         let id = w.block(hit.x, hit.y, hit.z);
         let filled = if WATER.contains(&id) { 326 } else if LAVA.contains(&id) { 327 } else { return None };
         if w.meta(hit.x, hit.y, hit.z) != 0 { return None; }
-        w.set_block(hit.x, hit.y, hit.z, 0, 0);
+        w.set_block_id(hit.x, hit.y, hit.z, 0);
         return Some(filled);
     }
     if fluid < 0 { return Some(EMPTY); }

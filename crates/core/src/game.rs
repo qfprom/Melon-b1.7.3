@@ -1,9 +1,9 @@
 //! One running single-player world: owns the world and the local player, loads chunks around the
 //! player and runs everything in Beta's order. What blocks, items and creatures do lives with them.
 
-use crate::dimension::travel::{destination, portal_pitch, respawn_dimension, PortalTimer, Teleporter};
+use crate::dimension::travel::{destination, respawn_dimension, Teleporter};
 use crate::dimension::{Dimension, NetherGenerator};
-use crate::entity::{Entity, EntityKind};
+use crate::entity::{player, Entity};
 use crate::java_random::JavaRandom;
 use crate::save::{player_from_record, WorldSave};
 use crate::world::{Chunk, ChunkStore, ChunkWorkers, Climate, Generator, World};
@@ -44,8 +44,6 @@ pub struct Game {
     pub world: World,
     /// Entity ID of the local player.
     pub player_id: i32,
-    /// The local player's contact with portals.
-    pub portal: PortalTimer,
     /// How far chunks are loaded, in chunks.
     pub load_radius: i32,
     pub ticks: u64,
@@ -86,16 +84,26 @@ impl Game {
         let mut world = World::with_generator(level.seed, generator);
         (world.store, world.dimension) = (store, dimension.id());
         world.read_level(&level);
-        Ok(Self::from_world(world, source, |world| player.map_or_else(|| spawn_player(world), |p| player_from_record(&p))))
+        Ok(Self::from_world(world, source, |world| {
+            let Some(record) = player else { return spawn_player(world) };
+            let mut player = player_from_record(&record);
+            // Whoever left the game in bed gets up on loading.
+            if player.is_sleeping() {
+                load_near(world, player.x.floor() as i32, player.z.floor() as i32);
+                player::wake_up(&mut player, world, true, false);
+            }
+            player
+        }))
     }
 
     /// Continue in a world that is already set up. `player` makes the player entity for it.
     pub fn from_world(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity) -> Self {
-        let player = player(&mut world);
+        let mut player = player(&mut world);
+        (player.player_mut().local, player.player_mut().dimension) = (true, world.dimension);
         let player_id = world.spawn_entity(player);
         let workers = start_workers(&world);
         Self {
-            world, player_id, portal: PortalTimer::default(), load_radius: MIN_LOAD_RADIUS, ticks: 0,
+            world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
             source, left_behind: HashMap::new(), workers,
         }
     }
@@ -140,10 +148,8 @@ impl Game {
         self.ticks += 1;
         self.stream_chunks();
         if self.world.weather.flash > 0 { self.world.weather.flash -= 1; }
-        let travels = !self.world.remote && self.tick_portal();
         self.world.update_entities();
-        if self.touches_portal() { self.portal.touch(); }
-        if travels { self.travel(); }
+        if self.player_mut().is_some_and(|p| std::mem::take(&mut p.player_mut().wants_travel)) { self.travel(); }
         let world = &mut self.world;
         if !world.remote {
             (world.spawn_hostile, world.spawn_peaceful) = (world.difficulty > 0, true);
@@ -158,36 +164,6 @@ impl Game {
     }
 
     // --- between dimensions ---
-
-    /// Run the portal timer. Returns true if the player leaves this tick.
-    fn tick_portal(&mut self) -> bool {
-        let step = self.portal.tick();
-        let id = self.player_id;
-        if step.interrupts {
-            // Get off whatever is ridden.
-            if let Some(vehicle) = self.world.entity_mut(id).and_then(|p| p.vehicle.take()) {
-                if let Some(v) = self.world.entity_mut(vehicle) { v.rider = None; }
-            }
-        }
-        for (heard, name) in [(step.trigger_sound, "portal.trigger"), (step.travel, "portal.travel")] {
-            if !heard { continue; }
-            if let Some(p) = self.world.entity_mut(id) {
-                let (x, y, z, pitch) = (p.x, p.y, p.z, portal_pitch(&mut p.rand));
-                self.world.play_sound(x, y, z, name, 1.0, pitch);
-            }
-        }
-        step.travel
-    }
-
-    fn touches_portal(&self) -> bool {
-        const PORTAL: u8 = 90;
-        let Some(p) = self.player().filter(|p| !p.dead && p.rider.is_none() && p.vehicle.is_none()) else { return false; };
-        let b = p.bounding_box();
-        let cells = |lo: f64, hi: f64| (lo + 0.001).floor() as i32..=(hi - 0.001).floor() as i32;
-        cells(b.min_x, b.max_x).any(|x| cells(b.min_y, b.max_y).any(|y| {
-            cells(b.min_z, b.max_z).any(|z| self.world.block_id(x, y, z) == PORTAL)
-        }))
-    }
 
     /// Go through a portal: into the Nether, or out of it, arriving at the nearest portal there or a
     /// new one.
@@ -227,14 +203,20 @@ impl Game {
             self.left_behind.insert(from, left);
         }
         player.set_position(at[0], at[1], at[2]);
+        player.player_mut().dimension = to.id();
         self.world.spawn_entity(player);
         self.workers = start_workers(&self.world);
         self.load_around_player(ENTRY_RADIUS, |_| {});
     }
 
-    /// Bring a dead player back, at the bed spot if one is given, else at the world spawn. Dying where
+    /// Bring a dead player back, beside the bed he last slept in, else at the world spawn. Dying where
     /// nobody can respawn leads to the overworld first.
-    pub fn respawn(&mut self, bed: Option<[f64; 3]>) {
+    pub fn respawn(&mut self) {
+        // The body leaves the world a second after death.
+        if let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) {
+            let body = self.world.departed.remove(i);
+            self.world.spawn_entity(body);
+        }
         let here = self.world.rules();
         let home = respawn_dimension(here);
         if home != here {
@@ -246,11 +228,11 @@ impl Game {
         self.world.repair_spawn();
         self.world.sweep_dead_entities();
         self.world.forget_entity(self.player_id);
-        let mut player = spawn_player(&mut self.world);
-        if let Some([x, y, z]) = bed { player.set_position(x, y + player.y_offset as f64, z); }
-        player.id = self.player_id;
+        let Some(i) = self.world.departed.iter().position(|p| p.id == self.player_id) else { return; };
+        let body = self.world.departed.remove(i);
+        for (x, _, z) in [Some(self.world.spawn), body.player().spawn].into_iter().flatten() { load_near(&mut self.world, x, z); }
+        let player = player::respawn(&mut self.world, &body);
         self.world.spawn_entity(player);
-        self.portal = PortalTimer::default();
         self.load_around_player(ENTRY_RADIUS, |_| {});
     }
 
@@ -293,12 +275,16 @@ fn start_workers(world: &World) -> Option<ChunkWorkers> {
     world.generator.clone().map(|g| ChunkWorkers::new(g, threads))
 }
 
-/// A fresh player on the spawn point, moved up until nothing is in the way.
-pub fn spawn_player(world: &mut World) -> Entity {
-    let (x, y, z) = world.spawn;
+fn load_near(world: &mut World, x: i32, z: i32) {
     for cx in (x >> 4) - 1..=(x >> 4) + 1 {
         for cz in (z >> 4) - 1..=(z >> 4) + 1 { world.load_chunk(cx, cz); }
     }
+}
+
+/// A fresh player on the spawn point, moved up until nothing is in the way.
+pub fn spawn_player(world: &mut World) -> Entity {
+    let (x, y, z) = world.spawn;
+    load_near(world, x, z);
     let mut player = crate::entity::new_player("Player");
     let mut at = y as f64 + 1.0;
     loop {
@@ -416,7 +402,7 @@ mod tests {
         assert_eq!(game.world.spawn, (0, 64, 0));
         let p = game.player().unwrap();
         assert!(p.is_player());
-        assert!((p.bounding_box().min_y - 64.0).abs() < 1.0, "{}", p.bounding_box().min_y);
+        assert_eq!(p.bounding_box().min_y, 65.0, "{}", p.bounding_box().min_y);
     }
 
     #[test]
@@ -457,12 +443,12 @@ mod tests {
         assert_eq!(stand(&mut game), 82);
         assert_eq!((game.world.rules(), game.world.dimension), (Dimension::Nether, -1));
         assert!((807..=809).contains(&game.world.time), "{}", game.world.time);
-        assert!(game.touches_portal(), "arrives inside a portal");
         assert!(!game.world.has_sky());
 
         // Step out so the portal can act again, then go back. What was built at home is still there.
-        game.portal = PortalTimer::default();
-        game.portal.cooldown = 0;
+        game.tick();
+        assert_eq!(game.player().unwrap().player().portal.cooldown, 10, "arrives inside a portal");
+        game.player_mut().unwrap().player_mut().portal.cooldown = 0;
         stand(&mut game);
         assert_eq!(game.world.rules(), Dimension::Overworld);
         assert_eq!(game.world.block_id(3, 70, 3), 4);
@@ -476,7 +462,7 @@ mod tests {
         assert_eq!(game.world.rules(), Dimension::Nether);
         let id = game.player_id;
         game.player_mut().unwrap().dead = true;
-        game.respawn(None);
+        game.respawn();
         assert_eq!(game.world.rules(), Dimension::Overworld);
         assert_eq!(game.player_id, id);
         assert!(!game.player().unwrap().dead);

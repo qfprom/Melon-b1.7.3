@@ -71,6 +71,9 @@ pub struct World {
     /// Spawn point in block coordinates.
     pub spawn: (i32, i32, i32),
     pub entities: Vec<Entity>,
+    // SWARM-STUB: added by agent 5 for agent 2 to take over.
+    /// Players who died and vanished but have not respawned. Beta still finds them as the closest player.
+    pub departed: Vec<Entity>,
     /// Lightning bolts. They tick before `entities`.
     pub bolts: Vec<Bolt>,
     pub tile_entities: HashMap<(i32, i32, i32), TileEntity>,
@@ -136,7 +139,7 @@ impl World {
         let cave_sound_wait = rand.next_i32_bound(12_000);
         Self {
             chunks: ChunkMap::default(), rand, seed, dimension: 0, time: 0, spawn: (0, 64, 0),
-            entities: Vec::new(), bolts: Vec::new(), tile_entities: HashMap::new(), moving_blocks: Default::default(), events: Vec::new(),
+            entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: HashMap::new(), moving_blocks: Default::default(), events: Vec::new(),
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             generator: None, store: None, block_hook: None, light: LightQueue::default(),

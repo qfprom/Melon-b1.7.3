@@ -70,13 +70,14 @@ impl Default for Living {
 pub struct Attacker {
     pub id: i32,
     pub x: f64, pub z: f64,
+    pub yaw: f32, pub pitch: f32,
     pub kind: EntityKind,
     /// Whoever fired the projectile.
     pub owner: Option<Box<Attacker>>,
 }
 
 impl Attacker {
-    pub fn of(e: &Entity) -> Self { Self { id: e.id, x: e.x, z: e.z, kind: e.kind.clone(), owner: None } }
+    pub fn of(e: &Entity) -> Self { Self { id: e.id, x: e.x, z: e.z, yaw: e.yaw, pitch: e.pitch, kind: e.kind.clone(), owner: None } }
     pub fn player_name(&self) -> Option<&str> { if let EntityKind::Player(p) = &self.kind { Some(&p.name) } else { None } }
 }
 

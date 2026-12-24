@@ -34,7 +34,7 @@ impl Behavior for Object {
     }
 
     fn hurt(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>, damage: i32) -> bool {
-        attack(e, world, by.map(|b| b.id), damage)
+        attack(e, world, by, damage)
     }
     fn remove(&self, e: &mut Entity, world: &mut World) {
         on_death(e, world);

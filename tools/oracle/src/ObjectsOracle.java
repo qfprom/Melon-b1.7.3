@@ -87,7 +87,7 @@ public class ObjectsOracle {
         try { var x = c.getDeclaredField(field); x.setAccessible(true); x.set(o, v); }
         catch (Exception e) { throw new RuntimeException(e); }
     }
-    static int ref(sn e) { return refs.indexOf(e); }
+    static int ref(sn e) { return e == null ? -1 : refs.indexOf(e); }
 
     /** Kind name and the fields that only this kind has. */
     static String kind(sn e) {
@@ -177,7 +177,13 @@ public class ObjectsOracle {
 
     static void add(sn e) { refs.add(e); w.b(e); }
 
+    /** Has the entity a command refers to left the world? Such commands do nothing. */
+    static boolean gone(String ref) { sn e = refs.get(Integer.parseInt(ref)); return e == null || e.be; }
+
     static void run(String[] p) {
+        if (p[0].equals("shoot") && gone(p[2])) { refs.add(null); return; }
+        if ((p[0].equals("moveto") || p[0].equals("motion")) && gone(p[1])) return;
+        if (p[0].equals("strike") && (gone(p[1]) || gone(p[3]))) return;
         switch (p[0]) {
             case "case" -> {
                 name = p[1];
@@ -219,6 +225,10 @@ public class ObjectsOracle {
             case "ride" -> refs.get(Integer.parseInt(p[1])).i(refs.get(Integer.parseInt(p[2])));
             case "hit" -> refs.get(Integer.parseInt(p[1])).a((sn) null, Integer.parseInt(p[2]));
             case "strike" -> refs.get(Integer.parseInt(p[1])).a(refs.get(Integer.parseInt(p[3])), Integer.parseInt(p[2]));
+            // What a client does with the server's packets.
+            case "remote" -> set(w, fd.class, "B", true);
+            case "moveto" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).a(a[0], a[1], a[2], (float) a[3], (float) a[4], (int) a[5]); }
+            case "motion" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).a(a[0], a[1], a[2]); }
             case "health" -> ((ls) refs.get(Integer.parseInt(p[1]))).Y = Integer.parseInt(p[2]);
             case "use" -> refs.get(Integer.parseInt(p[1])).a((gs) refs.get(Integer.parseInt(p[2])));
             case "touch" -> refs.get(Integer.parseInt(p[1])).b((gs) refs.get(Integer.parseInt(p[2])));

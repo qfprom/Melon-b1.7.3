@@ -5,7 +5,7 @@
 
 use super::geom::{clip, contains, degrees, distance, grow, solid_box, sqrt_f, stretch, unwrap_angle};
 use super::{new_entity, strike};
-use crate::entity::{living, Entity, EntityKind, FireballData, ProjectileData};
+use crate::entity::{living, Attacker, Entity, EntityKind, FireballData, ProjectileData};
 use crate::math_helper::{cos, sin};
 use crate::world::{RayHit, World};
 use crate::Vec3d;
@@ -311,10 +311,10 @@ pub(super) fn tick_fireball(e: &mut Entity, world: &mut World) {
 }
 
 /// A fireball that is hit flies off where the attacker looks.
-pub(super) fn deflect(e: &mut Entity, world: &World, attacker: Option<i32>) -> bool {
+pub(super) fn deflect(e: &mut Entity, attacker: Option<&Attacker>) -> bool {
     e.velocity_changed = true;
-    let Some(by) = attacker.and_then(|id| world.entity(id)) else { return false };
-    if by.is_living() {
+    let Some(by) = attacker else { return false };
+    if by.kind.is_living() {
         let look = living::look(by.yaw, by.pitch);
         (e.motion_x, e.motion_y, e.motion_z) = (look.x, look.y, look.z);
         accelerate(e, Vec3d::new(look.x * 0.1, look.y * 0.1, look.z * 0.1));

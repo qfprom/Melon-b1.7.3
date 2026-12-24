@@ -355,7 +355,7 @@ pub fn collide(cart: &mut Entity, world: &World, other: &mut Entity) {
     }
     let (gap_x, gap_z) = (other.x - cart.x, other.z - cart.z);
     let far_sq = gap_x * gap_x + gap_z * gap_z;
-    if far_sq < 1.0E-4f32 as f64 { return; }
+    if far_sq < 1.0E-4f32 as f64 || far_sq.is_nan() { return; }
     let far = sqrt_f(far_sq) as f64;
     let near = (1.0 / far).min(1.0);
     let push = |gap: f64| gap / far * near * 0.1f32 as f64 * (1.0 - cart.push_resistance) as f64 * 0.5;

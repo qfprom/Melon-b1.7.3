@@ -4,6 +4,7 @@
 use crate::dimension::travel::{destination, respawn_dimension, Teleporter};
 use crate::dimension::{Dimension, NetherGenerator};
 use crate::entity::{player, unseeded, Entity};
+use crate::events::Event;
 use crate::input::{self, Input};
 use crate::java_random::JavaRandom;
 use crate::save::{player_from_record, WorldSave};
@@ -69,6 +70,8 @@ pub struct Game {
     /// Dimensions the player left. Only kept when there is no save to load them from again.
     left_behind: HashMap<Dimension, World>,
     workers: Option<ChunkWorkers>,
+    /// Called as the player leaves a dimension, with what happened there and was not picked up yet.
+    pub on_leave: Option<Box<dyn FnMut(Vec<Event>)>>,
 }
 
 impl Game {
@@ -145,7 +148,7 @@ impl Game {
         Self {
             world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
             input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::after_screen(),
-            source, left_behind: HashMap::new(), workers,
+            source, left_behind: HashMap::new(), workers, on_leave: None,
         }
     }
 
@@ -198,9 +201,12 @@ impl Game {
     }
 
     fn count_stats(&mut self) {
-        let id = self.player_id;
-        let p = match self.world.entities.iter_mut().chain(&mut self.world.departed).find(|e| e.id == id) { Some(p) => p, None => return };
-        for (id, n) in p.player_mut().stats.take() { self.unlocked.extend(self.stats.add(id, n)); }
+        // An earlier body still earns: its arrows may kill after the player has a new one.
+        for e in self.world.entities.iter_mut().chain(&mut self.world.departed).filter(|e| e.is_player()) {
+            let p = e.player_mut();
+            if !p.local { continue; }
+            for (id, n) in p.stats.take() { self.unlocked.extend(self.stats.add(id, n)); }
+        }
     }
 
     // --- between dimensions ---
@@ -225,6 +231,7 @@ impl Game {
 
     /// Swap the world for another dimension of it, and take the player along to `at`, dead or alive.
     fn enter(&mut self, to: Dimension, at: [f64; 3], watch: Watch) {
+        if let Some(hook) = &mut self.on_leave { hook(self.world.drain_events()); }
         let from = self.world.rules();
         self.world.remove_entity(self.player_id);
         let Some(mut player) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
@@ -632,7 +639,12 @@ mod tests {
     fn dying_in_the_nether_leads_home() {
         let mut game = Game::with_source(5, flat());
         let (mut stages, mut shares) = (Vec::new(), Vec::new());
+        let left = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = left.clone();
+        game.on_leave = Some(Box::new(move |events| seen.borrow_mut().extend(events)));
+        game.world.events.push(Event::BlockChanged { x: 1, y: 2, z: 3 });
         game.travel_watched(&mut |stage, done| match done { None => stages.push(stage), Some(done) => shares.push(done) });
+        assert_eq!(left.borrow().last(), Some(&Event::BlockChanged { x: 1, y: 2, z: 3 }));
         assert_eq!(stages, [Stage::SavingChunks, Stage::BuildingTerrain, Stage::Simulating]);
         assert_eq!((shares.len(), shares[0], shares[3], shares[288]), (289, 0.0, 0.01, 0.99));
         assert_eq!(game.world.rules(), Dimension::Nether);

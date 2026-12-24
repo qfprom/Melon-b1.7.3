@@ -188,12 +188,14 @@ impl Game {
         input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input);
         self.stream_chunks();
         if self.world.weather.flash > 0 { self.world.weather.flash -= 1; }
+        let difficulty = self.world.difficulty;
         if let Some(turn) = self.world.update_entities() { self.travel_in_turn(turn, watch); }
         let world = &mut self.world;
         if !world.remote {
-            (world.spawn_hostile, world.spawn_peaceful) = (world.difficulty > 0, true);
+            (world.spawn_hostile, world.spawn_peaceful) = (difficulty > 0, true);
             world.tick();
         }
+        world.difficulty = difficulty;
         if let Some((x, y, z)) = world.entity_or_departed(self.player_id).map(|p| (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)) {
             world.display_ticks(x, y, z);
         }
@@ -228,6 +230,8 @@ impl Game {
         if let Some(p) = self.player_mut() { p.player_mut().wants_travel = false; }
         let Some(mut left) = self.pass_portal(watch) else { return; };
         let id = self.player_id;
+        // Beta hands a world the difficulty at the start of a tick, so until the next one it is peaceful here.
+        self.world.difficulty = 0;
         self.world.with_entity(id, player::finish_tick);
         left.world.file_departed_player(id, &mut self.world);
         if let Some(player) = self.player().cloned() {

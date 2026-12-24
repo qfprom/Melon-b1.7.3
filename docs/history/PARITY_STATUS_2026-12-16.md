@@ -1,5 +1,7 @@
 # Parity status
 
+> Old. It describes the first prototype, which was replaced on 2026-12-24. Current state: [`docs/PROGRESS.md`](../PROGRESS.md).
+
 Levels: `none`, `partial`, `playable`, `verified`. `verified` needs evidence against the reference.
 [REPORTED] means claimed by the previous agent and not checked.
 

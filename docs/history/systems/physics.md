@@ -1,4 +1,6 @@
-# Fluids System
+# Physics System
+
+> Old. A template from 2026-12-15 that was never filled in. Kept only as a record.
 
 ## Status
 NOT INVESTIGATED (documentation stub created 2026-12-15).

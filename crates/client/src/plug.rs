@@ -174,6 +174,10 @@ pub trait Session {
     fn chat(&mut self, text: &str);
     /// Save the world, or tell the server the player left.
     fn close(&mut self);
+    /// Load all land that can be seen, at once.
+    fn load_all(&mut self, _options: &Options) {}
+    /// Add to a statistic, as if the player had earned it.
+    fn count(&mut self, _stat: i32, _amount: i32) {}
 
     // What only the real sessions have. A scripted one can do without.
 
@@ -437,6 +441,8 @@ pub struct Frame<'a> {
 }
 
 pub trait Renderer {
+    /// From now on, draw no frame before every chunk mesh is there.
+    fn finish_chunks(&mut self) {}
     fn resize(&mut self, width: u32, height: u32);
     /// A world was entered or left; drop everything cached from the old one.
     fn world_changed(&mut self);

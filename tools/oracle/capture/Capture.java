@@ -96,11 +96,17 @@ public class Capture {
 
             // --- building ---
             case "create" -> { reseed(); enter(p[1], p[1], Long.parseLong(p[2])); return mc.f.u().a + " " + mc.f.u().b + " " + mc.f.u().c; }
-            // The ground: y of the first free cell in this column.
-            case "top" -> { return "" + w.d(i(p[1]), i(p[2])); }
-            case "load" -> { for (int x = i(p[1]) - i(p[3]); x <= i(p[1]) + i(p[3]); x++) for (int z = i(p[2]) - i(p[3]); z <= i(p[2]) + i(p[3]); z++) w.a(x * 16, 64, z * 16); light(); }
+            // The first free cell above the ground in this column.
+            case "top" -> { return p[1] + " " + w.d(i(p[1]), i(p[2])) + " " + p[2]; }
+            case "where" -> { return mc.h.aM + " " + mc.h.aW.b + " " + mc.h.aO; }
+            // Makes the chunks around a block, this many in each direction.
+            case "load" -> {
+                int cx = i(p[1]) >> 4, cz = i(p[2]) >> 4, r = i(p[3]);
+                for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) w.a(x * 16, 64, z * 16);
+                light();
+            }
             case "id" -> { return w.a(i(p[1]), i(p[2]), i(p[3])) + " " + w.e(i(p[1]), i(p[2]), i(p[3])); }
-            case "biome" -> { return w.a().a(i(p[1]), i(p[2])).n; }
+            case "snow" -> { return snow(i(p[1])); }
             // Without neighbour updates, so that things stay as they are put.
             case "block" -> w.a(i(p[1]), i(p[2]), i(p[3]), i(p[4]), i(p[5]));
             case "place" -> w.b(i(p[1]), i(p[2]), i(p[3]), i(p[4]), i(p[5]));
@@ -111,6 +117,9 @@ public class Capture {
             case "burn" -> { sk f = (sk) w.b(i(p[1]), i(p[2]), i(p[3])); f.a = i(p[4]); f.b = i(p[5]); f.c = i(p[6]); }
             case "spawner" -> ((cy) w.b(i(p[1]), i(p[2]), i(p[3]))).a(p[4]);
             case "summon" -> summon(p);
+            case "nether" -> { mc.m(); mc.a((da) null); }
+            case "cave" -> { return cave(i(p[1]), i(p[2]), i(p[3])); }
+            case "sea" -> { return sea(i(p[1]), i(p[2]), i(p[3])); }
             case "clear" -> { for (Object o : new ArrayList<Object>(w.b)) if (o != mc.h) w.e((sn) o); }
             case "light" -> light();
             default -> throw new IllegalArgumentException("unknown command " + p[0]);
@@ -175,6 +184,33 @@ public class Capture {
         if (error != 0) System.err.println("GL error " + error);
     }
 
+    /** A dry spot below ground where one can see six blocks north, within `r` blocks: "x y z" of the feet. */
+    static String cave(int cx, int cz, int r) {
+        for (int y = 12; y < 50; y++) for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) {
+            boolean good = mc.f.h(x, y - 1, z);
+            for (int n = 0; good && n <= 6; n++) good = mc.f.a(x, y, z - n) == 0 && mc.f.a(x, y + 1, z - n) == 0 && mc.f.a(eb.a, x, y, z - n) == 0;
+            if (good) return x + " " + y + " " + z;
+        }
+        throw new IllegalStateException("no cave");
+    }
+
+    /** The nearest place where it snows, searched in steps of 64 blocks: "x z". */
+    static String snow(int rings) {
+        for (int r = 0; r <= rings; r++) for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++)
+            if (Math.max(Math.abs(x), Math.abs(z)) == r && mc.f.a().a(x * 64, z * 64).c()) return x * 64 + " " + z * 64;
+        throw new IllegalStateException("no snow");
+    }
+
+    /** A place with at least six blocks of water: "x y z" of the surface. */
+    static String sea(int cx, int cz, int r) {
+        for (int x = cx - r; x <= cx + r; x += 4) for (int z = cz - r; z <= cz + r; z += 4) {
+            boolean good = true;
+            for (int n = 0; good && n < 6; n++) good = mc.f.a(x, 62 - n, z) == 9;
+            if (good) return x + " 62 " + z;
+        }
+        throw new IllegalStateException("no sea");
+    }
+
     static void light() { while (mc.f.j()) { } }
 
     /** Brings the picture to rest without moving the world: the view's own ticks, light, and every chunk mesh. */
@@ -214,7 +250,8 @@ public class Capture {
                 case 's' -> t.a(k, Short.parseShort(number));
                 case 'i' -> t.a(k, i(number));
                 case 'f' -> t.a(k, Float.parseFloat(number));
-                default -> t.a(k, v);
+                // Text ends in an underscore.
+                default -> t.a(k, number);
             }
         }
         sn e = jc.a(t, mc.f);

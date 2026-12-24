@@ -175,6 +175,10 @@ impl Painter {
 }
 
 impl plug::Renderer for Painter {
+    fn finish_chunks(&mut self) {
+        self.wait_for_chunks = true;
+    }
+
     fn resize(&mut self, width: u32, height: u32) {
         self.surface.resize(width, height);
     }

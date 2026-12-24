@@ -17,4 +17,5 @@ pub mod play;
 pub mod plug;
 pub mod render;
 pub mod screenshot;
+pub mod stepped;
 pub mod timer;

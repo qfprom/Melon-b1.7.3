@@ -444,6 +444,8 @@ pub struct WorldFrame<'a> {
     pub pick: Option<Pick>,
     pub dig_progress: f32,
     pub hide_hud: bool,
+    /// F3 is on, which also puts numbers over the mobs.
+    pub show_debug: bool,
 }
 
 /// One frame to draw: the world, then the interface.

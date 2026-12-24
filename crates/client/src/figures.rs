@@ -204,6 +204,8 @@ impl Figures {
         if let Some(mut living) = creature(e, world) {
             if let EntityKind::Player(p) = &e.kind {
                 living.label = (!p.local && !frame.hide_hud).then(|| p.name.clone());
+            } else if frame.show_debug {
+                living.label = Some(e.id.to_string());
             }
             living::draw(c, view, sight.world, &self.font, &living);
             return;

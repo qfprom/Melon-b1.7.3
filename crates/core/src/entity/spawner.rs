@@ -5,8 +5,7 @@ use super::{closest_player, is_normal_cube, living, pathfinding, Entity, EntityK
 use crate::events::Event;
 use crate::math_helper::floor_d as floor;
 use crate::physics::Aabb;
-use crate::world::coord_set::ChunkCoordSet;
-use crate::world::World;
+use crate::world::{ChunkCoordSet, World};
 
 /// Biomes, as far as mobs can tell them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +91,22 @@ impl NaturalSpawner {
         }
         total
     }
+}
+
+/// The world's own spawning round, once per tick.
+pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) {
+    let mut spawner = std::mem::take(&mut world.spawner);
+    let terrain = world.generator.clone();
+    let habitat = |cx, cz| terrain.as_ref().map_or(Habitat::Common, |t| t.habitat(cx, cz));
+    spawner.run(world, hostile, peaceful, &habitat);
+    world.spawner = spawner;
+}
+
+/// Everyone sleeps: may a monster appear beside a bed? True if one woke a player.
+pub fn disturb_sleepers(world: &mut World) -> bool {
+    let woken = ambush_sleepers(world);
+    for id in &woken { super::with_entity(world, *id, |p, w| super::player::wake_ambushed(p, w)); }
+    !woken.is_empty()
 }
 
 fn spawn_in_chunk(world: &mut World, group: Category, entries: &[Entry], cx: i32, cz: i32) -> i32 {

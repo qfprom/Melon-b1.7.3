@@ -5,5 +5,5 @@ use crate::world::World;
 /// Agent 7: explosion centred on `source`.
 pub fn explode(_world: &mut World, _source: &mut Entity, _power: f32) {}
 
-/// Agent 2: is there a thunderstorm?
-pub fn thundering(_world: &World) -> bool { false }
+
+

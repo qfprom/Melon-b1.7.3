@@ -160,7 +160,7 @@ pub fn monster_can_spawn(e: &mut Entity, world: &mut World) -> bool {
     let (x, y, z) = (floor(e.x), floor(e.aabb.min_y), floor(e.z));
     if world.sky_light(x, y, z) as i32 > e.rand.next_i32_bound(32) { return false; }
     let real = world.sky_darkening;
-    if super::pending::thundering(world) { world.sky_darkening = 10; }
+    if world.weather.is_thundering() { world.sky_darkening = 10; }
     let light = world.light_value(x, y, z) as i32;
     world.sky_darkening = real;
     light <= e.rand.next_i32_bound(8) && creature_can_spawn(e, world)

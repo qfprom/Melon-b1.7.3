@@ -29,7 +29,7 @@ pub mod lighting;
 pub mod fluids;
 pub mod redstone;
 pub mod weather;
-pub mod nether;
+pub mod dimension;
 pub mod pistons;
 pub mod events;
 pub mod block; // SWARM-STUB: agent 3

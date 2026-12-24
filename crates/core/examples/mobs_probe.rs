@@ -87,7 +87,7 @@ impl Probe {
             "hit" => {
                 let by = (p[3] != "-1").then(|| self.ent(p[3])).map(|id| Attacker::of(self.world.entity(id).unwrap()));
                 let id = self.ent(p[1]);
-                let r = with_entity(&mut self.world, id, |e, w| e.hurt(w, by.as_ref(), int(p[2]))).unwrap();
+                let r = with_entity(&mut self.world, id, |e, w| e.hurt(w, by.as_ref(), int(p[2]))).unwrap_or(false);
                 writeln!(self.out, "hit {r}").unwrap();
                 self.flush();
             }
@@ -118,8 +118,12 @@ impl Probe {
                 self.path(r);
             }
             "canspawn" => {
+                // The mob stays in the world while it asks, so it can be in its own way.
                 let id = self.ent(p[1]);
-                let s = with_entity(&mut self.world, id, |e, w| { let ok = e.behavior().can_spawn(e, w); format!("canspawn {ok} {}", rng(&e.rand)) }).unwrap();
+                let mut e = self.world.entity(id).unwrap().clone();
+                let ok = e.behavior().can_spawn(&mut e, &mut self.world);
+                let s = format!("canspawn {ok} {}", rng(&e.rand));
+                *self.world.entity_mut(id).unwrap() = e;
                 writeln!(self.out, "{s}").unwrap();
             }
             "math" => {
@@ -260,7 +264,7 @@ impl Probe {
 
     fn tick(&mut self) {
         self.darken();
-        tick_all(&mut self.world);
+        self.world.update_entities();
         for ((x, y, z), b) in &mut self.blocks { b.tick(&mut self.world, *x, *y, *z); }
         self.world.time += 1;
         self.ticks += 1;
@@ -370,38 +374,5 @@ fn option(e: &mut Entity, kv: &str) {
         ("seed", _) => e.rand = JavaRandom::new(v.parse().unwrap()),
         ("ground", _) => e.on_ground = on,
         _ => panic!("option {kv}"),
-    }
-}
-
-/// SWARM-STUB: agent 2 owns the entity loop of a world tick.
-fn tick_all(world: &mut World) {
-    let mut i = 0;
-    while i < world.entities.len() {
-        let id = world.entities[i].id;
-        if let Some(v) = world.entities[i].vehicle {
-            if world.entity(v).is_some_and(|v| !v.dead && v.rider == Some(id)) { i += 1; continue; }
-            if let Some(v) = world.entity_mut(v) { v.rider = None; }
-            world.entities[i].vehicle = None;
-        }
-        if !world.entities[i].dead { tick_one(world, id, false); }
-        let i_now = world.entities.iter().position(|e| e.id == id).unwrap_or(i);
-        if world.entities[i_now].dead { world.entities.remove(i_now); world.events.push(Event::EntityRemoved { id }); i = i_now; } else { i = i_now + 1; }
-    }
-}
-
-fn tick_one(world: &mut World, id: i32, riding: bool) {
-    let Some(e) = world.entity(id) else { return };
-    let (x, z) = (math_helper::floor_d(e.x), math_helper::floor_d(e.z));
-    if !world.area_loaded(x - 32, 0, z - 32, x + 32, 127, z + 32) { return; }
-    with_entity(world, id, |e, w| {
-        (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch);
-        if riding { e.tick_ridden(w); } else { e.tick(w); }
-    });
-    let Some(rider) = world.entity(id).and_then(|e| e.rider) else { return };
-    if world.entity(rider).is_some_and(|r| !r.dead && r.vehicle == Some(id)) {
-        tick_one(world, rider, true);
-    } else {
-        if let Some(r) = world.entity_mut(rider) { r.vehicle = None; }
-        if let Some(e) = world.entity_mut(id) { e.rider = None; }
     }
 }

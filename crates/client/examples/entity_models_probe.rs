@@ -186,6 +186,7 @@ fn rocking(a: &Args) -> objects::Rocking {
 
 fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
     let mut c = Canvas::new();
+    c.normalize = a.on("norm");
     let mut extra = String::new();
     let view = View {
         partial: a.f("pt"),

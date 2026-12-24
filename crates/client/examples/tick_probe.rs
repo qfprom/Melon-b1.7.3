@@ -7,6 +7,7 @@ mod recorder;
 use melon_client::app::{App, Config, HostRequest, Parts};
 use melon_client::audio::{Seeds, SoundManager};
 use melon_client::entity_render::{Canvas, Surroundings};
+use melon_client::figures::Figures;
 use melon_client::gui::{lang, font::Font, EntityView, Lang, Resources};
 use melon_client::input::{KeyEvent, MoveInput};
 use melon_client::menus::Menus;
@@ -14,6 +15,8 @@ use melon_client::options::Options;
 use melon_client::plug::*;
 use melon_client::render::jar::Archive;
 use melon_client::timer::Now;
+use melon_core::entity::{new_player, Entity, PlayerData};
+use melon_core::item::{Inventory, ItemStack};
 use melon_core::world::World;
 use recorder::{bits, Log, Recorder};
 use std::cell::{Cell, RefCell};
@@ -29,8 +32,6 @@ struct Script {
     remote: bool,
     pick: Option<Pick>,
     blocks: HashMap<(i32, i32, i32), u8>,
-    items: [i32; 9],
-    slot: i32,
     use_result: bool,
     air_result: bool,
     consumed: i32,
@@ -42,11 +43,16 @@ struct Scripted {
     stage: Shared<Script>,
     log: Shared<Log>,
     world: World,
+    /// The player in the world, who has the things in hand.
+    me: i32,
 }
 
 impl Scripted {
     fn add(&self, line: String) {
         self.log.borrow_mut().lines.push(line);
+    }
+    fn inventory(&mut self) -> &mut Inventory {
+        &mut self.world.entity_mut(self.me).expect("player").player_mut().inventory
     }
 }
 
@@ -73,8 +79,7 @@ impl Session for Scripted {
         self.stage.borrow().pick
     }
     fn held(&self) -> Option<(i32, i32)> {
-        let s = self.stage.borrow();
-        Some((3, s.items[s.slot as usize])).filter(|i| i.1 != 0)
+        self.world.entity(self.me)?.player().held().map(|s| (s.id.into(), s.count.into()))
     }
     fn swing(&mut self) {
         self.add("swing".into());
@@ -87,12 +92,13 @@ impl Session for Scripted {
     }
     fn use_on_block(&mut self, x: i32, y: i32, z: i32, face: i32) -> bool {
         self.add(format!("use {x} {y} {z} {face}"));
-        let mut s = self.stage.borrow_mut();
-        let slot = s.slot as usize;
-        if s.items[slot] != 0 {
-            s.items[slot] -= s.consumed;
+        let (used, consumed) = (self.stage.borrow().use_result, self.stage.borrow().consumed);
+        let inventory = self.inventory();
+        if let Some(mut held) = inventory.selected_stack() {
+            held.count -= consumed as i8;
+            inventory.set_selected(Some(held).filter(|s| s.count != 0));
         }
-        s.use_result
+        used
     }
     fn use_item(&mut self) -> bool {
         self.add("air".into());
@@ -123,11 +129,10 @@ impl Session for Scripted {
         self.stage.borrow_mut().blocks.remove(&(x, y, z));
     }
     fn select_slot(&mut self, slot: i32) {
-        self.stage.borrow_mut().slot = slot;
+        self.inventory().selected = slot as usize;
     }
     fn scroll_slot(&mut self, amount: i32) {
-        let mut s = self.stage.borrow_mut();
-        s.slot = (s.slot - amount.signum()).rem_euclid(9);
+        self.inventory().scroll(amount);
     }
     fn pick_block(&mut self, _: i32, _: i32, _: i32) {}
     fn drop_item(&mut self) {
@@ -136,6 +141,9 @@ impl Session for Scripted {
     fn respawn(&mut self, _: Show) {}
     fn chat(&mut self, text: &str) {
         self.add(format!("chat {text}"));
+    }
+    fn player_entity(&self) -> Option<&Entity> {
+        self.world.entity(self.me)
     }
     fn close(&mut self, _: Show) -> Result<(), Unsaved> {
         Ok(())
@@ -147,7 +155,12 @@ struct Ready(Option<Box<dyn Session>>);
 
 impl SessionFactory for Factory {
     fn start(&mut self, _: &StartRequest, _: &str) -> Box<dyn Loader> {
-        Box::new(Ready(Some(Box::new(Scripted { stage: self.0.clone(), log: self.1.clone(), world: World::new() }))))
+        let mut world = World::new();
+        let mut player = new_player("Tester");
+        player.player_mut().local = true;
+        world.spawn_entity(player);
+        let me = world.entities.first().expect("the player").id;
+        Box::new(Ready(Some(Box::new(Scripted { stage: self.0.clone(), log: self.1.clone(), world, me }))))
     }
 }
 impl Loader for Ready {
@@ -181,7 +194,10 @@ impl Renderer for Watcher {
     }
 }
 
-impl EntityModels for Watcher {
+/// The real hand, and a note of what made it dip.
+struct Hand(Shared<Log>, Shared<Figures>);
+
+impl EntityModels for Hand {
     fn draw(&mut self, _: Stage, _: &WorldFrame, _: &Options, _: &Sight, _: &mut Canvas) {}
     fn picked_up(&mut self, _: &PickedUp, _: [f64; 3], _: &WorldFrame, _: &Options, _: &Sight, _: &mut Canvas) {}
     fn figure(&mut self, _: &EntityView, _: &WorldFrame, _: &Options, _: &dyn Surroundings, _: &mut Canvas) {}
@@ -191,8 +207,11 @@ impl EntityModels for Watcher {
     fn hand(&mut self, action: HandAction) {
         let word = if action == HandAction::Used { "used" } else { "placed" };
         self.0.borrow_mut().lines.push(word.into());
+        self.1.borrow_mut().hand(action);
     }
-    fn tick(&mut self, _: &dyn Session) {}
+    fn tick(&mut self, session: &dyn Session) {
+        self.1.borrow_mut().tick(session);
+    }
 }
 
 /// The interface's texts and font, without a renderer.
@@ -212,6 +231,7 @@ struct Game {
     app: App,
     stage: Shared<Script>,
     log: Shared<Log>,
+    figures: Shared<Figures>,
     now: Rc<Cell<Now>>,
 }
 
@@ -225,10 +245,11 @@ fn start(remote: bool, dir: &std::path::Path) -> Game {
     for name in ["stone", "wood", "gravel", "grass", "sand", "cloth"] {
         audio.add_resource(&format!("newsound/step/{name}1.ogg"), &PathBuf::from(format!("/r/{name}")));
     }
+    let figures = Rc::new(RefCell::new(Figures::new(resources().font)));
     let parts = Parts {
         renderer: Box::new(Watcher(log.clone())),
         gui: Box::new(Menus::new(resources(), dir.join("saves"))),
-        models: Box::new(Watcher(log.clone())),
+        models: Box::new(Hand(log.clone(), figures.clone())),
         sessions: Box::new(Factory(stage.clone(), log.clone())),
         audio,
     };
@@ -246,12 +267,19 @@ fn start(remote: bool, dir: &std::path::Path) -> Game {
     app.frame();
     app.take_requests();
     log.borrow_mut().lines.clear();
-    Game { app, stage, log, now }
+    // The first frame has run some ticks already, which raised the hand.
+    *figures.borrow_mut() = Figures::new(resources().font);
+    Game { app, stage, log, figures, now }
 }
 
 fn wait(now: &Cell<Now>, ms: i64) {
     let t = now.get();
     now.set(Now { wall_ms: t.wall_ms + ms, mono_ns: t.mono_ns + ms * 1_000_000 });
+}
+
+fn player(app: &mut App) -> &mut PlayerData {
+    let world = app.session().expect("a world").world_mut();
+    world.entities.first_mut().expect("the player").player_mut()
 }
 
 fn main() {
@@ -262,7 +290,7 @@ fn main() {
         let mut words = line.split(' ');
         let word = words.next().unwrap_or("");
         let v: Vec<i32> = words.map(|w| w.parse().expect("number")).collect();
-        let Game { app, stage, log, now } = &mut game;
+        let Game { app, stage, log, figures, now } = &mut game;
         match word {
             "start" => game = start(v[0] == 1, &dir),
             "button" => app.input.push_button(v[0], v[1] == 1),
@@ -276,7 +304,17 @@ fn main() {
                 }
             }
             "block" => drop(stage.borrow_mut().blocks.insert((v[0], v[1], v[2]), v[3] as u8)),
-            "item" => stage.borrow_mut().items[v[0] as usize] = v[1],
+            "item" => {
+                let stack = ItemStack::new(v[2] as i16, v[1] as i8, v[3] as i16);
+                player(app).inventory.slots[v[0] as usize] = Some(stack).filter(|s| s.count > 0);
+            }
+            // Nothing is used in a game that stands still.
+            "wear" => {
+                app.update_paused();
+                if !app.state_json().contains("\"paused\":true") {
+                    player(app).use_held(|s, _| s.damage += v[0] as i16);
+                }
+            }
             "result" => {
                 let mut s = stage.borrow_mut();
                 (s.use_result, s.air_result, s.consumed) = (v[0] == 1, v[1] == 1, v[2]);
@@ -302,8 +340,12 @@ fn main() {
                 app.update_paused();
                 app.tick();
                 let requests = app.take_requests();
-                let state = app.tick_state(stage.borrow().slot);
+                let slot = player(app).inventory.selected as i32;
+                let state = app.tick_state(slot);
                 let mut lines = std::mem::take(&mut log.borrow_mut().lines);
+                let (held, height) = figures.borrow().in_hand();
+                let held = held.map_or("-".into(), |s| format!("{}:{}", s.id, s.damage));
+                lines.push(format!("hand {held} {} {}", bits(height.0), bits(height.1)));
                 lines.extend(requests.iter().map(|r| match r {
                     HostRequest::Grab(on) => format!("grab {on}"),
                     HostRequest::Fullscreen(_) => "fullscreen".into(),

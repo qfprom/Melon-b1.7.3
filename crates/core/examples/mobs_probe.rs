@@ -3,7 +3,7 @@
 
 use melon_core::entity::mobs::{new_by_name, saved, set_slime_size};
 use melon_core::entity::pathfinding::{self, Path};
-use melon_core::entity::spawner::{ambush_sleepers, spawn_tick, MobSpawner};
+use melon_core::entity::spawner::{ambush_sleepers, restart, spawn_tick, MobSpawner};
 use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::game::Overworld;
@@ -177,6 +177,7 @@ impl Probe {
     fn new_world(&mut self, p: &[&str]) {
         self.radius = int(p[4]);
         self.world = World::with_seed(p[1].parse().unwrap());
+        restart();
         self.world.time = p[2].parse().unwrap();
         self.world.difficulty = int(p[3]) as u8;
         self.world.spawn = (0, 64, 0);

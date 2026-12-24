@@ -94,9 +94,16 @@ impl NaturalSpawner {
     }
 }
 
+thread_local! {
+    /// Beta has one for as long as the program runs, so its past reaches across worlds and dimensions.
+    static SPAWNER: std::cell::RefCell<NaturalSpawner> = std::cell::RefCell::default();
+}
+
+/// Forget the spawner's past, as when the program starts.
+pub fn restart() { SPAWNER.take(); }
+
 /// The world's own spawning round, once per tick. Returns what [`NaturalSpawner::run`] does.
 pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) -> i32 {
-    let mut spawner = std::mem::take(&mut world.spawner);
     let terrain = world.generator.clone();
     let dimension = world.dimension;
     let habitat = |cx, cz| match dimension {
@@ -104,9 +111,7 @@ pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) -> i32 {
         1 => Habitat::Sky,
         _ => terrain.as_ref().map_or(Habitat::Common, |t| t.habitat(cx, cz)),
     };
-    let count = spawner.run(world, hostile, peaceful, &habitat);
-    world.spawner = spawner;
-    count
+    SPAWNER.with_borrow_mut(|spawner| spawner.run(world, hostile, peaceful, &habitat))
 }
 
 /// Everyone sleeps: may a monster appear beside a bed? True if one woke a player.

@@ -112,7 +112,6 @@ pub struct World {
     pub(crate) light: LightQueue,
     ticks: TickQueue,
     tick_area: ChunkCoordSet,
-    pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
     next_chunk: u32,
     /// How many entities are lifted out by [`World::with_entity`] just now, and what waits for their return.
@@ -159,7 +158,7 @@ impl World {
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
-            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
             entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }

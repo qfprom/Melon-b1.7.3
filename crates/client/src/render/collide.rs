@@ -65,7 +65,7 @@ pub fn for_blocks(w: &dyn WorldSource, min: [i32; 3], max: [i32; 3], mut f: impl
 pub fn area_loaded(w: &dyn WorldSource, min: [i32; 3], max: [i32; 3]) -> bool {
     max[1] >= 0
         && min[1] < super::source::HEIGHT
-        && (min[0] >> 4..=max[0] >> 4).all(|cx| (min[2] >> 4..=max[2] >> 4).all(|cz| w.chunk_loaded(cx, cz)))
+        && (min[0] >> 4..=max[0] >> 4).all(|cx| (min[2] >> 4..=max[2] >> 4).all(|cz| w.counts_as_loaded(cx, cz)))
 }
 
 pub fn corners(b: &Box3, inset: f64) -> ([i32; 3], [i32; 3]) {

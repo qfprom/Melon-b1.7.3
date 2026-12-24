@@ -836,3 +836,25 @@ impl Particles {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::source::{Climates, Source};
+    use melon_core::world::World;
+
+    /// Over a chunk that is not there, a particle has the darkest light of a server's world, and none at all in a
+    /// world of our own.
+    #[test]
+    fn light_without_a_chunk() {
+        let light = |remote, dimension| {
+            let mut world = World::with_seed(7);
+            world.set_dimension(dimension);
+            world.remote = remote;
+            let w = Source { world: &world, climates: &Climates::new(7) };
+            Particle::new(Kind::Explode, [8.5, 70.0, 8.5], [0.0; 3], &mut JavaRandom::new(1), 2).light(&w, 0.0)
+        };
+        assert_eq!((light(true, 0), light(true, -1)), (0.05, 0.1));
+        assert_eq!((light(false, 0), light(false, -1)), (0.0, 0.0));
+    }
+}

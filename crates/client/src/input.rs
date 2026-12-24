@@ -10,6 +10,8 @@ use winit::keyboard::KeyCode;
 /// LWJGL codes the client refers to directly.
 pub mod key {
     pub const ESCAPE: i32 = 1;
+    pub const BACK: i32 = 14;
+    pub const RETURN: i32 = 28;
     pub const DIGIT_1: i32 = 2;
     pub const S: i32 = 31;
     pub const LSHIFT: i32 = 42;

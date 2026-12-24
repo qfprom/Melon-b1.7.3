@@ -7,33 +7,9 @@
 use crate::input::{MoveInput, ViewAngles};
 use crate::options::{Options, Setting};
 use melon_core::world::World;
-use std::fmt;
 
-// SWARM-STUB: the shared drawing types belong to client/src/render/batch.rs. When that file lands,
-// replace these two definitions with `pub use crate::render::batch::{Batch, Vertex};`.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct Vertex {
-    pub pos: [f32; 3],
-    pub uv: [f32; 2],
-    pub color: [f32; 4],
-}
-
-/// Triangles that share one texture and one render state.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Batch {
-    /// Path of the texture inside the jar, such as `gui/gui.png`. Empty means untextured.
-    pub texture: String,
-    pub verts: Vec<Vertex>,
-    pub blend: bool,
-    pub depth_test: bool,
-    pub depth_write: bool,
-    /// Column-major, applied to `pos` before the camera (world) or the GUI projection.
-    pub transform: [[f32; 4]; 4],
-}
-
-pub const IDENTITY: [[f32; 4]; 4] =
-    [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+pub use crate::render::jar::Image;
+pub use crate::render::{Batch, Vertex};
 
 /// Window size and the GUI size derived from it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -336,19 +312,6 @@ pub struct Frame<'a> {
     pub world: Option<WorldFrame<'a>>,
     pub entities: &'a [Batch],
     pub gui: &'a [Batch],
-}
-
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    /// Top row first, 4 bytes per pixel.
-    pub rgba: Vec<u8>,
-}
-
-impl fmt::Debug for Image {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "Image({}x{})", self.width, self.height)
-    }
 }
 
 pub trait Renderer {

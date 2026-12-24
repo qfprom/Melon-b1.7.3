@@ -182,6 +182,11 @@ impl Mixer {
         names
     }
 
+    /// Who has each channel for effects, and where the search for the next one starts.
+    pub fn channels(&self) -> (Vec<&str>, usize) {
+        (self.effects.owners.iter().map(|o| o.as_deref().unwrap_or("")).collect(), self.effects.next)
+    }
+
     pub fn play(&mut self, name: &str) {
         let Some(source) = self.sources.get(name) else { return };
         if source.playing {

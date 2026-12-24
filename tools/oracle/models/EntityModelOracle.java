@@ -417,6 +417,7 @@ public class EntityModelOracle {
             args = new LinkedHashMap<>();
             for (int i = 1; i < p.length; i++) { int q = p[i].indexOf('='); args.put(p[i].substring(0, q), p[i].substring(q + 1)); }
             mc.z.g = args.containsKey("ana");
+            GL11.normalize = args.containsKey("norm");
             colors.setInt(font, mc.z.g ? mixed : plain);
             String extra;
             try {

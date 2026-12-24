@@ -54,6 +54,8 @@ pub struct PlayerData {
     pub digging: Digging,
     /// Counts the clicks that make the hand sink and rise again. Drawing compares it with the value it saw last.
     pub hand_dips: u32,
+    /// Damage that use has added to stacks in hand. It tells a tool that wore down from another one in its place.
+    pub worn: i32,
 
     pub portal: PortalTimer,
     /// The portal journey is due. Whoever owns the worlds clears this and moves the player.
@@ -83,9 +85,18 @@ impl PlayerData {
     /// Apply an item rule to the stack in hand. What it counts goes to the statistics, and a stack it used up is gone.
     pub fn use_held<R>(&mut self, rule: impl FnOnce(&mut ItemStack, &mut dyn FnMut(StatId)) -> R) -> Option<R> {
         let mut held = self.held()?;
+        let before = held;
         let result = rule(&mut held, &mut |stat| self.stats.count(stat, 1));
         self.inventory.set_selected(Some(held));
+        self.note_wear(Some(before));
         Some(result)
+    }
+
+    /// Call after use changed the stack in hand, which was `before`.
+    pub(super) fn note_wear(&mut self, before: Option<ItemStack>) {
+        if let (Some(before), Some(now)) = (before, self.held()) {
+            if before.id == now.id { self.worn += i32::from(now.damage) - i32::from(before.damage); }
+        }
     }
 }
 

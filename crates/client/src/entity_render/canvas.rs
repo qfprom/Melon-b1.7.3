@@ -79,6 +79,8 @@ impl Default for Paint {
 
 pub struct Canvas {
     pub paint: Paint,
+    /// Normals keep length 1 under any scaling. Beta switches this on with the first slime it draws, and never off.
+    pub normalize: bool,
     m: Mat,
     stack: Vec<Mat>,
     lights: [[f32; 3]; 2],
@@ -120,7 +122,7 @@ pub fn listed_normal(n: [f32; 3]) -> [f32; 3] {
 
 impl Canvas {
     pub fn new() -> Self {
-        Self { paint: Paint::default(), m: Mat::identity(), stack: Vec::new(), lights: LIGHTS.map(normalized), layers: Vec::new(), lines: Vec::new() }
+        Self { paint: Paint::default(), normalize: false, m: Mat::identity(), stack: Vec::new(), lights: LIGHTS.map(normalized), layers: Vec::new(), lines: Vec::new() }
     }
 
     /// Starts in another space, with the directions to both lights in it.
@@ -188,7 +190,10 @@ impl Canvas {
             // GL scales by the third row of the inverse, which is exact only for uniform scaling.
             k /= it[2].iter().map(|v| (v / det).powi(2)).sum::<f32>().sqrt();
         }
-        let eye: [f32; 3] = std::array::from_fn(|r| (it[0][r] * n[0] + it[1][r] * n[1] + it[2][r] * n[2]) * k);
+        let mut eye: [f32; 3] = std::array::from_fn(|r| (it[0][r] * n[0] + it[1][r] * n[1] + it[2][r] * n[2]) * k);
+        if self.normalize {
+            eye = normalized(eye);
+        }
         let light = AMBIENT + DIFFUSE * self.lights.iter().map(|l| (l[0] * eye[0] + l[1] * eye[1] + l[2] * eye[2]).max(0.0)).sum::<f32>();
         let ch = |i: usize| (color[i].clamp(0.0, 1.0) * light).min(1.0);
         [ch(0), ch(1), ch(2), color[3].clamp(0.0, 1.0)]

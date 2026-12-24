@@ -1,9 +1,9 @@
 //! Minecarts: empty, with a chest, with a furnace.
 
-use super::geom::{atan2, grow, sqrt_f};
 use super::{centered, drop_item, dropped_item, follow_server};
 use crate::entity::{floor, is_normal_cube, Entity, EntityKind, MinecartData};
 use crate::item::ItemStack;
+use crate::math_helper::{atan2, sqrt_d};
 use crate::world::World;
 use crate::Vec3d;
 
@@ -186,7 +186,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
         None => { roll_free(e, world); false }
     };
     face_travel(e);
-    for id in world.entities_in_aabb(&grow(&e.aabb, 0.2f32 as f64, 0.0, 0.2f32 as f64)) {
+    for id in world.entities_in_aabb(&e.aabb.expand(0.2f32 as f64, 0.0, 0.2f32 as f64)) {
         if id == e.id || Some(id) == e.rider { continue; }
         if !world.entity(id).is_some_and(|o| matches!(o.kind, EntityKind::Minecart(_))) { continue; }
         world.with_entity(id, |other, world| collide(other, world, e));
@@ -275,7 +275,7 @@ fn drag_and_thrust(e: &mut Entity) -> bool {
     let mut burning = false;
     let c = cart_mut(e);
     if c.cart_type == FURNACE_CART {
-        let strength = sqrt_f(c.push_x * c.push_x + c.push_z * c.push_z) as f64;
+        let strength = sqrt_d(c.push_x * c.push_x + c.push_z * c.push_z) as f64;
         burning = strength > 0.01;
         if burning {
             c.push_x /= strength;
@@ -297,7 +297,7 @@ fn steer_furnace(e: &mut Entity) {
     let (mx, mz) = (e.motion_x, e.motion_z);
     let c = cart_mut(e);
     if c.cart_type != FURNACE_CART { return; }
-    let strength = sqrt_f(c.push_x * c.push_x + c.push_z * c.push_z) as f64;
+    let strength = sqrt_d(c.push_x * c.push_x + c.push_z * c.push_z) as f64;
     if strength > 0.01 && mx * mx + mz * mz > 0.001 {
         c.push_x /= strength;
         c.push_z /= strength;
@@ -356,7 +356,7 @@ pub fn collide(cart: &mut Entity, world: &World, other: &mut Entity) {
     let (gap_x, gap_z) = (other.x - cart.x, other.z - cart.z);
     let far_sq = gap_x * gap_x + gap_z * gap_z;
     if far_sq < 1.0E-4f32 as f64 || far_sq.is_nan() { return; }
-    let far = sqrt_f(far_sq) as f64;
+    let far = sqrt_d(far_sq) as f64;
     let near = (1.0 / far).min(1.0);
     let push = |gap: f64| gap / far * near * 0.1f32 as f64 * (1.0 - cart.push_resistance) as f64 * 0.5;
     let (px, pz) = (push(gap_x), push(gap_z));

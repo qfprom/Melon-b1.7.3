@@ -1,7 +1,7 @@
 //! Explosions: which blocks give way, who gets hurt and thrown, fire and drops.
 
-use crate::entity::objects::geom::sqrt_f;
 use crate::entity::{floor, unseeded, Attacker, Entity};
+use crate::math_helper::sqrt_d;
 use crate::physics::Aabb;
 use crate::world::World;
 use crate::{BlockPos, Vec3d};
@@ -99,12 +99,12 @@ fn push_entities(world: &mut World, exploder: Option<&Entity>, center: Vec3d, ra
     let lo = |v: f64| floor(v - r - 1.0) as f64;
     let hi = |v: f64| floor(v + r + 1.0) as f64;
     let area = Aabb::new(lo(center.x), lo(center.y), lo(center.z), hi(center.x), hi(center.y), hi(center.z));
-    let blame = exploder.map(Attacker::of);
+    let mut blame = exploder.map(Attacker::of);
     for id in world.entities_in_aabb(&area) {
         if exploder.is_some_and(|e| e.id == id) { continue; }
         world.with_entity(id, |e, world| {
             let (dx, dy, dz) = (e.x - center.x, e.y - center.y, e.z - center.z);
-            let far = sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
+            let far = sqrt_d(dx * dx + dy * dy + dz * dz) as f64;
             if far / r > 1.0 { return; }
             let hit = (1.0 - far / r) * world.exposure(center, &e.aabb) as f64;
             e.hurt(world, blame.as_ref(), ((hit * hit + hit) / 2.0 * 8.0 * r + 1.0) as i32);
@@ -112,6 +112,9 @@ fn push_entities(world: &mut World, exploder: Option<&Entity>, center: Vec3d, ra
             e.motion_y += dy / far * hit;
             e.motion_z += dz / far * hit;
         });
+        // Wrecking the vehicle it sits in throws the exploder out, and later victims fly away from there.
+        let thrown = |e: &&Entity| world.entity(e.id).filter(|left| left.vehicle != e.vehicle);
+        if let (Some(b), Some(left)) = (&mut blame, exploder.as_ref().and_then(thrown)) { (b.x, b.z) = (left.x, left.z); }
     }
 }
 
@@ -135,7 +138,7 @@ fn smoke(world: &mut World, blast: &Explosion, cell: BlockPos) {
     let mut inside = |v: i32| (v as f32 + world.rand.next_f32()) as f64;
     let (x, y, z) = (inside(cell.x), inside(cell.y), inside(cell.z));
     let (dx, dy, dz) = (x - blast.x, y - blast.y, z - blast.z);
-    let far = sqrt_f(dx * dx + dy * dy + dz * dz) as f64;
+    let far = sqrt_d(dx * dx + dy * dy + dz * dz) as f64;
     let speed = 0.5 / (far / blast.size as f64 + 0.1) * (world.rand.next_f32() * world.rand.next_f32() + 0.3) as f64;
     let (vx, vy, vz) = (dx / far * speed, dy / far * speed, dz / far * speed);
     let half = |a: f64, b: f64| (a + b) / 2.0;

@@ -101,7 +101,7 @@ impl World {
     fn run_random_ticks(&mut self) {
         let mut area = std::mem::take(&mut self.tick_area);
         area.clear();
-        for e in self.entities.iter().filter(|e| e.is_player()) {
+        for e in self.entities.iter().chain(self.departed.iter().filter(|e| e.dead)).filter(|e| e.is_player()) {
             let (px, pz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
             for dx in -TICK_RADIUS..=TICK_RADIUS {
                 for dz in -TICK_RADIUS..=TICK_RADIUS { area.insert(px + dx, pz + dz); }

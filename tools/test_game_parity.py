@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Harness: whole games. The real client's tick and ours, same seed, same script, compared after every tick.
 
-    python tools/test_game_parity.py [-v] [--seeds=N] [case name regex ...]
+    python tools/test_game_parity.py [-v] [--seeds=N] [--jobs=N] [case name regex ...]
 
 The oracle runs Beta's own Minecraft.k(): mouse, keyboard, windows, digging, the real terrain, world, mobs and
 player. Only drawing, sound and the hardware are left out. Compared as raw bits: time, weather, both world
@@ -83,15 +83,16 @@ def main():
     if not scripts:
         sys.exit("game: no case matches")
     build()
-    with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(check, scripts))
-    failed = 0
-    for script, (lines, problem, tick) in zip(scripts, results):
-        failed += bool(problem)
-        print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""))
-        if verbose and tick is not None:
-            explain(script, tick)
-    print(f"game: {len(scripts) - failed}/{len(scripts)} games identical, {sum(r[0] for r in results)} lines compared")
+    jobs = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--jobs=")), 2)
+    failed = total = 0
+    with ThreadPoolExecutor(jobs) as pool:
+        for script, (lines, problem, tick) in zip(scripts, pool.map(check, scripts)):
+            failed += bool(problem)
+            total += lines
+            print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""), flush=True)
+            if verbose and tick is not None:
+                explain(script, tick)
+    print(f"game: {len(scripts) - failed}/{len(scripts)} games identical, {total} lines compared")
     sys.exit(bool(failed))
 
 

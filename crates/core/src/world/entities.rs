@@ -245,11 +245,11 @@ impl World {
                 pistons::tick_moving(self, k);
             } else if let Some(mut tile) = self.tile_entities.lift(k) {
                 // Lifted out, so that swapping the block (a furnace going on or off) cannot spill what is inside.
-                let before = self.block_id(x, y, z);
-                tile.tick(self, x, y, z);
-                let after = self.block_id(x, y, z);
-                let furnace = |id| matches!(id, 61 | 62);
-                if before == after || furnace(before) && furnace(after) { self.tile_entities.put_back(k, tile); } else { self.tile_entities.finish(k); }
+                if tile.tick(self, x, y, z) {
+                    self.tile_entities.put_back_swapped(k, tile);
+                } else {
+                    self.tile_entities.put_back(k, tile);
+                }
             }
             if !self.tile_entities.end_turn(turn) { turn += 1; }
         }

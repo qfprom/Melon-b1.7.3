@@ -10,6 +10,7 @@ use super::tables::*;
 use super::text::Font;
 use super::{block, Span, Surroundings, View};
 use crate::render::batch::Blend;
+use crate::render::util::quantize;
 use melon_core::math_helper::{cos, sin};
 use std::f32::consts::PI;
 
@@ -663,7 +664,7 @@ pub fn name_tag(c: &mut Canvas, view: &View, font: &Font, text: &str, at: [f32; 
         let half = font.width(text) / 2;
         let (x0, x1, y0, y1) = ((-half - 1) as f32, (half + 1) as f32, (y - 1) as f32, (y + 8) as f32);
         c.texture("");
-        c.paint.color = [0.0, 0.0, 0.0, 0.25];
+        c.paint.color = quantize([0.0, 0.0, 0.0, 0.25]);
         c.quad([[x0, y0, 0.0, 0.0, 0.0], [x0, y1, 0.0, 0.0, 0.0], [x1, y1, 0.0, 0.0, 0.0], [x1, y0, 0.0, 0.0, 0.0]], UP);
         if sneaking {
             c.paint.depth_write = true;
@@ -706,7 +707,7 @@ pub fn shadow(c: &mut Canvas, view: &View, world: &dyn Surroundings, pos: Span<[
                     if alpha < 0.0 {
                         continue;
                     }
-                    let color = [1.0, 1.0, 1.0, alpha.min(1.0) as f32];
+                    let color = quantize([1.0, 1.0, 1.0, alpha.min(1.0) as f32]);
                     let corner = |dx: i32, dz: i32| {
                         let (px, pz) = ((x + dx) as f64, (z + dz) as f64);
                         let uv = |center: f64, p: f64| ((center - p) / 2.0 / r + 0.5) as f32;

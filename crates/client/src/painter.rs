@@ -8,6 +8,7 @@ use crate::options::Options;
 use crate::play::source::{Climates, Source};
 use crate::plug::{self, EntityModels, Frame, GuiLayer, Image, PickedUp, Pick, Session, Sight, Span, WorldEvent, WorldFrame};
 use crate::render::camera::{Frustum, Viewer};
+use crate::render::mat::mul;
 use crate::render::particles::Particles;
 use crate::render::scene::{Scene, SceneOptions, Stage, Target, View};
 use crate::render::source::Sound;
@@ -139,7 +140,7 @@ impl Painter {
             let frustum = Frustum::new(&projection, &look);
             let sees = |b: [f64; 6]| frustum.sees(std::array::from_fn(|i| b[i] - eye[i % 3]));
             let sight = Sight { camera: eye, sees: &sees, world: &source, blocks: &blocks };
-            let mut c = Canvas::new();
+            let mut c = Canvas::under(look);
             models.draw(stage, w, options, &sight, &mut c);
             if stage == Stage::Entities {
                 for p in &pickups {
@@ -167,9 +168,9 @@ impl Painter {
             let (projection, view) = gui_camera(w, h);
             surface.clear_depth();
             surface.set_camera(&projection, &view);
-            layer.render(surface, |r, figure| {
+            layer.render(surface, models.normalizes(), |r, figure| {
                 let Some(w) = &frame.world else { return };
-                let mut c = Canvas::in_space(figure.matrix, figure.lights);
+                let mut c = Canvas::in_space(mul(&view, &figure.matrix), figure.lights);
                 models.figure(figure, w, frame.options, &Source { world: w.session.world(), climates }, &mut c);
                 c.present(r, false);
             });
@@ -184,7 +185,7 @@ pub fn show_splash(surface: &mut Renderer, options: &Options, (width, height): (
     surface.begin_frame(BLACK);
     surface.begin_gui();
     surface.set_camera(&projection, &view);
-    splash(size).render(surface, |_, _| {});
+    splash(size).render(surface, false, |_, _| {});
     surface.end_frame();
 }
 
@@ -223,6 +224,8 @@ impl plug::Renderer for Painter {
     }
 
     fn tick(&mut self, session: Option<&dyn Session>, options: &Options, out: &mut Vec<WorldEvent>) {
+        // Before the animated tiles, which a change of it would put back to the first picture.
+        self.surface.set_anaglyph(options.anaglyph);
         let Some(s) = session else { return self.scene.tick_textures(&mut self.surface, None) };
         self.climates.follow(s.world().seed);
         let viewer = viewer(s);

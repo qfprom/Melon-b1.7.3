@@ -329,6 +329,9 @@ impl Canvas for Recorder {
     fn set_camera(&mut self, projection: &Mat4, view: &Mat4) {
         (self.projection, self.view) = (*projection, *view);
     }
+    fn camera(&self) -> (Mat4, Mat4) {
+        (self.projection, self.view)
+    }
     fn clear_depth(&mut self) {
         self.projections.push(self.projection);
         self.draws.push(Draw { state: "clear".into(), verts: Vec::new() });

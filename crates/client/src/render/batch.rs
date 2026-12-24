@@ -151,6 +151,8 @@ pub struct State {
     pub depth_test: bool,
     /// Draw only where the depth buffer already holds this exact surface.
     pub depth_equal: bool,
+    /// Draw over everything, but still write depth. Without `depth_test` nothing is written.
+    pub depth_always: bool,
     pub depth_write: bool,
     pub color_write: bool,
     /// Cull clockwise faces.
@@ -170,6 +172,7 @@ impl Default for State {
             blend: Blend::None,
             depth_test: true,
             depth_equal: false,
+            depth_always: false,
             depth_write: true,
             color_write: true,
             cull: false,
@@ -227,7 +230,8 @@ struct DrawUniform {
 
 const UNIFORM_STRIDE: u64 = 256;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// As deep as Beta asks for: what lies closer together than a step of it is a tie, which the later surface wins.
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
 enum Source {
     /// Byte range in the per-frame vertex buffer.
@@ -814,7 +818,7 @@ impl Renderer {
         let key = PipelineKey {
             layout,
             blend: state.blend,
-            depth_test: state.depth_test,
+            depth_test: state.depth_test && !state.depth_always,
             depth_equal: state.depth_equal,
             // GL never writes depth while the depth test is disabled
             depth_write: state.depth_write && state.depth_test,
@@ -956,7 +960,8 @@ impl Renderer {
         self.device.poll(wgpu::PollType::wait_indefinitely()).expect("wait for readback");
         let mapped = buffer.slice(..).get_mapped_range().expect("readback range");
         let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-        for row in mapped.chunks_exact(stride as usize) {
+        // The target stands on its head, see draw.wgsl.
+        for row in mapped.chunks_exact(stride as usize).rev() {
             rgba.extend_from_slice(&row[..(w * 4) as usize]);
         }
         rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
@@ -1148,6 +1153,8 @@ fn draw_pipeline(
             })],
         }),
         primitive: wgpu::PrimitiveState {
+            // Upside down, faces turn the other way.
+            front_face: wgpu::FrontFace::Cw,
             cull_mode: key.cull.then_some(wgpu::Face::Back),
             ..Default::default()
         },

@@ -29,7 +29,7 @@ impl Screen for Title {
     }
 
     fn init(&mut self, cx: &mut Cx) {
-        let (_, month, day, ..) = civil(cx.now + cx.view.utc_offset);
+        let (_, month, day, ..) = civil(cx.view.local(cx.now));
         let special = match (month, day) {
             (11, 9) => Some("Happy birthday, ez!"),
             (6, 1) => Some("Happy birthday, Notch!"),

@@ -188,7 +188,7 @@ fn view(p: &Params, kind: &str) -> View {
             total_memory: num(p, "mtotal", 1 << 29),
             free_memory: num(p, "mfree", 1 << 28),
         },
-        utc_offset: 0,
+        utc_offset: None,
         clipboard: text(p, "clip"),
     }
 }
@@ -432,7 +432,7 @@ impl Run<'_> {
                 r.begin_gui();
                 let (p, v) = g.scaled().camera();
                 r.set_camera(&p, &v);
-                layer.render(r, |_, _| {});
+                layer.render(r, false, |_, _| {});
                 r.end_frame();
                 r.save_png(format!("{dir}/{}-{}-{}.png", self.kind, self.id, self.frames)).unwrap();
             }

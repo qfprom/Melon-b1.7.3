@@ -7,6 +7,7 @@ use super::part::{parts, BoxDef};
 use super::tables::{BOAT, MINECART, PAINTINGS};
 use super::{block, Span, Surroundings, View};
 use crate::render::batch::Blend;
+use crate::render::util::quantize;
 use melon_core::java_random::JavaRandom;
 use melon_core::math_helper::{cos, sin};
 use std::f32::consts::PI;
@@ -440,7 +441,7 @@ pub fn lightning(c: &mut Canvas, view: &View, e: &Body, seed: i64) {
         }
     }
     c.scoped(|c| {
-        c.paint = Paint { lit: false, blend: Blend::Additive, color: [0.45, 0.45, 0.5, 0.3], ..Paint::default() };
+        c.paint = Paint { lit: false, blend: Blend::Additive, color: quantize([0.45, 0.45, 0.5, 0.3]), ..Paint::default() };
         for shell in 0..4 {
             let mut r = JavaRandom::new(seed);
             for branch in 0..3i32 {

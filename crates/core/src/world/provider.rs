@@ -320,6 +320,15 @@ impl World {
         }
     }
 
+    /// Before a map is drawn: one without data gets a number of its own and starts at the spawn, as in its first tick.
+    pub fn number_map(&mut self, stack: &mut crate::item::ItemStack) {
+        self.read_map(stack.damage);
+        if self.maps.is_known(stack.damage) { return; }
+        let (x, _, z) = self.spawn;
+        self.maps.of(stack, (x, z), self.dimension);
+        self.keep_map_number();
+    }
+
     fn save_maps(&mut self) -> Result<()> {
         let Some(store) = &mut self.store else { return Ok(()) };
         let mut done = Ok(());

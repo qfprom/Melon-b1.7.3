@@ -71,7 +71,7 @@ impl Stepped {
     /// The two games load different chunks at different times, which draws from the world as well.
     pub fn reseed_world(&self, world: &mut World) {
         let seed = self.tick_seed();
-        (world.rand, world.tick_seed) = (JavaRandom::new(seed), seed as i32);
+        (world.rand, world.tick_seed) = (JavaRandom::new(seed ^ 0x77), seed as i32);
         let is_dispenser = |t: &TileEntity| matches!(t, TileEntity::Dispenser(_));
         let dispensers: Vec<_> = world.tile_entities.iter().filter(|(_, t)| is_dispenser(t)).map(|(at, _)| at).collect();
         for at in dispensers {

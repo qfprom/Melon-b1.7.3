@@ -39,7 +39,7 @@ fn main() {
     let projection = mat::perspective(70.0, w as f32 / h as f32, 0.05, 200.0);
     r.set_camera(&projection, &rotation.0);
 
-    let mut c = Canvas::new();
+    let mut c = Canvas::under(rotation.0);
     let base = Living { body_yaw: Span::still(25.0), head_yaw: Span::still(5.0), limb: 3.0, limb_speed: Span::still(0.5), age: 30, ..Living::default() };
     let iron = |id| Some(item::Stack::new(id, 0));
     let mobs: Vec<Living> = vec![

@@ -537,7 +537,7 @@ impl Gui {
             if let Some(layer) = layer {
                 r.clear_depth();
                 r.set_camera(&projection, &view);
-                layer.render(r, &mut entity);
+                layer.render(r, false, &mut entity);
             }
         }
     }

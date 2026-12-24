@@ -21,6 +21,7 @@ use melon_client::play::{local::Local, records::Records};
 use melon_client::plug::*;
 use melon_client::render::batch::{Blend, Vertex};
 use melon_client::render::jar::Archive;
+use melon_client::render::mat::Mat;
 use melon_client::render::source::fluid_at_eyes;
 use melon_client::render::tint::ColorMaps;
 use melon_client::timer::Now;
@@ -107,9 +108,9 @@ impl Onlooker {
         };
         let flat = |m: [[f32; 4]; 4]| m.concat().into_iter().map(f64::from).collect::<Vec<_>>();
         add("eye", &eye);
-        add("camera", &flat(viewer.view(&source, partial, self.ticks, options.view_bobbing, third)));
+        add("camera", &flat(viewer.view(Mat::identity(), &source, partial, self.ticks, options.view_bobbing, third)));
         add("fov", &[viewer.fov(partial, fluid_at_eyes(&source, viewer.pos)).into()]);
-        add("hand", &flat(viewer.hand_view(partial, options.view_bobbing)));
+        add("hand", &flat(viewer.hand_view(Mat::identity(), partial, options.view_bobbing)));
 
         let mesh = melon_client::render::block_mesh::Options { fancy: options.fancy_graphics, smooth: options.ambient_occlusion, anaglyph: options.anaglyph };
         let blocks = WorldBlocks { world: &source, maps: &self.maps, options: mesh };

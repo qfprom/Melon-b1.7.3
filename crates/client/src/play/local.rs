@@ -279,7 +279,7 @@ impl Session for Local {
     }
 
     fn load_all(&mut self, options: &Options) {
-        self.game.load_around_player(super::load_radius(options).max(START_RADIUS), |_| {});
+        self.game.load_around_player(super::load_radius(options).max(melon_core::game::MIN_LOAD_RADIUS), |_| {});
     }
     fn count(&mut self, stat: i32, amount: i32) {
         // Without the announcement that comes with a real one.
@@ -313,6 +313,19 @@ impl Session for Local {
         let Some(at) = self.hands.sign.take() else { return };
         if let Some(chunk) = self.game.world.chunks.get_mut(&(at.0 >> 4, at.2 >> 4)) {
             chunk.modified = true;
+        }
+    }
+    fn number_map(&mut self, stack: &mut ItemStack, slot: usize) {
+        let before = *stack;
+        self.game.world.number_map(stack);
+        if stack.damage == before.damage {
+            return;
+        }
+        if let Some(e) = self.game.player_mut() {
+            // The stack of the inventory is the one that is drawn, unless it was replaced a moment ago.
+            if let Some(own) = e.player_mut().inventory.slots[slot].as_mut().filter(|s| **s == before) {
+                own.damage = stack.damage;
+            }
         }
     }
     fn map(&self, stack: &ItemStack) -> Option<(MapView, &[u8])> {

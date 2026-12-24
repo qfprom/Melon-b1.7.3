@@ -8,7 +8,7 @@ use super::block_info::Neighbours;
 use super::block_mesh::{Mesher, Options};
 use super::camera::Frustum;
 use super::canvas::Canvas;
-use super::mat::Mat;
+use super::mat::{Mat, IDENTITY};
 use super::snapshot::{ColumnColor, Snapshot};
 use super::source::{WorldSource, HEIGHT};
 use super::tint::ColorMaps;
@@ -424,20 +424,24 @@ impl<C: Canvas> Chunks<C> {
         if pass == 0 {
             self.counts.set(counts);
         }
+        let (projection, view) = r.camera();
         for ([rx, rz], list) in regions {
             // Beta subtracts the eye from the region in single precision, so terrain jitters far from the origin
             let base = [rx * REGION, 0, rz * REGION];
             let shift: [f32; 3] = std::array::from_fn(|i| base[i] as f32 - eye[i] as f32);
             for (corner, mesh) in list {
                 let half = SIZE as f32 / 2.0;
-                let [x, y, z] =
-                    std::array::from_fn(|i| (f64::from(shift[i]) + f64::from(corner[i] - base[i])) as f32 - half);
-                let m = Mat::identity()
+                let [x, y, z] = std::array::from_fn(|i| (corner[i] - base[i]) as f32);
+                let m = Mat(view)
+                    .translate(shift[0], shift[1], shift[2])
                     .translate(x, y, z)
+                    .translate(-half, -half, -half)
                     .scale(GROW, GROW, GROW)
                     .translate(half, half, half);
-                r.mesh("terrain.png", mesh, &m.0, state);
+                r.set_camera(&projection, &m.0);
+                r.mesh("terrain.png", mesh, &IDENTITY, state);
             }
         }
+        r.set_camera(&projection, &view);
     }
 }

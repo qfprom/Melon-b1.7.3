@@ -17,6 +17,8 @@
 //! connect <host> [port]      join a server
 //! screenshot <path>          save the next frame as PNG
 //! command /give 1 64         send chat or a command
+//! entities                   name and place of each entity in the world
+//! chunks                     chunks in memory
 //! panic                      fail, to test that the world is saved
 //! quit
 //! ```
@@ -37,7 +39,8 @@ use crate::app::{App, Scripted};
 use crate::gui::model::ACHIEVEMENT_BASE;
 use crate::input::{key_by_name, KeyEvent};
 use crate::plug::{Screen, StartRequest, WorldEvent};
-use melon_core::entity::EntityKind;
+use melon_core::entity::{Entity, EntityKind};
+use melon_core::world::World;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -135,6 +138,12 @@ impl Driver {
         }
         let answer = match word {
             "state" => Ok(app.state_json()),
+            "entities" => app.session().ok_or_else(|| "no world".into()).map(|s| entity_list(s.world())),
+            "chunks" => app.session().ok_or_else(|| "no world".into()).map(|s| {
+                let mut all: Vec<_> = s.world().chunks.keys().copied().collect();
+                all.sort_unstable();
+                format!("ok {}", all.iter().map(|(x, z)| format!("{x} {z};")).collect::<String>())
+            }),
             "keys" => return self.finish_later(reply, press_keys(rest, app)),
             "click" => return self.finish_later(reply, press_button(rest, app)),
             "wait" => {
@@ -184,6 +193,12 @@ impl Driver {
             }
         }
     }
+}
+
+/// Name and place of every entity in the world, in the order the game keeps them.
+fn entity_list(world: &World) -> String {
+    let one = |e: &Entity| format!("{} {} {} {};", e.kind.save_name().unwrap_or("null"), e.x, e.y, e.z);
+    format!("ok {}", world.entities.iter().map(one).collect::<String>())
 }
 
 /// Commands of stepped time, or `None` for all others. The real client knows the same ones

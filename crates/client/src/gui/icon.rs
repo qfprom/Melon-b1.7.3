@@ -66,10 +66,14 @@ fn boxes(b: &Block) -> Vec<[f64; 6]> {
 }
 
 /// Face normals after Beta packs them into signed bytes: +1 along x wraps to -1, and the sign of a negative
-/// component spills into the ones above it.
-const SPILL: f32 = -1.0 / 127.0;
-const NORMALS: [[f32; 3]; 6] =
-    [[0.0, -1.0, SPILL], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [-1.0, SPILL, SPILL], [-1.0, SPILL, SPILL]];
+/// component spills into the ones above it. The driver doubles the bytes to 16 bits, see `entity_render::canvas`.
+const NORMALS: [[f32; 3]; 6] = {
+    const SPILL: f32 = -1.0 / 32767.0;
+    const UP: f32 = 0x7f7f as f32 / 32767.0;
+    const DOWN: f32 = -0x7e7f as f32 / 32767.0;
+    const WEST: f32 = -0x7f80 as f32 / 32767.0;
+    [[0.0, DOWN, SPILL], [0.0, UP, 0.0], [0.0, 0.0, DOWN], [0.0, 0.0, UP], [WEST, SPILL, SPILL], [WEST, SPILL, SPILL]]
+};
 
 fn block_model(c: &mut Canvas, b: &Block, damage: i32) {
     let textures = match b.render {

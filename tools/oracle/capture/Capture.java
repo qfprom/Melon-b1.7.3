@@ -76,15 +76,14 @@ public class Capture {
                     + " time " + w.t() + " entities " + w.b.size() + " pick " + (mc.y == null ? "-" : mc.y.a == jg.a ? mc.y.b + "," + mc.y.c + "," + mc.y.d + ":" + w.a(mc.y.b, mc.y.c, mc.y.d) : "entity");
             }
             case "entities" -> {
-                var all = new StringJoiner("|");
-                for (sn e : new ArrayList<sn>(w.b)) {
-                    Random r = (Random) get(sn.class, e, "bs");
-                    var out = new java.io.ByteArrayOutputStream(); new java.io.ObjectOutputStream(out).writeObject(r);
-                    long next = ((Random) new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(out.toByteArray())).readObject()).nextLong();
-                    String id = jc.b(e);
-                    all.add(String.format(Locale.ROOT, "%s %.4f %.4f %.4f %x", id == null ? "-" : id, e.aM, e.aN, e.aO, next));
-                }
-                return all.toString();
+                StringBuilder s = new StringBuilder();
+                for (Object o : w.b) { sn e = (sn) o; s.append(jc.b(e)).append(' ').append(e.aM + " " + e.aN + " " + e.aO).append(';'); }
+                return s.toString();
+            }
+            case "chunks" -> {
+                StringBuilder s = new StringBuilder();
+                for (Object o : (List<?>) get(ok.class, get(fd.class, w, "v"), "f")) { lm c = (lm) o; s.append(c.j).append(' ').append(c.k).append(';'); }
+                return s.toString();
             }
             // --- input ---
             case "pointer" -> HiddenMouse.move(i(p[1]), mc.e - 1 - i(p[2]));
@@ -180,10 +179,10 @@ public class Capture {
         if (mc != null && mc.f != null) reseedWorld(s);
     }
 
-    /** The two games load different chunks at different times, which draws from the world as well. */
+    /** Mobs appear where the world's own numbers say. The two games load chunks at different times, which draws from them too. */
     static void reseedWorld(long s) throws Exception {
-        mc.f.r = new Random(s);
-        set(fd.class, mc.f, "g", (int) s);
+        mc.f.r = new Random(s ^ 0x77);
+        mc.f.g = (int) s;
         for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
     }
 
@@ -261,6 +260,12 @@ public class Capture {
 
     /** Brings the picture to rest without moving the world: the view's own ticks, light, and every chunk mesh. */
     static int settle(int ticks) throws Exception {
+        // Ours loads this land around the player ahead of need. The game does it as its frames come to need it, up to
+        // one chunk less far out (see docs/KNOWN_DIFFERENCES.md), and other land would mean other animals.
+        if (mc.h != null) {
+            int cx = (int) mc.h.aM >> 4, cz = (int) mc.h.aO >> 4, r = Math.max(10, (Math.min(64 << 3 - mc.z.e, 400) / 16 + 1) / 2 + 1);
+            for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) { mc.f.a(x * 16, 64, z * 16); light(); }
+        }
         light();
         for (int n = 0; n < ticks; n++) {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, mc.p.b("/terrain.png"));

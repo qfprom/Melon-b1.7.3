@@ -8,7 +8,7 @@ const LIGHTS: [[f32; 3]; 2] = [[0.2, 1.0, -0.7], [-0.2, 1.0, 0.7]];
 const AMBIENT: f32 = 0.4;
 const DIFFUSE: f32 = 0.6;
 
-/// A batch plus the state a [`Batch`] cannot express.
+/// A batch plus the state a [`Batch`] cannot express. The batch's matrix takes it to eye space.
 #[derive(Clone, Debug)]
 pub struct Layer {
     pub batch: Batch,
@@ -19,7 +19,17 @@ pub struct Layer {
     pub depth_equal: bool,
 }
 
+fn moved(m: &Mat4, p: [f32; 3]) -> [f32; 3] {
+    let [x, y, z, _] = apply(m, [p[0], p[1], p[2], 1.0]);
+    [x, y, z]
+}
+
 impl Layer {
+    fn same_state(&self, other: &Self) -> bool {
+        let key = |l: &Self| (l.batch.blend, l.batch.depth_test, l.batch.depth_write, l.cull, l.alpha_test, l.depth_equal);
+        self.batch.texture == other.batch.texture && key(self) == key(other)
+    }
+
     /// Draw state for [`Renderer::draw_vertices`].
     pub fn state(&self, fog: bool) -> State {
         State {
@@ -40,6 +50,7 @@ impl Layer {
 pub struct LineStrip {
     pub points: Vec<[f32; 3]>,
     pub color: [f32; 4],
+    pub transform: Mat4,
 }
 
 /// Draw state. Copied out and restored freely by the drawing code.
@@ -101,16 +112,35 @@ fn normalized(v: [f32; 3]) -> [f32; 3] {
 
 /// Normals are stored as signed bytes in one integer, with two flaws that show in the lighting. Positive x uses a
 /// factor of 128, which wraps: faces pointing exactly along +x are lit as if they pointed along -x. And a negative
-/// component sets every bit above its own byte, so the components after it come out as -1/127 or their complement.
-pub fn packed_normal(n: [f32; 3]) -> [f32; 3] {
+/// component sets every bit above its own byte, so the components after it come out one less.
+fn normal_bytes(n: [f32; 3]) -> [i8; 3] {
     let byte = |v: f32, k: f32| (v * k) as i32 as i8 as i32;
     let packed = byte(n[0], 128.0) | byte(n[1], 127.0) << 8 | byte(n[2], 127.0) << 16;
-    [0, 8, 16].map(|s| ((packed >> s) as i8 as f32 / 127.0).max(-1.0))
+    [0, 8, 16].map(|s| (packed >> s) as i8)
+}
+
+/// The normal of a face drawn from vertex arrays: blocks, icons, paintings. The driver doubles each byte to 16 bits,
+/// so 127 falls a little short of 1. `tools/test_gl_lighting.py` measures this and [`listed_normal`].
+pub fn packed_normal(n: [f32; 3]) -> [f32; 3] {
+    normal_bytes(n).map(|b| f32::from(i16::from_ne_bytes([b as u8; 2])) / 32767.0)
+}
+
+/// The normal of a face kept in a display list, which all models are. Here the driver uses OpenGL's old rule for
+/// signed bytes, which has no exact zero.
+pub fn listed_normal(n: [f32; 3]) -> [f32; 3] {
+    normal_bytes(n).map(|b| (2.0 * f32::from(b) + 1.0) / 255.0)
 }
 
 impl Canvas {
     pub fn new() -> Self {
         Self { paint: Paint::default(), normalize: false, m: Mat::identity(), stack: Vec::new(), lights: LIGHTS.map(normalized), layers: Vec::new(), lines: Vec::new() }
+    }
+
+    /// Starts under a view matrix, with the lights fixed in the world.
+    pub fn under(view: Mat4) -> Self {
+        let mut c = Self::in_space(view, LIGHTS);
+        c.place_lights();
+        c
     }
 
     /// Starts in another space, with the directions to both lights in it.
@@ -191,7 +221,8 @@ impl Canvas {
         let p = &self.paint;
         let fits = self.layers.last().is_some_and(|l| {
             let b = &l.batch;
-            b.texture == p.texture
+            b.transform == self.m.0
+                && b.texture == p.texture
                 && b.blend == p.blend
                 && b.depth_test == p.depth_test
                 && b.depth_write == p.depth_write
@@ -200,22 +231,17 @@ impl Canvas {
                 && l.depth_equal == p.depth_equal
         });
         if !fits {
-            let batch = Batch { blend: p.blend, depth_test: p.depth_test, depth_write: p.depth_write, ..Batch::new(&p.texture) };
+            let batch = Batch { blend: p.blend, depth_test: p.depth_test, depth_write: p.depth_write, transform: self.m.0, ..Batch::new(&p.texture) };
             self.layers.push(Layer { batch, cull: p.cull, alpha_test: p.alpha_test, depth_equal: p.depth_equal });
         }
         self.layers.last_mut().unwrap()
-    }
-
-    pub fn point(&self, p: [f32; 3]) -> [f32; 3] {
-        let v = apply(&self.m.0, [p[0], p[1], p[2], 1.0]);
-        [v[0], v[1], v[2]]
     }
 
     /// Adds a quad of `[x, y, z, u, v]` corners with one normal and per-corner colours.
     pub fn quad_colors(&mut self, q: [[f32; 5]; 4], normal: [f32; 3], colors: [[f32; 4]; 4]) {
         let s = self.paint.uv_offset;
         let verts: [Vertex; 4] = std::array::from_fn(|i| Vertex {
-            pos: self.point([q[i][0], q[i][1], q[i][2]]),
+            pos: [q[i][0], q[i][1], q[i][2]],
             uv: [q[i][3] + s[0], q[i][4] + s[1]],
             color: self.shade(colors[i], normal),
         });
@@ -229,14 +255,12 @@ impl Canvas {
 
     /// Adds ready-made triangles in the current space, moved by `offset`, keeping their own colours.
     pub fn triangles(&mut self, verts: &[Vertex], offset: [f32; 3]) {
-        let moved: Vec<Vertex> =
-            verts.iter().map(|v| Vertex { pos: self.point(std::array::from_fn(|i| v.pos[i] + offset[i])), ..*v }).collect();
+        let moved = verts.iter().map(|v| Vertex { pos: std::array::from_fn(|i| v.pos[i] + offset[i]), ..*v });
         self.layer().batch.verts.extend(moved);
     }
 
     pub fn line_strip(&mut self, points: impl Iterator<Item = [f32; 3]>, color: [f32; 4]) {
-        let points = points.map(|p| self.point(p)).collect();
-        self.lines.push(LineStrip { points, color });
+        self.lines.push(LineStrip { points: points.collect(), color, transform: self.m.0 });
     }
 
     /// Runs `f` and then restores the matrix and draw state.
@@ -248,21 +272,40 @@ impl Canvas {
         self.paint = paint;
     }
 
-    /// Everything drawn so far, with full state.
+    /// Everything drawn so far with all points in eye space, and layers of equal state joined.
     pub fn take_layers(&mut self) -> (Vec<Layer>, Vec<LineStrip>) {
-        (std::mem::take(&mut self.layers), std::mem::take(&mut self.lines))
+        let mut layers: Vec<Layer> = Vec::new();
+        for mut l in self.layers.drain(..) {
+            let m = std::mem::replace(&mut l.batch.transform, IDENTITY);
+            l.batch.verts.iter_mut().for_each(|v| v.pos = moved(&m, v.pos));
+            match layers.last_mut() {
+                Some(last) if last.same_state(&l) => last.batch.verts.append(&mut l.batch.verts),
+                _ => layers.push(l),
+            }
+        }
+        let mut lines = std::mem::take(&mut self.lines);
+        for l in &mut lines {
+            let m = std::mem::replace(&mut l.transform, IDENTITY);
+            l.points.iter_mut().for_each(|p| *p = moved(&m, *p));
+        }
+        (layers, lines)
     }
 
-    /// Sends everything drawn so far to the renderer, whose camera must hold only the view rotation.
+    /// Sends everything drawn so far to the renderer. The camera's view must be the one this canvas started with. The
+    /// graphics card moves the points, as in Beta, because faces of neighbouring parts often share a plane, and then
+    /// the rounding of each part's own matrix decides which one shows.
     pub fn present(&mut self, r: &mut Renderer, fog: bool) {
-        let (layers, lines) = self.take_layers();
+        let (layers, lines) = (std::mem::take(&mut self.layers), std::mem::take(&mut self.lines));
+        let (projection, view) = r.camera();
+        r.set_camera(&projection, &IDENTITY);
         for l in &layers {
             r.draw_vertices(&l.batch.texture, &l.batch.verts, &l.batch.transform, &l.state(fog));
         }
         for l in &lines {
             let segments: Vec<_> = l.points.windows(2).flat_map(|p| [(p[0], l.color), (p[1], l.color)]).collect();
-            r.draw_lines(&segments, 1.0, &IDENTITY, &State { fog, ..State::default() });
+            r.draw_lines(&segments, 1.0, &l.transform, &State { fog, ..State::default() });
         }
+        r.set_camera(&projection, &view);
     }
 
     /// Everything drawn, as plain batches in order.

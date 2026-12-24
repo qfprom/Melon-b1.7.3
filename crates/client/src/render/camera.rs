@@ -115,15 +115,17 @@ impl Viewer {
             .rotate(sway, 1.0, 0.0, 0.0)
     }
 
-    /// Model-view matrix for the held item, which moves with the bobbing but not with the view direction.
-    pub fn hand_view(&self, partial: f32, bobbing: bool) -> Mat4 {
-        let m = self.hurt_tilt(Mat::identity(), partial);
+    /// Model-view matrix for the held item. `head` is what comes before it: the shift of an eye for 3D glasses. The
+    /// hand moves with the bobbing but not with the view direction.
+    pub fn hand_view(&self, head: Mat, partial: f32, bobbing: bool) -> Mat4 {
+        let m = self.hurt_tilt(head, partial);
         if bobbing { self.bobbing(m, partial).0 } else { m.0 }
     }
 
-    /// View matrix for camera-relative world coordinates (relative to `eye`). `ticks` counts rendered ticks.
-    pub fn view(&self, w: &dyn WorldSource, partial: f32, ticks: i32, bobbing: bool, third_person: bool) -> Mat4 {
-        let mut m = Mat(self.hand_view(partial, bobbing));
+    /// View matrix for camera-relative world coordinates (relative to `eye`). `ticks` counts rendered ticks,
+    /// `head` as in [`Viewer::hand_view`].
+    pub fn view(&self, head: Mat, w: &dyn WorldSource, partial: f32, ticks: i32, bobbing: bool, third_person: bool) -> Mat4 {
+        let mut m = Mat(self.hand_view(head, partial, bobbing));
         let portal = mix(self.prev_portal, self.portal, partial);
         if portal > 0.0 {
             let squeeze = 5.0 / (portal * portal + 5.0) - portal * 0.04;

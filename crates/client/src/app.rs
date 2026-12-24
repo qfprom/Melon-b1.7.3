@@ -305,12 +305,6 @@ impl App {
         out += &format!("\"screen\":{screen},\"ticks\":{},\"paused\":{},", self.ticks, self.paused);
         let world = self.session.as_ref().map(|s| (s.world().time, s.world().entities.len())).unwrap_or_default();
         out += &format!("\"time\":{},\"entities\":{},", world.0, world.1);
-        if let (Some(_), Some(s)) = (&self.stepped, &self.session) {
-            let all = s.world().entities.iter().map(|e| {
-                format!("{} {:.4} {:.4} {:.4} {:x}", e.kind.save_name().unwrap_or("-"), e.x, e.y, e.z, e.rand.clone().next_long())
-            });
-            out += &format!("\"list\":{},", json_string(&all.collect::<Vec<_>>().join("|")));
-        }
         out += &format!("\"captured\":{},\"fps\":{},", self.captured, json_string(&self.fps_text));
         out += &format!("\"third_person\":{},\"hide_hud\":{},", self.camera.third_person, self.hide_hud);
         out += &format!("\"size\":[{},{}],", self.config.size.0, self.config.size.1);

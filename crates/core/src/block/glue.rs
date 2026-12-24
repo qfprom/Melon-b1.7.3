@@ -3,7 +3,8 @@
 // SWARM-STUB: bodies marked STUB wait for agents 1, 2, 5, 7 and 9. Signatures are what the block code needs.
 use super::ids::*;
 use crate::big_tree;
-use crate::entity::{Entity, EntityKind};
+use crate::entity::{env, living, player, Entity, EntityKind, FallingSandData, PrimedTntData};
+use crate::item::ItemStack;
 use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
 use crate::populate::{GenWorld, TreeKind};
@@ -38,63 +39,59 @@ pub enum Spawn {
 }
 
 thread_local! {
-    static SPAWNED: RefCell<Vec<Spawn>> = const { RefCell::new(Vec::new()) };
     static SCREENS: RefCell<Vec<Screen>> = const { RefCell::new(Vec::new()) };
-    static MESSAGES: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
-    static HEALTH: RefCell<i32> = const { RefCell::new(20) };
-    static IN_WEB: RefCell<bool> = const { RefCell::new(false) };
-    static HELD: RefCell<i16> = const { RefCell::new(0) };
 }
 
-// STUB: what blocks asked for since the last call, readable by the parity probe and by the game until the
-// player and object modules take these over.
-pub fn take_spawned() -> Vec<Spawn> { SPAWNED.take() }
+/// Screens that right clicks opened since the last call. Whoever drives the player shows them.
 pub fn take_screens() -> Vec<Screen> { SCREENS.take() }
-pub fn take_messages() -> Vec<&'static str> { MESSAGES.take() }
-pub fn take_in_web() -> bool { IN_WEB.replace(false) }
-pub fn set_held_item(id: i16) { HELD.set(id) }
 
-// --- entities (agents 5 and 7) ---
+// --- entities ---
 
-/// STUB: items and TNT become entities; the other kinds do not exist yet and are only recorded.
+/// Turn `what` into an entity and add it to the world.
 pub fn spawn(world: &mut World, what: Spawn) {
-    let (kind, size, motion) = match what {
-        Spawn::Item { item, motion, .. } => (EntityKind::Item { id: item.id, count: item.count, damage: item.damage }, 0.25, motion),
-        Spawn::Tnt { fuse, .. } => (EntityKind::PrimedTnt { fuse }, 0.98, None),
-        _ => { SPAWNED.with_borrow_mut(|s| s.push(what)); return; }
+    let e = match what {
+        Spawn::Item { item, x, y, z, pickup_delay, motion } => {
+            let mut e = Entity::new_item(x, y, z, ItemStack::new(item.id, item.count, item.damage));
+            if let EntityKind::Item(i) = &mut e.kind { i.pickup_delay = pickup_delay; }
+            if let Some(m) = motion { (e.motion_x, e.motion_y, e.motion_z) = m; }
+            e
+        }
+        // SWARM-STUB (agent 7): the plain constructor until the object module is merged.
+        Spawn::FallingBlock { id, x, y, z } => at(EntityKind::FallingSand(FallingSandData { block_id: id, fall_time: 0 }), x, y, z),
+        Spawn::Tnt { x, y, z, fuse } => at(EntityKind::PrimedTnt(PrimedTntData { fuse }), x, y, z),
+        Spawn::Projectile { item, x, y, z, .. } => at(match item {
+            items::ARROW => EntityKind::Arrow(Default::default()),
+            items::EGG => EntityKind::Egg(Default::default()),
+            _ => EntityKind::Snowball(Default::default()),
+        }, x, y, z),
     };
-    let (Spawn::Item { x, y, z, .. } | Spawn::Tnt { x, y, z, .. }) = what else { return };
-    let mut e = Entity { width: size, height: size, y_offset: size / 2.0, kind, ..Entity::default() };
-    e.set_position(x, y, z);
-    if let Some((mx, my, mz)) = motion { (e.motion_x, e.motion_y, e.motion_z) = (mx, my, mz); }
     world.spawn_entity(e);
-    SPAWNED.with_borrow_mut(|s| s.push(what));
+}
+fn at(kind: EntityKind, x: f64, y: f64, z: f64) -> Entity {
+    let mut e = Entity::new(kind);
+    e.set_position(x, y, z);
+    e
 }
 /// Is an entity that blocks building inside `area`?
-pub fn entity_blocks(world: &World, area: &Aabb) -> bool { // STUB: ask the entity itself (Beta: dropped items never block)
-    world.entities_in_aabb(area).into_iter().filter_map(|id| world.entity(id))
-        .any(|e| !e.dead && !matches!(e.kind, EntityKind::Item { .. } | EntityKind::Lightning | EntityKind::None))
-}
-pub fn hurt(_world: &mut World, _entity: &mut Entity, amount: i32) { HEALTH.with_borrow_mut(|h| *h -= amount); } // STUB
-pub fn health(_entity: &Entity) -> i32 { HEALTH.with_borrow(|h| *h) } // STUB
-pub fn set_health(_entity: &mut Entity, value: i32) { HEALTH.set(value); } // STUB
-pub fn heal(entity: &mut Entity, amount: i32) { let h = health(entity); set_health(entity, (h + amount).min(20)); } // STUB
+pub fn entity_blocks(world: &World, area: &Aabb) -> bool { env::is_occupied(world, area) }
+/// Hurt an entity that touches a block; nobody is to blame.
+pub fn hurt(world: &mut World, entity: &mut Entity, amount: i32) { entity.hurt(world, None, amount); }
+pub fn health(entity: &Entity) -> i32 { entity.living.health }
+pub fn heal(entity: &mut Entity, amount: i32) { living::heal(entity, amount); }
 /// Slow the entity down in a cobweb for this tick.
-pub fn catch_in_web(_entity: &mut Entity) { IN_WEB.set(true); } // STUB
+pub fn catch_in_web(entity: &mut Entity) { entity.in_web = true; }
 /// The entity stands in a portal.
-pub fn enter_portal(_entity: &mut Entity) {} // STUB
+pub fn enter_portal(entity: &mut Entity) { entity.behavior().in_portal(entity); }
 /// Item ID in the entity's hand, 0 for none.
-pub fn held_item(_entity: &Entity) -> i16 { HELD.with_borrow(|h| *h) } // STUB
-pub fn say(_player: &mut Entity, key: &'static str) { MESSAGES.with_borrow_mut(|m| m.push(key)); } // STUB
-pub fn open_screen(_world: &mut World, _player: &mut Entity, screen: Screen) { SCREENS.with_borrow_mut(|s| s.push(screen)); } // STUB
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SleepResult { Ok, NotNight, Other }
-pub fn try_sleep(_world: &mut World, _player: &mut Entity, _bed: BlockPos) -> SleepResult { SleepResult::Other } // STUB
-/// Is some player asleep in the bed whose head is at `bed`?
-pub fn someone_sleeps_in(_world: &World, _bed: BlockPos) -> bool { false } // STUB
-pub fn beds_work_here(_world: &World) -> bool { true } // STUB
-pub fn explode(_world: &mut World, _x: f64, _y: f64, _z: f64, _power: f32, _fire: bool) {} // STUB
+pub fn held_item(entity: &Entity) -> i16 { entity.behavior().held_item(entity).map_or(0, |s| s.id) }
+pub fn open_screen(_world: &mut World, _player: &mut Entity, screen: Screen) { SCREENS.with_borrow_mut(|s| s.push(screen)); }
+/// Right click on a bed. The player module owns sleeping.
+pub fn use_bed(world: &mut World, user: &mut Entity, bed: BlockPos) {
+    if let player::BedUse::Explodes(at) = player::use_bed(user, world, (bed.x, bed.y, bed.z)) {
+        explode(world, at.x, at.y, at.z, 5.0, true);
+    }
+}
+pub fn explode(_world: &mut World, _x: f64, _y: f64, _z: f64, _power: f32, _fire: bool) {} // SWARM-STUB (agent 7)
 
 // --- weather (agent 2) ---
 

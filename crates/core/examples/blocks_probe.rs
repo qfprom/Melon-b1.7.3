@@ -1,9 +1,10 @@
 //! Our side of tools/test_blocks_parity.py. Speaks the same commands and prints the same lines as
 //! tools/oracle/src/BlocksOracle.java, which documents them.
 use melon_core::block::{self, glue, material::Material, Tint};
-use melon_core::entity::{Entity, EntityKind};
+use melon_core::entity::{new_player, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::java_random::JavaRandom;
+use melon_core::item::ItemStack;
 use melon_core::physics::Aabb;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::{Chunk, World};
@@ -19,6 +20,7 @@ struct Bench {
     w: World,
     seen: HashMap<(i32, i32), (Vec<u8>, Vec<u8>)>,
     show_motion: bool,
+    held: i16,
 }
 
 impl Bench {
@@ -26,8 +28,7 @@ impl Bench {
         let mut w = World::with_seed(0);
         w.rand = JavaRandom::new(seed);
         for x in -R..R { for z in -R..R { w.put_chunk(Chunk::new(x, z)); } }
-        glue::take_spawned();
-        Self { w, seen: HashMap::new(), show_motion: false }
+        Self { w, seen: HashMap::new(), show_motion: false, held: 0 }
     }
 
     fn raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) {
@@ -64,19 +65,19 @@ impl Bench {
             self.seen.insert((cx, cz), (c.blocks.clone(), c.data.as_raw().to_vec()));
         } }
         let _ = write!(s, ";rng {}", self.w.rand.seed_state());
-        self.w.entities.clear();
-        for e in glue::take_spawned() {
-            let motion = |m: Option<(f64, f64, f64)>| match m {
-                Some((x, y, z)) if self.show_motion => format!(" v {x:?} {y:?} {z:?}"),
-                _ => String::new(),
-            };
-            let _ = match e {
-                glue::Spawn::Item { item, x, y, z, pickup_delay, motion: m } => {
-                    write!(s, ";item {}x{}:{} {x:?} {y:?} {z:?}{} {pickup_delay}", item.id, item.count, item.damage, motion(m))
+        for e in self.w.entities.drain(..) {
+            let (x, y, z) = (e.x, e.y, e.z);
+            let _ = match &e.kind {
+                EntityKind::Item(i) => {
+                    let motion = if self.show_motion { format!(" v {:?} {:?} {:?}", e.motion_x, e.motion_y, e.motion_z) } else { String::new() };
+                    write!(s, ";item {}x{}:{} {x:?} {y:?} {z:?}{motion} {}", i.stack.id, i.stack.count, i.stack.damage, i.pickup_delay)
                 }
-                glue::Spawn::FallingBlock { id, x, y, z } => write!(s, ";fall {id} {x:?} {y:?} {z:?}"),
-                glue::Spawn::Tnt { x, y, z, fuse } => write!(s, ";tnt {fuse} {x:?} {y:?} {z:?}"),
-                glue::Spawn::Projectile { item, x, y, z, .. } => write!(s, ";shot {item} {x:?} {y:?} {z:?}"),
+                EntityKind::FallingSand(f) => write!(s, ";fall {} {x:?} {y:?} {z:?}", f.block_id),
+                EntityKind::PrimedTnt(t) => write!(s, ";tnt {} {x:?} {y:?} {z:?}", t.fuse),
+                EntityKind::Arrow(_) => write!(s, ";shot 262 {x:?} {y:?} {z:?}"),
+                EntityKind::Egg(_) => write!(s, ";shot 344 {x:?} {y:?} {z:?}"),
+                EntityKind::Snowball(_) => write!(s, ";shot 332 {x:?} {y:?} {z:?}"),
+                other => write!(s, ";? {other:?}"),
             };
         }
         for e in self.w.drain_events() {
@@ -85,6 +86,7 @@ impl Bench {
                 Event::Particle { name, x, y, z, vx, vy, vz } => write!(s, ";par {name} {x:?} {y:?} {z:?} {vx:?} {vy:?} {vz:?}"),
                 Event::Record { name, x, y, z } => write!(s, ";rec {} {x} {y} {z}", name.unwrap_or("null")),
                 Event::Aux { kind, x, y, z, data, .. } => write!(s, ";aux {kind} {x} {y} {z} {data}"),
+                Event::Chat { text } => write!(s, ";say {text}"),
                 _ => Ok(()),
             };
         }
@@ -129,7 +131,13 @@ fn tile(t: Option<&TileEntity>) -> String {
     }
 }
 
-fn player(yaw: f32) -> Entity { Entity { id: 1, kind: EntityKind::Player, yaw, ..Entity::default() } }
+/// A player holding one `held` (0 for nothing) with `health` points.
+fn player(yaw: f32, held: i16, health: i32) -> Entity {
+    let mut e = new_player("p");
+    (e.id, e.yaw, e.living.health) = (1, yaw, health);
+    if held != 0 { e.player_mut().inventory.slots[0] = Some(ItemStack::new(held, 1, 0)); }
+    e
+}
 
 fn run(b: &mut Bench, line: &str) -> Option<String> {
     let p: Vec<&str> = line.split_whitespace().collect();
@@ -153,12 +161,12 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
         "light" => { b.light(); b.delta(); }
         "seed" => b.w.rand = JavaRandom::new(a(1)),
         "motion" => b.show_motion = a(1) != 0,
-        "hold" => glue::set_held_item(a(1) as i16),
+        "hold" => b.held = a(1) as i16,
         "note" => glue::set_note(&mut b.w, pos, a(4) as u8, a(5) != 0),
         "record" => glue::set_record(&mut b.w, pos, n(4)),
         "slot" => {
             let store = b.w.tile_entities.get_mut(&(x, y, z)).and_then(|t| t.storage_mut()).expect("container");
-            store.set(n(4) as usize, Some(melon_core::item::ItemStack::new(a(5) as i16, a(6) as i8, a(7) as i16)));
+            store.set(n(4) as usize, Some(ItemStack::new(a(5) as i16, a(6) as i8, a(7) as i16)));
         }
         "privaterand" => glue::with_block_rand(|r| *r = JavaRandom::new(a(4))),
         "tile" => return Some(tile(b.w.tile_entities.get(&(x, y, z)))),
@@ -174,7 +182,7 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
         "display" => { block::random_display_tick(&mut b.w, x, y, z, here); return Some(b.delta()); }
         "notify" => { block::on_neighbor_change(&mut b.w, x, y, z, here, a(4) as u8); return Some(b.delta()); }
         "dropid" => { block::drop_items(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, p[6].parse().unwrap()); return Some(b.delta()); }
-        "harvest" => { block::harvest(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, n(6) as i16); return Some(b.delta()); }
+        "harvest" => { block::harvest(&mut b.w, x, y, z, a(4) as u8, a(5) as u8, &mut player(0.0, n(6) as i16, 20)); return Some(b.delta()); }
         "broken" => {
             let meta = b.w.block_meta(x, y, z);
             b.w.set_block_notify(x, y, z, 0, 0);
@@ -192,13 +200,12 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             let id = a(4) as u8;
             if !b.w.set_block_notify(x, y, z, id, a(7) as u8) { return Some(format!("no{}", b.delta())); }
             block::on_placed_on_face(&mut b.w, x, y, z, id, a(5) as u8);
-            block::on_placed_by(&mut b.w, x, y, z, id, &player(p[6].parse().unwrap()));
+            block::on_placed_by(&mut b.w, x, y, z, id, &player(p[6].parse().unwrap(), 0, 20));
             return Some(b.delta());
         }
         "use" | "click" => {
             if here == 0 { return air(); }
-            let mut who = player(0.0);
-            glue::set_health(&mut who, 10);
+            let mut who = player(0.0, b.held, 10);
             let mut s = String::new();
             if p[0] == "use" { s = block::on_activated(&mut b.w, x, y, z, here, &mut who).to_string(); }
             else { block::on_clicked(&mut b.w, x, y, z, here, &mut who); }
@@ -212,16 +219,14 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
                     glue::Screen::LargeChest(..) => ";open chest 54",
                 };
             }
-            for m in glue::take_messages() { let _ = write!(s, ";say {m}"); }
             return Some(s + &b.delta());
         }
-        "walk" => { block::on_entity_walk(&mut b.w, x, y, z, here, &mut player(0.0)); return Some(b.delta()); }
+        "walk" => { block::on_entity_walk(&mut b.w, x, y, z, here, &mut player(0.0, 0, 20)); return Some(b.delta()); }
         "inside" => {
             if here == 0 { return air(); }
-            let mut who = Entity { motion_x: 0.3, motion_y: -0.1, motion_z: -0.2, ..player(0.0) };
-            glue::set_health(&mut who, 20);
+            let mut who = Entity { motion_x: 0.3, motion_y: -0.1, motion_z: -0.2, ..player(0.0, 0, 20) };
             block::on_entity_collide(&mut b.w, x, y, z, here, &mut who);
-            return Some(format!("{:?} {:?} {:?} hp{} web{}{}", who.motion_x, who.motion_y, who.motion_z, glue::health(&who), glue::take_in_web(), b.delta()));
+            return Some(format!("{:?} {:?} {:?} hp{} web{}{}", who.motion_x, who.motion_y, who.motion_z, glue::health(&who), who.in_web, b.delta()));
         }
         "run" => {
             let mut s = String::new();

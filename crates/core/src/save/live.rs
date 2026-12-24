@@ -10,6 +10,7 @@ use crate::{MelonError, Result};
 use std::fs;
 use std::path::Path;
 
+/// The live chunk has no entities or tile entities. `save_world_meta` keeps the stored ones.
 pub fn chunk_to_record(chunk: &Chunk, time: i64, terrain_populated: bool) -> ChunkRecord {
     ChunkRecord {
         last_update: time,
@@ -47,8 +48,34 @@ pub fn save_world_meta(world: &World, dir: &Path, seed: i64, time: i64, spawn_x:
     (level.seed, level.time, level.spawn) = (seed, time, [spawn_x, spawn_y, spawn_z]);
     let mut chunks: Vec<&Chunk> = world.chunks.values().collect();
     chunks.sort_by_key(|c| (c.x >> 5, c.z >> 5, c.z, c.x));
-    for chunk in chunks { storage.save_chunk(0, &chunk_to_record(chunk, time, true), &mut level)?; }
+    for chunk in chunks {
+        let mut record = chunk_to_record(chunk, time, true);
+        match storage.load_chunk(0, chunk.x, chunk.z) {
+            Ok(Some(stored)) => keep_stored_entities(&mut record, stored.record),
+            Ok(None) => {}
+            Err(e) => crate::log_warn!("save", "replacing unreadable chunk {},{}: {e}", chunk.x, chunk.z),
+        }
+        storage.save_chunk(0, &record, &mut level)?;
+    }
     write_level(&storage, &mut level)
+}
+
+/// The live world does not hold saved mobs, chests, signs and the like yet, so a save must take
+/// them over from the file or they would be erased. A tile entity goes only when its block did.
+// SWARM-STUB: once live chunks hold a kind of entity, build it from them and drop it here.
+fn keep_stored_entities(record: &mut ChunkRecord, stored: ChunkRecord) {
+    let (blocks, left, back) = (&record.blocks, record.x * 16, record.z * 16);
+    let block_at = |x: i32, y: i32, z: i32| {
+        let (x, z) = (x - left, z - back);
+        let inside = (0..16).contains(&x) && (0..128).contains(&y) && (0..16).contains(&z);
+        inside.then(|| blocks[(x << 11 | z << 7 | y) as usize])
+    };
+    record.tile_entities = stored.tile_entities;
+    record.tile_entities.retain(|t| block_at(t.x, t.y, t.z).is_none_or(|block| t.data.belongs_to(block)));
+    record.other_tile_entities = stored.other_tile_entities;
+    record.entities = stored.entities;
+    record.other_entities = stored.other_entities;
+    record.terrain_populated = stored.terrain_populated;
 }
 
 /// Writes the level with the player tag it already has.
@@ -141,4 +168,80 @@ pub fn load_player(dir: &Path) -> Result<Option<(Player, Inventory)>> {
         *slot = item.map(|i| ItemStack::new(i.id as _, i.count as _, i.damage as _));
     }
     Ok(Some((player, inventory)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::*;
+    use super::*;
+    use crate::nbt::Compound;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("melon_live_{}_{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn loading_and_saving_a_world_keeps_chests_signs_mobs_and_unknown_things() {
+        let dir = temp("keep");
+        let mut storage = open(&dir).unwrap();
+        let mut level = LevelRecord::new(5, "Keep");
+        let mut chunk = ChunkRecord::empty(-1, 2);
+        let mut place = |x: i32, y: i32, z: i32, block: u8, data: TileEntityData| {
+            chunk.blocks[(x << 11 | z << 7 | y) as usize] = block;
+            chunk.tile_entities.push(TileEntityRecord { x: x - 16, y, z: z + 32, data });
+        };
+        let mut items = vec![None; CHEST_SLOTS];
+        items[26] = Some(ItemRecord::new(264, 64, 0));
+        place(1, 70, 1, 54, TileEntityData::Chest { items });
+        place(2, 70, 1, 63, TileEntityData::Sign { lines: ["a".into(), "".into(), "c".into(), "d".into()] });
+        place(3, 70, 1, 52, TileEntityData::MobSpawner { entity_id: "Pig".into(), delay: 20 });
+        let base = EntityBase { pos: [-8.0, 71.0, 40.0], air: 300, ..Default::default() };
+        let living = LivingRecord { health: 10, ..Default::default() };
+        chunk.entities.push(EntityRecord { base, data: EntityData::Wolf { living, angry: false, sitting: true, owner: "me".into() } });
+        let mut odd = Compound::new();
+        odd.put("id", "FromAnotherVersion");
+        odd.put("Extra", 7i64);
+        chunk.other_entities.push(odd.clone());
+        chunk.other_tile_entities.push(odd);
+        chunk.terrain_populated = true;
+        storage.save_chunk(0, &chunk, &mut level).unwrap();
+        storage.save_level(&mut level, Some(&PlayerRecord::default())).unwrap();
+        storage.close();
+
+        let (mut world, seed, time, x, y, z) = load_world_meta(&dir).unwrap();
+        let (player, inventory) = load_player(&dir).unwrap().unwrap();
+        // The spawner is dug out, so only its tile entity may go.
+        world.set_block(3 - 16, 70, 1 + 32, 0, 0);
+        save_world_meta(&world, &dir, seed, time, x, y, z).unwrap();
+        save_player(&dir, &player, &inventory).unwrap();
+
+        let saved = open(&dir).unwrap().load_chunk(0, -1, 2).unwrap().unwrap().record;
+        chunk.tile_entities.pop();
+        chunk.blocks[3 << 11 | 1 << 7 | 70] = 0;
+        assert_eq!(saved, chunk);
+        let level = LevelRecord::read(&dir).unwrap();
+        assert_eq!((level.name.as_str(), level.seed, level.player), ("Keep", 5, Some(PlayerRecord::default().to_nbt())));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_game_survives_a_save_and_load() {
+        let dir = temp("game");
+        let mut game = crate::game::Game::new(99);
+        game.world_time = 12345;
+        (game.spawn_x, game.spawn_y, game.spawn_z) = (10, 70, -5);
+        (game.player.health, game.player.air) = (13, 123);
+        game.inventory = Inventory::new();
+        game.inventory.add(ItemStack::new(3, 12, 0));
+        game.save_to(&dir).unwrap();
+        let back = crate::game::Game::load_from(&dir).unwrap();
+        assert_eq!((back.seed, back.world_time, back.spawn_x, back.spawn_y, back.spawn_z), (99, 12345, 10, 70, -5));
+        assert_eq!((back.player.health, back.player.air, back.player.x), (13, 123, game.player.x));
+        assert_eq!(back.inventory.slots, game.inventory.slots);
+        assert_eq!(back.world.chunks.len(), game.world.chunks.len());
+        assert!(back.world.chunks.iter().all(|(at, chunk)| game.world.chunks[at] == *chunk));
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

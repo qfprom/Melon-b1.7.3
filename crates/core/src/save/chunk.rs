@@ -25,6 +25,11 @@ pub struct ChunkRecord {
     /// In the order of the chunk's 8 height sections, see `EntityRecord::chunk_section`.
     pub entities: Vec<EntityRecord>,
     pub tile_entities: Vec<TileEntityRecord>,
+    /// Entries this codec has no record for (unknown ids, damaged fields), exactly as read. The
+    /// game drops the unknown ones when it loads a chunk. Melon writes them back instead, so a
+    /// load and save never loses data.
+    pub other_entities: Vec<Compound>,
+    pub other_tile_entities: Vec<Compound>,
 }
 
 /// A loaded chunk, and what its file lacked. The world must rebuild those parts.
@@ -50,6 +55,8 @@ impl ChunkRecord {
             terrain_populated: false,
             entities: Vec::new(),
             tile_entities: Vec::new(),
+            other_entities: Vec::new(),
+            other_tile_entities: Vec::new(),
         }
     }
 
@@ -64,8 +71,11 @@ impl ChunkRecord {
         level.put("BlockLight", self.block_light.clone());
         level.put("HeightMap", self.height_map.clone());
         level.put("TerrainPopulated", self.terrain_populated);
-        level.put("Entities", self.entities.iter().map(|e| e.to_nbt().into()).collect::<Vec<NbtTag>>());
-        level.put("TileEntities", self.tile_entities.iter().map(|t| t.to_nbt().into()).collect::<Vec<NbtTag>>());
+        let list = |known: Vec<Compound>, others: &[Compound]| -> Vec<NbtTag> {
+            known.into_iter().chain(others.iter().cloned()).map(NbtTag::Compound).collect()
+        };
+        level.put("Entities", list(self.entities.iter().map(EntityRecord::to_nbt).collect(), &self.other_entities));
+        level.put("TileEntities", list(self.tile_entities.iter().map(TileEntityRecord::to_nbt).collect(), &self.other_tile_entities));
         let mut root = Compound::new();
         root.put("Level", level);
         root
@@ -96,10 +106,8 @@ impl LoadedChunk {
         let block_light = part("BlockLight", BLOCKS / 2)?;
         let (needs_sky_light, needs_block_light) = (sky_light.is_none() || height_map.is_none(), block_light.is_none());
 
-        let mut entities = Vec::new();
-        for tag in level.list("Entities")? { entities.extend(EntityRecord::from_nbt(expect_compound(tag)?)?); }
-        let mut tile_entities = Vec::new();
-        for tag in level.list("TileEntities")? { tile_entities.extend(TileEntityRecord::from_nbt(expect_compound(tag)?)?); }
+        let (entities, other_entities) = split_known(level.list("Entities")?, EntityRecord::from_nbt)?;
+        let (tile_entities, other_tile_entities) = split_known(level.list("TileEntities")?, TileEntityRecord::from_nbt)?;
 
         let record = ChunkRecord {
             x,
@@ -113,11 +121,29 @@ impl LoadedChunk {
             terrain_populated: level.bool("TerrainPopulated")?,
             entities,
             tile_entities,
+            other_entities,
+            other_tile_entities,
         };
         Ok(Some(Self { record, needs_sky_light, needs_block_light }))
     }
 
     pub fn from_bytes(data: Vec<u8>, x: i32, z: i32) -> Result<Option<Self>> { Self::from_nbt(&nbt::from_bytes(data)?, x, z) }
+}
+
+fn split_known<T>(list: &[NbtTag], read: impl Fn(&Compound) -> Result<Option<T>>) -> Result<(Vec<T>, Vec<Compound>)> {
+    let (mut known, mut others) = (Vec::new(), Vec::new());
+    for tag in list {
+        let c = expect_compound(tag)?;
+        match read(c) {
+            Ok(Some(record)) => known.push(record),
+            Ok(None) => others.push(c.clone()),
+            Err(e) => {
+                crate::log_warn!("save", "kept as it was: {e}");
+                others.push(c.clone());
+            }
+        }
+    }
+    Ok((known, others))
 }
 
 /// Beta 1.7.3 defines blocks 1..=96. Others turn to air when a chunk loads.

@@ -52,6 +52,20 @@ impl TileEntityData {
             Self::Piston { .. } => "Piston",
         }
     }
+
+    /// True when `block` is the kind of block this belongs to. The game drops other tile entities.
+    pub fn belongs_to(&self, block: u8) -> bool {
+        match self {
+            Self::Furnace { .. } => matches!(block, 61 | 62),
+            Self::Chest { .. } => block == 54,
+            Self::Jukebox { .. } => block == 84,
+            Self::Dispenser { .. } => block == 23,
+            Self::Sign { .. } => matches!(block, 63 | 68),
+            Self::MobSpawner { .. } => block == 52,
+            Self::NoteBlock { .. } => block == 25,
+            Self::Piston { .. } => block == 36,
+        }
+    }
 }
 
 impl TileEntityRecord {

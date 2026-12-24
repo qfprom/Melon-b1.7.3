@@ -148,6 +148,7 @@ public class CircuitOracle {
         }
         void tiles() {
             List<sn> keep = new ArrayList<>(b);
+            keep.removeAll(leaving());
             b.clear();
             g();
             b.addAll(0, keep);
@@ -396,6 +397,7 @@ public class CircuitOracle {
 
     public static void main(String[] args) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false);
+        System.setOut(System.err); // the game's own chatter
         // Some classes draw a random number the first time they are used. Get that over with.
         uu.m[1].getClass();
         fresh();

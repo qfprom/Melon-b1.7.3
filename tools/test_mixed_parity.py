@@ -3,8 +3,8 @@
 The other circuit harnesses take one subject at a time and switch entities, light and random block ticks off.
 Here a scene of any blocks at all runs as the game runs it: entities, weather, light, random and scheduled
 block ticks, tile entities. Scenes lie across chunk borders at negative and positive coordinates, at the bottom
-and the top of the world as well as in the middle, in the Overworld and with the Nether's rules, and chunks
-are saved, taken out and brought back while things are going on.
+and the top of the world as well as in the middle, in the Overworld, in storms and in the Nether, and chunks are
+saved, taken out and brought back while things are going on.
 
 Usage: python tools/test_mixed_parity.py [--cases N] [--seed N] [--only NAME] [--shrink]
 Exits 1 on any difference.
@@ -85,16 +85,8 @@ def fuzz(rng, name):
         c.add("storm")
     if people:
         c.add("ent", 0, "player", mx + 0.5, low + rng.choice((1, 5, 9)), mz + 0.5)
-    out = set()
     for step in range(rng.randrange(10, 60)):
         roll, at = rng.random(), here()
-        if out:
-            # Nobody touches a chunk that is not there; it comes back soon.
-            c.add("tick", rng.choice((1, 3, 9)))
-            for chunk in sorted(out):
-                c.add("load", *chunk)
-            out.clear()
-            continue
         if roll < 0.45:
             b = rng.choice(subject)
             c.add("set", *at, b, meta(rng, b))
@@ -122,19 +114,16 @@ def fuzz(rng, name):
             ends = [round(v + rng.uniform(-3, 3), rng.choice((0, 1, 6))) for v in at] + [round(v + rng.uniform(-3, 3), 6) for v in here()]
             c.add("ray", *map(float, ends), rng.randrange(2), rng.randrange(2))
         elif roll < 0.95 and not people:
-            out = {(at[0] >> 4, at[2] >> 4)}
-            if rng.random() < 0.3:
-                out.add((mx >> 4, mz >> 4))
-            for chunk in sorted(out):
-                c.add("unload", *chunk)
+            # One line of the script, so that reducing a case cannot leave a chunk away: near a loaded area Beta never
+            # misses one. Either a chunk leaves and comes back at once, or all of them are gone for a while.
+            gone = [(at[0] >> 4, at[2] >> 4)] if rng.random() < 0.6 else [(x, z) for x in range(-4, 4) for z in range(-4, 4)]
+            rng.shuffle(gone)
+            wait = [] if len(gone) == 1 else [f"tick {rng.choice((1, 3, 9))}"]
+            c.lines.append("\n".join([f"unload {x} {z}" for x, z in gone] + wait + [f"load {x} {z}" for x, z in gone]))
         else:
             c.add("tick", rng.choice((1, 2, 5, 20, 40)))
-        if rng.random() < 0.4 and not out:
+        if rng.random() < 0.4:
             c.add("tick", rng.choice((1, 1, 2, 3, 7)))
-    if out:
-        c.add("tick", 2)
-        for chunk in sorted(out):
-            c.add("load", *chunk)
     return c.add("tick", rng.choice((40, 100, 200)))
 
 

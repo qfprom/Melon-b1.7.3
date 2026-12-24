@@ -265,7 +265,7 @@ impl World {
     // --- climate and spawn ---
 
     pub fn climate(&self, x: i32, z: i32) -> Climate {
-        self.generator.as_ref().map_or(Climate { snows: false, rains: true }, |g| g.climate(x, z))
+        self.generator.as_ref().map_or(Climate { snows: false, rains: self.dimension != -1 }, |g| g.climate(x, z))
     }
 
     /// The first block from y 63 upwards with air on top, loading the chunk if need be.

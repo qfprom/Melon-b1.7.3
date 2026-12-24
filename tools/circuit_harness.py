@@ -5,7 +5,7 @@ the real jar and in Melon, and every output line must be equal: all changed cell
 every tick, the world's random state, items, sounds and note/piston actions in order, positions of test
 entities, power queries and fluid currents.
 
-Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink (reduce the first failure).
+Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink N (reduce failures), --batch N.
 """
 import argparse, hashlib, json, os, random, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -100,36 +100,49 @@ def first_difference(beta, ours):
     return None
 
 
-def shrink(case):
-    """Remove commands while the case still fails. Tries every removal of one size in a single run."""
+def shrink(case, batch):
+    """Remove commands and shorten waits while the case still fails. Tries many changes in a single run."""
     def failures(scripts):
-        batch = []
-        for n, lines in enumerate(scripts):
-            c = Case(f"try{n}", case.box)
-            c.lines = lines
-            batch.append(c)
-        beta, ours = (split(o) for o in run_both(batch))
-        return [first_difference(beta.get(c.name, []), ours.get(c.name, [])) for c in batch]
+        found = []
+        for i in range(0, len(scripts), batch):
+            tries = []
+            for n, lines in enumerate(scripts[i:i + batch]):
+                c = Case(f"try{n}", case.box)
+                c.lines = lines
+                tries.append(c)
+            beta, ours = (split(o) for o in run_both(tries))
+            for c in tries:
+                b = beta.get(c.name, [])
+                # Where the game breaks down there is nothing left to learn, so do not go looking for that.
+                found.append(None if not b or "crash" in b[-1] else first_difference(b, ours.get(c.name, [])))
+        return found
     lines, size = case.lines, max(1, len(case.lines) // 2)
+    keep = ("box", "full", "nether")
+    without = lambda gone: [l for k, l in enumerate(lines) if k not in gone or l.startswith(keep)]
     while True:
-        starts = range(1, len(lines), size)
-        found = failures([lines[:i] + lines[i + size:] for i in starts]) if len(lines) > 1 else []
-        droppable = [i for i, f in zip(starts, found) if f]
-        if not droppable:
+        spans = [range(i, i + size) for i in range(1, len(lines), size)]
+        spans = [s for s in spans if len(without(s)) < len(lines)]
+        dropped = [s for s, f in zip(spans, failures([without(s) for s in spans])) if f]
+        if not dropped:
             if size == 1:
                 break
             size //= 2
             continue
         # Drop as many of them together as still fails, or else just the first.
-        for share in (1, 2, 4, len(droppable)):
-            picked = droppable[:max(1, len(droppable) // share)]
-            gone = {k for i in picked for k in range(i, i + size)}
-            shorter = [l for k, l in enumerate(lines) if k not in gone]
+        for share in (1, 2, 4, len(dropped)):
+            picked = dropped[:max(1, len(dropped) // share)]
+            shorter = without({k for s in picked for k in s})
             if len(picked) == 1 or failures([shorter])[0]:
                 lines = shorter
                 break
-    print("smallest failing script:")
-    print("\n".join("  " + l for l in lines))
+    while True:
+        tries = [lines[:i] + [f"tick {n}"] + lines[i + 1:] for i, l in enumerate(lines) if l.startswith("tick ") and "\n" not in l
+                 for n in sorted({int(l[5:]) // 2, int(l[5:]) - 1} - {0, int(l[5:])})]
+        lines, before = next((t for t, f in zip(tries, failures(tries)) if f), lines), lines
+        if lines == before:
+            break
+    print(f"smallest failing script of {case.name}:")
+    print("\n".join("  " + l.replace("\n", "; ") for l in lines))
     print("  -> " + failures([lines])[0][1])
 
 
@@ -139,12 +152,12 @@ def main(title, fixed, fuzz, count):
     p.add_argument("--cases", type=int, default=count)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--batch", type=int, default=100, help="cases per process; the smaller, the less memory")
-    p.add_argument("--only")
-    p.add_argument("--shrink", action="store_true")
+    p.add_argument("--only", action="append", help="case name; may be repeated")
+    p.add_argument("--shrink", type=int, nargs="?", const=1, default=0, metavar="N", help="cut the N shortest failing cases down")
     a = p.parse_args()
     cases = fixed() + [fuzz(random.Random(f"{title}-{a.seed}-{i}"), f"fuzz{i}") for i in range(a.cases)]
     if a.only:
-        cases = [c for c in cases if c.name == a.only]
+        cases = [c for c in cases if c.name in a.only]
     assert cases and len({c.name for c in cases}) == len(cases)
     beta, ours, bad, ticks, cells, crashes = {}, {}, [], 0, 0, []
     for i in range(0, len(cases), a.batch):
@@ -167,5 +180,6 @@ def main(title, fixed, fuzz, count):
     for c, why in bad[:15]:
         print(f"  {c.name}: {why}")
     if a.shrink and bad:
-        shrink(min((c for c, _ in bad), key=lambda c: len(c.lines)))
+        for c in sorted((c for c, _ in bad), key=lambda c: len(c.lines))[:a.shrink]:
+            shrink(c, a.batch)
     sys.exit(1 if bad else 0)

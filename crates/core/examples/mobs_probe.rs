@@ -49,6 +49,7 @@ fn num(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("number: {s}")) }
 
 impl Probe {
     fn run(&mut self, p: &[&str], line: &str) {
+        if self.absent(p) { return writeln!(self.out, "absent").unwrap(); }
         match p[0] {
             "case" => {
                 writeln!(self.out, "{line}").unwrap();
@@ -240,8 +241,14 @@ impl Probe {
         }
     }
 
+    /// Does a command name an entity that has left the world? The game never acts on one.
+    fn absent(&mut self, p: &[&str]) -> bool {
+        let names: &[usize] = match p[0] { "hit" => &[1, 3], "ride" => &[1, 2], "use" | "move" | "bolt" => &[1], _ => &[] };
+        names.iter().any(|&k| p[k] != "-1" && { let id = self.ent(p[k]); self.world.entities.iter().all(|e| e.id != id) })
+    }
+
     fn use_item(&mut self, p: &[&str]) {
-        let (player, mob) = (self.world.entities.iter().find(|e| e.is_player()).unwrap().id, self.ent(p[1]));
+        let (player, mob) = (self.world.entities.iter().rfind(|e| e.is_player()).unwrap().id, self.ent(p[1]));
         let (item, count, damage) = (int(p[2]), int(p[3]), int(p[4]));
         let s = with_entity(&mut self.world, player, |pl, w| {
             let EntityKind::Player(d) = &mut pl.kind else { unreachable!() };

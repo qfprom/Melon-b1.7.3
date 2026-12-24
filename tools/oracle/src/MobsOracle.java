@@ -35,7 +35,15 @@ public class MobsOracle {
     static int i(String s) { return Integer.parseInt(s); }
     static double d(String s) { return Double.parseDouble(s); }
 
+    /** The game never acts on what has left the world, so a script that names such an entity does nothing. */
+    static boolean absent(String[] p) {
+        int names = switch (p[0]) { case "hit" -> 4; case "ride" -> 3; case "use", "move", "bolt" -> 2; default -> 0; };
+        for (int k = 1; k < names; k++) if (!(p[0].equals("hit") && k == 2) && !p[k].equals("-1") && !world.b.contains(ent(p[k]))) return true;
+        return false;
+    }
+
     static void run(String[] p, String line) throws Exception {
+        if (absent(p)) { out.println("absent"); return; }
         switch (p[0]) {
             case "case" -> { out.println(line); known.clear(); events.clear(); quiet = false; player = null; ticks = 0; Entities.players = 0; }
             // world <seed> <time> <difficulty> <chunk radius> <base height> <nether 0|1>

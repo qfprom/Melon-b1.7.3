@@ -103,7 +103,7 @@ impl Probe {
         let game = self.game.as_mut().expect("case comes first");
         // All unseeded randomness starts anew before each change, as before each tick.
         if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "hurt" | "respawn") { reset(&mut game.world, seed, count, hands); }
-        let (x, y, z) = game.player().map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
+        let (x, y, z) = game.world.entity_or_departed(game.player_id).map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
         let id = game.player_id;
         match p[0] {
             "quit" => {

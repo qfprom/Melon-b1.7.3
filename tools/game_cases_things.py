@@ -83,9 +83,9 @@ def things(lines):
     # A ring of repeaters that turns a dispenser on and off.
     clock = ("block 3 0 5 1 0", "block 4 0 5 76 1", "block 5 0 5 55 0", "block 5 0 6 94 2", "block 5 0 7 55 0", "block 4 0 7 93 7", "block 3 0 7 55 0", "block 3 0 6 93 4")
     yield lines("redstone-clock", 63, CALM, *HALL, *clock, "tick 200", "block 5 0 4 23 2", "tick 100", "block 6 0 5 25 0", "tick 100", "block 4 0 5 0 0", "tick 40")
-    yield lines("dispenser", 64, CALM, *HALL, "block 0 1 5 23 2", "block 0 0 5 1 0", "give 0 262 30 0", "give 1 344 9 0", "give 2 332 9 0", "give 3 1 9 0", "look 0 0", "tick 2", "press r", "tick 2",
+    yield lines("dispenser", 64, CALM, *HALL, "block 0 1 4 23 2", "block 0 0 4 1 0", "give 0 262 30 0", "give 1 344 9 0", "give 2 332 9 0", "give 3 1 9 0", "look 0 0", "tick 2", "press r", "tick 2",
                 "click 36 0 0", "click 0 0 0", "click 37 0 0", "click 4 0 0", "click 38 0 0", "click 8 0 0", "click 39 0 0", "click 2 0 0", "tick 2", "close",
-                *again(14, "block 1 1 5 76 5", "tick 9", "block 1 1 5 0 0", "health 20", "tick 9"))
+                *again(14, "block 1 1 4 76 5", "tick 9", "block 1 1 4 0 0", "health 20", "tick 9"))
     yield lines("throwing", 65, CALM, *HALL, "summon Pig 0 0 5", "give 0 332 16 0", "give 1 344 16 0", "give 2 261 1 0", "give 3 262 20 0", "look 0 -5", *again(6, *use(0, 4)), *again(12, *use(1, 4)), *again(5, *use(2, 6)),
                 "look 180 -60", *again(4, *use(2, 6)), "tick 100", "move b 1", "tick 40")
 
@@ -112,7 +112,7 @@ def things(lines):
             script += ["give 0 4 3 0", "tp 0 30 0", f"tick {fallen}", "hurt 40", "tick 25", "respawn", "tick 3"]
         yield lines(f"death-in-fall-{first}", 81 + first, CALM, *HALL, *script)
     yield lines("falls", 85, CALM, *HALL, *[w for n in range(1, 25) for w in ("health 20", f"tp 0 {n} 0", "tick 30")])
-    yield lines("soft-landings", 86, CALM, *HALL, "fill -1 -1 -1 1 -1 1 9", "tp 0 12 0", "tick 40", "tp 0 6 0", "move s 1", "tick 40", "move s 0", "fill 0 0 0 0 9 0 65", "tp 0 12 0", "tick 60", "move f 1", "tick 40", "move f 0",
+    yield lines("soft-landings", 86, CALM, *HALL, "fill -1 -1 -1 1 -1 1 9", "tp 0 12 0", "tick 40", "tp 0 6 0", "move s 1", "tick 40", "move s 0", "fill 0 0 0 0 9 0 65", "health 20", "tp 0 12 0", "tick 60", "health 20", "move f 1", "tick 40", "move f 0", "health 20",
                 "fill -1 -1 -1 1 9 1 0", "fill -1 -2 -1 1 -2 1 30", "tp 0 9 0", "tick 40", "health 20", "tick 30")
     yield lines("hazards", 87, CALM, *HALL, "block 0 0 0 51 0", "tick 40", "health 20", "block 1 0 0 81 0", "block 1 -1 0 12 0", "move r 1", "move l 1", "tick 30", "move r 0", "tick 20", "move l 0", "health 20",
                 "tp 0 0 0", "fill 0 0 0 0 2 0 12", "tick 80", "health 20", "fill -1 0 -1 1 3 1 9", "tick 340", "health 20", "fill -1 0 -1 1 3 1 0", "block 0 0 0 11 0", "tick 60", "tick 40", "respawn", "tick 20")

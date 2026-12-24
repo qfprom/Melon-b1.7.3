@@ -64,6 +64,25 @@ def scenes(rng, count):
     return out
 
 
+def crowd(rng, count):
+    """Many sounds at once, records and music that replace each other, and volume changes."""
+    out, started = [], 0
+    for _ in range(count):
+        for _ in range(rng.randint(1, 8)):
+            if rng.random() < 0.8:
+                started += 1
+                volume = rng.choice(["1.0", "0.5", "1.0", "0.2", "4.0", "0.0"])
+                started -= volume == "0.0"
+                out.append(f"world\tlong\t{rng.uniform(-9, 9):.3f}\t0\t0\t{volume}\t1.0" if rng.random() < 0.8 else f"interface\tlong\t{volume}\t1.0")
+            else:
+                out.append(rng.choice(["song", "song", "disc\tdisc\t1\t2\t3", "disc\tdisc\t9\t9\t9", "disc\t-\t0\t0\t0", "volumes\t0.0\t0.8",
+                                       "volumes\t0.7\t0.8", "volumes\t0.7\t0.8", "end\tstreaming", "end\tBgMusic"]))
+        for _ in range(rng.randint(0, 5)):
+            out.append(f"end\tsound_{max(1, started - rng.randrange(40)) % 256}")
+        out.append("playing")
+    return out
+
+
 compile_oracles()
 rng = random.Random(2009)
 with tempfile.TemporaryDirectory(dir=OUT) as folder:
@@ -97,14 +116,29 @@ with tempfile.TemporaryDirectory(dir=OUT) as folder:
     oracle("render", os.path.join(natives, "OpenAL64.dll"), script="\n".join(render) + "\n", env=env, natives=natives)
     results = run_ours(script="\n".join(ours) + "\n", example="mix_probe")
 
+    # Nothing may end by itself here, however slow the machine is.
+    hush = Path(folder, "long.wav")
+    with wave.open(str(hush), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(bytes(8000 * 2 * 240))
+    script = [f"{k}\t{n}.wav\t{hush}" for k, n in [("sound", "long"), ("record", "disc"), ("music", "song")]] + ["volumes\t0.7\t0.8"]
+    script += crowd(rng, 250)
+    theirs = oracle("calls", script="\n".join(script) + "\n", env=env, natives=natives)
+    mine = run_ours(script="\n".join(script[:3] + ["stop"] + script[3:]) + "\n", example="mix_probe")
+
 bad = [(p, r) for p, r in zip(played, results) if not r["same_length"] or r["off"] > TOLERANCE]
 silent = sum(r["loudest"] == 0 for r in results)
 if len(settings) != len(plan) or len(results) != len(played):
     problems.append(f"result count: {len(plan)} scenes, {len(settings)} settings, {len(results)} of {len(played)} mixes")
-failed = bool(bad or problems or silent > len(results) // 2)
+wrong = [i for i, (a, b) in enumerate(zip(theirs, mine)) if a != b]
+if len(theirs) != 250 or len(mine) != 250:
+    problems.append(f"crowd: {len(theirs)} and {len(mine)} of 250 answers")
+failed = bool(wrong or bad or problems or silent > len(results) // 2)
 print(f"{'FAILED' if failed else 'all equal'}, {len(results)} mixes of {FRAMES} stereo frames compared with OpenAL")
 print(f"{'FAIL' if bad else 'ok  '} mixes: {len(results) - len(bad)}/{len(results)} within {TOLERANCE}, {silent} of them silent, "
       f"largest difference {max(r['off'] for r in results):.1e}")
+print(f"{'FAIL' if wrong else 'ok  '} which sources play in a crowd: {len(theirs) - len(wrong)}/{len(theirs)} equal")
+for i in wrong[:3]:
+    print(f"     #{i}\n       jar  {theirs[i]['playing']}\n       ours {mine[i]['playing']}")
 for p in problems[:5] + [f"#{p} {r}" for p, r in bad[:8]]:
     print("    ", p)
 sys.exit(failed)

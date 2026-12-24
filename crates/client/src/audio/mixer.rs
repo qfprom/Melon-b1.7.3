@@ -176,6 +176,12 @@ impl Mixer {
         self.sources.get(name).is_some_and(|s| s.playing)
     }
 
+    pub fn playing(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.sources.iter().filter(|(_, s)| s.playing).map(|(name, _)| name.clone()).collect();
+        names.sort();
+        names
+    }
+
     pub fn play(&mut self, name: &str) {
         let Some(source) = self.sources.get(name) else { return };
         if source.playing {

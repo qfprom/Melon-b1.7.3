@@ -71,6 +71,11 @@ impl Engine {
         }
     }
 
+    /// Names of everything that plays now, sorted.
+    pub fn playing(&self) -> Vec<String> {
+        lock(&self.mixer).playing()
+    }
+
     fn send(&mut self, command: Command) {
         match &mut self.commands {
             Route::Nowhere => {}

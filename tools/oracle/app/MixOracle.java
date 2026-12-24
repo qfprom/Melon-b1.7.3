@@ -66,7 +66,7 @@ public class MixOracle {
     /**
      * `sound NAME FILE`, `record NAME FILE` and `music NAME FILE` register files, `volumes MUSIC SOUND`;
      * `listen X Y Z YAW` moves the player; `world NAME X Y Z VOLUME PITCH`, `interface NAME VOLUME PITCH`,
-     * `disc NAME X Y Z` and `song` play; `show` prints the settings; `stop` silences everything.
+     * `disc NAME X Y Z` (`-` for none) and `song` play; `end SOURCE` ends one; `playing` lists the sources that play; `show` prints the settings; `stop` silences everything.
      */
     static void calls(BufferedReader in) throws Exception {
         yo sound = new yo();
@@ -93,8 +93,21 @@ public class MixOracle {
                     break;
                 case "world": sound.b(w[1], f[2], f[3], f[4], f[5], f[6]); break;
                 case "interface": sound.a(w[1], f[2], f[3]); break;
-                case "disc": sound.a(w[1], f[2], f[3], f[4], 1.0F, 1.0F); break;
+                case "disc": sound.a(w[1].equals("-") ? null : w[1], f[2], f[3], f[4], 1.0F, 1.0F); break;
                 case "song": ShellOracle.set(yo.class, "i", sound, 0); sound.c(); break;
+                case "end": system.stop(w[1]); break;
+                case "playing": {
+                    settle(system);
+                    Library library = (Library) ShellOracle.get(SoundSystem.class, "soundLibrary", system);
+                    // Streams start on their own thread; give them time to do so, and to be seen stopping.
+                    Thread.sleep(60);
+                    TreeSet<String> names = new TreeSet<>();
+                    synchronized (SoundSystemConfig.THREAD_SYNC) {
+                        for (Object o : library.getSources().values()) if (((Source) o).playing()) names.add('"' + ((Source) o).sourcename + '"');
+                    }
+                    System.out.println("{\"playing\":" + names + "}");
+                    break;
+                }
                 case "stop":
                     for (int i = 0; i < 256; i++) system.removeSource("sound_" + i);
                     system.stop("BgMusic");

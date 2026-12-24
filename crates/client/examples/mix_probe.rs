@@ -63,8 +63,10 @@ fn main() {
             }
             "world" => manager.play_at(w[1], [f(2), f(3), f(4)], f(5), f(6)),
             "interface" => manager.play_interface(w[1], f(2), f(3)),
-            "disc" => manager.play_record(Some(w[1]), [f(2), f(3), f(4)], 1.0),
+            "disc" => manager.play_record(Some(w[1]).filter(|n| *n != "-"), [f(2), f(3), f(4)], 1.0),
             "song" => (0..12000).for_each(|_| manager.tick_music()),
+            "end" => engine.stop(w[1]),
+            "playing" => println!("{{\"playing\":{:?}}}", engine.0.borrow_mut().playing()),
             // A new manager and mixer, so that nothing is left over.
             "stop" => {
                 engine = Shared(Rc::new(RefCell::new(Engine::offline())));

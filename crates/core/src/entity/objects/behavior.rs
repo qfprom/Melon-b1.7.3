@@ -34,6 +34,12 @@ impl Behavior for Object {
         if matches!(e.kind, EntityKind::Minecart(_)) { minecart::collide(e, world, other) } else { e.base_push(world, other) }
     }
 
+    /// The slightest push takes a picture off its wall. Beta drops another one if it happens again before the
+    /// picture is gone.
+    fn move_entity(&self, e: &mut Entity, world: &mut World, dx: f64, dy: f64, dz: f64) {
+        if matches!(e.kind, EntityKind::Painting(_)) { shaken(e, world, dx, dy, dz) } else { e.base_move(world, dx, dy, dz) }
+    }
+
     fn hurt(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>, damage: i32) -> bool {
         attack(e, world, by, damage)
     }

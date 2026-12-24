@@ -26,10 +26,13 @@ fn knows(e: &Entity, id: i32) -> bool {
 }
 
 impl World {
-    pub(crate) fn take_entity_id(&mut self) -> i32 {
+    pub fn take_entity_id(&mut self) -> i32 {
         self.next_entity_id += 1;
         self.next_entity_id - 1
     }
+
+    /// Give out IDs from here on. The worlds of a server share one range.
+    pub fn number_entities_from(&mut self, id: i32) { self.next_entity_id = self.next_entity_id.max(id); }
 
     /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter, and the
     /// chunk is made for them).
@@ -250,8 +253,11 @@ impl World {
                 if let Some(v) = self.entity_mut(v) { v.rider = None; }
                 self.entities[i].vehicle = None;
             }
-            if !self.entities[i].dead { self.tick_entity(id, true); }
-            if matches!(&self.entities[i].kind, EntityKind::Player(p) if p.wants_travel) { return Some(i); }
+            // What a connection's player rides moves when the client says so.
+            let steered = self.entities[i].rider.and_then(|r| self.entity(r)).is_some_and(Entity::is_served);
+            if !self.entities[i].dead && !steered { self.tick_entity(id, true); }
+            // The server itself sends its players to other dimensions.
+            if matches!(&self.entities[i].kind, EntityKind::Player(p) if p.wants_travel && p.served.is_none()) { return Some(i); }
             if self.entities[i].dead {
                 let gone = self.forget_entity(id);
                 if self.remote { self.left.extend(gone); }

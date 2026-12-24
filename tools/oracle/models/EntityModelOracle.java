@@ -215,6 +215,16 @@ public class EntityModelOracle {
         m.invoke(hand, a);
     }
 
+    /** Armour models keep the swing and riding state of whoever wore them last; start from a fresh game. */
+    static void freshArmor(sn e) throws Exception {
+        for (String f : new String[]{"g", "h"}) {
+            ko armor = (ko) field(ds.class, f).get(th.a.a(e));
+            armor.m = 0;
+            armor.n = false;
+        }
+        field(gv.class, "f").set(th.a.a(e), null);
+    }
+
     static String run(String kind) throws Exception {
         float pt = num("pt", 1);
         world.fixedId = -1;
@@ -232,15 +242,7 @@ public class EntityModelOracle {
                 ((lx) e).b = p;
             }
             if (e instanceof dc) th.a.h = (ls) e;
-            if (e instanceof gs) {
-                // Armour models keep the swing and riding state of whoever wore them last; start from a fresh game.
-                for (String f : new String[]{"g", "h"}) {
-                    ko armor = (ko) field(ds.class, f).get(th.a.a(e));
-                    armor.m = 0;
-                    armor.n = false;
-                }
-                field(gv.class, "f").set(th.a.a(e), null);
-            }
+            if (e instanceof gs) freshArmor(e);
             // Whoever was drawn before leaves his pose in the armour models: another player, or this one in the last frame.
             if (e instanceof gs) {
                 gs g = (gs) e;
@@ -266,6 +268,33 @@ public class EntityModelOracle {
             u.b();
             th.a.a(e, pt);
             return body(e, pt);
+        }
+        if (kind.equals("figure")) {
+            // The inventory screen itself, without the constructor, which counts an achievement.
+            dc p = (dc) entity();
+            mc.h = p;
+            th.a.a(world, textures, font, p, mc.z, pt);
+            ue screen = (ue) unsafe.allocateInstance(ue.class);
+            field(da.class, "b").set(screen, mc);
+            screen.c = Integer.parseInt(args.get("w"));
+            screen.d = Integer.parseInt(args.get("h"));
+            field(id.class, "a").setInt(screen, 176);
+            field(id.class, "i").setInt(screen, 166);
+            field(ue.class, "l").setFloat(screen, num("mx", 0));
+            field(ue.class, "m").setFloat(screen, num("my", 0));
+            Method window = ue.class.getDeclaredMethod("a", float.class);
+            window.setAccessible(true);
+            freshArmor(p);
+            for (int pass = 0; pass < 2; pass++) {
+                GL11.reset();
+                GL11.glDisable(2896);
+                GL11.glDisable(2903);
+                window.invoke(screen, pt);
+            }
+            // The picture of the window is the GUI harness's business.
+            if (!GL11.draws.get(0).state.contains("gui/inventory")) throw new IllegalStateException("no window");
+            GL11.draws.remove(0);
+            return "";
         }
         if (kind.equals("sign")) {
             double[] p = nums("tile");

@@ -12,6 +12,7 @@ use melon_client::gui::{lang, font::Font, EntityView, Lang, Resources};
 use melon_client::input::{KeyEvent, MoveInput};
 use melon_client::menus::Menus;
 use melon_client::options::Options;
+use melon_client::play::picked_item;
 use melon_client::plug::*;
 use melon_client::render::jar::Archive;
 use melon_client::timer::Now;
@@ -21,7 +22,7 @@ use melon_core::world::World;
 use recorder::{bits, Log, Recorder};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 type Shared<T> = Rc<RefCell<T>>;
@@ -75,7 +76,7 @@ impl Session for Scripted {
         self.add(format!("tick {} {} {} {}", bits(m.strafe), bits(m.forward), m.jump, m.sneak));
     }
     fn drain_events(&mut self, _: &mut Vec<WorldEvent>) {}
-    fn pick(&self, _: f32) -> Option<Pick> {
+    fn pick(&mut self, _: f32) -> Option<Pick> {
         self.stage.borrow().pick
     }
     fn held(&self) -> Option<(i32, i32)> {
@@ -134,7 +135,10 @@ impl Session for Scripted {
     fn scroll_slot(&mut self, amount: i32) {
         self.inventory().scroll(amount);
     }
-    fn pick_block(&mut self, _: i32, _: i32, _: i32) {}
+    fn pick_block(&mut self, x: i32, y: i32, z: i32) {
+        let item = picked_item(self.block_id(x, y, z));
+        self.inventory().select_item(item);
+    }
     fn drop_item(&mut self) {
         self.add("drop".into());
     }
@@ -235,16 +239,14 @@ struct Game {
     now: Rc<Cell<Now>>,
 }
 
-fn start(remote: bool, dir: &std::path::Path) -> Game {
+fn start(remote: bool, dir: &Path, sounds: &Path) -> Game {
     let _ = std::fs::remove_file(dir.join("options.txt"));
     let stage = Rc::new(RefCell::new(Script { remote, health: 20, ..Script::default() }));
     let log = Shared::<Log>::default();
     let now = Rc::new(Cell::new(Now { wall_ms: 1_000_000, mono_ns: 1_000_000_000 }));
     let seeds = Seeds { manager: 0, sounds: 0, records: 0, music: 0 };
     let mut audio = SoundManager::new(Box::new(Recorder(log.clone())), seeds, &Options::default());
-    for name in ["stone", "wood", "gravel", "grass", "sand", "cloth"] {
-        audio.add_resource(&format!("newsound/step/{name}1.ogg"), &PathBuf::from(format!("/r/{name}")));
-    }
+    audio.add_resources(sounds);
     let figures = Rc::new(RefCell::new(Figures::new(resources().font)));
     let parts = Parts {
         renderer: Box::new(Watcher(log.clone())),
@@ -255,7 +257,7 @@ fn start(remote: bool, dir: &std::path::Path) -> Game {
     };
     let config = Config {
         dir: dir.into(),
-        resources: None,
+        resources: Some(sounds.into()),
         username: "Tester".into(),
         size: (854, 480),
         fullscreen: false,
@@ -285,14 +287,17 @@ fn player(app: &mut App) -> &mut PlayerData {
 fn main() {
     let dir = std::env::temp_dir().join(format!("melon-tick-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp folder");
-    let mut game = start(false, &dir);
-    for line in std::io::read_to_string(std::io::stdin()).expect("script").lines() {
+    let script = std::io::read_to_string(std::io::stdin()).expect("script");
+    let mut lines = script.lines();
+    let sounds = PathBuf::from(lines.next().and_then(|l| l.strip_prefix("sounds ")).expect("the sound folder"));
+    let mut game = start(false, &dir, &sounds);
+    for line in lines {
         let mut words = line.split(' ');
         let word = words.next().unwrap_or("");
         let v: Vec<i32> = words.map(|w| w.parse().expect("number")).collect();
         let Game { app, stage, log, figures, now } = &mut game;
         match word {
-            "start" => game = start(v[0] == 1, &dir),
+            "start" => game = start(v[0] == 1, &dir, &sounds),
             "button" => app.input.push_button(v[0], v[1] == 1),
             "wheel" => app.input.push_wheel(v[0]),
             "key" => app.input.push_key(KeyEvent { code: v[0], down: v[1] == 1, ch: '\0' }, false),
@@ -312,7 +317,7 @@ fn main() {
             "wear" => {
                 app.update_paused();
                 if !app.state_json().contains("\"paused\":true") {
-                    player(app).use_held(|s, _| s.damage += v[0] as i16);
+                    player(app).use_held(|s, _| if s.id > 255 { s.damage += v[0] as i16 });
                 }
             }
             "result" => {

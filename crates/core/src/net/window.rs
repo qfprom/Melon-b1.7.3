@@ -1,16 +1,17 @@
-//! Slot rules of every window. The server runs them for real and the client runs them to predict a click.
+//! Windows as the client's packets show them: a plain list of slots plus the item on the cursor.
 //!
-//! A window is a plain list of slots plus the item on the cursor. The owner copies the slots in, runs a click and
-//! copies them back.
+//! The rules are those of [`Container`]. The owner copies the slots in, runs a click and copies them back.
 
-use super::adapter::items;
 use super::wire::WireItem;
+use crate::container::{self, Container, ContainerHost, ContainerKind, SlotKind, Storage};
+use crate::item::{Inventory, ItemStack};
+use crate::stats::StatId;
 use std::ops::Range;
 
 pub type Slot = Option<WireItem>;
 
 /// Click position that means outside of the window.
-pub const OUTSIDE: i16 = -999;
+pub const OUTSIDE: i16 = container::OUTSIDE as i16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowKind {
@@ -46,15 +47,19 @@ impl WindowKind {
         })
     }
 
+    fn container(self) -> ContainerKind {
+        match self {
+            WindowKind::Player => ContainerKind::Player,
+            WindowKind::Workbench => ContainerKind::Workbench,
+            WindowKind::Chest(rows) => ContainerKind::Chest { rows: rows as usize },
+            WindowKind::Furnace => ContainerKind::Furnace,
+            WindowKind::Dispenser => ContainerKind::Dispenser,
+        }
+    }
+
     /// Slots in front of the 36 inventory slots.
     pub fn own_slots(self) -> usize {
-        match self {
-            WindowKind::Player => 9,
-            WindowKind::Workbench => 10,
-            WindowKind::Chest(rows) => rows as usize * 9,
-            WindowKind::Furnace => 3,
-            WindowKind::Dispenser => 9,
-        }
+        Container::new(self.container()).own_slots()
     }
 
     pub fn len(self) -> usize {
@@ -76,55 +81,11 @@ impl WindowKind {
 
     /// Player inventory index (0 to 8 is the hotbar) behind a window slot.
     pub fn inventory_index(self, slot: usize) -> Option<usize> {
-        match slot.checked_sub(self.own_slots())? {
-            i @ 0..=26 => Some(i + 9),
-            i @ 27..=35 => Some(i - 27),
+        match Container::new(self.container()).slot_kind(slot) {
+            SlotKind::Player(i) if slot < self.len() => Some(i),
             _ => None,
         }
     }
-
-    fn has_crafting(self) -> bool {
-        !self.grid().is_empty()
-    }
-
-    fn is_output(self, slot: usize) -> bool {
-        self.has_crafting() && slot == 0 || self == WindowKind::Furnace && slot == 2
-    }
-
-    /// Armor slot number, 0 for the helmet.
-    fn armor(self, slot: usize) -> Option<usize> {
-        (self == WindowKind::Player && (5..9).contains(&slot)).then(|| slot - 5)
-    }
-
-    fn accepts(self, slot: usize, item: &WireItem) -> bool {
-        match self.armor(slot) {
-            Some(piece) => items::armor_slot(item.id) == Some(piece),
-            None => !self.is_output(slot),
-        }
-    }
-
-    fn limit(self, slot: usize) -> i8 {
-        if self.armor(slot).is_some() { 1 } else { 64 }
-    }
-
-    /// Where a shift-click on `slot` moves the stack, and whether it fills from the end.
-    fn transfer_target(self, slot: usize) -> Option<(Range<usize>, bool)> {
-        let own = self.own_slots();
-        let (all, hotbar) = (own..own + 36, own + 27..own + 36);
-        Some(match self {
-            WindowKind::Dispenser => return None,
-            WindowKind::Chest(_) => if slot < own { (all, true) } else { (0..own, false) },
-            _ if self.is_output(slot) => (all, true),
-            _ if slot < own => (all, false),
-            _ if slot < hotbar.start => (hotbar, false),
-            _ => (own..hotbar.start, false),
-        })
-    }
-}
-
-/// Same item for stacking. Damage counts only for items that come in kinds, such as wool.
-fn same_kind(a: &WireItem, b: &WireItem) -> bool {
-    a.id == b.id && (!items::has_kinds(a.id) || a.damage == b.damage)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -136,160 +97,71 @@ pub struct Window {
     pub dropped: Vec<WireItem>,
 }
 
+/// The slots of the block behind a window.
+struct BlockSlots(Vec<Option<ItemStack>>);
+
+impl Storage for BlockSlots {
+    fn len(&self) -> usize { self.0.len() }
+    fn get(&self, slot: usize) -> Option<ItemStack> { self.0[slot] }
+    fn set(&mut self, slot: usize, stack: Option<ItemStack>) { self.0[slot] = stack; }
+}
+
+/// Only the thrown stacks matter here. The server counts statistics and numbers new maps.
+struct Thrown(Vec<WireItem>);
+
+impl ContainerHost for Thrown {
+    fn drop_stack(&mut self, stack: ItemStack) { self.0.push(stack.into()); }
+    fn add_stat(&mut self, _: StatId, _: i32) {}
+    fn new_map(&mut self) -> i16 { 0 }
+}
+
 impl Window {
     pub fn new(kind: WindowKind) -> Self {
         Self { kind, slots: vec![None; kind.len()], cursor: None, dropped: Vec::new() }
     }
 
+    /// Run something on the real container that holds these slots.
+    fn with<R>(&mut self, f: impl FnOnce(&mut Container, &mut Inventory, &mut BlockSlots, &mut Thrown) -> R) -> R {
+        let mut window = Container::new(self.kind.container());
+        let mut inventory = Inventory::new();
+        let mut block = BlockSlots(vec![None; self.kind.own_slots()]);
+        let mut thrown = Thrown(Vec::new());
+        for (slot, item) in self.slots.iter().enumerate() {
+            let stack = item.map(ItemStack::from);
+            // Straight into the grid: `put` would work out the recipe for every cell.
+            match window.slot_kind(slot) {
+                SlotKind::CraftGrid(i) => window.grid[i] = stack,
+                _ => window.put(slot, stack, &mut inventory, &mut block),
+            }
+        }
+        inventory.held = self.cursor.map(Into::into);
+        let out = f(&mut window, &mut inventory, &mut block, &mut thrown);
+        for (slot, item) in self.slots.iter_mut().enumerate() {
+            *item = window.get(slot, &inventory, &block).map(Into::into);
+        }
+        self.cursor = inventory.held.map(Into::into);
+        self.dropped = thrown.0;
+        out
+    }
+
     /// Work out the crafting result again. Needed after the grid changed from outside.
     pub fn update_result(&mut self) {
-        if self.kind.has_crafting() {
-            self.slots[0] = items::craft(&self.slots[self.kind.grid()]);
+        if !self.kind.grid().is_empty() {
+            self.with(|window, inventory, block, _| {
+                let first = window.grid[0];
+                window.put(1, first, inventory, block);
+            });
         }
-    }
-
-    fn set(&mut self, slot: usize, item: Slot) {
-        self.slots[slot] = item.filter(|i| i.count != 0);
-        if self.kind.grid().contains(&slot) {
-            self.update_result();
-        }
-    }
-
-    /// An output was taken: crafting uses up one item per grid slot.
-    fn taken(&mut self, slot: usize) {
-        if !(self.kind.has_crafting() && slot == 0) {
-            return;
-        }
-        for cell in self.kind.grid() {
-            let Some(item) = self.slots[cell] else { continue };
-            self.slots[cell] = items::crafting_remainder(item.id)
-                .or((item.count > 1).then(|| WireItem { count: item.count - 1, ..item }));
-        }
-        self.update_result();
     }
 
     /// Run a click. The return value is what the client sends along as proof: a copy of the clicked stack.
     pub fn click(&mut self, slot: i16, button: i8, shift: bool) -> Slot {
         self.dropped.clear();
-        if button != 0 && button != 1 {
+        if slot != OUTSIDE && !(0..self.slots.len() as i16).contains(&slot) {
             return None;
         }
-        if slot == OUTSIDE {
-            let part = if button == 0 { i8::MAX } else { 1 };
-            self.dropped.extend(items::split(&mut self.cursor, part));
-            return None;
-        }
-        let slot = usize::try_from(slot).ok().filter(|&s| s < self.slots.len())?;
-        if shift {
-            return self.shift_click(slot);
-        }
-        let before = self.slots[slot];
-        self.plain_click(slot, button == 0);
-        before
-    }
-
-    fn shift_click(&mut self, slot: usize) -> Slot {
-        let first = self.transfer(slot)?;
-        // A stack that moved only in part gets another try. The answer stays that of the first one.
-        let mut moved = first;
-        while self.slots[slot].is_some_and(|rest| rest.count < moved.count) {
-            match self.transfer(slot) {
-                Some(again) => moved = again,
-                None => break,
-            }
-        }
-        Some(first)
-    }
-
-    fn transfer(&mut self, slot: usize) -> Slot {
-        let before = self.slots[slot]?;
-        let Some((target, from_end)) = self.kind.transfer_target(slot) else { return Some(before) };
-        let rest = self.merge(before, target, from_end);
-        self.set(slot, (rest > 0).then_some(WireItem { count: rest, ..before }));
-        if rest == before.count && !matches!(self.kind, WindowKind::Chest(_)) {
-            return None;
-        }
-        self.taken(slot);
-        Some(before)
-    }
-
-    /// Spread a stack over a range: matching stacks first, then the first empty slot. Returns what is left.
-    fn merge(&mut self, item: WireItem, target: Range<usize>, from_end: bool) -> i8 {
-        let order: Vec<usize> = if from_end { target.rev().collect() } else { target.collect() };
-        let max = items::max_stack(&item);
-        let mut left = item.count;
-        if max > 1 && !(items::max_damage(item.id) > 0 && item.damage > 0) {
-            for &i in &order {
-                let Some(stack) = self.slots[i].filter(|s| same_kind(s, &item) && s.count < max) else { continue };
-                let n = left.min(max - stack.count);
-                left -= n;
-                self.set(i, Some(WireItem { count: stack.count + n, ..stack }));
-                if left == 0 {
-                    return 0;
-                }
-            }
-        }
-        if let Some(&free) = order.iter().find(|&&i| self.slots[i].is_none()) {
-            self.set(free, Some(WireItem { count: left, ..item }));
-            left = 0;
-        }
-        left
-    }
-
-    fn plain_click(&mut self, slot: usize, left: bool) {
-        let limit = self.kind.limit(slot);
-        match (self.slots[slot], self.cursor) {
-            (None, None) => {}
-            (None, Some(held)) => {
-                if self.kind.accepts(slot, &held) {
-                    let n = if left { held.count } else { 1 }.min(limit);
-                    let part = items::split(&mut self.cursor, n);
-                    self.set(slot, part);
-                }
-            }
-            (Some(stack), None) => {
-                // The crafting result only leaves as a whole.
-                let whole = left || self.kind.has_crafting() && slot == 0;
-                let n = if whole { stack.count } else { (stack.count + 1) / 2 };
-                let mut rest = Some(stack);
-                self.cursor = items::split(&mut rest, n);
-                self.set(slot, rest);
-                self.taken(slot);
-            }
-            (Some(stack), Some(held)) if self.kind.accepts(slot, &held) => {
-                if !same_kind(&stack, &held) {
-                    if held.count <= limit {
-                        self.set(slot, Some(held));
-                        self.cursor = Some(stack);
-                    }
-                    return;
-                }
-                let room = (limit - stack.count).min(items::max_stack(&held) - stack.count);
-                let n = if left { held.count } else { 1 }.min(room);
-                if n > 0 {
-                    items::split(&mut self.cursor, n);
-                    self.set(slot, Some(WireItem { count: stack.count + n, ..stack }));
-                }
-            }
-            (Some(stack), Some(held)) => {
-                // An output: add it to the cursor when all of it fits.
-                let max = items::max_stack(&held);
-                if same_kind(&stack, &held) && max > 1 && stack.count as i32 + held.count as i32 <= max as i32 {
-                    self.cursor = Some(WireItem { count: held.count + stack.count, ..held });
-                    self.set(slot, None);
-                    self.taken(slot);
-                }
-            }
-        }
-    }
-
-    /// Everything that falls out when the window closes: the cursor and the crafting grid.
-    pub fn close(&mut self) -> Vec<WireItem> {
-        let mut out: Vec<WireItem> = self.cursor.take().into_iter().collect();
-        for cell in self.kind.grid() {
-            out.extend(self.slots[cell].take());
-        }
-        self.update_result();
-        out
+        self.with(|window, inventory, block, thrown| {
+            window.click(slot as i32, button as u8, shift, inventory, block, thrown).map(Into::into)
+        })
     }
 }

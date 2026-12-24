@@ -5,6 +5,7 @@ use super::super::font::Font;
 use super::super::icon::bar;
 use super::super::widgets::Button;
 use super::super::{Action, Buttons, Cx, Nav, Scaled, Screen};
+use melon_core::net::connection::READ_TIMED_OUT;
 
 /// Waits for the server. [`super::super::View::connection`] turns "connecting" into "logging in".
 #[derive(Default)]
@@ -129,6 +130,9 @@ fn java_exception(error: &str) -> String {
     // What Windows reports for a connection that the other side broke off.
     if ["(os error 10054)", "(os error 10053)", "(os error 104)"].iter().any(|code| error.ends_with(code)) {
         return "java.net.SocketException: Connection reset".into();
+    }
+    if error == READ_TIMED_OUT {
+        return format!("java.net.SocketTimeoutException: {error}");
     }
     format!("java.io.IOException: {error}")
 }

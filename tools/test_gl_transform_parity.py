@@ -3,7 +3,7 @@
 Which of two touching faces shows depends on the last bit of a depth, so the harnesses that compare corners with a
 tolerance cannot find a difference here. This one takes random calls of the kinds Beta makes to the real driver, in a
 hidden buffer. Translating, scaling, the perspective and the place of a point must be equal in every bit. The driver's
-sine is not known exactly: matrices after a rotation may be off by a few last bits, and most must be equal.
+sine was found by fitting its answers, and about one angle in a thousand is off in the last bit, so that much is allowed.
 
 Usage: python tools/test_gl_transform_parity.py
 """
@@ -14,7 +14,7 @@ from oracle_lib import ROOT
 from visual_parity import LIBRARIES, QUIET, natives
 
 ANSWER = {"perspective": 16, "translate": 16, "scale": 16, "rotate": 16, "point": 4}
-ROTATION_ERROR, ROTATIONS_EQUAL = 4e-7, 0.8
+ROTATION_ERROR, ROTATIONS_EQUAL = 4e-7, 0.999
 
 
 def number(word):

@@ -1,0 +1,98 @@
+# Every place in the Beta 1.7.3 jar that starts a sound, a record or a numbered effect, and what emits it here.
+# Checked by tools/test_sound_events.py: no place of the jar may be missing, and each emitter must exist.
+# r is a float from 0 to 1 from the entity's own generator, unless another is named.
+place	sound	volume	pitch	position	trigger	ours	harness
+ah.c(Lfd;IIII)V#0	random.fuse	1	1	the lit TNT	TNT is lit: by redstone, fire, a player's flint and steel	core/src/block/fire.rs|"random.fuse"	blocks, items
+ak.b(Lfd;IIILjava/util/Random;)V#0	portal.portal	1	r*0.4+0.8, display random	middle of the block	display tick of a portal block, 1 in 100	core/src/block/fire.rs|"portal.portal"	blocks
+bc.a(Liz;Lfd;Lgs;)Liz;#0	random.fizz	0.5	2.6+(r-r)*0.8, world random	middle of the block	water bucket emptied in the Nether	core/src/item/usage.rs|"random.fizz"	item_use
+bp.f_()V#0	mob.ghast.charge	10	wobble: (r-r)*0.2+1	the ghast	ghast has aimed for 10 ticks	core/src/entity/mobs/ghast.rs|"mob.ghast.charge"	mobs
+bp.f_()V#1	mob.ghast.fireball	10	wobble: (r-r)*0.2+1	the ghast	ghast shoots, after 20 ticks	core/src/entity/mobs/ghast.rs|"mob.ghast.fireball"	mobs
+bv.h(Lfd;III)V#0	random.click	0.3	0.6	middle, 0.1 above the floor	pressure plate goes down	core/src/block/redstone.rs|"random.click"	redstone
+bv.h(Lfd;III)V#1	random.click	0.3	0.5	middle, 0.1 above the floor	pressure plate comes up	core/src/block/redstone.rs|"random.click"	redstone
+by.b(Lgs;)V#0	random.pop	0.2	((r-r)*0.7+1)*2	the snowball	never: a snowball does not get stuck in the ground	never	
+c.w_()V#0	ambient.weather.thunder	10000	r*0.2+0.8	the bolt	second tick of a lightning bolt	core/src/weather.rs|"ambient.weather.thunder"	world, game
+c.w_()V#1	random.explode	2	r*0.2+0.5	the bolt	second tick of a lightning bolt	core/src/weather.rs|"random.explode"	world, game
+ck.a(Liz;Lgs;Lfd;IIII)Z#0	step sound of the block	(volume+1)/2	pitch*0.8	middle of the block	a block is placed	core/src/item/usage.rs|(volume + 1.0) / 2.0, pitch * 0.8	item_use
+cs.a(Liz;Lfd;Lgs;)Liz;#0	random.bow	0.5	0.4/(r*0.4+0.8), item random	the player's feet	throwing a snowball	core/src/item/usage.rs|"random.bow"	item_use
+da.a(III)V#0	random.click	1, interface	1	interface	left click on an enabled button	client/src/gui/mod.rs|cx.click_sound()	gui
+db.a(Lfd;IIILjava/util/Random;)V#0	random.fizz	0.5	2.6+(r-r)*0.8, world random	middle of the block	redstone torch burns out	core/src/block/redstone.rs|"random.fizz"	redstone
+dc.o()V#0	portal.trigger	1, interface	r*0.4+0.8	interface	player begins to stand in a portal	core/src/entity/player.rs|"portal.trigger"	player, dimension
+dc.o()V#1	portal.travel	1, interface	r*0.4+0.8	interface	player has stood in a portal long enough	core/src/entity/player.rs|"portal.travel"	player, dimension
+dm.a(Liz;Lfd;Lgs;)Liz;#0	random.bow	0.5	0.4/(r*0.4+0.8), item random	the player's feet	throwing an egg	core/src/item/usage.rs|"random.bow"	item_use
+fd.a(Lgs;IIII)V#0	effect 1004	-	-	the fire	player puts out a fire with a left click	core/src/entity/player.rs|kind: 1004	mining, game
+fd.n()V#0	ambient.cave.cave	0.7	r*0.2+0.8, world random	middle of a dark block	once in 6000 to 17999 ticks: an unlit air block 2 to 8 away from the nearest player	core/src/world/ticks.rs|"ambient.cave.cave"	world, game
+fd.e(IIIII)V#0	passes on an effect	-	-	-	every numbered effect that all hear	core/src/world.rs|pub fn play_aux(	many
+fo.b_(Lfd;III)V#0	effect 1005, data 0	-	-	the jukebox	record leaves the jukebox: the music stops	core/src/block/containers.rs|w.play_aux(1005	containers
+fo.b_(Lfd;III)V#1	stops the record	-	-	the jukebox	record leaves the jukebox, a second time	core/src/block/containers.rs|w.play_aux(1005	containers
+fr.a(Lsn;F)V#0	random.bow	1	1/(r*0.4+0.8)	the skeleton	skeleton shoots	core/src/entity/mobs/hostile.rs|"random.bow"	mobs
+gb.w_()V#0	random.fuse	1	0.5	the creeper	creeper starts to swell, on a server's client	core/src/entity/mobs/hostile.rs|if state > 0 && fuse == 0	reading only
+gb.a(Lsn;F)V#0	random.fuse	1	0.5	the creeper	creeper starts to swell	core/src/entity/mobs/hostile.rs|if fuse == 0	mobs
+gi.w_()V#0	mob.wolf.shake	0.4	wobble: (r-r)*0.2+1	the wolf	wet wolf on dry ground starts to shake	core/src/entity/mobs/wolf.rs|"mob.wolf.shake"	mobs
+hl.w_()V#0	random.fizz	0.4	r*0.4+2	the item	dropped item touches lava, each tick	core/src/entity/objects/item.rs|"random.fizz"	objects
+hl.b(Lgs;)V#0	random.pop	0.2	((r-r)*0.7+1)*2	the item	player picks up an item	core/src/entity/objects/mod.rs|"random.pop"	objects
+iv.a(II)V#0	random.click	1, interface	1	interface	click on a column head in the statistics	client/src/gui/screens/stats.rs|cx.click_sound()	reading only
+jq.a(Lfd;IIIII)V#0	tile.piston.out	0.5	r*0.25+0.6, world random	middle of the base	piston pushes	core/src/block/pistons.rs|"tile.piston.out"	pistons
+jq.a(Lfd;IIIII)V#1	tile.piston.in	0.5	r*0.15+0.6, world random	middle of the base	piston pulls back	core/src/block/pistons.rs|"tile.piston.in"	pistons
+la.a(Liz;Lgs;Lfd;IIII)Z#0	step.gravel	(volume+1)/2	pitch*0.8	middle of the block	hoe makes farmland	core/src/item/usage.rs|(volume + 1.0) / 2.0, pitch * 0.8	item_use
+le.a(Lfd;IIILgs;)Z#0	effect 1003	-	-	the block	player opens or shuts a door; he hears it at once, the others by the effect	core/src/block/doors.rs|kind: 1003	blocks, redstone
+le.a(Lfd;IIIZ)V#0	effect 1003	-	-	the block	redstone opens or shuts a door	core/src/block/doors.rs|kind: 1003	blocks, redstone
+ls.T()V#0	living sound of the kind	1; wolf, cow, squid 0.4; slime 0.6; ghast 10	wobble: (r-r)*0.2+1	the mob	at random, seldom at first: chance rises by 1/1000 each tick from 80 ticks (animals 120) after the last	core/src/entity/living.rs|pub fn say(	mobs
+ls.a(Lsn;I)Z#0	death sound of the kind	as its living sound	wobble: (r-r)*0.2+1	the mob	a hit kills	core/src/entity/living.rs|if dead { b.death_sound() }	mobs, player
+ls.a(Lsn;I)Z#1	hurt sound of the kind	as its living sound	wobble: (r-r)*0.2+1	the mob	a hit does damage	core/src/entity/living.rs|else { b.hurt_sound() }	mobs, player
+ls.b(F)V#0	step sound of the ground	volume*0.5	pitch*0.75	the mob	a fall that hurts	core/src/entity/living.rs|volume * 0.5, pitch * 0.75	mobs, player
+ls.a(B)V#0	hurt sound of the kind	as its living sound	wobble: (r-r)*0.2+1	the mob	server says: hurt	core/src/entity/living.rs|2 => {	protocol
+ls.a(B)V#1	death sound of the kind	as its living sound	wobble: (r-r)*0.2+1	the mob	server says: dead	core/src/entity/living.rs|3 => b.death_sound()	protocol
+lv.a(Liz;Lgs;Lfd;IIII)Z#0	step sound of the block	(volume+1)/2	pitch*0.8	middle of the block	block placed by an item that is none itself: reeds, cake, repeater	core/src/item/usage.rs|(volume + 1.0) / 2.0, pitch * 0.8	item_use
+lx.w_()V#0	random.splash	0.25	(r-r)*0.4+1	the hook	fish bites	core/src/entity/objects/hook.rs|"random.splash"	objects
+mo.a(Liz;Lfd;Lgs;)Liz;#0	random.bow	0.5	0.4/(r*0.4+0.8), item random	the player's feet	throwing out the fishing hook	core/src/item/usage.rs|"random.bow"	item_use
+n.a(Ljava/lang/String;III)V#0	streaming record	1	1	the jukebox	a record starts or stops	client/src/audio/mod.rs|pub fn play_record(	client_sound
+n.a(Ljava/lang/String;DDDFF)V#0	passes on a sound	as given	as given	as given	every sound nearer to the camera's owner than 16 blocks, or 16*volume if that is more	client/src/audio/mod.rs|pub fn play_at(	client_sound, live
+n.a(Lgs;IIIII)V#0	random.click	1	1.2	corner of the block	effect 1001	client/src/audio/blocks.rs|1001 => Cue	client_sound
+n.a(Lgs;IIIII)V#1	random.click	1	1	corner of the block	effect 1000	client/src/audio/blocks.rs|1000 => Cue	client_sound
+n.a(Lgs;IIIII)V#2	random.bow	1	1.2	corner of the block	effect 1002	client/src/audio/blocks.rs|1002 => Cue	client_sound
+n.a(Lgs;IIIII)V#3	break sound of the block	(volume+1)/2	pitch*0.8	middle of the block	effect 2001, at any distance	client/src/audio/blocks.rs|pub fn breaking(	client_sound
+n.a(Lgs;IIIII)V#4	random.door_open	1	r*0.1+0.9, world random	middle of the block	effect 1003, when Math.random() is under a half	client/src/audio/blocks.rs|random.door_open	client_sound
+n.a(Lgs;IIIII)V#5	random.door_close	1	r*0.1+0.9, world random	middle of the block	effect 1003, otherwise	client/src/audio/blocks.rs|random.door_close	client_sound
+n.a(Lgs;IIIII)V#6	random.fizz	0.5	2.6+(r-r)*0.8, world random	middle of the block	effect 1004	client/src/audio/blocks.rs|"random.fizz"	client_sound
+n.a(Lgs;IIIII)V#7	streaming record	1	1	the jukebox	effect 1005 with a record's item number	client/src/audio/mod.rs|pub fn play_record(	client_sound
+n.a(Lgs;IIIII)V#8	stops the record	-	-	-	effect 1005 without one	client/src/audio/mod.rs|pub fn play_record(	client_sound
+nb.a(Ldi;)V#0	random.pop	0.2	((r-r)*0.7+1)*2	the item	server says: somebody took an item	client/src/play/remote.rs|"random.pop"	protocol
+nb.a(Lfn;)V#0	passes on an effect	-	-	-	server sends a numbered effect	client/src/play/remote.rs|Packet::SoundEffect	protocol
+ob.b(IIII)Z#0	effect 2001	-	-	the block	player breaks a block	core/src/entity/player.rs|world.play_aux(2001	mining, game
+oi.a(Lfd;IIILgs;)Z#0	random.click	0.3	0.6	middle of the block	button is pressed	core/src/block/redstone.rs|"random.click"	redstone
+oi.a(Lfd;IIILjava/util/Random;)V#0	random.click	0.3	0.5	middle of the block	button comes out again	core/src/block/redstone.rs|"random.click"	redstone
+oq.a(Lfd;IIILgs;)Z#0	effect 1003	-	-	the block	player opens or shuts a trapdoor	core/src/block/doors.rs|kind: 1003	blocks, redstone
+oq.a(Lfd;IIIZ)V#0	effect 1003	-	-	the block	redstone opens or shuts a trapdoor	core/src/block/doors.rs|kind: 1003	blocks, redstone
+os.c(IIII)V#0	step sound of the block	(volume+1)/8	pitch*0.5	middle of the block, at any distance	each fourth tick of digging	client/src/audio/blocks.rs|pub fn digging(	client_tick, live
+pt.a(Lfd;IIIII)V#0	note.harp, bd, snare, hat or bassattack	3	2^((note-12)/12)	middle of the block	note block is hit or powered, with air above	core/src/block/containers.rs|"note.bd"	blocks
+px.c()V#0	ambient.weather.rain	0.1	0.5	a drop near the viewer	rain on something over a viewer who has a roof	client/src/render/weather.rs|"ambient.weather.rain"	live
+px.c()V#1	ambient.weather.rain	0.2	1	a drop near the viewer	rain around the viewer; one try in each tick with a drop that hit, more likely the longer it was quiet	client/src/render/weather.rs|"ambient.weather.rain"	live
+qx.a(Z)V#0	random.explode	4	((r-r)*0.2+1)*0.7, world random	middle of the blast	explosion	core/src/explosion.rs|"random.explode"	physics, world
+qz.a(Liz;Lfd;Lgs;)Liz;#0	random.bow	1	1/(r*0.4+0.8), item random	the player's feet	player shoots an arrow	core/src/item/usage.rs|"random.bow"	item_use
+rp.b(Lfd;IIILjava/util/Random;)V#0	liquid.water	r*0.25+0.75, display random	r+0.5, display random	middle of the block	display tick of flowing water, 1 in 64	core/src/block/fluids.rs|"liquid.water"	fluids
+rp.i(Lfd;III)V#0	random.fizz	0.5	2.6+(r-r)*0.8, world random	middle of the block	lava meets water	core/src/block/fluids.rs|"random.fizz"	fluids
+sl.w_()V#0	random.drr	1	1.2/(r*0.2+0.9)	the arrow	arrow hits somebody	core/src/entity/objects/projectile.rs|"random.drr"	objects
+sl.w_()V#1	random.drr	1	1.2/(r*0.2+0.9)	the arrow	arrow hits a block	core/src/entity/objects/projectile.rs|"random.drr"	objects
+sl.b(Lgs;)V#0	random.pop	0.2	((r-r)*0.7+1)*2	the arrow	player picks up his arrow	core/src/entity/objects/mod.rs|"random.pop"	objects
+sn.U()V#0	random.splash	speed*0.2, sideways motion weighs a fifth, at most 1	(r-r)*0.4+1	the entity	anything falls into water	core/src/entity/mod.rs|"random.splash"	physics, mobs
+sn.b(DDD)V#0	step.cloth	volume*0.15	pitch	the feet	a step on a block with a layer of snow on it	core/src/entity/mod.rs|volume * 0.15	physics, mobs
+sn.b(DDD)V#1	step sound of the ground	volume*0.15	pitch	the feet	a step: each time the way walked passes a whole number; none on fluids	core/src/entity/mod.rs|volume * 0.15	physics, mobs
+sn.b(DDD)V#2	random.fizz	0.7	1.6+(r-r)*0.4	the entity	somebody on fire gets wet	core/src/entity/mod.rs|"random.fizz"	physics, mobs
+tr.a(Liz;Lgs;Lfd;IIII)Z#0	effect 1005, data the record	-	-	the jukebox	player puts a record in	core/src/item/usage.rs|1005	item_use
+uw.w_()V#0	mob.slime	0.6	((r-r)*0.2+1)/0.8	the slime	slime bigger than the smallest lands	core/src/entity/mobs/slime.rs|"mob.slime"	mobs
+uw.f_()V#0	mob.slime	0.6	((r-r)*0.2+1)*0.8	the slime	slime bigger than the smallest jumps	core/src/entity/mobs/slime.rs|0.8	mobs
+uw.b(Lgs;)V#0	mob.slimeattack	1	wobble: (r-r)*0.2+1	the slime	slime hurts a player	core/src/entity/mobs/slime.rs|"mob.slimeattack"	mobs
+vv.b(Lgs;)V#0	random.pop	0.2	((r-r)*0.7+1)*2	the egg	never: an egg does not get stuck in the ground	never	
+ww.o()V#0	mob.chickenplop	1	wobble: (r-r)*0.2+1	the chicken	chicken lays an egg	core/src/entity/mobs/animals.rs|"mob.chickenplop"	mobs
+xk.c(IIII)V#0	step sound of the block	(volume+1)/8	pitch*0.5	middle of the block, at any distance	each fourth tick of digging on a server	client/src/audio/blocks.rs|pub fn digging(	client_tick
+xq.c(Lfd;IIILjava/util/Random;)V#0	effect 1001	-	-	the dispenser	empty dispenser is powered	core/src/block/containers.rs|w.play_aux(1001	containers
+xq.c(Lfd;IIILjava/util/Random;)V#1	effect 1002	-	-	the dispenser	dispenser shoots an arrow	core/src/block/containers.rs|w.play_aux(1002	live
+xq.c(Lfd;IIILjava/util/Random;)V#2	effect 1002	-	-	the dispenser	dispenser shoots an egg	core/src/block/containers.rs|w.play_aux(1002	live
+xq.c(Lfd;IIILjava/util/Random;)V#3	effect 1002	-	-	the dispenser	dispenser shoots a snowball	core/src/block/containers.rs|w.play_aux(1002	live
+xq.c(Lfd;IIILjava/util/Random;)V#4	effect 1000	-	-	the dispenser	dispenser throws out an item	core/src/block/containers.rs|w.play_aux(1000	containers
+xq.c(Lfd;IIILjava/util/Random;)V#5	effect 2000	-	-	the dispenser	dispenser with anything in it is powered: smoke, no sound	core/src/block/containers.rs|w.play_aux(2000	containers
+xr.a(Lfd;IIILgs;)Z#0	random.click	0.3	0.6 on, 0.5 off	middle of the block	lever is thrown	core/src/block/redstone.rs|"random.click"	redstone
+ya.w_()V#0	mob.zombiepig.zpigangry	2	((r-r)*0.2+1)*1.8	the pigman	up to 40 ticks after a pigman gets angry	core/src/entity/mobs/hostile.rs|"mob.zombiepig.zpigangry"	mobs
+ye.a(Liz;Lgs;Lfd;IIII)Z#0	fire.ignite	1	r*0.4+0.8, item random	middle of the new fire	flint and steel, if the place is empty	core/src/item/usage.rs|"fire.ignite"	item_use
+yq.b(Lfd;IIILjava/util/Random;)V#0	fire.fire	r+1, display random	r*0.7+0.3, display random	middle of the block	display tick of a fire, 1 in 24	core/src/block/fire.rs|"fire.fire"	blocks
+Minecraft.a(Lfd;Ljava/lang/String;Lgs;)V#0	stops the record	-	-	-	a world is entered or left	client/src/app.rs|play_record(None	client_tick

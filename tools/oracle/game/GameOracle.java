@@ -105,10 +105,11 @@ public class GameOracle {
             case "select" -> Keyboard.events.add(new int[]{2 + i(p[1]), 1});
             case "drop" -> Keyboard.events.add(new int[]{16, 1});
             case "inventory" -> Keyboard.events.add(new int[]{18, 1});
-            // The same as single events, for tools/test_live_parity.py: mouse <button> <down>, key <code> <down>,
-            // point slot|button <number> on the open screen, and a known generator for a new player.
+            // The same as single events, for tools/test_live_parity.py: mouse <button> <down>, key <code> <down> [character],
+            // point slot|button <number> on the open screen, and escape, which only closes a screen.
             case "mouse" -> { int b = i(p[1]); Mouse.events.add(new int[]{b, i(p[2]), 0, pointer[0], pointer[1]}); Mouse.down[b] = p[2].equals("1"); }
-            case "key" -> { Keyboard.events.add(new int[]{i(p[1]), i(p[2])}); if (p[2].equals("1")) Keyboard.down.add(i(p[1])); else Keyboard.down.remove(i(p[1])); }
+            case "key" -> { Keyboard.events.add(new int[]{i(p[1]), i(p[2]), p.length > 3 ? p[3].charAt(0) : 0}); if (p[2].equals("1")) Keyboard.down.add(i(p[1])); else Keyboard.down.remove(i(p[1])); }
+            case "escape" -> { if (mc.r != null) { Keyboard.events.add(new int[]{1, 1, 0}); Keyboard.events.add(new int[]{1, 0, 0}); } }
             case "point" -> point(p[1], i(p[2]));
             case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
             // Windows: click <slot> <button> <shift>, close
@@ -154,8 +155,10 @@ public class GameOracle {
     /** Move the pointer to the middle of a slot (-999 for outside the window) or button of the open screen. */
     static void point(String what, int number) throws Exception {
         int x = 1, y = 1;
+        if (mc.r == null) return;
         if (what.equals("slot") && number >= 0) {
             dw all = ((id) mc.r).j;
+            if (number >= all.e.size()) return; // A slot of a window that shrank.
             gp slot = (gp) all.e.get(number);
             x = (mc.r.c - (Integer) get(id.class, mc.r, "a")) / 2 + slot.b + 8;
             y = (mc.r.d - (Integer) get(id.class, mc.r, "i")) / 2 + slot.c + 8;
@@ -438,7 +441,7 @@ public class GameOracle {
         public void a(String n, float v, float p) { hear("interface " + n, p, Math.min(v, 1) * 0.25f); }
         static void hear(String n, float... v) { if (LIVE) { StringBuilder s = new StringBuilder(n); floats(s, v); heard.add(s.toString()); } }
     }
-    static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { } public void c() { } }
+    static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { pointer[0] = mc.d / 2; pointer[1] = mc.e / 2; } public void c() { } }
     static class Pictures extends ji { Pictures() { super(null, null); } public int b(String n) { return 0; } public void a() { } }
     /** Draws nothing, but listens to the world: the numbered effects take their random numbers from it. */
     static class Scenery extends n {
@@ -468,7 +471,17 @@ public class GameOracle {
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
     static class View extends px { View(Minecraft m) { super(m); }
-        public void a() { if (LIVE) try { set(px.class, this, "l", (Integer) get(px.class, this, "l") + 1); c.a(); } catch (Exception e) { throw new RuntimeException(e); } } }
+        public void a() { if (LIVE) try { set(px.class, this, "l", (Integer) get(px.class, this, "l") + 1); c.a(); rain(); } catch (Exception e) { throw new RuntimeException(e); } }
+        /** Drops around the viewer, for the sound they make. They are entities, but nobody else counts them. */
+        void rain() throws Exception {
+            Object ids = get(sn.class, null, "a");
+            if (get(px.class, this, "J") == null) set(px.class, this, "J", new Random(0)); // Seeded again in each tick.
+            Method rain = px.class.getDeclaredMethod("c");
+            rain.setAccessible(true);
+            Det.apart(() -> rain.invoke(this));
+            set(sn.class, null, "a", ids);
+        }
+    }
     static class Arm extends ra {
         int dips;
         Arm(Minecraft m) { super(m); }

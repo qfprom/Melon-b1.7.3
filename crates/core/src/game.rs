@@ -2,7 +2,7 @@
 //! player and runs everything in Beta's order. What blocks, items and creatures do lives with them.
 
 use crate::dimension::travel::{destination, respawn_dimension, Teleporter, SEARCH as PORTAL_SEARCH};
-use crate::dimension::{Dimension, NetherGenerator};
+use crate::dimension::{nether, Dimension, NetherGenerator};
 use crate::entity::{player, unseeded, Entity};
 use crate::events::Event;
 use crate::input::{self, Input};
@@ -25,6 +25,13 @@ const INSERTS_PER_TICK: usize = 4;
 const REQUESTS_IN_FLIGHT: usize = 32;
 /// Beta does one batch of light per drawn frame. This many per tick keeps up with chunk loading.
 const LIGHT_BATCHES_PER_TICK: usize = 20;
+
+/// The light work of one tick. Beta does it while drawing, so light goes on spreading in a paused game.
+pub fn catch_up_light(world: &mut World) {
+    for _ in 0..LIGHT_BATCHES_PER_TICK {
+        if !world.update_lighting() { break; }
+    }
+}
 
 /// Chunks loaded each way around the player before a world is shown.
 const ENTRY_RADIUS: i32 = 8;
@@ -214,9 +221,7 @@ impl Game {
         if let Some((x, y, z)) = world.entity_or_departed(self.player_id).map(|p| (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)) {
             world.display_ticks(x, y, z);
         }
-        for _ in 0..LIGHT_BATCHES_PER_TICK {
-            if !world.update_lighting() { break; }
-        }
+        catch_up_light(world);
         self.count_stats();
     }
 
@@ -418,17 +423,18 @@ impl Game {
     pub fn save_step(&mut self, first: bool) -> bool { self.world.save_step(first) }
 }
 
-fn start_workers(world: &World) -> Option<ChunkWorkers> {
+pub fn start_workers(world: &World) -> Option<ChunkWorkers> {
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 6);
     world.generator.clone().map(|g| ChunkWorkers::new(g, threads))
 }
 
 /// Load the chunks at the four corners of a square, `far` blocks each way.
-fn load_near(world: &mut World, x: i32, z: i32, far: i32) {
+pub fn load_near(world: &mut World, x: i32, z: i32, far: i32) {
     for (dx, dz) in [(-far, -far), (far, -far), (-far, far), (far, far)] { world.load_chunk((x + dx) >> 4, (z + dz) >> 4); }
 }
 
-fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): (i32, i32), radius: i32, mut progress: impl FnMut(f32)) {
+/// Load a square of chunks and settle its light. `progress` gets the share done.
+pub fn load_square(world: &mut World, workers: &mut Option<ChunkWorkers>, (px, pz): (i32, i32), radius: i32, mut progress: impl FnMut(f32)) {
     let side = radius * 2 + 1;
     let wanted: Vec<_> = (0..side * side).map(|i| (px - radius + i / side, pz - radius + i % side)).collect();
     if let Some(workers) = workers {
@@ -470,8 +476,8 @@ pub fn spawn_player(world: &mut World) -> Entity {
 /// generators, and the random each one ends with is put in place when the chunk enters the world.
 pub struct Nether {
     seed: i64,
-    /// The one that populates.
-    live: Mutex<NetherGenerator>,
+    /// The random that populating carries on with.
+    live: Mutex<JavaRandom>,
     spare: Mutex<Vec<NetherGenerator>>,
     /// Random left behind by chunks made but not entered yet.
     after: Mutex<HashMap<(i32, i32), JavaRandom>>,
@@ -482,7 +488,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_el
 
 impl Nether {
     pub fn new(seed: i64) -> Self {
-        Self { seed, live: Mutex::new(NetherGenerator::new(seed)), spare: Mutex::default(), after: Mutex::default() }
+        Self { seed, live: Mutex::new(NetherGenerator::new(seed).rand().clone()), spare: Mutex::default(), after: Mutex::default() }
     }
 }
 
@@ -497,10 +503,13 @@ impl Generator for Nether {
     }
 
     fn entered(&self, cx: i32, cz: i32) {
-        if let Some(rand) = lock(&self.after).remove(&(cx, cz)) { *lock(&self.live).rand() = rand; }
+        if let Some(rand) = lock(&self.after).remove(&(cx, cz)) { *lock(&self.live) = rand; }
     }
 
-    fn populate(&self, world: &mut World, cx: i32, cz: i32) { lock(&self.live).populate(world, cx, cz); }
+    /// Locked for one draw at a time: a feature may load chunks, which enter and populate in turn.
+    fn populate(&self, world: &mut World, cx: i32, cz: i32) {
+        nether::populate(world, &mut |bound| lock(&self.live).next_i32_bound(bound), cx, cz);
+    }
 
     fn lights_new_chunks(&self) -> bool { false }
 
@@ -775,6 +784,30 @@ mod tests {
         let mut workers = ChunkWorkers::new(Arc::new(Broken), 2);
         workers.request(2, 3);
         workers.next(true);
+    }
+
+    /// Nether land with lava on the last column of every chunk, and places for fire beside it.
+    struct LavaEdge(Nether);
+    impl Generator for LavaEdge {
+        fn generate(&self, cx: i32, cz: i32) -> Chunk {
+            self.0.generate(cx, cz);
+            let blocks = (0..crate::world::CHUNK_BLOCK_COUNT).map(|i| match (i >> 11, i & 1) { (15, _) => 11, (_, 0) => 87, _ => 0 }).collect();
+            Chunk::from_blocks(cx, cz, blocks)
+        }
+        fn entered(&self, cx: i32, cz: i32) { self.0.entered(cx, cz); }
+        fn populate(&self, world: &mut World, cx: i32, cz: i32) { self.0.populate(world, cx, cz); }
+        fn climate(&self, x: i32, z: i32) -> Climate { self.0.climate(x, z) }
+    }
+
+    #[test]
+    fn a_nether_feature_can_load_the_next_chunk() {
+        let mut world = World::with_generator(5, Arc::new(LavaEdge(Nether::new(5))));
+        world.dimension = Dimension::Nether.id();
+        for cz in 0..40 {
+            for cx in 0..2 { world.load_chunk(cx, cz); }
+        }
+        // Fire was set beside the lava, which then looked for water across the border.
+        assert!((0..40).any(|cz| world.has_chunk(2, cz)));
     }
 
     #[test]

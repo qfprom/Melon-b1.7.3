@@ -2,7 +2,7 @@
 
 Compares, tick by tick, every packet that the client sends and its state: windows, cursor, other players with their
 glided position bit by bit, blocks with predictions and reverts, time, health, weather.
-Keep-alives are left out: the game sends them from a menu.
+The screen that waits for the terrain takes part: it sends keep-alives and reads the connection before the world does.
 Exit 0 on parity. Usage: python tools/test_client_parity.py [seed] [ticks]
 """
 import os, subprocess, sys
@@ -14,7 +14,7 @@ def split(lines):
     """Per tick: (sent packets, state)."""
     ticks, sent, state = [], [], None
     for line in lines:
-        if line.startswith("O ") and line != "O 00":
+        if line.startswith("O "):
             sent.append(line[2:])
         elif line.startswith("S "):
             state = dict(part.split("=", 1) for part in line[2:].split(" "))

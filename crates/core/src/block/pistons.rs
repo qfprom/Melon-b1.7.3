@@ -325,20 +325,22 @@ pub fn facing_for_placer(x: i32, y: i32, z: i32, player: (f64, f64, f64), y_offs
 
 // --- hooks ---
 
+// On a joined client pistons wait for the server, which sends their moves as block actions.
+
 pub fn on_placed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if is_piston(id) && !world.tile_entities.contains_key(&(x, y, z)) { check_power(world, x, y, z); }
+    if is_piston(id) && !world.remote && !world.tile_entities.contains_key(&(x, y, z)) { check_power(world, x, y, z); }
 }
 
 pub fn on_placed_by(world: &mut World, x: i32, y: i32, z: i32, id: u8, player: (f64, f64, f64), y_offset: f32, yaw: f32) {
     if !is_piston(id) { return; }
     let facing = facing_for_placer(x, y, z, player, y_offset, yaw);
     world.set_meta_notify(x, y, z, facing);
-    check_power(world, x, y, z);
+    if !world.remote { check_power(world, x, y, z); }
 }
 
 pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u8) {
     match id {
-        STICKY_PISTON | PISTON if !is_busy(id) => check_power(world, x, y, z),
+        STICKY_PISTON | PISTON => if !world.remote && !is_busy(id) { check_power(world, x, y, z); },
         PISTON_HEAD => {
             let base = step((x, y, z), facing(world.block_meta(x, y, z)), -1);
             let there = block_at(world, base);
@@ -373,7 +375,7 @@ pub fn on_removed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 
 /// Clicking a moving-block cell that lost its record removes it.
 pub fn on_activated(world: &mut World, x: i32, y: i32, z: i32, id: u8) -> bool {
-    if id != MOVING_BLOCK || world.tile_entities.contains_key(&(x, y, z)) { return false; }
+    if id != MOVING_BLOCK || world.remote || world.tile_entities.contains_key(&(x, y, z)) { return false; }
     clear(world, x, y, z);
     true
 }

@@ -363,10 +363,16 @@ impl Generator for Overworld {
 // SWARM-STUB: for the old server and client, which send chunks without owning a real world.
 pub fn finished_chunk(seed: i64, cx: i32, cz: i32) -> Chunk {
     let mut world = World::with_generator(seed, Arc::new(Overworld::new(seed)));
+    // Lava springs draw from the world's random, which Beta seeds from the clock. A fixed one lets
+    // tools/test_worldgen_parity.py compare the result.
+    world.rand = JavaRandom::new(crate::gen_level::WORLD_RAND_SEED);
     for x in cx - 1..=cx + 1 {
-        for z in cz - 1..=cz + 1 { world.load_chunk(x, z); }
+        for z in cz - 1..=cz + 1 {
+            world.load_chunk(x, z);
+            // Features look at light, so it has to be settled before the next chunk populates.
+            world.finish_lighting();
+        }
     }
-    world.finish_lighting();
     world.remove_chunk(cx, cz).unwrap_or_else(|| Chunk::new(cx, cz))
 }
 

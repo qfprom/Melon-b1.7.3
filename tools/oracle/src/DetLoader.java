@@ -36,8 +36,8 @@ public class DetLoader extends ClassLoader {
         }
     }
 
-    /** The big tree and the caves seed their generators before each use, so whether they draw a seed first cannot be seen. */
-    private static final List<String> SEEDED_LATER = List.of("ih", "fv");
+    /** The big tree, the caves and the drawing of items and paintings seed their generators before each use, so whether they draw a seed first cannot be seen. */
+    private static final List<String> SEEDED_LATER = List.of("ih", "fv", "bb", "dy");
 
     private static byte[] rewrite(byte[] in) {
         ClassFile cf = ClassFile.of(ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED);

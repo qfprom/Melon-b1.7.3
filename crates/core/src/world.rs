@@ -183,14 +183,15 @@ impl World {
         let mut world = Self::with_generator(self.seed, generator);
         world.seed_from_clock();
         (world.store, world.spawn, world.difficulty) = (store, self.spawn, self.difficulty);
-        world.next_entity_id = self.next_entity_id;
         world.dimension = dimension.id();
         world.follow_clock(self);
         world
     }
 
-    /// Take over time and weather from the dimension the player comes from. All dimensions share them.
+    /// Take over time, weather and the count of entities from the dimension the player comes from. All
+    /// dimensions share them.
     pub fn follow_clock(&mut self, from: &World) {
+        self.next_entity_id = self.next_entity_id.max(from.next_entity_id);
         self.time = from.time;
         self.weather = Weather::default();
         let (now, then) = (&mut self.weather, &from.weather);

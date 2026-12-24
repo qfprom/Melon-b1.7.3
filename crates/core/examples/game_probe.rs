@@ -101,7 +101,7 @@ impl Probe {
         let (seed, count) = (self.seed, self.count);
         let game = self.game.as_mut().expect("case comes first");
         // All unseeded randomness starts anew before each change, as before each tick.
-        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "respawn") { reset(&mut game.world, seed, count); }
+        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "hurt" | "respawn") { reset(&mut game.world, seed, count); }
         let (x, y, z) = game.player().map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
         let id = game.player_id;
         match p[0] {
@@ -156,6 +156,7 @@ impl Probe {
             }
             "difficulty" => game.world.difficulty = i(p[1]) as u8,
             "health" => if let Some(e) = game.player_mut() { e.living.health = i(p[1]); },
+            "hurt" => { with_entity(&mut game.world, id, |e, w| e.hurt(w, None, i(p[1]))); }
             "respawn" => {
                 game.respawn();
                 if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(seed)); }

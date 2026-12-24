@@ -5,6 +5,7 @@
 //! entity ticks it is out of `World::entities`, so everything here refers to other entities by ID.
 
 use super::{unseeded, Attacker, Entity, EntityKind, Lerp};
+use crate::events::Event;
 use crate::item::ItemStack;
 use crate::world::World;
 use crate::Vec3d;
@@ -167,6 +168,8 @@ pub fn touched_by_player(e: &mut Entity, world: &mut World, player: i32, take: &
     };
     let pitch = ((e.rand.next_f32() - e.rand.next_f32()) * 0.7 + 1.0) * 2.0;
     world.play_sound(e.x, e.y - e.y_offset as f64, e.z, "random.pop", 0.2, pitch);
+    let thing = Box::new(e.kind.clone());
+    world.events.push(Event::PickedUp { id: e.id, by: player, count: picked, thing, x: e.x, y: e.y, z: e.z });
     if emptied { e.remove(world); }
     picked
 }

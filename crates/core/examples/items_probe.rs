@@ -184,8 +184,8 @@ fn strike(p: &[&str]) -> String {
     };
     let new = match p[1] {
         "use" => use_on_entity(&mut held, target),
-        "hit" => hit_entity(&mut w, &mut held, target),
-        _ => { hit_block(&mut w, &mut held, num(p[6])); None }
+        "hit" => hit_entity(&mut |s| ItemWorld::add_stat(&mut w, s, 1), &mut held, target),
+        _ => { hit_block(&mut |s| ItemWorld::add_stat(&mut w, s, 1), &mut held, num(p[6])); None }
     };
     target = new.unwrap_or(target);
     let state = match target {

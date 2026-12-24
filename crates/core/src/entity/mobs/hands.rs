@@ -14,7 +14,7 @@ fn put(player: &mut Entity, s: Option<ItemStack>) {
 
 pub fn use_up_one(player: &mut Entity) {
     let Some(mut s) = held(player) else { return };
-    s.count -= 1;
+    s.use_one();
     put(player, (s.count > 0).then_some(s));
 }
 
@@ -22,7 +22,5 @@ pub fn replace(player: &mut Entity, item: i32) { put(player, Some(stack(item, 1,
 
 /// One use of a tool.
 pub fn wear(player: &mut Entity) {
-    let Some(mut s) = held(player) else { return };
-    s.wear(1);
-    put(player, Some(s));
+    if let EntityKind::Player(p) = &mut player.kind { p.use_held(|s, count| crate::item::usage::wear(count, s, 1)); }
 }

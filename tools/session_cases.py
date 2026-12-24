@@ -14,10 +14,10 @@ def lines(name, seed, *script):
 
 
 QUIT = ("quit", "open")
-# A portal in the hall, some blocks in front of the player, and the way through it.
-PORTAL = ("fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0")
+# A portal in the hall, some blocks in front of the player, with a wall behind it, and the way into it.
+PORTAL = ("fill -1 0 4 2 4 4 1", "fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0")
 STEP = ("fill -1 0 2 2 0 2 1", "look 0 0")
-THROUGH = ("move f 1", "move j 1", "tick 12", "move j 0", "tick 100", "move f 0")
+THROUGH = ("move f 1", "move j 1", "tick 30", "move j 0", "tick 110", "move f 0")
 
 
 def cases():
@@ -37,7 +37,7 @@ def cases():
     yield lines("dead-in-nether", 7, "difficulty 0", *HALL, *PORTAL, *STEP, *THROUGH, "tick 10", "health 0", "tick 40", *QUIT, "tick 10",
                 "respawn", "tick 60", "quit")
     # Between -8 and 0 the position is rounded one way for loading chunks and another for finding the portal.
-    yield lines("nether-edge", 4, "difficulty 0", "tp -267 40 12", *HALL, *PORTAL, *STEP, *THROUGH, "tick 45", "quit")
+    yield lines("nether-edge", 4, "difficulty 0", "tp -267 0 12", *HALL, *PORTAL, *STEP, *THROUGH, "tick 45", "quit")
     yield lines("riding", 8, "difficulty 0", *HALL, "fill -6 0 2 6 0 2 66", "give 0 328 1 0", "look 0 50", "tick 3", "press r", "tick 5",
                 "select 1", "press r", "tick 20", *QUIT, "tick 30", "move f 1", "look 90 0", "tick 60", *QUIT, "tick 30", "quit")
     yield lines("containers", 9, "difficulty 0", *HALL, "block 0 0 2 54 0", "look 0 30", "give 0 4 20 0", "tick 45", *QUIT, "tick 5",

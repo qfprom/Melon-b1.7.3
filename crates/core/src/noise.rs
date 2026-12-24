@@ -142,6 +142,13 @@ pub struct OctaveNoise {
     octaves: Vec<PerlinNoise>,
 }
 
+/// Where to sample: a corner, points per axis and the step between them.
+pub struct Grid {
+    pub origin: [f64; 3],
+    pub size: [usize; 3],
+    pub scale: [f64; 3],
+}
+
 impl OctaveNoise {
     pub fn new(rand: &mut JavaRandom, octaves: i32) -> Self {
         Self { octaves: (0..octaves).map(|_| PerlinNoise::new(rand)).collect() }
@@ -166,6 +173,14 @@ impl OctaveNoise {
             o.fill_3d(out, x, y, z, x_size, y_size, z_size, x_scale * freq, y_scale * freq, z_scale * freq, freq);
             freq /= 2.0;
         }
+    }
+
+    /// The same for a [`Grid`], into a new list.
+    pub fn sample(&self, g: &Grid) -> Vec<f64> {
+        let mut out = vec![0.0; g.size.iter().product()];
+        let ([x, y, z], [sx, sy, sz], size) = (g.origin, g.scale, g.size.map(|n| n as i32));
+        self.fill_3d(&mut out, x, y, z, size[0], size[1], size[2], sx, sy, sz);
+        out
     }
 
     /// Flat fill, ordered x, then z. Beta accepts an amplitude argument here and ignores it.

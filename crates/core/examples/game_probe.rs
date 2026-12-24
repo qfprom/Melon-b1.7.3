@@ -132,7 +132,7 @@ impl Probe {
         game.world.drain_events();
         let (missed, at) = game.world.missed_reads();
         if missed > 0 { eprintln!("tick {}: {missed} reads outside loaded chunks, the last in chunk {at:?}", self.count); }
-        self.dump(self.count % 20 == 0);
+        self.dump(self.count % 20 == 0 || (self.from..=self.to).contains(&self.count));
     }
 
     fn dump(&self, land: bool) {

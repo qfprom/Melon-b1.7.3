@@ -102,7 +102,7 @@ public class GameOracle {
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
         mc.k();
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
-        dump(count % 20 == 0);
+        dump(count % 20 == 0 || count >= from && count <= to);
     }
 
     // --- printing ---

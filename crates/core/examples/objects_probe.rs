@@ -1,6 +1,6 @@
 //! Our side of tools/test_objects_parity.py. Same commands and output as tools/oracle/src/ObjectsOracle.java.
 use melon_core::entity::objects::{self, geom, trig};
-use melon_core::entity::{new_player, unseeded, Entity, EntityKind};
+use melon_core::entity::{mobs, new_player, Attacker, unseeded, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
@@ -34,7 +34,8 @@ impl Bench {
             ),
             EntityKind::Painting(p) => format!("\"painting\",\"{}\",{},{},{},{}", objects::ARTS[p.art].name, p.direction, p.x, p.y, p.z),
             EntityKind::FishingHook(h) => format!("\"hook\",{},{},{},{}", h.projectile.in_ground, h.projectile.ticks_in_air, h.ticks_catchable, self.index(h.hooked)),
-            EntityKind::Player(_) => "\"player\"".into(),
+            EntityKind::Player(_) => format!("\"player\",{}", e.living.health),
+            k if k.is_mob() => format!("\"mob\",\"{}\",{}", k.save_name().unwrap(), e.living.health),
             k => format!("\"{k:?}\""),
         }
     }
@@ -128,7 +129,11 @@ impl Bench {
                 (e.prev_x, e.prev_y, e.prev_z) = (x, y, z);
                 e
             }
-            k => panic!("unknown entity {k}"),
+            k => {
+                let mut e = mobs::new_by_name(k.trim_start_matches("mob:")).unwrap_or_else(|| panic!("unknown entity {k}"));
+                e.set_position(x, y, z);
+                e
+            }
         };
         (e.motion_x, e.motion_y, e.motion_z) = (a[3], a[4], a[5]);
         (e.yaw, e.pitch) = (a[6] as f32, a[7] as f32);
@@ -191,6 +196,10 @@ impl Bench {
                 self.world.with_entity(self.refs[int(1) as usize], |r, w| r.mount(w, Some(vehicle)));
             }
             "hit" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, None, int(2))); }
+            "strike" => {
+                let by = self.world.entity(self.refs[int(3) as usize]).map(Attacker::of);
+                self.world.with_entity(self.refs[int(1) as usize], |e, w| e.hurt(w, by.as_ref(), int(2)));
+            }
             "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, w| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
             "touch" | "use" => {
                 let (id, player) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);

@@ -103,7 +103,8 @@ public class ObjectsOracle {
         if (e instanceof qv p) return "\"painting\",\"" + p.e.A + "\"," + p.a + "," + p.b + "," + p.c + "," + p.d;
         if (e instanceof lx h) return "\"hook\"," + get(h, lx.class, "h") + "," + get(h, lx.class, "j") + "," + get(h, lx.class, "k") + "," + ref(h.c);
         if (e instanceof c b) return "\"bolt\"," + get(b, c.class, "b") + "," + get(b, c.class, "c") + ",\"" + b.a + "\"";
-        if (e instanceof gs) return "\"player\"";
+        if (e instanceof gs p) return "\"player\"," + p.Y;
+        if (e instanceof ls m) return "\"mob\",\"" + jc.b(m) + "\"," + m.Y;
         return "\"" + e.getClass().getName() + "\"";
     }
 
@@ -166,7 +167,7 @@ public class ObjectsOracle {
             case "boat" -> new fz(w, x, y, z);
             case "cart" -> { yl c = new yl(w, x, y, z, (int) a[k]); c.e = (int) a[k + 1]; c.f = a[k + 2]; c.g = a[k + 3]; yield c; }
             case "player" -> { Player q = new Player(w); q.e(x, y, z); yield q; }
-            default -> throw new IllegalArgumentException(p[1]);
+            default -> { sn m = jc.a(p[1].replace("mob:", ""), w); m.e(x, y, z); yield m; }
         };
         e.aP = a[3]; e.aQ = a[4]; e.aR = a[5];
         e.aS = e.aU = (float) a[6]; e.aT = e.aV = (float) a[7];
@@ -217,6 +218,7 @@ public class ObjectsOracle {
             }
             case "ride" -> refs.get(Integer.parseInt(p[1])).i(refs.get(Integer.parseInt(p[2])));
             case "hit" -> refs.get(Integer.parseInt(p[1])).a((sn) null, Integer.parseInt(p[2]));
+            case "strike" -> refs.get(Integer.parseInt(p[1])).a(refs.get(Integer.parseInt(p[3])), Integer.parseInt(p[2]));
             case "use" -> refs.get(Integer.parseInt(p[1])).a((gs) refs.get(Integer.parseInt(p[2])));
             case "touch" -> refs.get(Integer.parseInt(p[1])).b((gs) refs.get(Integer.parseInt(p[2])));
             case "push" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).d(a[0], a[1], a[2]); }

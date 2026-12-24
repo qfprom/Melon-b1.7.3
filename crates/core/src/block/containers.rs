@@ -85,16 +85,6 @@ impl Behavior for Chest {
 
 pub struct Furnace;
 
-/// Swap between the lit and unlit furnace, keeping direction and contents.
-pub fn set_furnace_lit(w: &mut World, x: i32, y: i32, z: i32, lit: bool) {
-    let p = BlockPos::new(x, y, z);
-    let meta = w.meta_at(p);
-    glue::keep_tile_entity(w, p, |w| {
-        w.put_id(p, if lit { FURNACE_LIT } else { FURNACE });
-        w.put_meta(p, meta);
-    });
-}
-
 impl Behavior for Furnace {
     fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) {
         glue::add_tile_entity(w, p, id);

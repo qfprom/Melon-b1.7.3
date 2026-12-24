@@ -3,7 +3,7 @@
 //! 64 chunks wide. Only chunks whose place was taken by one 64 chunks away need the hash map.
 
 use super::{Chunk, CoordBuild};
-use std::collections::HashMap;
+use std::collections::{hash_map, HashMap};
 use std::ops::Index;
 
 type At = (i32, i32);
@@ -94,7 +94,7 @@ impl ChunkMap {
     pub fn keys(&self) -> impl Iterator<Item = &At> { self.index.keys() }
     pub fn values(&self) -> impl Iterator<Item = &Chunk> { self.list.iter() }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Chunk> { self.list.iter_mut().map(|c| { c.tick_layers = None; c }) }
-    pub fn iter(&self) -> impl Iterator<Item = (&At, &Chunk)> { self.index.iter().map(|(at, &i)| (at, &self.list[i as usize])) }
+    pub fn iter(&self) -> Iter<'_> { Iter { index: self.index.iter(), list: &self.list } }
 
     /// Take everything out.
     pub fn drain(&mut self) -> impl Iterator<Item = (At, Chunk)> {
@@ -103,6 +103,21 @@ impl ChunkMap {
         for (k, i) in index.drain() { at[i as usize] = k; }
         at.into_iter().zip(list)
     }
+}
+
+/// All chunks with their positions, in no particular order.
+pub struct Iter<'a> { index: hash_map::Iter<'a, At, u32>, list: &'a [Chunk] }
+
+impl<'a> Iterator for Iter<'a> {
+    type Item = (&'a At, &'a Chunk);
+    fn next(&mut self) -> Option<Self::Item> { self.index.next().map(|(at, &i)| (at, &self.list[i as usize])) }
+    fn size_hint(&self) -> (usize, Option<usize>) { self.index.size_hint() }
+}
+
+impl<'a> IntoIterator for &'a ChunkMap {
+    type Item = (&'a At, &'a Chunk);
+    type IntoIter = Iter<'a>;
+    fn into_iter(self) -> Iter<'a> { self.iter() }
 }
 
 impl Index<&At> for ChunkMap {

@@ -25,6 +25,8 @@ public class GameOracle {
         String detail = System.getProperty("detail", "0-0");
         from = i(detail.split("-")[0]); to = i(detail.split("-")[1]);
         Object warm = uu.m; warm = gm.c; warm = ep.f;
+        // Windows share a picture of items, which has a Random of its own from the first window on.
+        Class.forName("id");
         jl.a();
         BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
         String line;

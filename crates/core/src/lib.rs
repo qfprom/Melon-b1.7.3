@@ -36,6 +36,7 @@ pub mod explosion;
 pub mod tile_entity;
 pub mod item;
 pub mod container;
+pub mod stats;
 
 /// Project identity constants.
 pub const PROJECT_NAME: &str = "Melon b1.7.3";

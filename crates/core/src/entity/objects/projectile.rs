@@ -50,6 +50,16 @@ fn flight(e: &mut Entity) -> Option<&mut ProjectileData> {
     }
 }
 
+/// Who sent this flying thing off.
+pub fn shot_by(e: &Entity) -> Option<i32> {
+    match &e.kind {
+        EntityKind::Arrow(p) | EntityKind::Snowball(p) | EntityKind::Egg(p) => p.shooter,
+        EntityKind::Fireball(f) => f.projectile.shooter,
+        EntityKind::FishingHook(h) => h.projectile.shooter,
+        _ => None,
+    }
+}
+
 fn toward(aim: Vec3d) -> Vec3d {
     let len = sqrt_d(aim.x * aim.x + aim.y * aim.y + aim.z * aim.z) as f64;
     Vec3d::new(aim.x / len * 0.1, aim.y / len * 0.1, aim.z / len * 0.1)

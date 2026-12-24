@@ -38,6 +38,12 @@ def fixed():
     for x in range(8, 14):
         c.add("set", x, 64, 10, 46, 0)
     out.append(c.add("hit", 8, 64, 10, 259).add("dig", 8, 64, 10).add("tick", 120))
+    # Dropped items hop up out of the plates, and some have left them already when the plate looks.
+    c = world("plate_hop").add("full").add("ent", 0, "player", 20.5, 64.0, 20.5)
+    spots = [(x, z) for x in range(2, 18, 3) for z in range(2, 18, 3)]
+    for x, z in spots:
+        c.add("set", x, 64, z, 66, 0).add("set", x, 63, z, 0, 0).add("set", x, 63, z, 1, 0).add("set", x, 64, z, 72, 0)
+    out.append(c.add("tick", 40))
     c = world("mill").add("full").add("ent", 1, "player", 12.5, 64.0, 16.5)
     spawner(c, (12, 64, 10), "Pig", 10)
     furnace(c, (8, 64, 8))

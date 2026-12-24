@@ -31,6 +31,7 @@ pub mod weather;
 pub mod dimension;
 pub mod events;
 pub mod block;
+pub mod disk;
 pub mod entity;
 pub mod explosion;
 pub mod tile_entity;

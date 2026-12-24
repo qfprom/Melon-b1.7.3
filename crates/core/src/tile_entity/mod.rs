@@ -128,7 +128,10 @@ impl TileEntity {
                     // Placing the block turned it to face away from its neighbours; turn it back.
                     world.set_meta_notify(x, y, z, meta);
                 }
-                if step.changed { world.events.push(crate::events::Event::TileEntityChanged { x, y, z }); }
+                if step.changed {
+                    world.touch_tile_entity(x, y, z);
+                    world.events.push(crate::events::Event::TileEntityChanged { x, y, z });
+                }
             }
             Self::MobSpawner(spawner) => spawner.tick(world, x, y, z),
             _ => {}

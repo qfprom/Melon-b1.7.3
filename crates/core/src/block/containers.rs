@@ -248,6 +248,7 @@ impl Behavior for NoteBlock {
         if w.remote { return true; }
         let (pitch, powered) = glue::note(w, p);
         glue::set_note(w, p, (pitch + 1) % 25, powered);
+        w.touch_tile_entity(p.x, p.y, p.z);
         play_note(w, p);
         true
     }

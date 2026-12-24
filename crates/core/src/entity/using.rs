@@ -125,7 +125,7 @@ pub fn with_storage<R>(world: &mut World, at: Screen, f: impl FnOnce(&mut World,
     };
     for (at, tile) in places.into_iter().zip(tiles) {
         if let Some(tile) = tile { world.tile_entities.insert(at, tile); }
-        if let Some(c) = world.chunks.get_mut(&(at.0 >> 4, at.2 >> 4)) { c.modified = true; }
+        world.touch_tile_entity(at.0, at.1, at.2);
     }
     out
 }

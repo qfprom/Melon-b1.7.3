@@ -117,12 +117,14 @@ pub fn take_random_item(world: &mut World, p: BlockPos) -> Option<ItemDrop> {
     let taken = d.take_random(&mut rand);
     d.rand = rand;
     let stack = taken?;
+    world.touch_tile_entity(p.x, p.y, p.z);
     Some(ItemDrop { id: stack.id, count: stack.count, damage: stack.damage })
 }
 /// Pitch of a note block, 0..=24, and whether it was powered when last checked.
 pub fn note(world: &World, p: BlockPos) -> (u8, bool) {
     match world.tile_entities.get(&key(p)) { Some(&TileEntity::Note { note, powered }) => (note, powered), _ => (0, false) }
 }
+/// Beta does not save a chunk because a note block gained or lost power, so this alone does not mark it.
 pub fn set_note(world: &mut World, p: BlockPos, note: u8, powered: bool) {
     world.tile_entities.insert(key(p), TileEntity::Note { note, powered });
 }
@@ -130,7 +132,10 @@ pub fn set_note(world: &mut World, p: BlockPos, note: u8, powered: bool) {
 pub fn record(world: &World, p: BlockPos) -> i32 {
     match world.tile_entities.get(&key(p)) { Some(&TileEntity::Jukebox { record }) => record, _ => 0 }
 }
-pub fn set_record(world: &mut World, p: BlockPos, record: i32) { world.tile_entities.insert(key(p), TileEntity::Jukebox { record }); }
+pub fn set_record(world: &mut World, p: BlockPos, record: i32) {
+    world.tile_entities.insert(key(p), TileEntity::Jukebox { record });
+    world.touch_tile_entity(p.x, p.y, p.z);
+}
 
 /// Run `swap` while holding the tile entity at `p`, so it survives a block change (furnace lighting up).
 pub fn keep_tile_entity<R>(world: &mut World, p: BlockPos, swap: impl FnOnce(&mut World) -> R) -> R {

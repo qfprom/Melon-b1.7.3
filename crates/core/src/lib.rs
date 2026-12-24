@@ -1,4 +1,4 @@
-﻿use std::fmt;
+use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -16,6 +16,7 @@ pub mod math_helper;
 pub mod worldgen;
 pub mod caves;
 pub mod populate;
+pub mod gen_level; // SWARM-STUB: offline level used to run and test generation
 pub mod big_tree;
 pub mod game;
 pub mod physics;
@@ -26,15 +27,13 @@ pub mod crafting;
 pub mod furnace;
 pub mod tools;
 pub mod lighting;
-pub mod fluids;
-pub mod redstone;
 pub mod weather;
 pub mod dimension;
-pub mod pistons;
 pub mod events;
 pub mod block; // SWARM-STUB: agent 3
 pub mod entity; // SWARM-STUB: agent 5
-pub mod tile_entity; // SWARM-STUB: agent 9
+pub mod explosion;
+pub mod tile_entity;
 pub mod item; // SWARM-STUB: agent 9
 pub mod container; // SWARM-STUB: agent 9
 

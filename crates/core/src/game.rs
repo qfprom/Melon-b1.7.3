@@ -154,49 +154,19 @@ pub fn spawn_player(world: &mut World) -> Entity {
 }
 
 /// Overworld terrain.
-// SWARM-STUB: bridges to the old generator functions. Agent 1 (worldgen) brings the real one.
-pub struct Overworld { seed: i64, biomes: crate::worldgen::BiomeSource }
+// SWARM-STUB: no trees or ores until agents 1 and 2 join `populate::populate` to the live world.
+pub struct Overworld(crate::worldgen::OverworldGenerator);
 
 impl Overworld {
-    pub fn new(seed: i64) -> Self { Self { seed, biomes: crate::worldgen::BiomeSource::new(seed) } }
-
-    fn biome(&self, x: i32, z: i32) -> crate::worldgen::BetaBiome {
-        let t = self.biomes.get_temperatures(x, z, 1, 1)[0];
-        let h = self.biomes.get_humidities(x, z, 1, 1)[0];
-        crate::worldgen::biome_from_climate(t as f32, h as f32)
-    }
+    pub fn new(seed: i64) -> Self { Self(crate::worldgen::OverworldGenerator::new(seed)) }
 }
 
 impl Generator for Overworld {
-    fn generate(&self, cx: i32, cz: i32) -> Chunk {
-        let (temps, hums, top, fill) = self.biomes.sample_chunk(cx, cz);
-        let mut terrain = crate::worldgen::BetaTerrainGenerator::new(self.seed);
-        let mut blocks = terrain.generate_shape(cx, cz, &temps, &hums);
-        crate::caves::MapGenCaves::new().generate(self.seed, cx, cz, &mut blocks);
-        terrain.generate_surface(cx, cz, &mut blocks, &top, &fill);
-        Chunk::from_blocks(cx, cz, blocks)
-    }
-
-    fn populate(&self, world: &mut World, cx: i32, cz: i32) {
-        let mut rand = crate::java_random::JavaRandom::new(self.seed);
-        let r1 = rand.next_long() / 2 * 2 + 1;
-        let r2 = rand.next_long() / 2 * 2 + 1;
-        rand.set_seed((cx as i64).wrapping_mul(r1).wrapping_add((cz as i64).wrapping_mul(r2)) ^ self.seed);
-        let terrain = crate::worldgen::BetaTerrainGenerator::new(self.seed);
-        let density = terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5);
-        let mut cold = [0.5f64; 256];
-        cold.copy_from_slice(&self.biomes.get_temperatures(cx * 16 + 8, cz * 16 + 8, 16, 16));
-        let biome = self.biome(cx * 16 + 16, cz * 16 + 16);
-        crate::populate::populate_chunk_world(world, cx, cz, &mut rand, biome, density, &cold);
-    }
-
+    fn generate(&self, cx: i32, cz: i32) -> Chunk { Chunk::from_blocks(cx, cz, self.0.generate_chunk(cx, cz)) }
+    fn populate(&self, _: &mut World, _: i32, _: i32) {}
     fn climate(&self, x: i32, z: i32) -> Climate {
-        use crate::worldgen::BetaBiome::*;
-        let biome = self.biome(x, z);
-        Climate {
-            snows: matches!(biome, Taiga | IceDesert | Tundra),
-            rains: !matches!(biome, Desert | IceDesert | Hell | Sky),
-        }
+        let biome = self.0.biomes.biome_at(x, z);
+        Climate { snows: biome.has_snow(), rains: biome.has_rain() }
     }
 }
 

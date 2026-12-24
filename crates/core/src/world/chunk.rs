@@ -288,70 +288,8 @@ impl Chunk {
     /// Deterministic Beta-shaped terrain slice (density+shape+surface pass, NOT full Beta parity).
     /// Missing: real biome noise (xv/kd temp/humidity map), caves, ores, trees/features, lighting propagation.
     pub fn generate_beta_shape(&mut self, seed: i64) -> Result<()> {
-        use crate::worldgen::{BetaTerrainGenerator, BiomeSource};
-        let biome_source = BiomeSource::new(seed);
-        let (temps, hums, top, fill) = biome_source.sample_chunk(self.x, self.z);
-        let mut gen = BetaTerrainGenerator::new(seed);
-        let mut blocks = gen.generate_shape(self.x, self.z, &temps, &hums);
-        // Beta order: shape -> caves (sq/fv) -> surface (yf). Caves carve stone before surface paints.
-        let mut caves = crate::caves::MapGenCaves::new();
-        caves.generate(seed, self.x, self.z, &mut blocks);
-        gen.generate_surface(self.x, self.z, &mut blocks, &top, &fill);
-        // Ore/population pass (partial): counts/ranges mapped from yf, minable shape simplified.
-        let mut metas = vec![0u8; CHUNK_BLOCK_COUNT];
-        let mut rand = crate::java_random::JavaRandom::new(seed);
-        let r1 = (rand.next_long() / 2) * 2 + 1;
-        let r2 = (rand.next_long() / 2) * 2 + 1;
-        rand.set_seed(((self.x as i64).wrapping_mul(r1)).wrapping_add((self.z as i64).wrapping_mul(r2)) ^ seed);
-        // yf populate biome: p.a().a(baseX+16, baseZ+16)
-        let bt = biome_source.get_temperatures(self.x * 16 + 16, self.z * 16 + 16, 1, 1);
-        let bh = biome_source.get_humidities(self.x * 16 + 16, self.z * 16 + 16, 1, 1);
-        let biome = crate::worldgen::biome_from_climate(bt[0] as f32, bh[0] as f32);
-        // yf populate: c.a(base_x*0.5, base_z*0.5) where base_x = chunkX*16
-        let tree_noise = gen.tree_density_noise((self.x * 16) as f64 * 0.5, (self.z * 16) as f64 * 0.5);
-        // yf snow/ice pass samples temps at (baseX+8, baseZ+8, 16,16)
-        let snow_t = biome_source.get_temperatures(self.x * 16 + 8, self.z * 16 + 8, 16, 16);
-        let mut snow_temps = [0.5f64; 256];
-        snow_temps.copy_from_slice(&snow_t);
-        // World-aware populate (cross-chunk capable). Neighbors may be absent.
-        let mut world = World::new();
-        let mut c = Chunk::new(self.x, self.z);
-        c.blocks = blocks;
-        c.data = NibbleArray::new(CHUNK_BLOCK_COUNT);
-        world.chunks.insert((self.x, self.z), c);
-        crate::populate::populate_chunk_world(&mut world, self.x, self.z, &mut rand, biome, tree_noise, &snow_temps);
-        let c = world.chunks.remove(&(self.x, self.z)).unwrap();
-        let mut metas = vec![0u8; CHUNK_BLOCK_COUNT];
-        for x in 0..CHUNK_SIZE_X { for z in 0..CHUNK_SIZE_Z { for y in 0..CHUNK_SIZE_Y {
-            let idx = (z * CHUNK_SIZE_X + x) * CHUNK_SIZE_Y + y;
-            metas[idx] = c.get_block_meta(x,y,z)?;
-        }}}
-        let mut blocks = c.blocks;
-
-        // Snow/ice post-pass (yf tail): per-column temperature check.
-        for x in 0..CHUNK_SIZE_X {
-            for z in 0..CHUNK_SIZE_Z {
-                let i2 = z + x * 16;
-                let mut topy = 127i32;
-                while topy > 0 { let id = blocks[(x * CHUNK_SIZE_Z + z) * CHUNK_SIZE_Y + topy as usize]; if id != 0 { break; } topy -= 1; }
-                let temp = temps[i2] - ((topy - 64) as f64 / 64.0) * 0.3;
-                if temp < 0.5 {
-                    let mut y = 127i32;
-                    while y > 0 { let id = blocks[(x * CHUNK_SIZE_Z + z) * CHUNK_SIZE_Y + y as usize]; if id != 0 { break; } y -= 1; }
-                    if y <= 0 || y >= 127 { continue; }
-                    let idx = (x * CHUNK_SIZE_Z + z) * CHUNK_SIZE_Y + y as usize;
-                    let above = (x * CHUNK_SIZE_Z + z) * CHUNK_SIZE_Y + (y as usize + 1);
-                    let id = blocks[idx];
-                    if id == 8 || id == 9 { blocks[idx]=79; metas[idx]=0; } // water -> ice
-                    else if blocks[above] == 0 && id != 0 && id != 79 && blocks[above] != 78 {
-                        // place snow if block below is solid (approx ln.c() && != ice)
-                        blocks[above] = 78; metas[above]=0;
-                    }
-                }
-            }
-        }
-        self.blocks = blocks;
-        for (i, meta) in metas.into_iter().enumerate() { self.data.put(i, meta); }
+        // SWARM-STUB: only the old server test asks for single chunks this way.
+        self.blocks = crate::worldgen::OverworldGenerator::new(seed).generate_chunk(self.x, self.z);
         self.init_sky_light();
         Ok(())
     }

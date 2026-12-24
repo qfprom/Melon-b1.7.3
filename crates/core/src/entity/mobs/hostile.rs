@@ -1,9 +1,11 @@
 //! Monsters that walk: zombie, skeleton, spider, creeper, giant and zombie pigman.
 
-use super::super::{closest_player, living, Attacker, Behavior, Entity, EntityKind, ProjectileData};
+use super::super::{closest_player, living, Attacker, Behavior, Entity, EntityKind};
 use super::{ai, data, peek};
-use crate::math_helper::{atan2, cos, sin, sqrt_d as sqrt};
+use crate::math_helper::{atan2, sqrt_d as sqrt};
 use crate::world::World;
+use crate::Vec3d;
+use crate::entity::objects::{projectile::throw, shoot_arrow};
 
 /// The rules every monster starts from.
 macro_rules! monster {
@@ -68,13 +70,13 @@ impl Behavior for Skeleton {
         let Some(t) = world.entity(target) else { return };
         let (dx, dz, eyes) = (t.x - e.x, t.z - e.z, t.y + t.eye_height() as f64);
         if e.living.attack_time == 0 {
-            let mut arrow = arrow_from(e);
+            let mut arrow = shoot_arrow(e);
             arrow.y += 1.4f32 as f64;
             let dy = eyes - 0.2f32 as f64 - arrow.y;
             let lift = sqrt(dx * dx + dz * dz) * 0.2;
             let pitch = 1.0 / (e.rand.next_f32() * 0.4 + 0.8);
             e.play_sound(world, "random.bow", 1.0, pitch);
-            launch(&mut arrow, dx, dy + lift as f64, dz, 0.6, 12.0);
+            throw(&mut arrow, Vec3d::new(dx, dy + lift as f64, dz), 0.6, 12.0);
             world.spawn_entity(arrow);
             e.living.attack_time = 30;
         }
@@ -84,33 +86,6 @@ impl Behavior for Skeleton {
     fn drop_loot(&self, e: &mut Entity, world: &mut World) {
         for item in [ARROW, BONE] { for _ in 0..e.rand.next_i32_bound(3) { e.drop_item(world, item, 1, 0, 0.0); } }
     }
-}
-
-/// SWARM-STUB: agent 7 owns arrows. An arrow leaving the hands of `shooter`, already aimed along its view.
-fn arrow_from(shooter: &Entity) -> Entity {
-    let mut a = Entity::new(EntityKind::Arrow(ProjectileData { shooter: Some(shooter.id), ..Default::default() }));
-    let turn = shooter.yaw / 180.0 * std::f32::consts::PI;
-    let nod = shooter.pitch / 180.0 * std::f32::consts::PI;
-    (a.yaw, a.pitch) = (shooter.yaw, shooter.pitch);
-    a.set_position(
-        shooter.x - (cos(turn) * 0.16) as f64,
-        shooter.y + shooter.eye_height() as f64 - 0.1f32 as f64,
-        shooter.z - (sin(turn) * 0.16) as f64,
-    );
-    launch(&mut a, (-sin(turn) * cos(nod)) as f64, -sin(nod) as f64, (cos(turn) * cos(nod)) as f64, 1.5, 1.0);
-    a
-}
-
-/// SWARM-STUB: agent 7 owns arrows. Set off in a direction, with some scatter.
-fn launch(a: &mut Entity, dx: f64, dy: f64, dz: f64, speed: f32, scatter: f32) {
-    let len = sqrt(dx * dx + dy * dy + dz * dz) as f64;
-    let mut along = |d: f64| (d / len + a.rand.next_gaussian() * 0.0075f32 as f64 * scatter as f64) * speed as f64;
-    let (x, y, z) = (along(dx), along(dy), along(dz));
-    (a.motion_x, a.motion_y, a.motion_z) = (x, y, z);
-    let degrees = |v: f64| (v * 180.0 / std::f32::consts::PI as f64) as f32;
-    a.yaw = degrees(atan2(x, z));
-    a.pitch = degrees(atan2(y, sqrt(x * x + z * z) as f64));
-    (a.prev_yaw, a.prev_pitch) = (a.yaw, a.pitch);
 }
 
 pub struct Spider;
@@ -176,7 +151,7 @@ impl Behavior for Creeper {
         c.state = 1;
         c.fuse += 1;
         if c.fuse >= FUSE {
-            super::pending::explode(world, e, if powered { 6.0 } else { 3.0 });
+            crate::explosion::explode(world, Some(e.id), e.x, e.y, e.z, if powered { 6.0 } else { 3.0 }, false);
             e.remove(world);
         }
         e.living.circling = true;

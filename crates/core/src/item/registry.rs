@@ -1,4 +1,3 @@
-// SWARM-STUB: copy of agent 9's file so the player can use it. On merge take agent 9's version.
 //! Every item in Beta 1.7.3. Checked field by field against the jar by `tools/test_item_table_parity.py`.
 
 use std::sync::OnceLock;

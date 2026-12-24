@@ -1,4 +1,3 @@
-// SWARM-STUB: copy of agent 9's file so the player can use it. On merge take agent 9's version.
 use super::registry::{can_harvest, def, dig_speed, ItemKind};
 use super::stack::ItemStack;
 use crate::container::Storage;

@@ -1,4 +1,3 @@
-// SWARM-STUB: copy of agent 9's file so the player can use it. On merge take agent 9's version.
 use super::registry::{def, ItemKind};
 
 /// A pile of one item. Empty slots are `None`, but a stack can briefly hold zero while it is being moved.

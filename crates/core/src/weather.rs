@@ -186,8 +186,7 @@ impl World {
     /// A bolt strikes at this block: it exists for a few ticks, flashes the sky and starts fires.
     pub fn strike_lightning(&mut self, x: f64, y: f64, z: f64) {
         let id = self.take_entity_id();
-        // Beta gives every entity a clock-seeded random of its own. Ours repeats for a given world.
-        let mut rand = JavaRandom::new(self.time ^ (id as i64) << 32 ^ (x as i64) << 20 ^ z as i64);
+        let mut rand = crate::entity::unseeded::new_random();
         let shape = rand.next_long();
         let flashes = rand.next_i32_bound(3) + 1;
         let mut bolt = Bolt { id, x, y, z, shape, visible: 2, flashes, rand };
@@ -221,7 +220,7 @@ pub struct Bolt {
     /// Seed of the drawn zigzag; it changes with each flash.
     pub shape: i64,
     pub visible: i32,
-    flashes: i32,
+    pub flashes: i32,
     rand: JavaRandom,
 }
 

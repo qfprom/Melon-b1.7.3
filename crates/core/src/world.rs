@@ -74,6 +74,8 @@ pub struct World {
     /// Lightning bolts. They tick before `entities`.
     pub bolts: Vec<Bolt>,
     pub tile_entities: HashMap<(i32, i32, i32), TileEntity>,
+    /// Blocks pistons are moving. Ticks with the tile entities. SWARM-STUB (agent 2): keep this field.
+    pub moving_blocks: crate::block::pistons::MovingBlocks,
     pub events: Vec<Event>,
     pub weather: Weather,
     /// True on a client joined to a server: no block callbacks, no ticks, the server decides.
@@ -134,7 +136,7 @@ impl World {
         let cave_sound_wait = rand.next_i32_bound(12_000);
         Self {
             chunks: ChunkMap::default(), rand, seed, dimension: 0, has_sky: true, time: 0, spawn: (0, 64, 0),
-            entities: Vec::new(), bolts: Vec::new(), tile_entities: HashMap::new(), events: Vec::new(),
+            entities: Vec::new(), bolts: Vec::new(), tile_entities: HashMap::new(), moving_blocks: Default::default(), events: Vec::new(),
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             generator: None, store: None, block_hook: None, light: LightQueue::default(),

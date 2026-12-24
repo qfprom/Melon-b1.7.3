@@ -1,7 +1,5 @@
-use melon_core::caves::MapGenCaves;
 use melon_core::packets::Packet;
 use melon_core::world::{Chunk};
-use melon_core::worldgen::{BetaTerrainGenerator, BiomeSource};
 use melon_core::{log_info, version_info, ServerConfig, TickClock, TICKS_PER_SECOND};
 use std::env;
 use std::net::{TcpListener, TcpStream};

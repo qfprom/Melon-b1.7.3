@@ -81,6 +81,9 @@ impl MovingBlock {
         Self { pos, id, meta, facing, extending, is_base, progress: 0.0, last_progress: 0.0, done: false }
     }
 
+    /// Continue from a save, which holds one progress value (0, 0.5 or 1).
+    pub fn at_progress(self, progress: f32) -> Self { Self { progress, last_progress: progress, ..self } }
+
     pub fn progress_at(&self, partial: f32) -> f32 {
         self.last_progress + (self.progress - self.last_progress) * partial.min(1.0)
     }
@@ -115,6 +118,19 @@ impl MovingBlocks {
 
     pub fn get(&self, x: i32, y: i32, z: i32) -> Option<&MovingBlock> {
         self.at.get(&(x, y, z)).and_then(|k| self.records.get(k)).filter(|m| !m.done)
+    }
+
+    /// Take out everything in a chunk that is being unloaded.
+    pub fn take_chunk(&mut self, cx: i32, cz: i32) -> Vec<MovingBlock> {
+        let inside = |p: &Pos| p.0 >> 4 == cx && p.2 >> 4 == cz;
+        let keys: Vec<u32> = self.at.iter().filter(|(p, _)| inside(p)).map(|(_, k)| *k).collect();
+        let mut out: Vec<(u32, MovingBlock)> = keys.into_iter()
+            .filter_map(|k| self.records.get(&k).filter(|m| !m.done).map(|m| (k, m.clone()))).collect();
+        out.sort_by_key(|(k, _)| *k);
+        self.at.retain(|p, _| !inside(p));
+        self.order.retain(|k| !self.records.get(k).is_some_and(|m| inside(&m.pos)));
+        self.records.retain(|_, m| !inside(&m.pos));
+        out.into_iter().map(|(_, m)| m).collect()
     }
 
     fn find(&mut self, p: Pos) -> Option<u32> {
@@ -500,5 +516,40 @@ impl Behavior for Pistons {
     }
     fn collision_override(&self, w: &World, p: BlockPos, id: u8) -> Option<Vec<Aabb>> {
         (id == MOVING_BLOCK).then(|| moving_collision_box(w, p.x, p.y, p.z).into_iter().collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Chunk;
+
+    fn world() -> World {
+        let mut w = World::with_seed(0);
+        for cx in -1..2 { for cz in -1..2 { w.put_chunk(Chunk::new(cx, cz)); } }
+        w
+    }
+
+    /// The jar comparison is tools/test_pistons_parity.py. This guards the save and unload side of it.
+    #[test]
+    fn moving_blocks_leave_with_their_chunk_and_come_back() {
+        let mut w = world();
+        w.set_block_notify(5, 64, 5, 5, 0);
+        w.set_block_raw(4, 64, 5, STICKY_PISTON, 5);
+        w.set_block_raw(4, 63, 6, 1, 0);
+        w.set_block_raw(4, 64, 6, crate::block::redstone::TORCH_ON, 5); // or it would pull back at once
+        w.notify_block(4, 64, 5, crate::block::redstone::TORCH_ON);
+        assert_eq!(w.moving_blocks.iter().map(|m| (m.pos, m.id)).collect::<Vec<_>>(), [((6, 64, 5), 5), ((5, 64, 5), PISTON_HEAD)]);
+        tick_moving_blocks(&mut w);
+        assert!(w.moving_blocks.take_chunk(1, 0).is_empty());
+        let saved = w.moving_blocks.take_chunk(0, 0);
+        assert_eq!((saved.len(), w.moving_blocks.iter().count()), (2, 0));
+        for m in saved {
+            let at = m.last_progress;
+            start_moving(&mut w, m.at_progress(at));
+        }
+        for _ in 0..3 { tick_moving_blocks(&mut w); }
+        assert_eq!((w.block_id(5, 64, 5), w.block_id(6, 64, 5)), (PISTON_HEAD, 5));
+        assert_eq!(w.moving_blocks.iter().count(), 0);
     }
 }

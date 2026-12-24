@@ -21,7 +21,8 @@ def run_oracle(text):
         h.update(open(os.path.join(lib.ROOT, "tools", "oracle", "src", name + ".java"), "rb").read())
     cached = os.path.join(lib.CACHE, f"objects-{h.hexdigest()[:20]}.txt")
     if not os.path.exists(cached):
-        lib.compile_oracles()
+        sources = [os.path.join(lib.ROOT, "tools", "oracle", "src", n + ".java") for n in ("ObjectsOracle", "DetLoader", "Det")]
+        subprocess.run(["javac", "-nowarn", "-cp", lib.JAR, "-d", lib.OUT, *sources], check=True, timeout=120)
         r = subprocess.run(["java", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "ObjectsOracle"],
                            input=text, capture_output=True, text=True, timeout=900)
         if r.returncode:

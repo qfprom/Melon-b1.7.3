@@ -1,6 +1,5 @@
 //! The one place where block rules touch entities, tile entities, trees, weather and screens, which other
 //! modules own. Everything a block needs from them goes through a function here.
-// SWARM-STUB: bodies marked STUB wait for agents 1, 2, 5, 7 and 9. Signatures are what the block code needs.
 use super::ids::*;
 use crate::big_tree;
 use crate::entity::{env, living, objects, player, Entity, EntityKind};
@@ -52,7 +51,7 @@ pub fn take_screens() -> Vec<Screen> { SCREENS.take() }
 pub fn spawn(world: &mut World, what: Spawn) {
     let e = match what {
         Spawn::Item { item, x, y, z, pickup_delay, motion } => {
-            let mut e = Entity::new_item(x, y, z, ItemStack::new(item.id, item.count, item.damage));
+            let mut e = objects::dropped_item(x, y, z, ItemStack::new(item.id, item.count, item.damage));
             if let EntityKind::Item(i) = &mut e.kind { i.pickup_delay = pickup_delay; }
             if let Some(m) = motion { (e.motion_x, e.motion_y, e.motion_z) = m; }
             e

@@ -126,7 +126,8 @@ public class WorldOracle {
     }
 
     static class Biome extends kd {
-        int color;
+        /** Whose sky colours to use, if not the common ones. */
+        kd sky;
         Biome(boolean snows, boolean rains) throws Exception {
             for (Field f : kd.class.getDeclaredFields()) {
                 if (Modifier.isStatic(f.getModifiers()) || f.getType() != boolean.class) continue;
@@ -135,7 +136,7 @@ public class WorldOracle {
                 if (f.getName().equals("w")) f.setBoolean(this, rains);
             }
         }
-        @Override public int a(float temperature) { return color; }
+        @Override public int a(float temperature) { return sky == null ? super.a(temperature) : sky.a(temperature); }
     }
 
     static class Biomes extends xv {
@@ -147,14 +148,15 @@ public class WorldOracle {
             catch (Exception e) { throw new RuntimeException(e); }
         }
         @Override public kd a(int x, int z) { return kinds[pick(seed + 9, x >> 3, 0, z >> 3, 4)]; }
-        @Override public double b(int x, int z) { return 0; }
+        double temperature;
+        @Override public double b(int x, int z) { return temperature; }
     }
 
     static class Terrain implements cl {
         final fd w; final int seed, style;
         Terrain(fd w, int seed, int style) { this.w = w; this.seed = seed; this.style = style; }
         public boolean a(int x, int z) { return true; }
-        public lm b(int x, int z) { lm c = new lm(w, terrain(seed, style, x, z), x, z); c.c(); return c; }
+        public lm b(int x, int z) { lm c = new lm(w, terrain(seed, style, x, z), x, z); if (!w.t.e) c.c(); return c; }  // the Nether's generator leaves heights and light at zero
         public lm c(int x, int z) { return b(x, z); }
         public void a(cl from, int cx, int cz) {
             log(w, 'G', cx, 0, cz, 0, 0);
@@ -396,6 +398,7 @@ public class WorldOracle {
     static void sky(int dim) throws Exception {
         fd w = world(1, dim, 0);
         FakePlayer eye = new FakePlayer(w, 0, 64, 0);
+        if (dim == 1) for (Biome b : ((Biomes) w.t.b).kinds) b.sky = kd.m;
         float[] strengths = {0.0F, 0.13F, 0.5F, 1.0F};
         for (int mode = 0; mode < 6; mode++) {
             float rain = strengths[Math.min(mode, 3)], thunder = mode < 3 ? 0 : strengths[mode - 2];
@@ -405,8 +408,7 @@ public class WorldOracle {
             for (int t = 0; t <= 24000; t++) for (int p = 0; p < 3; p++) {
                 float partial = p * 0.5F;
                 w.x.a((long) t * (mode == 1 ? 7919L : 1L));
-                int c = mix(t, p, mode, 0) & 0xFFFFFF;
-                for (Biome b : ((Biomes) w.t.b).kinds) b.color = c;
+                ((Biomes) w.t.b).temperature = pick(t, p, mode, 0, 1001) / 1000.0;
                 angle.f(w.b(partial)); dark.i(w.a(partial)); star.f(w.e(partial));
                 color(sky, w.a(eye, partial)); color(cloud, w.c(partial)); color(fog, w.d(partial));
                 float[] g = w.t.a(w.b(partial), partial);
@@ -471,6 +473,25 @@ public class WorldOracle {
         }
     }
 
+    /** Real Nether chunks with real blocks, in a scrambled order, light partly drained in between. */
+    static void nether(int seed, int radius) throws Exception {
+        calls = new Hash();
+        fd w = new fd(new NoSave(), "test", xa.a(-1), (long) seed);
+        w.r = new Rand(seed);
+        w.g = w.r.nextInt();
+        set(w, "Q", w.r.nextInt(12000));
+        int side = radius * 2 + 1;
+        for (int i = 0; i < side * side; i++) {
+            int n = i * 31 % (side * side);
+            w.v.c(n / side - radius, n % side - radius);
+            for (int k = pick(seed + 90, i, 0, 0, 4); k > 0; k--) w.j();
+            if (i % 20 == 19) { put("nether", i); state(w); end(); }
+        }
+        put("nether", "loaded"); state(w); chunks(w, -radius, radius, -radius, radius); end();
+        drain(w);
+        put("nether", "settled"); state(w); chunks(w, -radius, radius, -radius, radius); end();
+    }
+
     static class Thing extends sn {
         Thing(fd w) { super(w); }
         @Override protected void b() {}
@@ -517,6 +538,10 @@ public class WorldOracle {
         if (System.getenv("MELON_TRACE") != null) text = new StringBuilder();
         for (String[] c : todo) {
             if (c[0].equals("tables")) { if (ready) throw new IllegalStateException("tables must come first"); uu.u.hashCode(); tables(); continue; }
+            if (c[0].equals("nether")) {
+                if (ready) throw new IllegalStateException("nether needs the real blocks");
+                uu.u.hashCode(); nether(Integer.parseInt(c[1]), Integer.parseInt(c[2])); continue;
+            }
             if (!ready) { uu.u.hashCode(); installRecorders(); ready = true; }
             int[] n = new int[c.length - 1];
             for (int i = 0; i < n.length; i++) n[i] = Integer.parseInt(c[i + 1]);

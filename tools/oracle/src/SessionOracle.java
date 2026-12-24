@@ -386,7 +386,9 @@ public class SessionOracle {
             }
         } catch (Throwable t) {
             t.printStackTrace();
-            check("script", false, t + " at " + t.getStackTrace()[0]);
+            StringBuilder ends = new StringBuilder();
+            for (Game g : games) ends.append(", ").append(g.who).append(": ").append(g.kicked);
+            check("script", false, t + " at " + t.getStackTrace()[0] + ends);
         }
         OUT.println("{\"done\":true,\"failures\":" + failures + "}");
         OUT.flush();

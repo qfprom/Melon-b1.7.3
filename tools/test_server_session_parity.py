@@ -26,9 +26,12 @@ def compare_entities(seen, saved):
     left = [(n, [float(v) for v in p]) for n, *p in (line.split() for line in saved.splitlines())]
     lost = []
     for name, *place in seen:
-        # Clients put some entities at their middle and the save lists the bottom, so height counts less.
-        near = [e for e in left if e[0] == name and abs(e[1][0] - place[0]) + abs(e[1][2] - place[2]) < 0.8
-                and abs(e[1][1] - place[1]) < 1.5]
+        # Clients put some entities at their middle and the save lists the bottom. They also show where an entity was up to
+        # six ticks ago, in which it can walk more than a block and fall further.
+        # The game's client rolls the size of a slime anew and lifts the big ones out of walls that they do not touch on the
+        # server. It also lets squids drift on by themselves. So the height of these two says nothing.
+        near = [e for e in left if e[0] == name and abs(e[1][0] - place[0]) + abs(e[1][2] - place[2]) < 1.5
+                and (name in ("Slime", "Squid") or abs(e[1][1] - place[1]) < 2.5)]
         if near:
             left.remove(near[0])
         else:
@@ -111,7 +114,7 @@ def play(script, world, properties, lists, verbose):
     print(f"session {script}: {len(checks)} checks, {len(bad)} failed", flush=True)
     for c in checks if verbose else bad:
         print(f"  {'ok ' if c['ok'] else 'BAD'} {c['check']}: {str(c['detail'])[:1500]}")
-    if verbose:
+    if verbose or bad:
         print("\n".join(log[-60:]))
         print(java_error[-3000:])
     return bad

@@ -6,15 +6,27 @@
 use crate::entity::Entity;
 use crate::events::Event;
 use crate::java_random::JavaRandom;
-use crate::physics::Aabb;
+use crate::lighting::LightQueue;
 use crate::tile_entity::TileEntity;
-use crate::Vec3d;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use crate::weather::{Bolt, Weather};
+use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::Arc;
 
 mod chunk;
+mod coord_set;
+mod entities;
+mod provider;
+pub mod tables;
+mod ticks;
+mod trace;
 
 pub use chunk::*;
+pub use coord_set::{chunk_key, ChunkCoordSet};
+use entities::distance_sq;
+pub use provider::*;
+pub use ticks::{ScheduledTick, TickQueue};
+pub use trace::{clip_box, RayHit};
 
 /// Multiply-mix hasher for chunk coordinates. Block access goes through this map all the time.
 #[derive(Default, Clone, Copy)]
@@ -32,30 +44,40 @@ impl Hasher for CoordHasher {
 pub type CoordBuild = BuildHasherDefault<CoordHasher>;
 pub type ChunkMap = HashMap<(i32, i32), Chunk, CoordBuild>;
 
-/// A block update waiting in the queue.
+/// A callback the world makes to the block in a cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScheduledTick { pub x: i32, pub y: i32, pub z: i32, pub id: u8, pub time: i64 }
+pub enum BlockCall {
+    Placed,
+    Removed,
+    /// A neighbour changed and is now this block ID.
+    Neighbor(u8),
+    Tick,
+}
 
-/// What a ray hit: the block, the face it entered through (0 down, 1 up, 2 -z, 3 +z, 4 -x, 5 +x), the point.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RayHit { pub x: i32, pub y: i32, pub z: i32, pub face: u8, pub pos: Vec3d }
+/// `(world, call, x, y, z, id)`
+pub type BlockHook = Arc<dyn Fn(&mut World, BlockCall, i32, i32, i32, u8) + Send + Sync>;
 
 pub struct World {
     pub chunks: ChunkMap,
     /// The shared world random. Block ticks, spawning and weather all draw from it, in tick order.
     pub rand: JavaRandom,
     pub seed: i64,
-    /// Total ticks since the world was made. Day time is this modulo 24000.
+    /// 0 overworld, -1 Nether, 1 the unused sky dimension.
+    pub dimension: i32,
+    /// False in the Nether: no sky light, no weather.
+    pub has_sky: bool,
+    /// Total ticks since the world was made. Time of day is this modulo 24000.
     pub time: i64,
-    /// Spawn point (block coordinates).
+    /// Spawn point in block coordinates.
     pub spawn: (i32, i32, i32),
     pub entities: Vec<Entity>,
-    /// Lightning bolts. They tick apart from `entities` and collide with nothing.
-    pub weather_entities: Vec<Entity>,
+    /// Lightning bolts. They tick before `entities`.
+    pub bolts: Vec<Bolt>,
     pub tile_entities: HashMap<(i32, i32, i32), TileEntity>,
     /// Blocks pistons are moving. Ticks with the tile entities. SWARM-STUB (agent 2): keep this field.
     pub moving_blocks: crate::block::pistons::MovingBlocks,
     pub events: Vec<Event>,
+    pub weather: Weather,
     /// True on a client joined to a server: no block callbacks, no ticks, the server decides.
     pub remote: bool,
     /// Run scheduled ticks at once instead of queueing them (used while populating chunks).
@@ -63,16 +85,40 @@ pub struct World {
     /// Suppresses neighbour notifications while a block edits several cells.
     pub editing_blocks: bool,
     pub difficulty: u8,
+    pub spawn_hostile: bool,
+    pub spawn_peaceful: bool,
     /// 0 in full day to 11 at night: taken off sky light for gameplay light checks.
     pub sky_darkening: i32,
-    ticks: BTreeMap<(i64, u64), ScheduledTick>,
-    tick_keys: HashSet<(i32, i32, i32, u8), CoordBuild>,
-    tick_order: u64,
+    /// State of the generator that picks cells for random ticks.
+    pub tick_seed: i32,
+    /// Ticks until the next cave noise may play.
+    pub cave_sound_wait: i32,
+    pub generator: Option<Arc<dyn Generator>>,
+    pub store: Option<Box<dyn ChunkStore>>,
+    /// For harnesses and tests: when set, gets the callbacks the world makes instead of the blocks.
+    pub block_hook: Option<BlockHook>,
+    pub(crate) light: LightQueue,
+    ticks: TickQueue,
+    tick_area: ChunkCoordSet,
+    pub(crate) spawner: crate::entity::spawner::NaturalSpawner,
     next_entity_id: i32,
+    /// Entity ID to position in `entities`. Only a hint: checked on use.
+    entity_index: HashMap<i32, usize>,
+    /// Entity ID to the chunk section that lists it.
+    entity_home: HashMap<i32, (i32, i32, i32)>,
+    tile_order: Vec<(i32, i32, i32)>,
 }
 
 impl Default for World {
     fn default() -> Self { Self::new() }
+}
+
+/// Beta refuses block access beyond this distance from the origin.
+const EDGE: i32 = 32_000_000;
+
+/// Is this cell inside the playable area?
+fn in_bounds(x: i32, y: i32, z: i32) -> bool {
+    (0..128).contains(&y) && (-EDGE..EDGE).contains(&x) && (-EDGE..=EDGE).contains(&z)
 }
 
 fn split(x: i32, z: i32) -> ((i32, i32), usize, usize) {
@@ -82,27 +128,45 @@ fn split(x: i32, z: i32) -> ((i32, i32), usize, usize) {
 impl World {
     pub fn new() -> Self { Self::with_seed(0) }
 
+    /// An empty overworld. Beta seeds the shared random from the clock, so any start is as good;
+    /// deriving it from the world seed makes runs repeatable.
     pub fn with_seed(seed: i64) -> Self {
+        let mut rand = JavaRandom::new(seed);
+        let tick_seed = rand.next_i32();
+        let cave_sound_wait = rand.next_i32_bound(12_000);
         Self {
-            chunks: ChunkMap::default(), rand: JavaRandom::new(seed), seed, time: 0, spawn: (0, 64, 0),
-            entities: Vec::new(), weather_entities: Vec::new(), tile_entities: HashMap::new(),
-            moving_blocks: Default::default(), events: Vec::new(), remote: false, immediate_ticks: false, editing_blocks: false,
-            difficulty: 2, sky_darkening: 0,
-            ticks: BTreeMap::new(), tick_keys: HashSet::default(), tick_order: 0, next_entity_id: 1,
+            chunks: ChunkMap::default(), rand, seed, dimension: 0, has_sky: true, time: 0, spawn: (0, 64, 0),
+            entities: Vec::new(), bolts: Vec::new(), tile_entities: HashMap::new(), moving_blocks: Default::default(), events: Vec::new(),
+            weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
+            difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
+            generator: None, store: None, block_hook: None, light: LightQueue::default(),
+            ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
+            entity_index: HashMap::new(), entity_home: HashMap::new(), tile_order: Vec::new(),
         }
+    }
+
+    /// A world that makes its own terrain. Chunks appear as they are asked for.
+    pub fn with_generator(seed: i64, generator: Arc<dyn Generator>) -> Self {
+        Self { generator: Some(generator), ..Self::with_seed(seed) }
+    }
+
+    pub fn set_dimension(&mut self, dimension: i32) {
+        self.dimension = dimension;
+        self.has_sky = dimension != -1;
+        self.refresh_sky_darkening();
     }
 
     // --- reading blocks ---
 
     /// Block ID, or 0 outside the world or in a chunk that is not loaded.
     pub fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
-        if !(0..128).contains(&y) { return 0; }
+        if !in_bounds(x, y, z) { return 0; }
         let (key, lx, lz) = split(x, z);
-        self.chunks.get(&key).map_or(0, |c| c.blocks[lx << 11 | lz << 7 | y as usize])
+        self.chunks.get(&key).map_or(0, |c| c.blocks[cell(lx, y as usize, lz)])
     }
 
     pub fn block_meta(&self, x: i32, y: i32, z: i32) -> u8 {
-        if !(0..128).contains(&y) { return 0; }
+        if !in_bounds(x, y, z) { return 0; }
         let (key, lx, lz) = split(x, z);
         self.chunks.get(&key).map_or(0, |c| c.data.get(lx, y as usize, lz))
     }
@@ -120,54 +184,103 @@ impl World {
         (x0 >> 4..=x1 >> 4).all(|cx| (z0 >> 4..=z1 >> 4).all(|cz| self.has_chunk(cx, cz)))
     }
 
-    /// First y at which the sky is not blocked, for the column.
+    /// The y above the highest light-dimming block of a column; 0 if its chunk is not loaded.
     pub fn height(&self, x: i32, z: i32) -> i32 {
+        if !in_bounds(x, 0, z) { return 0; }
         let (key, lx, lz) = split(x, z);
         self.chunks.get(&key).map_or(0, |c| c.height_map[lz << 4 | lx] as i32)
     }
 
     pub fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool { y >= self.height(x, z) }
 
+    /// Full cube of an opaque material: conducts power, carries torches, suffocates.
+    pub fn is_normal_cube(&self, x: i32, y: i32, z: i32) -> bool { tables::is_normal_cube(self.block_id(x, y, z)) }
+
     // --- changing blocks ---
 
     /// Store a block and metadata: heights, light and the placed/removed callbacks run, but the
     /// neighbours are not told. Returns false when nothing changed.
     pub fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool {
-        if !(0..128).contains(&y) { return false; }
+        if self.block_id(x, y, z) == id && self.block_meta(x, y, z) == meta { return false; }
+        // On a joined client the old block is not told, but the new one is.
+        self.store_block(x, y, z, id, meta, !self.remote, true, self.has_sky)
+    }
+
+    /// Like [`set_block_raw`](Self::set_block_raw) with metadata 0, except that a cell already
+    /// holding this ID is left alone, metadata included.
+    pub fn set_block_id(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool {
+        if self.block_id(x, y, z) == id { return false; }
+        // The two Beta setters disagree on who is told on a joined client, and on whether heights
+        // are kept up to date without a sky.
+        self.store_block(x, y, z, id, 0, true, !self.remote, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn store_block(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8, tell_old: bool, tell_new: bool, heights: bool) -> bool {
+        if !in_bounds(x, y, z) { return false; }
+        let height = self.height(x, z);
         let (key, lx, lz) = split(x, z);
         let Some(c) = self.chunks.get_mut(&key) else { return false; };
-        let i = lx << 11 | lz << 7 | y as usize;
-        let old = c.blocks[i];
-        if old == id && c.data.get(lx, y as usize, lz) == meta { return false; }
-        let _ = c.set_block_id(lx, y as usize, lz, id);
-        // SWARM-STUB (agent 2): the old block's metadata must still be there while it is being removed.
-        if old != 0 && !self.remote { crate::block::on_removed(self, x, y, z, old); }
+        let i = cell(lx, y as usize, lz);
+        let old = std::mem::replace(&mut c.blocks[i], id);
+        c.modified = true;
+        if old != 0 && tell_old { self.call_block(BlockCall::Removed, x, y, z, old); }
         self.set_meta_raw(x, y, z, meta);
-        if id != 0 && !self.remote { crate::block::on_placed(self, x, y, z, id); }
+        self.relight_after_edit(x, y, z, id, heights.then_some(height));
+        self.set_meta_raw(x, y, z, meta);
+        if id != 0 && tell_new { self.call_block(BlockCall::Placed, x, y, z, id); }
         true
+    }
+
+    /// Run a block callback, or hand it to the hook if one is set.
+    fn call_block(&mut self, call: BlockCall, x: i32, y: i32, z: i32, id: u8) {
+        if let Some(hook) = self.block_hook.clone() { return hook(self, call, x, y, z, id); }
+        match call {
+            BlockCall::Placed => crate::block::on_placed(self, x, y, z, id),
+            BlockCall::Removed => crate::block::on_removed(self, x, y, z, id),
+            BlockCall::Neighbor(from) => crate::block::on_neighbor_change(self, x, y, z, id, from),
+            BlockCall::Tick => crate::block::update_tick(self, x, y, z, id),
+        }
     }
 
     /// [`set_block_raw`](Self::set_block_raw), then redraw and tell the six neighbours.
     pub fn set_block_notify(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool {
         let changed = self.set_block_raw(x, y, z, id, meta);
-        if changed {
-            self.events.push(Event::BlockChanged { x, y, z });
-            self.notify_neighbors(x, y, z, id);
-        }
+        if changed { self.block_changed(x, y, z, id); }
         changed
     }
 
-    /// Change metadata only, without any callback or notification.
-    pub fn set_meta_raw(&mut self, x: i32, y: i32, z: i32, meta: u8) {
-        if !(0..128).contains(&y) { return; }
-        let (key, lx, lz) = split(x, z);
-        if let Some(c) = self.chunks.get_mut(&key) { c.data.set(lx, y as usize, lz, meta); }
+    /// [`set_block_id`](Self::set_block_id), then redraw and tell the six neighbours.
+    pub fn set_block_id_notify(&mut self, x: i32, y: i32, z: i32, id: u8) -> bool {
+        let changed = self.set_block_id(x, y, z, id);
+        if changed { self.block_changed(x, y, z, id); }
+        changed
     }
 
+    fn block_changed(&mut self, x: i32, y: i32, z: i32, id: u8) {
+        self.mark_block_changed(x, y, z);
+        self.notify_neighbors(x, y, z, id);
+    }
+
+    /// Ask for this block to be drawn (and sent) again.
+    pub fn mark_block_changed(&mut self, x: i32, y: i32, z: i32) { self.events.push(Event::BlockChanged { x, y, z }); }
+
+    /// Change metadata only, without any callback or notification. Returns false if there is no such
+    /// cell.
+    pub fn set_meta_raw(&mut self, x: i32, y: i32, z: i32, meta: u8) -> bool {
+        if !in_bounds(x, y, z) { return false; }
+        let (key, lx, lz) = split(x, z);
+        let Some(c) = self.chunks.get_mut(&key) else { return false; };
+        c.data.set(lx, y as usize, lz, meta);
+        c.modified = true;
+        true
+    }
+
+    /// Change metadata and tell the neighbours. Blocks that look the same either way are not redrawn.
     pub fn set_meta_notify(&mut self, x: i32, y: i32, z: i32, meta: u8) {
-        self.set_meta_raw(x, y, z, meta);
+        if !self.set_meta_raw(x, y, z, meta) { return; }
         let id = self.block_id(x, y, z);
-        self.events.push(Event::BlockChanged { x, y, z });
+        if tables::meta_redraws(id) { self.mark_block_changed(x, y, z); }
         self.notify_neighbors(x, y, z, id);
     }
 
@@ -182,97 +295,48 @@ impl World {
     pub fn notify_block(&mut self, x: i32, y: i32, z: i32, id: u8) {
         if self.editing_blocks || self.remote { return; }
         let here = self.block_id(x, y, z);
-        if here != 0 { crate::block::on_neighbor_change(self, x, y, z, here, id); }
-    }
-
-    // --- scheduled ticks ---
-
-    /// Ask for `block::update_tick` in `delay` ticks. Ignored if the same block already waits here.
-    pub fn schedule_tick(&mut self, x: i32, y: i32, z: i32, id: u8, delay: i32) {
-        if !self.area_loaded(x - 8, y - 8, z - 8, x + 8, y + 8, z + 8) { return; }
-        if self.immediate_ticks {
-            if id != 0 && self.block_id(x, y, z) == id { crate::block::update_tick(self, x, y, z, id); }
-            return;
-        }
-        if self.tick_keys.insert((x, y, z, id)) {
-            let time = self.time + delay as i64;
-            self.ticks.insert((time, self.tick_order), ScheduledTick { x, y, z, id, time });
-            self.tick_order += 1;
-        }
-    }
-
-    /// SWARM-STUB (agent 2): run the block ticks that are due, at most 1000.
-    pub fn run_scheduled_ticks(&mut self) {
-        for _ in 0..self.ticks.len().min(1000) {
-            let Some((&key, &t)) = self.ticks.first_key_value() else { break };
-            if t.time > self.time { break; }
-            self.ticks.remove(&key);
-            self.tick_keys.remove(&(t.x, t.y, t.z, t.id));
-            if self.area_loaded(t.x - 8, t.y - 8, t.z - 8, t.x + 8, t.y + 8, t.z + 8) && self.block_id(t.x, t.y, t.z) == t.id && t.id != 0 {
-                crate::block::update_tick(self, t.x, t.y, t.z, t.id);
-            }
-        }
+        if here != 0 { self.call_block(BlockCall::Neighbor(id), x, y, z, here); }
     }
 
     // --- light ---
 
+    /// Stored sky light. Below and above the world the nearest layer counts.
     pub fn sky_light(&self, x: i32, y: i32, z: i32) -> u8 {
-        if y >= 128 { return 15; }
-        if y < 0 { return 0; }
+        if !in_bounds(x, 0, z) { return 15; }
         let (key, lx, lz) = split(x, z);
-        self.chunks.get(&key).map_or(0, |c| c.sky_light.get(lx, y as usize, lz))
+        self.chunks.get(&key).map_or(0, |c| c.sky_light.at(cell(lx, y.clamp(0, 127) as usize, lz)))
     }
 
     pub fn block_light(&self, x: i32, y: i32, z: i32) -> u8 {
-        if !(0..128).contains(&y) { return 0; }
+        if !in_bounds(x, 0, z) { return 0; }
         let (key, lx, lz) = split(x, z);
-        self.chunks.get(&key).map_or(0, |c| c.block_light.get(lx, y as usize, lz))
+        self.chunks.get(&key).map_or(0, |c| c.block_light.at(cell(lx, y.clamp(0, 127) as usize, lz)))
     }
 
-    /// Light used by game rules: the brighter of block light and darkened sky light.
+    /// Light used by game rules and drawing: the brighter of block light and sky light darkened by
+    /// night and weather. Slabs, stairs and farmland take it from the brightest of the cells above
+    /// and beside them.
     pub fn light_value(&self, x: i32, y: i32, z: i32) -> u8 {
-        let sky = self.sky_light(x, y, z) as i32 - self.sky_darkening;
-        sky.max(self.block_light(x, y, z) as i32).max(0) as u8
-    }
-
-    // --- shapes and entities ---
-
-    /// World-space collision boxes of blocks touching `area`.
-    pub fn collision_boxes(&self, area: &Aabb) -> Vec<Aabb> {
-        let mut out = Vec::new();
-        let lo = |v: f64| v.floor() as i32;
-        let hi = |v: f64| (v + 1.0).floor() as i32;
-        for x in lo(area.min_x)..hi(area.max_x) {
-            for z in lo(area.min_z)..hi(area.max_z) {
-                for y in lo(area.min_y) - 1..hi(area.max_y) {
-                    if self.block_id(x, y, z) != 0 { crate::block::collision_boxes(self, x, y, z, area, &mut out); }
-                }
-            }
+        if !in_bounds(x, 0, z) { return 15; }
+        if tables::borrows_light(self.block_id(x, y, z)) {
+            return [(0, 1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)].into_iter()
+                .map(|(dx, dy, dz)| self.own_light_value(x + dx, y + dy, z + dz)).max().unwrap_or(0);
         }
-        out
+        self.own_light_value(x, y, z)
     }
 
-    /// IDs of the entities whose box touches `area`.
-    pub fn entities_in_aabb(&self, area: &Aabb) -> Vec<i32> {
-        self.entities.iter().filter(|e| e.bounding_box().intersects(area)).map(|e| e.id).collect()
+    fn own_light_value(&self, x: i32, y: i32, z: i32) -> u8 {
+        if !in_bounds(x, 0, z) { return 15; }
+        if y < 0 { return 0; }
+        let sky = self.sky_light(x, y, z) as i32 - self.sky_darkening;
+        sky.max(self.block_light(x, y, z) as i32) as u8
     }
 
-    pub fn entity(&self, id: i32) -> Option<&Entity> { self.entities.iter().find(|e| e.id == id) }
-    pub fn entity_mut(&mut self, id: i32) -> Option<&mut Entity> { self.entities.iter_mut().find(|e| e.id == id) }
-
-    /// Add an entity and return its ID. An ID of 0 asks the world to pick one.
-    pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
-        if e.id == 0 { e.id = self.next_entity_id; }
-        self.next_entity_id = self.next_entity_id.max(e.id + 1);
-        let id = e.id;
-        self.entities.push(e);
-        self.events.push(Event::EntityAdded { id });
-        id
+    /// Drawn brightness of a cell, 0 to 1. `glow` is the least light level to assume.
+    pub fn brightness(&self, x: i32, y: i32, z: i32, glow: u8) -> f32 {
+        let floor = if self.dimension == -1 { 0.1 } else { 0.05 };
+        crate::weather::brightness_table(floor)[self.light_value(x, y, z).max(glow) as usize]
     }
-
-    /// First block hit going from `from` to `to`. `liquids` also stops at source liquid blocks;
-    /// `solid_only` passes through blocks without a collision box.
-    pub fn ray_trace(&self, _from: Vec3d, _to: Vec3d, _liquids: bool, _solid_only: bool) -> Option<RayHit> { None }
 
     // --- effects ---
 
@@ -285,12 +349,23 @@ impl World {
     pub fn play_aux(&mut self, kind: i32, x: i32, y: i32, z: i32, data: i32) {
         self.events.push(Event::Aux { except: None, kind, x, y, z, data });
     }
+    /// [`play_aux`](Self::play_aux) for something entity `except` already heard and saw locally.
+    pub fn play_aux_except(&mut self, except: i32, kind: i32, x: i32, y: i32, z: i32, data: i32) {
+        self.events.push(Event::Aux { except: Some(except), kind, x, y, z, data });
+    }
+    /// A block does something by itself: note block, piston.
+    pub fn block_action(&mut self, x: i32, y: i32, z: i32, a: i32, b: i32) {
+        self.events.push(Event::BlockAction { x, y, z, a, b });
+        let id = self.block_id(x, y, z);
+        if id != 0 { crate::block::on_block_action(self, x, y, z, id, a, b); }
+    }
     pub fn drain_events(&mut self) -> Vec<Event> { std::mem::take(&mut self.events) }
 
     // --- chunks ---
 
     pub fn has_chunk(&self, cx: i32, cz: i32) -> bool { self.chunks.contains_key(&(cx, cz)) }
     pub fn get_chunk(&self, cx: i32, cz: i32) -> Option<&Chunk> { self.chunks.get(&(cx, cz)) }
+    /// Store a chunk as it is, light included (network, tests). Nothing is populated.
     pub fn put_chunk(&mut self, chunk: Chunk) { self.chunks.insert((chunk.x, chunk.z), chunk); }
     pub fn remove_chunk(&mut self, cx: i32, cz: i32) -> Option<Chunk> { self.chunks.remove(&(cx, cz)) }
 

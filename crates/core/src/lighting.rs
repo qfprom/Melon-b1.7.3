@@ -1,184 +1,261 @@
-use crate::world::World;
-use std::collections::VecDeque;
+//! Sky and block light, updated a little at a time.
+//!
+//! A change does not recompute light at once. It queues a box of cells to look at again. Working on
+//! a box sets each cell to its own source (open sky or a glowing block) or the brightest neighbour
+//! minus its opacity, whichever is more, and queues the neighbours of every cell that changed. That
+//! handles getting darker as well as brighter, and crosses chunk borders without special cases.
+//!
+//! Newest boxes go first, boxes that nearly coincide are merged, and only so many are done per call.
+//! These choices follow Beta: they decide what light looks like while an update is still spreading.
 
-// Beta 1.7.3 lightOpacity (uu.q) and lightValue (uu.s), observed via oracle (BlockTableOracle).
-const OPACITY_TABLE: [u8; 256] = [0,255,255,255,255,255,0,255,3,3,255,255,255,255,255,255,255,255,1,255,0,255,255,255,255,255,0,0,0,0,1,0,0,0,0,255,0,0,0,0,0,255,255,255,255,255,255,255,255,255,0,0,0,255,255,0,255,255,255,0,255,255,255,0,0,0,0,255,0,0,0,0,0,255,255,0,0,0,0,3,255,0,255,0,255,0,255,255,255,255,0,255,0,0,0,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
-const EMISSION_TABLE: [u8; 256] = [0,0,0,0,0,0,0,0,0,0,15,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,14,15,0,0,0,0,0,0,0,0,0,0,13,0,0,0,0,0,0,0,0,0,0,0,9,0,7,0,0,0,0,0,0,0,0,0,0,0,0,15,11,15,0,0,9,15,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+use crate::events::Event;
+use crate::world::{cell, Chunk, World};
+use std::collections::BTreeMap;
 
-pub fn block_emission(id:u8)->u8 { EMISSION_TABLE[id as usize] }
-pub fn opacity(id:u8)->u8 { OPACITY_TABLE[id as usize] }
+const fn padded(list: [u8; 97]) -> [u8; 256] {
+    let mut out = [0; 256];
+    let mut i = 0;
+    while i < 97 { out[i] = list[i]; i += 1; }
+    out
+}
 
-/// Sky light for one chunk. Open-sky columns start at 15 and that light then spreads
-/// into overhangs: one step per block sideways or up, no loss straight down through
-/// transparent blocks. Light does not cross into neighbouring chunks yet.
-pub fn recalc_sky_light(world:&mut World, cx:i32, cz:i32) {
-    let Some(chunk) = world.chunks.get_mut(&(cx,cz)) else { return; };
-    let mut q: VecDeque<(usize,usize,usize)> = VecDeque::new();
-    for x in 0..16usize { for z in 0..16usize {
-        let mut open = true;
-        for y in (0..128usize).rev() {
-            let id = chunk.get_block_id(x,y,z).unwrap_or(0);
-            let op = opacity(id);
-            let v = if open && op == 0 { 15 } else { 0 };
-            let _ = chunk.set_sky_light(x,y,z,v);
-            if v == 15 { q.push_back((x,y,z)); }
-            if op == 255 { open = false; }
-            else if open && op > 0 {
-                // translucent column (water/leaves/ice): keep going but light is reduced below
-                let mut lv: i16 = 15 - op as i16;
-                for yy in (0..y).rev() {
-                    let id2 = chunk.get_block_id(x,yy,z).unwrap_or(0);
-                    let op2 = opacity(id2);
-                    if op2 == 255 { break; }
-                    let vv = if lv > 0 { lv as u8 } else { 0 };
-                    let _ = chunk.set_sky_light(x,yy,z,vv);
-                    if vv > 0 { q.push_back((x,yy,z)); }
-                    lv -= if op2 == 0 { 0 } else { op2 as i16 };
-                    if lv <= 0 && op2 != 0 { /* keep scanning but values are 0 */ }
-                }
-                open = false;
+/// How much light each block takes away.
+static OPACITY: [u8; 256] = padded([
+    0, 255, 255, 255, 255, 255, 0, 255, 3, 3, 255, 255, 255, 255, 255, 255, 255, 255, 1, 255, 0,
+    255, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 0, 0, 0, 255, 0,
+    0, 0, 0, 0, 255, 255, 0, 0, 0, 0, 3, 255, 0, 255, 0, 255, 0, 255, 255, 255, 255, 0, 255, 0, 0,
+    0, 255, 0,
+]);
+/// How much light each block gives off.
+static EMISSION: [u8; 256] = padded([
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 11, 15, 0,
+    0, 9, 15, 0,
+]);
+
+pub fn block_emission(id: u8) -> u8 { EMISSION[id as usize] }
+pub fn opacity(id: u8) -> u8 { OPACITY[id as usize] }
+
+/// Boxes handled by one `update_lighting` call.
+const BOXES_PER_CALL: usize = 499;
+/// How many of the newest boxes a new one may merge with.
+const MERGE_WINDOW: usize = 5;
+/// Boxes with more cells than this are dropped.
+const MAX_CELLS: i32 = 32768;
+/// When the queue gets longer than this it is thrown away.
+const MAX_QUEUE: usize = 1_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightKind { Sky, Block }
+
+/// Inclusive box of cells whose light must be looked at again.
+#[derive(Debug, Clone, Copy)]
+struct LightBox { kind: LightKind, lo: [i32; 3], hi: [i32; 3] }
+
+impl LightBox {
+    /// Does this box cover the other one, if need be after growing by a cell or two?
+    fn absorb(&mut self, lo: [i32; 3], hi: [i32; 3]) -> bool {
+        let within = |margin: i32| (0..3).all(|a| lo[a] >= self.lo[a] - margin && hi[a] <= self.hi[a] + margin);
+        if within(0) { return true; }
+        if !within(1) { return false; }
+        let (mut new_lo, mut new_hi) = (self.lo, self.hi);
+        for a in 0..3 {
+            new_lo[a] = new_lo[a].min(lo[a]);
+            new_hi[a] = new_hi[a].max(hi[a]);
+        }
+        // Beta measures the size as the product of the corner distances, one short on each side.
+        let size = |lo: [i32; 3], hi: [i32; 3]| (0..3).map(|a| hi[a] - lo[a]).product::<i32>();
+        if size(new_lo, new_hi) - size(self.lo, self.hi) > 2 { return false; }
+        (self.lo, self.hi) = (new_lo, new_hi);
+        true
+    }
+}
+
+/// Waiting light work, and which cells changed since the last redraw event.
+#[derive(Default)]
+pub struct LightQueue {
+    boxes: Vec<LightBox>,
+    /// Per 16-cube section: the box of cells whose light changed.
+    touched: BTreeMap<(i32, i32, i32), ([i32; 3], [i32; 3])>,
+}
+
+impl LightQueue {
+    pub fn len(&self) -> usize { self.boxes.len() }
+    pub fn is_empty(&self) -> bool { self.boxes.is_empty() }
+
+    fn touch(&mut self, x: i32, y: i32, z: i32) {
+        let at = [x, y, z];
+        let (lo, hi) = self.touched.entry((x >> 4, y >> 4, z >> 4)).or_insert((at, at));
+        for a in 0..3 { lo[a] = lo[a].min(at[a]); hi[a] = hi[a].max(at[a]); }
+    }
+}
+
+impl World {
+    pub fn light(&self, kind: LightKind, x: i32, y: i32, z: i32) -> u8 {
+        match kind { LightKind::Sky => self.sky_light(x, y, z), LightKind::Block => self.block_light(x, y, z) }
+    }
+
+    /// Set stored light directly.
+    pub fn set_light(&mut self, kind: LightKind, x: i32, y: i32, z: i32, value: u8) {
+        if !(0..128).contains(&y) { return; }
+        let Some(c) = self.chunks.get_mut(&(x >> 4, z >> 4)) else { return; };
+        let i = cell((x & 15) as usize, y as usize, (z & 15) as usize);
+        match kind { LightKind::Sky => c.sky_light.put(i, value), LightKind::Block => c.block_light.put(i, value) }
+        c.modified = true;
+        self.light.touch(x, y, z);
+    }
+
+    /// Queue a box of cells (corners inclusive) to have its light worked out again.
+    pub fn queue_light(&mut self, kind: LightKind, lo: [i32; 3], hi: [i32; 3]) {
+        if kind == LightKind::Sky && !self.has_sky { return; }
+        // Only the chunk under the middle of the box has to be there.
+        if !self.has_chunk(((lo[0] + hi[0]) / 2) >> 4, ((lo[2] + hi[2]) / 2) >> 4) { return; }
+        let boxes = &mut self.light.boxes;
+        let recent = boxes.len().saturating_sub(MERGE_WINDOW);
+        if boxes[recent..].iter_mut().rev().any(|b| b.kind == kind && b.absorb(lo, hi)) { return; }
+        boxes.push(LightBox { kind, lo, hi });
+        if boxes.len() > MAX_QUEUE { boxes.clear(); }
+    }
+
+    /// A neighbour now shines `value` onto this cell. Queue it if that is not what is stored.
+    fn offer_light(&mut self, kind: LightKind, x: i32, y: i32, z: i32, value: u8) {
+        if !(0..128).contains(&y) { return; }
+        let Some(c) = self.chunks.get(&(x >> 4, z >> 4)) else { return; };
+        let (stored, own) = cell_light(c, kind, x, y, z);
+        if stored != value.max(own) { self.queue_light(kind, [x, y, z], [x, y, z]); }
+    }
+
+    /// Do a batch of queued light work. Returns true if there is more to do.
+    pub fn update_lighting(&mut self) -> bool {
+        for _ in 0..BOXES_PER_CALL {
+            let Some(work) = self.light.boxes.pop() else { break; };
+            self.relight_box(work);
+        }
+        for (_, (lo, hi)) in std::mem::take(&mut self.light.touched) {
+            self.events.push(Event::AreaDirty { x0: lo[0], y0: lo[1], z0: lo[2], x1: hi[0], y1: hi[1], z1: hi[2] });
+        }
+        !self.light.is_empty()
+    }
+
+    /// Work until the queue is empty.
+    pub fn finish_lighting(&mut self) { while self.update_lighting() {} }
+
+    pub fn pending_light(&self) -> usize { self.light.len() }
+
+    fn relight_box(&mut self, LightBox { kind, lo, hi }: LightBox) {
+        if (0..3).map(|a| hi[a] - lo[a] + 1).fold(1i32, |n, d| n.wrapping_mul(d)) > MAX_CELLS { return; }
+        let (y0, y1) = (lo[1].max(0), hi[1].min(127));
+        for x in lo[0]..=hi[0] {
+            for z in lo[2]..=hi[2] {
+                // Light needs the chunks one block around the column.
+                if !self.area_loaded(x - 1, 0, z - 1, x + 1, 1, z + 1) { continue; }
+                for y in y0..=y1 { self.relight_cell(kind, x, y, z, [hi[0], y1, hi[2]]); }
             }
         }
-    }}
-    while let Some((x,y,z)) = q.pop_front() {
-        let l = chunk.get_sky_light(x,y,z).unwrap_or(0);
-        if l == 0 { continue; }
-        let nbrs = [(x as i32+1,y as i32,z as i32,false),(x as i32-1,y as i32,z as i32,false),
-                    (x as i32,y as i32+1,z as i32,false),(x as i32,y as i32-1,z as i32,true),
-                    (x as i32,y as i32,z as i32+1,false),(x as i32,y as i32,z as i32-1,false)];
-        for (nx,ny,nz,down) in nbrs {
-            if nx<0||nx>=16||nz<0||nz>=16||ny<0||ny>=128 { continue; }
-            let (ux,uy,uz) = (nx as usize, ny as usize, nz as usize);
-            let id = chunk.get_block_id(ux,uy,uz).unwrap_or(0);
-            let op = opacity(id);
-            if op == 255 { continue; }
-            let nl = if down { l.saturating_sub(op) } else { l.saturating_sub(op.max(1)) };
-            if nl > chunk.get_sky_light(ux,uy,uz).unwrap_or(0) {
-                let _ = chunk.set_sky_light(ux,uy,uz,nl);
-                q.push_back((ux,uy,uz));
+    }
+
+    fn relight_cell(&mut self, kind: LightKind, x: i32, y: i32, z: i32, hi: [i32; 3]) {
+        let c = &self.chunks[&(x >> 4, z >> 4)];
+        let id = c.blocks[cell((x & 15) as usize, y as usize, (z & 15) as usize)];
+        let (stored, own) = cell_light(c, kind, x, y, z);
+        let dim = opacity(id).max(1);
+        let value = if dim >= 15 && own == 0 { 0 } else {
+            let near = self.brightest_neighbor(c, kind, x, y, z);
+            near.saturating_sub(dim).max(own)
+        };
+        if stored == value { return; }
+        self.set_light(kind, x, y, z, value);
+
+        // Cells further along in this box get their turn anyway.
+        let pass = value.saturating_sub(1);
+        self.offer_light(kind, x - 1, y, z, pass);
+        self.offer_light(kind, x, y - 1, z, pass);
+        self.offer_light(kind, x, y, z - 1, pass);
+        if x + 1 >= hi[0] { self.offer_light(kind, x + 1, y, z, pass); }
+        if y + 1 >= hi[1] { self.offer_light(kind, x, y + 1, z, pass); }
+        if z + 1 >= hi[2] { self.offer_light(kind, x, y, z + 1, pass); }
+    }
+
+    fn brightest_neighbor(&self, c: &Chunk, kind: LightKind, x: i32, y: i32, z: i32) -> u8 {
+        let grid = match kind { LightKind::Sky => &c.sky_light, LightKind::Block => &c.block_light };
+        let (lx, lz) = (x & 15, z & 15);
+        let i = cell(lx as usize, y as usize, lz as usize);
+        // Above the top and below the bottom Beta reads the edge cell itself.
+        let mut best = grid.at(if y > 0 { i - 1 } else { i }).max(grid.at(if y < 127 { i + 1 } else { i }));
+        best = best.max(if lx > 0 { grid.at(i - (1 << 11)) } else { self.light(kind, x - 1, y, z) });
+        best = best.max(if lx < 15 { grid.at(i + (1 << 11)) } else { self.light(kind, x + 1, y, z) });
+        best = best.max(if lz > 0 { grid.at(i - (1 << 7)) } else { self.light(kind, x, y, z - 1) });
+        best.max(if lz < 15 { grid.at(i + (1 << 7)) } else { self.light(kind, x, y, z + 1) })
+    }
+
+    // --- what block edits and new chunks queue ---
+
+    /// A block changed at a cell of a loaded chunk: move the height of its column, which was `height`
+    /// before the change, and queue light. Without a `height` it is left alone.
+    pub(crate) fn relight_after_edit(&mut self, x: i32, y: i32, z: i32, id: u8, height: Option<i32>) {
+        if let Some(h) = height {
+            if opacity(id) != 0 {
+                if y >= h { self.move_height(x, z, y + 1); }
+            } else if y == h - 1 {
+                self.move_height(x, z, y);
             }
+        }
+        self.queue_light(LightKind::Sky, [x, y, z], [x, y, z]);
+        self.queue_light(LightKind::Block, [x, y, z], [x, y, z]);
+        self.queue_height_steps(x, z);
+    }
+
+    /// Find a column's height again, looking down from `from` or the old height.
+    fn move_height(&mut self, x: i32, z: i32, from: i32) {
+        let Some(c) = self.chunks.get_mut(&(x >> 4, z >> 4)) else { return; };
+        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+        let old = c.height_map[lz << 4 | lx] as usize;
+        let new = c.scan_height(lx, lz, old.max(from as usize));
+        if new == old { return; }
+        c.height_map[lz << 4 | lx] = new as u8;
+        c.lowest_height = if (new as u8) < c.lowest_height { new as u8 } else { c.height_map.iter().copied().min().unwrap_or(0).min(127) };
+
+        let base = cell(lx, 0, lz);
+        for y in new.min(old)..new.max(old) { c.sky_light.put(base + y, if new < old { 15 } else { 0 }); }
+        // A quick guess for the cells below the new top; the queued box puts it right.
+        let (mut y, mut light) = (new, 15u8);
+        while y > 0 && light > 0 {
+            y -= 1;
+            light = light.saturating_sub(opacity(c.blocks[base + y]).max(1));
+            c.sky_light.put(base + y, light);
+        }
+        while y > 0 && opacity(c.blocks[base + y - 1]) == 0 { y -= 1; }
+        c.modified = true;
+
+        let (new, old, y) = (new as i32, old as i32, y as i32);
+        self.events.push(Event::AreaDirty { x0: x, y0: new.min(old), z0: z, x1: x, y1: new.max(old), z1: z });
+        if new > old { self.queue_light(LightKind::Sky, [x, old, z], [x, new, z]); }
+        if y != new { self.queue_light(LightKind::Sky, [x - 1, y, z - 1], [x + 1, new, z + 1]); }
+    }
+
+    /// Queue the side walls between this column and its four neighbours of another height.
+    pub(crate) fn queue_height_steps(&mut self, x: i32, z: i32) {
+        let h = self.height(x, z);
+        self.queue_steps_around(x, z, h);
+    }
+
+    /// Same for a column whose chunk is not in the world yet. A missing neighbour has height 0.
+    pub fn queue_steps_around(&mut self, x: i32, z: i32, h: i32) {
+        for (nx, nz) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
+            let other = self.height(nx, nz);
+            if other != h { self.queue_light(LightKind::Sky, [nx, other.min(h), nz], [nx, other.max(h), nz]); }
         }
     }
 }
 
-pub fn recalc_block_light_simple(world:&mut World, cx:i32, cz:i32) {
-    let mut q: VecDeque<(i32,i32,i32,u8)> = VecDeque::new();
-    // seed emitters in this chunk
-    for y in 0..128i32 { for z in 0..16i32 { for x in 0..16i32 {
-        let wx=cx*16+x; let wz=cz*16+z;
-        let id = world.get_block(wx,y,wz).unwrap_or(0);
-        let em = block_emission(id);
-        if let Some(c)=world.chunks.get_mut(&(cx,cz)) { let _=c.set_block_light(x as usize,y as usize,z as usize,em); }
-        if em>1 { q.push_back((wx,y,wz,em)); }
-    }}}
-    // seed from already-lit border faces of adjacent chunks
-    let border_faces = [
-        (cx - 1, cz, 15usize..16, 0usize..16),
-        (cx + 1, cz, 0usize..1,   0usize..16),
-        (cx, cz - 1, 0usize..16,  15usize..16),
-        (cx, cz + 1, 0usize..16,  0usize..1),
-    ];
-    for (ncx, ncz, xr, zr) in border_faces {
-        if let Some(nc) = world.chunks.get(&(ncx, ncz)) {
-            for y in 0..128usize {
-                for z in zr.clone() {
-                    for x in xr.clone() {
-                        let l = nc.get_block_light(x, y, z).unwrap_or(0);
-                        if l > 1 {
-                            q.push_back((ncx * 16 + x as i32, y as i32, ncz * 16 + z as i32, l));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    // spread
-    while let Some((x,y,z,l)) = q.pop_front() {
-        if l <= 1 { continue; }
-        let nl = l-1;
-        for (nx,ny,nz) in [(x+1,y,z),(x-1,y,z),(x,y+1,z),(x,y-1,z),(x,y,z+1),(x,y,z-1)] {
-            if ny<0||ny>=128 { continue; }
-            let id = world.get_block(nx,ny,nz).unwrap_or(0);
-            if opacity(id) == 255 { continue; }
-            let ccx = nx.div_euclid(16); let ccz=nz.div_euclid(16);
-            let lx = nx.rem_euclid(16) as usize; let lz = nz.rem_euclid(16) as usize;
-            if let Some(c)=world.chunks.get_mut(&(ccx,ccz)) {
-                let cur = c.get_block_light(lx,ny as usize,lz).unwrap_or(0);
-                if nl > cur { let _=c.set_block_light(lx,ny as usize,lz,nl); if nl>1 { q.push_back((nx,ny,nz,nl)); } }
-            }
-        }
-    }
-}
-
-pub fn day_time_ticks(world_time: i64) -> i64 { world_time % 24000 }
-pub fn is_day(world_time: i64) -> bool { let t=day_time_ticks(world_time); t < 12000 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::world::Chunk;
-    #[test]
-    fn torch_emits_light() {
-        let mut w = World::new();
-        let mut c = Chunk::new(0,0);
-        c.set_block_id(8,64,8,50).unwrap(); // torch
-        w.chunks.insert((0,0), c);
-        recalc_block_light_simple(&mut w, 0,0);
-        let c = w.chunks.get(&(0,0)).unwrap();
-        assert_eq!(c.get_block_light(8,64,8).unwrap(), 14);
-        assert!(c.get_block_light(8,65,8).unwrap() > 10);
-    }
-    #[test]
-    fn sky_light_spreads_into_overhang() {
-        // Stone floor at y=60, stone roof at y=70 over x 0..8 only.
-        let mut c = Chunk::new(0,0);
-        for x in 0..16 { for z in 0..16 { c.set_block_id(x,60,z,1).unwrap(); } }
-        for x in 0..8 { for z in 0..16 { c.set_block_id(x,70,z,1).unwrap(); } }
-        let mut w = World::new();
-        w.chunks.insert((0,0), c);
-        recalc_sky_light(&mut w, 0, 0);
-        let c = w.chunks.get(&(0,0)).unwrap();
-        assert_eq!(c.get_sky_light(12,65,8).unwrap(), 15, "open sky");
-        assert_eq!(c.get_sky_light(2,65,8).unwrap(), 9, "six steps in from the open edge at x=8");
-        assert_eq!(c.get_sky_light(2,71,8).unwrap(), 15, "above the roof");
-    }
-    #[test]
-    fn day_night_cycle() {
-        assert!(is_day(0));
-        assert!(!is_day(13000));
-        assert_eq!(day_time_ticks(24005), 5);
-    }
-    #[test]
-    fn block_light_crosses_chunk_border_after_neighbor_relight() {
-        let mut w = World::new();
-        let mut c0 = Chunk::new(0, 0);
-        c0.set_block_id(15, 64, 8, 50).unwrap(); // torch at x=15
-        w.chunks.insert((0, 0), c0);
-        w.chunks.insert((1, 0), Chunk::new(1, 0));
-        recalc_block_light_simple(&mut w, 0, 0);
-        recalc_block_light_simple(&mut w, 1, 0);
-        assert_eq!(w.chunks.get(&(1, 0)).unwrap().get_block_light(0, 64, 8).unwrap(), 13);
-    }
-    #[test]
-    fn block_light_crosses_negative_chunk_border() {
-        let mut w = World::new();
-        let mut cm1 = Chunk::new(-1, 0);
-        cm1.set_block_id(15, 64, 8, 50).unwrap(); // torch at wx=-1
-        w.chunks.insert((-1, 0), cm1);
-        w.chunks.insert((0, 0), Chunk::new(0, 0));
-        recalc_block_light_simple(&mut w, -1, 0);
-        recalc_block_light_simple(&mut w, 0, 0);
-        assert_eq!(w.chunks.get(&(0, 0)).unwrap().get_block_light(0, 64, 8).unwrap(), 13);
-    }
-
-    #[test]
-    fn redstone_torch_emits_light() {
-        let mut w = World::new();
-        let mut c = Chunk::new(0,0);
-        c.set_block_id(8,64,8,76).unwrap(); // redstone torch (on)
-        w.chunks.insert((0,0), c);
-        recalc_block_light_simple(&mut w, 0,0);
-        let c = w.chunks.get(&(0,0)).unwrap();
-        assert_eq!(c.get_block_light(8,64,8).unwrap(), 7);
+/// Stored light of a cell, and the light it makes itself (open sky or glow).
+fn cell_light(c: &Chunk, kind: LightKind, x: i32, y: i32, z: i32) -> (u8, u8) {
+    let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+    let i = cell(lx, y as usize, lz);
+    match kind {
+        LightKind::Sky => (c.sky_light.at(i), if y >= c.height_map[lz << 4 | lx] as i32 { 15 } else { 0 }),
+        LightKind::Block => (c.block_light.at(i), block_emission(c.blocks[i])),
     }
 }

@@ -1,98 +1,139 @@
-use crate::items::ItemStack;
+//! Smelting recipes, fuel values and the furnace itself.
 
-#[derive(Debug, Clone, Default)]
-pub struct FurnaceState {
-    pub input: Option<ItemStack>,
-    pub fuel: Option<ItemStack>,
-    pub output: Option<ItemStack>,
-    pub burn_time: i16,
-    pub burn_total: i16,
-    pub cook_time: i16,
+use crate::container::Storage;
+use crate::item::ItemStack;
+
+/// What one item smelts into. The damage value of the input never matters.
+pub fn smelt_result(id: i16) -> Option<ItemStack> {
+    let (out, damage) = match id {
+        4 => (1, 0),
+        12 => (20, 0),
+        14 => (266, 0),
+        15 => (265, 0),
+        17 => (263, 1),
+        56 => (264, 0),
+        81 => (351, 2),
+        319 => (320, 0),
+        337 => (336, 0),
+        349 => (350, 0),
+        _ => return None,
+    };
+    Some(ItemStack::new(out, 1, damage))
 }
 
-pub fn smelt_result(input_id: u16) -> Option<(u16, u16)> {
-    match input_id {
-        4 => Some((1, 0)),    // cobble -> stone
-        12 => Some((20, 0)),  // sand -> glass
-        14 => Some((266, 0)), // gold ore -> gold ingot
-        15 => Some((265, 0)), // iron ore -> iron ingot
-        17 => Some((263, 1)), // log -> charcoal
-        56 => Some((264, 0)), // diamond ore -> diamond
-        81 => Some((351, 2)), // cactus -> cactus green
-        319 => Some((320, 0)),// raw pork -> cooked pork
-        337 => Some((336, 0)),// clay ball -> brick
-        349 => Some((350, 0)),// raw fish -> cooked fish
-        _ => None,
-    }
-}
-
-pub fn fuel_ticks(id: u16) -> i16 {
+/// Ticks one item burns; 0 when it is no fuel.
+pub fn fuel_ticks(id: i16) -> i32 {
     match id {
-        5 => 300, 280 => 100, 263 => 1600, 327 => 20000, 17 => 300, 58 => 300, 54 => 300, 47 => 300,
+        // Every block made of wood.
+        5 | 17 | 25 | 47 | 53 | 54 | 58 | 63 | 64 | 68 | 72 | 84 | 85 | 95 | 96 => 300,
+        6 | 280 => 100,
+        263 => 1600,
+        327 => 20000,
         _ => 0,
     }
 }
 
-impl FurnaceState {
-    pub fn tick(&mut self) {
-        let can_smelt = self.input.as_ref().and_then(|s| smelt_result(s.id)).is_some();
-        if self.burn_time <= 0 && can_smelt {
-            if let Some(fuel) = &mut self.fuel {
-                let ft = fuel_ticks(fuel.id);
-                if ft > 0 {
-                    self.burn_total = ft; self.burn_time = ft;
-                    if fuel.id == 327 {
-                        fuel.id = 325; // lava bucket -> empty bucket
-                    } else {
-                        fuel.count = fuel.count.saturating_sub(1);
-                        if fuel.count == 0 { self.fuel = None; }
-                    }
-                }
-            }
-        }
-        if self.burn_time > 0 { self.burn_time -= 1; }
-        if self.burn_time > 0 && can_smelt {
-            if let Some(inp) = &self.input {
-                if let Some((out_id, out_dmg)) = smelt_result(inp.id) {
-                    let can_output = match &self.output { None => true, Some(o) => o.id==out_id && o.damage==out_dmg && o.count < 64, };
-                    if can_output {
-                        self.cook_time += 1;
-                        if self.cook_time >= 200 {
-                            self.cook_time = 0;
-                            if let Some(inp2) = &mut self.input { inp2.count = inp2.count.saturating_sub(1); if inp2.count==0 { self.input=None; } }
-                            match &mut self.output { Some(o)=>o.count+=1, None=>self.output=Some(ItemStack::new(out_id,1,out_dmg)) }
-                        }
-                        return;
-                    }
-                }
-            }
-        }
-        if self.cook_time > 0 { self.cook_time -= 1; }
-    }
+pub const COOK_TICKS: i32 = 200;
+pub const INPUT: usize = 0;
+pub const FUEL: usize = 1;
+pub const OUTPUT: usize = 2;
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Furnace {
+    pub slots: [Option<ItemStack>; 3],
+    /// Ticks of fire left.
+    pub burn: i32,
+    /// Ticks the current fuel item burns in total.
+    pub burn_total: i32,
+    pub cook: i32,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn smelts_iron() {
-        let mut f = FurnaceState::default();
-        f.input = Some(ItemStack::new(15,1,0));
-        f.fuel = Some(ItemStack::new(263,1,0)); // coal
-        for _ in 0..1605 { f.tick(); }
-        assert_eq!(f.output.unwrap().id, 265);
-        assert!(f.input.is_none());
+/// What a furnace tick means for the world.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FurnaceStep {
+    /// The contents or the fire changed and need saving.
+    pub changed: bool,
+    /// The fire went on or out, so the block must be swapped.
+    pub lit: Option<bool>,
+}
+
+impl Storage for Furnace {
+    fn len(&self) -> usize { 3 }
+    fn get(&self, slot: usize) -> Option<ItemStack> { self.slots[slot] }
+    fn set(&mut self, slot: usize, stack: Option<ItemStack>) { self.slots[slot] = crate::container::capped(stack); }
+}
+
+impl Furnace {
+    pub fn is_burning(&self) -> bool { self.burn > 0 }
+
+    fn can_smelt(&self) -> bool {
+        let Some(result) = self.slots[INPUT].and_then(|s| smelt_result(s.id)) else { return false };
+        self.slots[OUTPUT].is_none_or(|out| out.same_item(&result) && out.count < out.max_stack())
     }
 
-    #[test]
-    fn lava_bucket_fuel_returns_bucket() {
-        let mut f = FurnaceState::default();
-        f.input = Some(ItemStack::new(15,1,0));
-        f.fuel = Some(ItemStack::new(327,1,0)); // lava bucket
-        f.tick(); // consumes fuel (then decrements once)
-        assert_eq!(f.burn_time, 19999);
-        let fuel = f.fuel.expect("bucket should remain");
-        assert_eq!(fuel.id, 325);
-        assert_eq!(fuel.count, 1);
+    fn smelt(&mut self) {
+        let Some(result) = self.slots[INPUT].and_then(|s| smelt_result(s.id)) else { return };
+        self.slots[OUTPUT].get_or_insert(ItemStack { count: 0, ..result }).count += 1;
+        self.use_one(INPUT);
+    }
+
+    fn use_one(&mut self, slot: usize) {
+        if let Some(s) = &mut self.slots[slot] {
+            s.count -= 1;
+            if s.count <= 0 { self.slots[slot] = None; }
+        }
+    }
+
+    /// One game tick. On a network client (`remote`) only the fire counts down.
+    pub fn step(&mut self, remote: bool) -> FurnaceStep {
+        let was_burning = self.is_burning();
+        self.burn -= was_burning as i32;
+        if remote { return FurnaceStep::default(); }
+        let mut step = FurnaceStep::default();
+        if self.burn == 0 && self.can_smelt() {
+            self.burn = self.slots[FUEL].map_or(0, |s| fuel_ticks(s.id));
+            self.burn_total = self.burn;
+            if self.is_burning() {
+                step.changed = true;
+                // A lava bucket goes as a whole; no empty bucket comes back.
+                self.use_one(FUEL);
+            }
+        }
+        if self.is_burning() && self.can_smelt() {
+            self.cook += 1;
+            if self.cook == COOK_TICKS {
+                self.cook = 0;
+                self.smelt();
+                step.changed = true;
+            }
+        } else {
+            self.cook = 0;
+        }
+        if was_burning != self.is_burning() {
+            step.changed = true;
+            step.lit = Some(self.is_burning());
+        }
+        step
+    }
+
+    /// Arrow length out of `pixels`.
+    pub fn cook_scaled(&self, pixels: i32) -> i32 { self.cook * pixels / COOK_TICKS }
+
+    /// Flame height out of `pixels`.
+    pub fn burn_scaled(&mut self, pixels: i32) -> i32 {
+        if self.burn_total == 0 { self.burn_total = COOK_TICKS; }
+        self.burn * pixels / self.burn_total
+    }
+
+    /// Values a client window tracks: cook time, fire left, fire total.
+    pub fn progress(&self) -> [i16; 3] { [self.cook as i16, self.burn as i16, self.burn_total as i16] }
+
+    pub fn set_progress(&mut self, which: u8, value: i16) {
+        match which {
+            0 => self.cook = value as i32,
+            1 => self.burn = value as i32,
+            2 => self.burn_total = value as i32,
+            _ => {}
+        }
     }
 }

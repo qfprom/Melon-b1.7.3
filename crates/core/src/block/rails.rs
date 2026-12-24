@@ -5,7 +5,7 @@
 
 use crate::block::redstone::{can_provide_power, is_powered, is_providing_strong_power, is_providing_weak_power, normal_at, plate_area, pop_off};
 use crate::block::Behavior;
-use crate::entity::Entity;
+use crate::entity::{Entity, EntityKind};
 use crate::world::World;
 use crate::BlockPos;
 
@@ -251,7 +251,8 @@ pub fn on_entity_collide(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 fn detect(world: &mut World, x: i32, y: i32, z: i32) {
     let meta = world.block_meta(x, y, z);
     let area = plate_area(x, y, z);
-    let now = world.entities.iter().any(|e: &Entity| e.is_minecart() && e.bounding_box().intersects(&area));
+    let now = world.entities_in_aabb(&area).into_iter().filter_map(|e| world.entity(e))
+        .any(|e| matches!(e.kind, EntityKind::Minecart(_)));
     if now != (meta & 8 != 0) {
         world.set_meta_notify(x, y, z, if now { meta | 8 } else { meta & 7 });
         world.notify_neighbors(x, y, z, DETECTOR_RAIL);

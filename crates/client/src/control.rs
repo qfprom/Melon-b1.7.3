@@ -17,6 +17,7 @@
 //! connect <host> [port]      join a server
 //! screenshot <path>          save the next frame as PNG
 //! command /give 1 64         send chat or a command
+//! panic                      fail, to test that the world is saved
 //! quit
 //! ```
 
@@ -130,6 +131,7 @@ impl Driver {
                 }
                 None => Err("no world".into()),
             },
+            "panic" => panic!("asked for by a script"),
             "quit" => {
                 app.quit();
                 Ok("ok".into())

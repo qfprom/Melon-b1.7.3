@@ -2,12 +2,15 @@ import java.io.PrintStream;
 
 /** Dumps the numbers the GUI needs about items, blocks, statistics and achievements. */
 public class GuiTables {
-    static void dump(PrintStream o) {
+    /** Every damage value with a meaning, then samples of those beyond. */
+    static final int[] DAMAGES = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 31, 255, 1000 };
+
+    static void dump(PrintStream o) throws Exception {
         for (int id = 1; id < gm.c.length; id++) {
             gm g = gm.c[id];
             if (g == null) continue;
             StringBuilder icons = new StringBuilder(), colors = new StringBuilder(), names = new StringBuilder();
-            for (int d = 0; d < 16; d++) {
+            for (int d : DAMAGES) {
                 iz s = new iz(id, 1, d);
                 int icon = -1;
                 String name = "?";
@@ -25,7 +28,7 @@ public class GuiTables {
             if (b == null) continue;
             b.g();
             StringBuilder t = new StringBuilder(), c = new StringBuilder();
-            for (int d = 0; d < 16; d++) {
+            for (int d : DAMAGES) {
                 for (int f = 0; f < 6; f++) {
                     int x = -1;
                     try { x = b.a(f, d); } catch (Throwable e) { }
@@ -50,6 +53,13 @@ public class GuiTables {
             o.println("ach " + a.e + " " + a.a + " " + a.b + " " + (a.c == null ? -1 : a.c.e - 5242880) + " " + a.d.c + " " + a.d.i() + " " + a.f());
         }
         o.println("bounds " + ep.a + " " + ep.b + " " + ep.c + " " + ep.d);
+        for (Object r : hk.a().b()) {
+            boolean shaped = r instanceof is;
+            Object[] parts = shaped ? (Object[]) GuiOracle.field(is.class, "d", null).get(r) : ((java.util.List<?>) GuiOracle.field(tt.class, "b", java.util.List.class).get(r)).toArray();
+            StringBuilder t = new StringBuilder("recipe " + (shaped ? GuiOracle.field(is.class, "b", int.class).get(r) : 0));
+            for (Object part : parts) t.append(' ').append(part == null ? "-" : ((iz) part).c + "_" + ((iz) part).i());
+            o.println(t);
+        }
         for (int i = 0; i < 256; i++) o.println("key " + i + " " + org.lwjgl.input.Keyboard.getKeyName(i));
         o.flush();
     }

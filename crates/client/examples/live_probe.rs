@@ -1,6 +1,6 @@
 //! Our side of tools/test_live_parity.py: plays the scripts of tools/game_cases.py in the real client, through
 //! [`App`], the interface and a single player session, with key and mouse events and a scripted clock. Only
-//! drawing and the sound card are left out. Prints what crates/core/examples/game_probe.rs prints.
+//! the graphics card and the sound card are left out. Prints what crates/core/examples/game_probe.rs prints.
 
 #[allow(dead_code)]
 #[path = "../../core/examples/game_probe.rs"]
@@ -8,15 +8,21 @@ mod game_probe;
 
 use game_probe::{seed_of_player, Probe};
 use melon_client::app::{App, Config, Parts};
-use melon_client::audio::{AudioBackend, Listener, Seeds, SoundManager, Source};
-use melon_client::entity_render::{Canvas, Surroundings};
-use melon_client::gui::{font::Font, lang, EntityView, Lang, Resources};
+use melon_client::audio::{self, AudioBackend, Listener, Seeds, SoundManager};
+use melon_client::entity_render::{world_blocks::WorldBlocks, Canvas};
+use melon_client::figures::Figures;
+use melon_client::gui::{font::Font, lang, Lang, Resources};
 use melon_client::input::KeyEvent;
 use melon_client::menus::Menus;
 use melon_client::options::Options;
+use melon_client::painter::viewer;
+use melon_client::play::source::{Climates, Source};
 use melon_client::play::{local::Local, records::Records};
 use melon_client::plug::*;
+use melon_client::render::batch::{Blend, Vertex};
 use melon_client::render::jar::Archive;
+use melon_client::render::source::fluid_at_eyes;
+use melon_client::render::tint::ColorMaps;
 use melon_client::timer::Now;
 use melon_core::block;
 use melon_core::game::{spawn_player, unsaved_terrain, Game};
@@ -33,34 +39,121 @@ const FRAME_MS: i64 = 25;
 
 // --- stand-ins for drawing and sound ---
 
-struct Nothing;
+/// Halfway to the next tick, it writes down what the painter would get: the camera, and all that the real entity
+/// drawing makes, in the words of tools/oracle/live/LiveEyes.java.
+struct Onlooker {
+    seen: Rc<RefCell<Option<Vec<String>>>>,
+    climates: Climates,
+    maps: ColorMaps,
+    ticks: i32,
+}
 
-impl Renderer for Nothing {
+/// Mean and mean distance from it, in units of 1e-5.
+fn digest(line: &mut String, values: impl Iterator<Item = f32> + Clone) {
+    let n = values.clone().count() as f64;
+    let mean = values.clone().map(f64::from).sum::<f64>() / n;
+    let spread = values.map(|v| (f64::from(v) - mean).abs()).sum::<f64>() / n;
+    numbers(line, [mean, spread]);
+}
+
+fn numbers(line: &mut String, values: impl IntoIterator<Item = f64>) {
+    for v in values {
+        *line += &format!(" {}", (v * 1e5).round() as i64);
+    }
+}
+
+impl Onlooker {
+    fn layers(&self, stage: &str, mut canvas: Canvas, out: &mut Vec<String>) {
+        let on = |b: bool, yes: &'static str, no: &'static str| if b { yes } else { no };
+        let (layers, lines) = canvas.take_layers();
+        for l in layers.iter().filter(|l| !l.batch.verts.is_empty()) {
+            let b = &l.batch;
+            let blend = match b.blend {
+                Blend::None => "off",
+                Blend::Alpha => "770,771",
+                Blend::Additive => "770,1",
+                Blend::AddColor => "1,1",
+                _ => "other",
+            };
+            let depth = if !b.depth_test { "off" } else { on(l.depth_equal, "equal", "lequal") };
+            let (write, alpha, cull) = (on(b.depth_write, "write", "nowrite"), on(l.alpha_test, "alpha", "noalpha"), on(l.cull, "cull", "nocull"));
+            let mut line = format!("  view {stage} {}|{blend}|{depth}|{write}|{alpha}|{cull} {}", b.texture, b.verts.len());
+            for k in 0..9 {
+                let hidden = b.texture.contains("misc/shadow.png") && (5..8).contains(&k) || b.texture.is_empty() && (k == 3 || k == 4);
+                let value = move |v: &Vertex| if hidden { 0.0 } else { [v.pos[0], v.pos[1], v.pos[2], v.uv[0], v.uv[1], v.color[0], v.color[1], v.color[2], v.color[3]][k] };
+                digest(&mut line, b.verts.iter().map(value));
+            }
+            out.push(line);
+        }
+        for l in &lines {
+            let mut line = format!("  view {stage} line {}", l.points.len());
+            (0..3).for_each(|k| digest(&mut line, l.points.iter().map(|p| p[k])));
+            numbers(&mut line, [0.0; 4]);
+            (0..4).for_each(|k| digest(&mut line, std::iter::once(l.color[k])));
+            out.push(line);
+        }
+    }
+
+    fn look(&self, frame: &Frame, models: &mut dyn EntityModels, out: &mut Vec<String>) {
+        let Some(w) = &frame.world else { return };
+        let (options, partial, third) = (frame.options, w.partial, w.camera.third_person);
+        let source = Source { world: w.session.world(), climates: &self.climates };
+        let viewer = viewer(w.session);
+        let eye = viewer.eye(partial);
+        let mut add = |name: &str, values: &[f64]| {
+            let mut line = format!("  view {name}");
+            numbers(&mut line, values.iter().copied());
+            out.push(line);
+        };
+        let flat = |m: [[f32; 4]; 4]| m.concat().into_iter().map(f64::from).collect::<Vec<_>>();
+        add("eye", &eye);
+        add("camera", &flat(viewer.view(&source, partial, self.ticks, options.view_bobbing, third)));
+        add("fov", &[viewer.fov(partial, fluid_at_eyes(&source, viewer.pos)).into()]);
+        add("hand", &flat(viewer.hand_view(partial, options.view_bobbing)));
+
+        let mesh = melon_client::render::block_mesh::Options { fancy: options.fancy_graphics, smooth: options.ambient_occlusion, anaglyph: options.anaglyph };
+        let blocks = WorldBlocks { world: &source, maps: &self.maps, options: mesh };
+        let sight = Sight { camera: eye, sees: &|_| true, world: &source, blocks: &blocks };
+        let first = !third && !viewer.sleeping;
+        for (stage, name, is_shown) in [(Stage::Entities, "entities", true), (Stage::Hand, "hand", first), (Stage::Overlays, "overlays", first)] {
+            if is_shown {
+                let mut c = Canvas::new();
+                models.draw(stage, w, options, &sight, &mut c);
+                self.layers(name, c, out);
+            }
+        }
+        for figure in frame.gui.iter().flat_map(|l| &l.layer.entities) {
+            let mut c = Canvas::in_space(figure.matrix, figure.lights);
+            models.figure(figure, w, options, &source, &mut c);
+            self.layers("figure", c, out);
+        }
+    }
+}
+
+impl Renderer for Onlooker {
     fn resize(&mut self, _: u32, _: u32) {}
     fn world_changed(&mut self) {}
     fn block_changed(&mut self, _: i32, _: i32, _: i32) {}
     fn reload_chunks(&mut self) {}
     fn reload_textures(&mut self) {}
-    fn tick(&mut self, _: Option<&dyn Session>, _: &Options, _: &mut Vec<WorldEvent>) {}
+    fn tick(&mut self, session: Option<&dyn Session>, _: &Options, _: &mut Vec<WorldEvent>) {
+        self.ticks += i32::from(session.is_some());
+    }
     fn world_event(&mut self, _: &WorldEvent, _: &dyn Session) {}
-    fn draw(&mut self, _: &Frame, _: &mut dyn EntityModels) {}
+    fn draw(&mut self, frame: &Frame, models: &mut dyn EntityModels) {
+        if let Some(w) = &frame.world {
+            self.climates.follow(w.session.world().seed);
+        }
+        if let Some(out) = &mut *self.seen.borrow_mut() {
+            self.look(frame, models, out);
+        }
+    }
     fn read_pixels(&mut self) -> Option<Image> {
         None
     }
     fn take_chunk_updates(&mut self) -> u32 {
         0
     }
-}
-
-impl EntityModels for Nothing {
-    fn draw(&mut self, _: Stage, _: &WorldFrame, _: &Options, _: &Sight, _: &mut Canvas) {}
-    fn picked_up(&mut self, _: &PickedUp, _: [f64; 3], _: &WorldFrame, _: &Options, _: &Sight, _: &mut Canvas) {}
-    fn figure(&mut self, _: &EntityView, _: &WorldFrame, _: &Options, _: &dyn Surroundings, _: &mut Canvas) {}
-    fn take_textures(&mut self) -> Vec<(String, Image)> {
-        Vec::new()
-    }
-    fn hand(&mut self, _: HandAction) {}
-    fn tick(&mut self, _: &dyn Session) {}
 }
 
 /// Every sound name in the jar. The step sounds of a block have the name of its material.
@@ -87,7 +180,7 @@ impl Ears {
 
 impl AudioBackend for Ears {
     fn start(&mut self) {}
-    fn create(&mut self, s: &Source) {
+    fn create(&mut self, s: &audio::Source) {
         let name = s.entry.file.trim_end_matches(".ogg").replace('/', ".");
         // Which of the two door sounds it is, chance decides.
         let name = if name.starts_with("random.door_") { "random.door".into() } else { name };
@@ -225,6 +318,7 @@ struct Live {
     probe: Probe,
     records: SharedRecords,
     heard: Rc<RefCell<Vec<String>>>,
+    seen: Rc<RefCell<Option<Vec<String>>>>,
     now: Rc<Cell<Now>>,
 }
 
@@ -232,9 +326,8 @@ impl Live {
     /// Start the client and enter the world of a `case` line.
     fn start(line: &str, words: &[&str], dir: &std::path::Path) -> Self {
         let mut probe = Probe::new();
-        let mut words = words.to_vec();
-        words.push("quiet");
-        probe.run(&words, line);
+        probe.quiet = true;
+        probe.run(words, line);
         let game = Rc::new(RefCell::new(probe.game.take()));
         let records = Rc::new(RefCell::new(Records::in_memory()));
         let options = Options::default();
@@ -250,10 +343,15 @@ impl Live {
         for name in ["13", "cat"] {
             audio.add_resource(&format!("streaming/{name}.ogg"), name.as_ref());
         }
+        let jar = Archive::open_default().expect("the Beta jar");
+        let image = |name: &str| jar.image(name).expect("a picture in the jar");
+        let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
+        let seen = Rc::new(RefCell::new(None));
+        let resources = resources();
         let parts = Parts {
-            renderer: Box::new(Nothing),
-            gui: Box::new(Watched { menus: Menus::new(resources(), dir.join("saves")), player_seed, player }),
-            models: Box::new(Nothing),
+            models: Box::new(Figures::new(resources.font.clone())),
+            renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0 }),
+            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves")), player_seed, player }),
             sessions: Box::new(Starter { game, records: records.clone() }),
             audio,
         };
@@ -266,7 +364,7 @@ impl Live {
         // Trades places with the session's game while the script looks at or changes that one.
         probe.game = Some(Game::from_world(World::new(), unsaved_terrain(), spawn_player));
         heard.borrow_mut().clear();
-        Self { app, probe, records, heard, now }
+        Self { app, probe, records, heard, seen, now }
     }
 
     /// Let the script work on the game that the client plays.
@@ -297,7 +395,7 @@ impl Live {
     fn tick(&mut self) {
         self.probe.count += 1;
         let (seed, count, before) = (self.probe.seed, self.probe.count, self.app.ticks_run());
-        self.with_game(|p| game_probe::reset(&mut p.game.as_mut().unwrap().world, seed, count));
+        self.with_game(|p| game_probe::reset(&mut p.game.as_mut().unwrap().world, seed, count, p.hands));
         while self.app.ticks_run() == before {
             self.wait(FRAME_MS);
         }
@@ -305,6 +403,11 @@ impl Live {
         self.with_game(|p| p.dump_tick());
         for line in self.heard.borrow_mut().drain(..) {
             println!("  sound {line}");
+        }
+        *self.seen.borrow_mut() = Some(Vec::new());
+        self.wait(FRAME_MS);
+        for line in self.seen.borrow_mut().take().into_iter().flatten() {
+            println!("{line}");
         }
     }
 

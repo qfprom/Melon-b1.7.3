@@ -137,7 +137,9 @@ impl Session for Scripted {
     fn chat(&mut self, text: &str) {
         self.add(format!("chat {text}"));
     }
-    fn close(&mut self, _: Show) {}
+    fn close(&mut self, _: Show) -> Result<(), Unsaved> {
+        Ok(())
+    }
 }
 
 struct Factory(Shared<Script>, Shared<Log>);

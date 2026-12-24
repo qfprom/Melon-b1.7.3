@@ -7,7 +7,7 @@ Exit 0 on parity. Usage: python tools/test_client_parity.py [seed] [ticks]
 """
 import os, subprocess, sys
 from oracle_lib import JAR, OUT, ROOT, compile_oracles
-from test_session_parity import LWJGL
+from test_server_session_parity import LWJGL
 
 
 def split(lines):

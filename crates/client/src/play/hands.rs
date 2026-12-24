@@ -75,6 +75,13 @@ impl Hands {
         }
     }
 
+    /// Put the text so far on the sign that the player writes.
+    pub fn type_sign(&self, world: &mut World, lines: [String; 4]) {
+        if let Some(TileEntity::Sign(sign)) = self.sign.and_then(|at| world.tile_entities.get_mut(&at)) {
+            sign.lines = lines;
+        }
+    }
+
     /// The player opened the inventory screen himself.
     pub fn open_inventory(&mut self, world: &mut World, id: i32) {
         world.with_entity(id, |e, w| using::open_window(w, e, Place::Inventory));

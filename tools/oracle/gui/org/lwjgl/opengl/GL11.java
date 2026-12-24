@@ -80,6 +80,17 @@ public class GL11 {
         out.add(m);
     }
 
+    /** A marker that also carries the light directions, the colour and the state a model would be drawn with. */
+    public static void markLit(float... extra) {
+        float[] all = Arrays.copyOf(extra, extra.length + 6 + 4 + 8);
+        int n = extra.length;
+        for (float[] d : s.dir) for (float x : d) all[n++] = x;
+        for (float x : new float[] { s.r, s.g, s.b, s.a }) all[n++] = x;
+        for (boolean b : new boolean[] { s.light, s.lamp[0], s.lamp[1], s.material, s.rescale, s.depth && s.mask, s.alpha, s.cull }) all[n++] = b ? 1 : 0;
+        if (blendId() != 0) throw new IllegalStateException("blending");
+        mark(all);
+    }
+
     // state
     static void cap(int c, boolean on) {
         switch (c) {

@@ -1,12 +1,12 @@
 """Harness: container windows and the player inventory, jar vs `melon_core::container`.
 
 Fuzzed sequences of left, right, shift and outside clicks in all six windows, with every slot, the cursor,
-the dropped stacks, statistics and achievements compared after each click. Then fuzzed inventory operations:
+the dropped stacks, statistics and achievements compared after each click, also with full stacks everywhere. Then fuzzed inventory operations:
 pick-up merging, using up, armour wear and value, hotbar choice, dig speed and attack damage.
 Exit 0 when everything matches. Usage: python tools/test_containers_parity.py
 """
 import json, random
-from items_cases import ITEMS, compare, stack
+from items_cases import ITEMS, MAX_STACK, compare, stack
 from oracle_lib import run_oracle
 
 rng = random.Random(0xC71C)
@@ -60,6 +60,32 @@ def click_case(kind):
     held = stack(rng, rng.choice(pool)) if rng.random() < 0.3 else "-"
     return f"click {kind} {held} {','.join(f'{s}={v}' for s, v in content.items()) or '-'} {','.join(actions)}"
 
+def full_case(kind):
+    """Few kinds of item in stacks that are full, nearly full, or empty but still there, and a full cursor."""
+    slots, pool = OWN[kind] + 36, rng.sample([1, 4, 263, 265, 266, 280, 332, 344, 357, 298, 267], 3)
+    def pile(item):
+        limit = MAX_STACK[item]
+        return f"{item}:{rng.choice((limit, limit, limit, max(limit - 1, 1), limit // 2 + 1, 0))}:0"
+    # The grid stays out of it, except that the result of one recipe meets full stacks.
+    first = {"player": 9, "workbench": 10}.get(kind, 0)
+    content = {slot: pile(rng.choice(pool)) for slot in range(first, slots) if rng.random() < 0.9}
+    if first:
+        content[1] = "17:64:0"
+        for slot in rng.sample(range(first, slots), 6):
+            content[slot] = f"5:{rng.choice((60, 61, 64))}:0"
+    # One stack beyond the limit, as an edited save can hold. A cursor that takes some of it stays below 128.
+    big = [s for s in content if s >= first and content[s].split(":")[1] == "64"]
+    if big and rng.random() < 0.5:
+        slot = rng.choice(big)
+        content[slot] = content[slot].replace(":64:", ":127:")
+    own = [s for s in range(OWN[kind])]
+    actions = []
+    for _ in range(rng.randint(8, 40)):
+        slot = rng.choice((rng.choice(own), rng.randrange(slots), rng.choice((0, 2)), rng.choice(big or own)))
+        actions.append(f"{slot}:{rng.choice((0, 0, 1))}:{int(rng.random() < 0.15)}")
+    held = pile(rng.choice(pool)).replace(":0:0", ":1:0") if rng.random() < 0.8 else "-"
+    return f"click {kind} {held} {','.join(f'{s}={v}' for s, v in content.items())} {','.join(actions)},close"
+
 def inventory_case():
     pool = rng.sample(ITEMS, 5) + [3, 351, 332, 267, 278]
     fill = rng.choice((0.1, 0.5, 0.97, 1.0))
@@ -86,5 +112,6 @@ def blank_grid(case, steps):
     return steps
 
 clicks = [click_case(kind) for kind in OWN for _ in range(400)]
-compare("containers", clicks + [inventory_case() for _ in range(600)],
-        f"{sum(c.split(' ')[4].count(',') + 1 for c in clicks)} clicks in 6 windows, 600 inventory runs", 3000, normalize=blank_grid)
+full = [full_case(kind) for kind in OWN for _ in range(300)]
+compare("containers", clicks + [inventory_case() for _ in range(600)] + full,
+        f"{sum(c.split(' ')[4].count(',') + 1 for c in clicks + full)} clicks in 6 windows, 600 inventory runs", 3000, normalize=blank_grid)

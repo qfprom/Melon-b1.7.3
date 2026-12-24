@@ -229,13 +229,14 @@ impl Menus {
                 }
                 ctx.actions.push(GuiAction::LeaveWorld);
             }
-            A::LeaveBed | A::ClickSlot { .. } | A::CloseWindow | A::OpenedInventory | A::SignDone(_) | A::SendSign(_) => {
+            A::LeaveBed | A::ClickSlot { .. } | A::CloseWindow | A::OpenedInventory | A::SignTyped(_) | A::SignDone(_) | A::SendSign(_) => {
                 let Some(s) = ctx.session.as_deref_mut() else { return };
                 match action {
                     A::LeaveBed => s.leave_bed(),
                     A::ClickSlot { slot, button, shift } => s.click_window(slot, button, shift),
                     A::CloseWindow => s.close_window(),
                     A::OpenedInventory => s.opened_inventory(),
+                    A::SignTyped(lines) => s.type_sign(lines),
                     // With a server the text goes out when the screen closes, however that happens.
                     A::SignDone(lines) if !s.is_remote() => s.finish_sign(lines),
                     A::SendSign(lines) => s.finish_sign(lines),
@@ -257,11 +258,12 @@ impl plug::Gui for Menus {
             None => gui.close(),
             Some(plug::Screen::MainMenu) => gui.open_title(),
             Some(plug::Screen::Pause) => gui.open(Pause::default()),
+            Some(plug::Screen::SaveConflict) => gui.open(Conflict::default()),
             Some(plug::Screen::GameOver) => gui.open(Death::default()),
             Some(plug::Screen::Sleeping) => gui.open(Sleep::default()),
             Some(plug::Screen::Inventory) => gui.open(Container::new(ContainerKind::Inventory, "")),
             Some(plug::Screen::Chat) => gui.open(Chat::default()),
-            Some(plug::Screen::Disconnected { title, reason }) => gui.open(Disconnected::new(&title, &reason, &[])),
+            Some(plug::Screen::Disconnected { title, reason }) => gui.open(Disconnected::because(&title, &reason)),
             Some(plug::Screen::Container { kind, title }) => gui.open(Container::new(kind, &title)),
             Some(plug::Screen::Sign { lines, wall, meta }) => gui.open(EditSign::new(lines, wall, meta)),
             Some(plug::Screen::Connecting) => gui.open(Connecting::default()),
@@ -285,7 +287,7 @@ impl plug::Gui for Menus {
             name: shown_name.into(),
             pauses_game: screen.pauses_game(),
             passes_input: name == "inventory",
-            key_repeat: matches!(name, "chat" | "sleep" | "sign" | "create" | "rename" | "multiplayer"),
+            key_repeat: screen.key_repeat(),
         })
     }
 

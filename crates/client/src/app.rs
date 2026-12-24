@@ -16,6 +16,7 @@ use crate::screenshot;
 use crate::timer::{Now, Timer};
 use melon_core::block;
 use melon_core::java_random::JavaRandom;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -70,6 +71,9 @@ struct FrameGraph {
     last_ns: Option<i64>,
 }
 
+/// Shown when a world could not be written.
+pub const NOT_SAVED: &str = "The world could not be saved";
+
 pub struct App {
     pub options: Options,
     options_file: OptionsFile,
@@ -111,6 +115,8 @@ pub struct App {
     /// Stands in for `Math.random`, which decides between the two door sounds.
     dice: JavaRandom,
     pub driver: Driver,
+    /// The game stopped at an error. Nothing is drawn any more.
+    crashed: bool,
 }
 
 impl App {
@@ -162,6 +168,7 @@ impl App {
             packs: (Vec::new(), 0),
             dice: JavaRandom::new(now.mono_ns),
             driver: Driver::default(),
+            crashed: false,
             config,
         };
         app.parts.audio.options_changed(&app.options);
@@ -244,7 +251,9 @@ impl App {
     }
 
     pub fn start(&mut self, request: StartRequest) {
-        self.leave_world();
+        if let Err(e) = self.leave_world() {
+            eprintln!("{NOT_SAVED}: {e:?}");
+        }
         let loader = self.parts.sessions.start(&request, &self.config.username);
         let joining = matches!(request, StartRequest::Remote { .. }).then_some(Joining::Connecting);
         self.loader = Some((loader, Progress { percent: -1, joining: joining.clone(), ..Default::default() }));
@@ -428,9 +437,32 @@ impl App {
     fn with_waiting<R>(&mut self, call: impl FnOnce(&mut dyn Session, &Options, Show) -> R) -> Option<R> {
         let mut session = self.session.take()?;
         let options = self.options.clone();
-        let result = call(session.as_mut(), &options, &mut |p| self.show_progress(p));
+        // The session must survive a panic, because the world is saved after it.
+        let result = catch_unwind(AssertUnwindSafe(|| call(session.as_mut(), &options, &mut |wait| self.during_wait(wait))));
         self.session = Some(session);
-        Some(result)
+        Some(result.unwrap_or_else(|panic| resume_unwind(panic)))
+    }
+
+    /// The record stops and the last sounds start before the first loading screen shows.
+    fn during_wait(&mut self, wait: Wait) {
+        if self.crashed {
+            return;
+        }
+        let (events, ears) = match wait {
+            Wait::Screen(progress) => return self.show_progress(progress),
+            Wait::Leaving { events, ears } => (events, ears),
+        };
+        for event in events {
+            match event {
+                WorldEvent::Sound { name, x, y, z, volume, pitch } => {
+                    self.parts.audio.play_in_world(&name, [x, y, z], volume, pitch, ears)
+                }
+                WorldEvent::Translated(key) => self.parts.gui.chat_translated(&key),
+                WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
+                _ => {}
+            }
+        }
+        self.parts.audio.play_record(None, [0.0; 3], 0.0);
     }
 
     /// A new stage shows at once, its progress only so often.
@@ -538,20 +570,26 @@ impl App {
         self.pick = None;
     }
 
-    fn leave_world(&mut self) {
+    fn leave_world(&mut self) -> Result<(), Unsaved> {
         self.loader = None;
-        if self.with_waiting(|s, _, show| s.close(show)).is_some() {
-            self.session = None;
-            self.parts.audio.play_record(None, [0.0; 3], 0.0);
-            self.parts.renderer.world_changed();
-            self.new_player();
-            self.paused = false;
-        }
+        let Some(result) = self.with_waiting(|s, _, show| s.close(show)) else { return Ok(()) };
+        self.session = None;
+        self.parts.audio.play_record(None, [0.0; 3], 0.0);
+        self.parts.renderer.world_changed();
+        self.new_player();
+        self.paused = false;
+        result
     }
 
     /// Save everything. Called by the host when the client ends.
-    pub fn shutdown(&mut self) {
-        self.leave_world();
+    pub fn shutdown(&mut self) -> Result<(), Unsaved> {
+        self.leave_world()
+    }
+
+    /// Save what can be saved after an error, without drawing.
+    pub fn crash(&mut self) -> Result<(), Unsaved> {
+        self.crashed = true;
+        self.shutdown()
     }
 
     // ------------------------------------------------------------------ screens and focus
@@ -635,7 +673,14 @@ impl App {
             }
             GuiAction::Open(screen) => self.open_screen(Some(screen)),
             GuiAction::Start(request) => self.start(request),
-            GuiAction::LeaveWorld | GuiAction::CancelLoading => self.leave_world(),
+            GuiAction::LeaveWorld | GuiAction::CancelLoading => {
+                match self.leave_world() {
+                    Ok(()) => {}
+                    Err(Unsaved::Conflict) => self.open_screen(Some(Screen::SaveConflict)),
+                    // Beta only prints this. Losing a world without a word is too much of a surprise.
+                    Err(Unsaved::Failed(reason)) => self.open_screen(Some(Screen::Disconnected { title: NOT_SAVED.into(), reason })),
+                }
+            }
             GuiAction::Respawn => {
                 if self.with_waiting(|s, _, show| s.respawn(show)).is_some() {
                     self.new_player();
@@ -1006,8 +1051,14 @@ impl App {
                 WorldEvent::CloseScreen if self.parts.gui.screen().is_some() => self.open_screen(None),
                 WorldEvent::CloseScreen => {}
                 WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
+                WorldEvent::SaveConflict => {
+                    // It is not saved here any more, so nothing can go wrong with that.
+                    let _ = self.leave_world();
+                    self.open_screen(Some(Screen::SaveConflict));
+                }
                 WorldEvent::Disconnected { reason, kicked } => {
-                    self.leave_world();
+                    // A server keeps its world itself.
+                    let _ = self.leave_world();
                     let title = if kicked { "disconnect.disconnected" } else { "disconnect.lost" };
                     self.open_screen(Some(Screen::Disconnected { title: title.into(), reason }));
                 }

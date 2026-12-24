@@ -397,7 +397,9 @@ impl Remote {
                 let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
                 world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
                 world.events.push(Event::PickedUp {
-                    id: e.id, by, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch], kind: e.kind,
+                    // Only a server counts what was picked up.
+                    id: e.id, by, count: 0, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch],
+                    kind: Box::new(e.kind),
                 });
             }
             Packet::SoundEffect { effect, x, y, z, data } => world.play_aux(effect, x, y.into(), z, data),
@@ -648,6 +650,19 @@ fn learn(e: &mut Entity, index: u8, value: &MetaValue) {
     }
 }
 
+impl Remote {
+    /// Eating heals only when the server says so. Everything else about it happens at once.
+    fn without_healing<R>(&mut self, act: impl FnOnce(&mut World, i32) -> R) -> R {
+        let id = self.id();
+        let before = self.world.entity(id).map(|e| (e.living.health, e.hurt_resist));
+        let result = act(&mut self.world, id);
+        if let (Some(before), Some(e)) = (before, self.world.entity_mut(id)) {
+            (e.living.health, e.hurt_resist) = before;
+        }
+        result
+    }
+}
+
 impl Session for Remote {
     fn is_remote(&self) -> bool {
         true
@@ -712,21 +727,14 @@ impl Session for Remote {
     fn use_on_block(&mut self, x: i32, y: i32, z: i32, face: i32) -> bool {
         self.ready();
         self.net.use_on_block((x, y, z), face as u8);
-        let used = using::use_block(&mut self.world, self.net.entity_id, (x, y, z), face as u8);
+        let used = self.without_healing(|w, id| using::use_block(w, id, (x, y, z), face as u8));
         self.follow();
         used
     }
     fn use_item(&mut self) -> bool {
         self.ready();
         self.net.use_item();
-        let id = self.id();
-        // Eating heals only when the server says so.
-        let health = |w: &World| w.entity(id).map(|e| (e.living.health, e.hurt_resist));
-        let before = health(&self.world);
-        let used = using::use_item(&mut self.world, id);
-        if let (Some(before), Some(e)) = (before, self.world.entity_mut(id)) {
-            (e.living.health, e.hurt_resist) = before;
-        }
+        let used = self.without_healing(using::use_item);
         self.follow();
         used
     }
@@ -745,7 +753,7 @@ impl Session for Remote {
         self.net.dig_packet(0, (x, y, z), face as u8);
     }
     fn click_block(&mut self, x: i32, y: i32, z: i32) {
-        hands::click_block(&mut self.world, self.net.entity_id, (x, y, z));
+        self.without_healing(|w, id| hands::click_block(w, id, (x, y, z)));
         self.follow();
     }
     fn break_block(&mut self, x: i32, y: i32, z: i32, face: i32, dug: bool) {
@@ -777,9 +785,10 @@ impl Session for Remote {
         self.net.chat(text);
     }
 
-    fn close(&mut self, _show: Show) {
+    fn close(&mut self, _show: Show) -> Result<(), Unsaved> {
         self.net.disconnect();
         self.hands.records.borrow_mut().save();
+        Ok(())
     }
 
     fn player_entity(&self) -> Option<&Entity> {
@@ -814,11 +823,13 @@ impl Session for Remote {
     fn opened_inventory(&mut self) {
         self.hands.count(stats::OPEN_INVENTORY, 1);
     }
+    fn type_sign(&mut self, lines: [String; 4]) {
+        self.hands.type_sign(&mut self.world, lines);
+    }
     fn finish_sign(&mut self, lines: [String; 4]) {
-        let Some(at) = self.hands.sign.take() else { return };
-        self.net.write_sign(at, lines.clone());
-        if let Some(TileEntity::Sign(sign)) = self.world.tile_entities.get_mut(&at) {
-            sign.lines = lines;
+        self.type_sign(lines.clone());
+        if let Some(at) = self.hands.sign.take() {
+            self.net.write_sign(at, lines);
         }
     }
     fn leave_bed(&mut self) {

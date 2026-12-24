@@ -54,7 +54,7 @@ fn array(v: Vec3d) -> [f64; 3] {
 }
 
 fn position(e: &Entity) -> Span<[f64; 3]> {
-    Span([e.prev_x, e.prev_y, e.prev_z], [e.x, e.y, e.z])
+    Span(e.drawn_from, [e.x, e.y, e.z])
 }
 
 /// Same item object in Beta's eyes: use wears a tool down without swapping it.
@@ -224,7 +224,7 @@ impl Figures {
             EntityKind::Fireball(_) => objects::fireball(c, view, &b),
             EntityKind::FishingHook(h) => {
                 let angler = h.projectile.shooter.and_then(|id| world.entity(id)).map(|a| Angler {
-                    pos: position(a),
+                    pos: Span([a.prev_x, a.prev_y, a.prev_z], [a.x, a.y, a.z]),
                     yaw: Span(a.prev_yaw, a.yaw),
                     pitch: Span(a.prev_pitch, a.pitch),
                     body_yaw: Span(a.living.prev_body_yaw, a.living.body_yaw),

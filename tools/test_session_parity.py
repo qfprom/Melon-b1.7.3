@@ -1,98 +1,179 @@
-"""Harness: the game's own client code plays a session against our dedicated server.
+#!/usr/bin/env python
+"""Harness: long sessions with quits and reloads. The real client and ours play the same script, each in a saves folder
+of its own.
 
-The server binds to 127.0.0.1 and stops after a fixed number of ticks. At the end the blocks that the game's client
-holds must equal the blocks in the server's save. The server's inner rules have no oracle, because the client jar
-holds no server classes. This checks what the client sees of them.
-Exit 0 when every check passes. Usage: python tools/test_session_parity.py [-v]
+    python tools/test_session_parity.py [-v] [case name regex ...]
+
+Compared after every tick: all that tools/test_game_parity.py compares. Compared at every quit: the whole world folder,
+which is every tag of level.dat, map and chunk files in their order, which chunks are there, and when each was last saved.
+Only the clock (LastPlayed) and what compression decides (SizeOnDisk) are left out. The reader below is the harness's own.
 """
-import glob, json, os, shutil, socket, subprocess, sys, tempfile, threading
-from oracle_lib import JAR, OUT, ROOT, compile_oracles
+import gzip, os, re, shutil, struct, sys, zlib
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_game_parity as game
+from oracle_lib import ROOT
+from session_cases import cases
 
-TICKS = 6000
-# Only for class loading: the game's classes name LWJGL types. Nothing opens a window.
-LIBRARIES = JAR.replace("\\", "/").split("/com/mojang/")[0]
-LWJGL = sorted(glob.glob(LIBRARIES + "/org/lwjgl/lwjgl/lwjgl*/2.*/*.jar"))
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+WORK = os.path.join(ROOT, ".local", "session-parity")
 
 
-def world_tool(command, folder):
-    exe = os.path.join(ROOT, "target", "debug", "examples", "session_world")
-    return subprocess.run([exe, command, folder], capture_output=True, text=True, timeout=120, check=True).stdout
+# --- reading saves ---
+
+def nbt(data):
+    """Nested lists of (name, type, value), so that order counts and numbers keep their bits."""
+    at = 0
+
+    def take(n):
+        nonlocal at
+        at += n
+        return data[at - n:at]
+
+    def number(size):
+        return int.from_bytes(take(size), "big", signed=True)
+
+    def value(kind):
+        if kind in (1, 2, 3, 4):
+            return number((1, 2, 4, 8)[kind - 1])
+        if kind == 5:
+            return ("float", take(4).hex())
+        if kind == 6:
+            return ("double", take(8).hex())
+        if kind == 7:
+            return bytes(take(number(4)))
+        if kind == 8:
+            return take(number(2)).decode("utf8", "replace")
+        if kind == 9:
+            element = number(1)
+            return [(str(n), element, value(element)) for n in range(number(4))]
+        tags = []
+        while kind := number(1):
+            name = take(number(2)).decode("utf8", "replace")
+            tags.append((name, kind, value(kind)))
+        return tags
+
+    kind = number(1)
+    take(number(2))
+    return value(kind)
+
+
+def chunks(path):
+    data = open(path, "rb").read()
+    _, rx, rz, _ = os.path.basename(path).split(".")
+    for n in range(1024):
+        where = int.from_bytes(data[n * 4:n * 4 + 3], "big") * 4096
+        if where:
+            size = int.from_bytes(data[where:where + 4], "big")
+            yield (int(rx) * 32 + n % 32, int(rz) * 32 + n // 32), nbt(zlib.decompress(data[where + 5:where + 4 + size]))
+
+
+def read(world):
+    """Every saved thing of a world folder: name to NBT."""
+    found = {}
+    for folder, _, files in os.walk(world):
+        for f in files:
+            path = os.path.join(folder, f)
+            name = os.path.relpath(path, world).replace("\\", "/")
+            if f.endswith(".mcr"):
+                for at, tags in chunks(path):
+                    found[f"{os.path.dirname(name)} chunk {at[0]} {at[1]}"] = tags
+            elif f == "idcounts.dat":
+                found[name] = nbt(open(path, "rb").read())
+            elif f == "session.lock":
+                found[name] = os.path.getsize(path)
+            else:
+                found[name] = nbt(gzip.open(path).read())
+    return found
+
+
+# --- comparing ---
+
+IGNORED = {"LastPlayed", "SizeOnDisk"}
+
+
+def show(v):
+    if isinstance(v, tuple):
+        return repr(struct.unpack(">f" if v[0] == "float" else ">d", bytes.fromhex(v[1]))[0])
+    if isinstance(v, bytes):
+        return f"{len(v)} bytes"
+    if isinstance(v, list):
+        return "{" + ", ".join(f"{n}: {show(x)}" for n, _, x in v)[:400] + "}"
+    return repr(v)
+
+
+def differences(path, a, b):
+    if isinstance(a, list) and isinstance(b, list):
+        if [t[:2] for t in a] != [t[:2] for t in b]:
+            yield f"{path}: beta has {show(a)}, melon has {show(b)}"
+            return
+        for (name, _, x), (_, _, y) in zip(a, b):
+            if name not in IGNORED:
+                yield from differences(f"{path}/{name}", x, y)
+    elif a != b:
+        if isinstance(a, bytes) and isinstance(b, bytes) and len(a) == len(b):
+            where = [n for n in range(len(a)) if a[n] != b[n]]
+            yield f"{path}: {len(where)} bytes differ, the first at {where[0]}: beta {a[where[0]]}, melon {b[where[0]]}"
+        else:
+            yield f"{path}: beta {show(a)}, melon {show(b)}"
+
+
+def compare(beta, melon):
+    a, b = read(beta), read(melon)
+    found = [f"only {side} has {len(extra)}: {', '.join(extra[:4])}" for side, extra in (("beta", sorted(a.keys() - b.keys())), ("melon", sorted(b.keys() - a.keys()))) if extra]
+    for name in sorted(a.keys() & b.keys()):
+        found += differences(name, a[name], b[name])
+    return len(a), found
+
+
+def check(script):
+    name = script.split()[1]
+    folder = os.path.join(WORK, name)
+    shutil.rmtree(folder, ignore_errors=True)
+    saves = [os.path.join(folder, side) for side in ("beta", "melon")]
+    for s in saves:
+        os.makedirs(s)
+    count, problem, tick = game.check(script, saves)
+    entries, found = 0, []
+    for n in range(script.split().count("quit")):
+        snaps = [os.path.join(s, f"snap{n}") for s in saves]
+        if not all(map(os.path.isdir, snaps)):
+            found.append(f"quit {n + 1}: no save to compare")
+            break
+        size, differs = compare(*snaps)
+        entries += size
+        found += [f"quit {n + 1}: {d}" for d in differs]
+    return count, problem, tick, entries, found, saves
 
 
 def main():
     verbose = "-v" in sys.argv
-    compile_oracles()
-    subprocess.run(["cargo", "build", "-q", "-p", "melon-server", "--bins", "--examples"], cwd=ROOT, check=True,
-                   timeout=900, stderr=subprocess.DEVNULL)
-    folder = tempfile.mkdtemp(prefix="melon_session_")
-    port = free_port()
-    with open(os.path.join(folder, "server.properties"), "w") as f:
-        f.write(f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nview-distance=3\nspawn-protection=0\n"
-                "save-interval=200\n")
-    for name, text in (("ops.txt", "alice\n"), ("banned-players.txt", "eve\n")):
-        with open(os.path.join(folder, name), "w") as f:
-            f.write(text)
-    world_tool("make", os.path.join(folder, "world"))
-    server = subprocess.Popen([os.path.join(ROOT, "target", "debug", "melon-server"), "--dir", folder, "--ticks", str(TICKS)],
-                              stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    log, ready = [], threading.Event()
-
-    def read():
-        for line in server.stderr:
-            log.append(line.rstrip())
-            if "Listening on" in line:
-                ready.set()
-        ready.set()
-
-    threading.Thread(target=read, daemon=True).start()
-    checks, hashes, done, java_error = [], {}, False, ""
-    try:
-        ready.wait(30)
-        try:
-            java = subprocess.run(["java", "-cp", os.pathsep.join([JAR, OUT] + LWJGL), "SessionOracle", str(port)], capture_output=True,
-                                  text=True, timeout=TICKS // 20 + 30)
-            output, java_error = java.stdout, java.stderr
-        except subprocess.TimeoutExpired as e:
-            output, java_error = (e.stdout or b"").decode(errors="replace"), "the client did not finish in time"
-        for line in output.splitlines():
-            entry = json.loads(line)
-            if "check" in entry:
-                checks.append(entry)
-            elif "hashes" in entry:
-                hashes[entry["hashes"]] = entry["chunks"]
-            else:
-                done = True
-        try:
-            code = server.wait(20)
-        except subprocess.TimeoutExpired:
-            code = "still running"
-        checks.append({"check": "script ran to its end", "ok": done, "detail": java_error[-300:]})
-        checks.append({"check": "server stopped by command", "ok": code == 0, "detail": code})
-        saved = dict(l.split(" ", 1) for l in world_tool("hash", os.path.join(folder, "world")).splitlines())
-        last = hashes.get("end", {})
-        wrong = [c for c, h in last.items() if saved.get(c) != h]
-        checks.append({"check": "client and save hold the same blocks", "ok": len(last) >= 25 and not wrong,
-                       "detail": f"{len(last)} chunks, different: {wrong}"})
-    finally:
-        if server.poll() is None:
-            server.kill()
-        server.wait()
-        shutil.rmtree(folder, ignore_errors=True)
-    bad = [c for c in checks if not c["ok"]]
-    print(f"session: {len(checks)} checks, {len(bad)} failed")
-    for c in checks if verbose else bad:
-        print(f"  {'ok ' if c['ok'] else 'BAD'} {c['check']}: {str(c['detail'])[:500]}")
-    if verbose:
-        print("\n".join(log[-60:]))
-        print(java_error[-3000:])
-    return 1 if bad else 0
+    wanted = [a for a in sys.argv[1:] if not a.startswith("-")]
+    scripts = [c for c in cases() if not wanted or any(re.search(w, c.split()[1]) for w in wanted)]
+    if not scripts:
+        sys.exit("session: no case matches")
+    game.build()
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(check, scripts))
+    failed = 0
+    for script, (count, problem, tick, entries, found, saves) in zip(scripts, results):
+        bad = bool(problem or found)
+        failed += bad
+        print(f"{'FAIL' if bad else 'ok  '} {script.split()[1]:16} {count:6} lines, {script.split().count('quit')} saves with {entries} files and chunks")
+        if problem:
+            print(f"     {problem}")
+        for f in found[:None if verbose else 6]:
+            print(f"     {f}")
+        if len(found) > 6 and not verbose:
+            print(f"     and {len(found) - 6} more in the saves")
+        if verbose and tick is not None:
+            for s in saves:
+                shutil.rmtree(s)
+                os.makedirs(s)
+            game.explain(script, tick, saves)
+    print(f"session: {len(scripts) - failed}/{len(scripts)} sessions identical")
+    sys.exit(bool(failed))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.stdout.reconfigure(encoding="utf8", errors="replace")
+    main()

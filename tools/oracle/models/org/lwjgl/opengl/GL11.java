@@ -52,6 +52,8 @@ public class GL11 {
         normal = new double[]{0, 0, 1};
     }
 
+    /** The model-view matrix, by columns. */
+    public static double[] matrix() { return modelView.clone(); }
     static double[] identity() { double[] m = new double[16]; m[0] = m[5] = m[10] = m[15] = 1; return m; }
     static double[] mul(double[] a, double[] b) {
         double[] r = new double[16];

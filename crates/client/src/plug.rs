@@ -93,6 +93,8 @@ pub enum WorldEvent {
     AreaChanged { min: [i32; 3], max: [i32; 3] },
     /// The player is in another dimension now.
     WorldChanged,
+    /// Another program has opened this world, so the game leaves it as it is.
+    SaveConflict,
     /// The player got a new body, after death.
     NewPlayer,
     /// An item or arrow flies to the one who picked it up.
@@ -174,7 +176,7 @@ pub trait Session: std::any::Any {
     /// Chat text or a `/command`.
     fn chat(&mut self, text: &str);
     /// Save the world, or tell the server the player left.
-    fn close(&mut self, show: Show);
+    fn close(&mut self, show: Show) -> Result<(), Unsaved>;
     /// The pause menu asks this in every frame, with `first` in the one it opens in. Saves a little of the world.
     /// False while there is more to save.
     fn save_step(&mut self, _first: bool) -> bool {
@@ -200,7 +202,9 @@ pub trait Session: std::any::Any {
     fn close_window(&mut self) {}
     /// The player opened the inventory screen.
     fn opened_inventory(&mut self) {}
-    /// The text for the sign that asked for it.
+    /// The text so far of the sign that asked for it.
+    fn type_sign(&mut self, _lines: [String; 4]) {}
+    /// The sign that asked for a text is finished.
     fn finish_sign(&mut self, _lines: [String; 4]) {}
     fn leave_bed(&mut self) {}
     /// The player leaves through the pause menu, which counts as a game left.
@@ -235,7 +239,21 @@ pub struct Progress {
 }
 
 /// Puts a loading screen up at once, for work that keeps the game waiting.
-pub type Show<'a> = &'a mut dyn FnMut(&Progress);
+pub type Show<'a> = &'a mut dyn FnMut(Wait);
+
+/// Why a world was not saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unsaved {
+    /// Another program has it open.
+    Conflict,
+    Failed(String),
+}
+
+pub enum Wait<'a> {
+    /// The player is about to leave this world. `events` are the last ones that he hears of it, at `ears`.
+    Leaving { events: Vec<WorldEvent>, ears: [f64; 3] },
+    Screen(&'a Progress),
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Joining {
@@ -277,6 +295,8 @@ pub enum Screen {
     Sleeping,
     Inventory,
     Chat,
+    /// Two programs have the same world open.
+    SaveConflict,
     /// The session ended or could not start.
     Disconnected { title: String, reason: String },
     Container { kind: ContainerKind, title: String },

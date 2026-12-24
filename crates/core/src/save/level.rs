@@ -134,9 +134,9 @@ impl WorldStorage {
     /// Fails when another program has opened the world since. Every save checks this first.
     pub fn check_session_lock(&self) -> Result<()> {
         let bytes = fs::read(self.dir.join("session.lock"))
-            .map_err(|_| MelonError::Message("Failed to check session lock, aborting".into()))?;
+            .map_err(|_| MelonError::SessionLost("Failed to check session lock, aborting".into()))?;
         if bytes.get(..8) != Some(&self.lock_stamp.to_be_bytes()[..]) {
-            return Err(MelonError::Message("The save is being accessed from another location, aborting".into()));
+            return Err(MelonError::SessionLost("The save is being accessed from another location, aborting".into()));
         }
         Ok(())
     }

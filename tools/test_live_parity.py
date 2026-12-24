@@ -1,15 +1,20 @@
 """The client that people play against the real one: the games of tools/game_cases.py, and some more, played with key
 and mouse events through the client's own frame, tick, interface and single player session, against the tick of the
-jar's `Minecraft` (tools/oracle/game/GameOracle.java), and the whole state compared after every tick.
+jar's `Minecraft` (tools/oracle/game/GameOracle.java), and the whole state compared after every tick. Halfway to the
+next tick, what the player sees is compared as well: the camera, and all entities, tile entities, the thing in hand,
+the tints over the picture and the figure in the inventory, as Beta's own drawing makes them on a recording GL11
+(tools/oracle/live/LiveEyes.java). Each layer of vertices is put into a few numbers: how many, and for position,
+texture and colour the mean and the spread.
 
     python tools/test_live_parity.py [-v] [name ...]
 
 tools/test_game_parity.py plays the same games on the core alone, which has an input path of its own. Our side is
-crates/client/examples/live_probe.rs. Drawing and the sound card are left out on both sides.
+crates/client/examples/live_probe.rs. The land, the sky, particles and the sound card are left out on both sides.
 """
-import os, re, sys
+import glob, os, re, sys
 import test_game_parity as game
 from game_cases import cases, live_cases
+from oracle_lib import ROOT
 
 KEYS = {**dict(zip("fblrjs", (17, 31, 30, 32, 57, 42))), "drop": 16, "inventory": 18, "escape": 1}
 
@@ -48,6 +53,8 @@ def as_events(script):
             out += tap(KEYS["escape"]) + ["tick 1"]
         elif w[0] == "button":
             out += [f"point {line}", "mouse 0 1", "mouse 0 0", "tick 1"]
+        elif line == "tick 0":
+            out.append("tick 1")  # The screen of the dead opens in the tick after.
         elif w[0] == "respawn":
             out += ["point button 1", "mouse 0 1", "mouse 0 0", "tick 1"]
         elif w[0] == "tap":
@@ -57,9 +64,70 @@ def as_events(script):
     return "\n".join(out) + "\n"
 
 
+def java_sources():
+    """The game's stand-ins, with the recording GL11 of the entity drawing instead of the empty one."""
+    of = lambda pattern: glob.glob(os.path.join(ROOT, "tools/oracle", pattern), recursive=True)
+    return [p for p in of("game/*.java") if os.path.basename(p) != "GL11.java"] + of("models/**/*.java") + of("live/**/*.java")
+
+
+# In units of 1e-5: a little for f32 against f64, and one step of a colour byte.
+PLACE, TEXTURE, COLOR = 60, 3, 420
+
+
+def sees_same(a, b):
+    """Two `view` lines, number by number."""
+    a, b = a.split(), b.split()
+    names = 4 if a[1] in ("entities", "hand", "overlays", "figure") and len(a) > 18 else 2
+    if len(a) != len(b) or a[:names] != b[:names]:
+        return False
+    for k, (x, y) in enumerate(zip(map(int, a[names:]), map(int, b[names:]))):
+        limit = PLACE + abs(x) * 2e-5 if names == 2 or k < 6 else TEXTURE if k < 10 else COLOR
+        if abs(x - y) > limit:
+            return False
+    return True
+
+
+def check(script):
+    """The state and what is seen, each with its first difference, because a wrong picture does not spoil the game."""
+    beta, melon, java, ours = game.play(script)
+    if java.returncode or any(l.startswith("ERROR") for l in beta):
+        return len(beta), "oracle failed: " + " ".join(l for l in beta if l.startswith("ERROR")) + java.stderr[-1500:], None
+    if ours.returncode:
+        return len(beta), "probe crashed: " + ours.stderr.strip()[-600:], None
+    problems, ticks = [], []
+    sides = [by_tick(side) for side in (beta, melon)]
+    for what, same in (("state", str.__eq__), ("sound", str.__eq__), ("view", sees_same)):
+        wrong = []
+        for tick in range(max(map(len, sides))):
+            a, b = (side[tick][what] if tick < len(side) else [] for side in sides)
+            if len(a) != len(b) or not all(x == y or same(x, y) for x, y in zip(a, b)):
+                k = next((k for k in range(min(len(a), len(b))) if a[k] != b[k] and not same(a[k], b[k])), min(len(a), len(b)))
+                wrong.append((tick, *(side[k] if k < len(side) else "<none>" for side in (a, b))))
+        if wrong:
+            tick, a, b = wrong[0]
+            told = game.describe(a, b) if what == "state" else f"{a.strip()} / {b.strip()}"
+            problems.append(f"\n     {what} in {len(wrong)} ticks, first {tick}: {told}")
+            ticks.append(tick)
+    missed = [l for l in ours.stderr.splitlines() if "outside loaded chunks" in l]
+    return len(beta), "".join(problems) or (missed and missed[0]), min(ticks, default=None)
+
+
+def by_tick(side):
+    """Lines of each tick, by what they are about."""
+    ticks = [dict(state=[], sound=[], view=[])]
+    for line in side:
+        if line.startswith("t ") and not line.startswith("t 0 "):
+            ticks.append(dict(state=[], sound=[], view=[]))
+        kind = line[2:7].strip()
+        ticks[-1][kind if line.startswith("  ") and kind in ("sound", "view") else "state"].append(line)
+    return ticks
+
+
 if __name__ == "__main__":
     game.PROBE = os.path.join(os.path.dirname(game.PROBE), "live_probe" + (".exe" if os.name == "nt" else ""))
     game.EXAMPLE = ("melon-client", "live_probe")
     game.JAVA_FLAGS = ["-Dlive=true"]
+    game.CLASSES = os.path.join(ROOT, ".local", "oracle-live")
+    game.java_sources, game.check = java_sources, check
     game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases()]]
     game.main("live")

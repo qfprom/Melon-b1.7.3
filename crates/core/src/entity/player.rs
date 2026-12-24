@@ -753,3 +753,42 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     e.yaw = -180.0;
     e
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Chunk;
+
+    fn stone_floor() -> World {
+        let mut world = World::new();
+        for (cx, cz) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+            let mut chunk = Chunk::new(cx, cz);
+            for i in 0..256 { for y in 0..60 { chunk.set_block_id(i & 15, y, i >> 4, 1).unwrap(); } }
+            world.put_chunk(chunk);
+        }
+        world.spawn = (-8, 60, -8);
+        world
+    }
+
+    #[test]
+    fn respawns_beside_the_bed_and_at_the_world_spawn_once_it_is_gone() {
+        let mut world = stone_floor();
+        world.set_block_raw(5, 60, 5, BED, 0);
+        world.set_block_raw(5, 60, 6, BED, 8);
+        let mut old = new_player("Tester");
+        old.id = 7;
+        old.player_mut().spawn = Some((5, 60, 6));
+        old.living.health = 0;
+
+        let e = respawn(&mut world, &old);
+        assert_eq!((e.id, e.living.health, e.player().spawn), (7, 20, Some((5, 60, 6))));
+        // Beta puts the feet a tenth of a block up, in the first free cell around the head.
+        assert_eq!((e.x, e.aabb.min_y as f32, e.z), (4.5, 60.1, 5.5));
+        assert!(world.drain_events().iter().all(|e| !matches!(e, Event::Chat { .. })));
+
+        world.set_block_raw(5, 60, 6, 0, 0);
+        let e = respawn(&mut world, &old);
+        assert_eq!((e.x, e.aabb.min_y, e.z, e.player().spawn), (-7.5, 61.0, -7.5, None));
+        assert!(world.drain_events().contains(&Event::Chat { text: "tile.bed.notValid".into() }));
+    }
+}

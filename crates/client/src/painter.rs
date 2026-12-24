@@ -224,6 +224,8 @@ impl plug::Renderer for Painter {
     }
 
     fn tick(&mut self, session: Option<&dyn Session>, options: &Options, out: &mut Vec<WorldEvent>) {
+        // Before the animated tiles, which a change of it would put back to the first picture.
+        self.surface.set_anaglyph(options.anaglyph);
         let Some(s) = session else { return self.scene.tick_textures(&mut self.surface, None) };
         self.climates.follow(s.world().seed);
         let viewer = viewer(s);

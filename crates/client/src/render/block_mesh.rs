@@ -5,6 +5,7 @@
 
 use super::batch::PackedVertex;
 use super::block_info::{self as info, Fluid, Neighbours, Shape, Tile};
+use super::tint::{BIRCH, SPRUCE};
 use super::util::{cos, sin};
 
 /// Everything a block looks at while it is meshed.
@@ -190,6 +191,11 @@ impl<'a, V: BlockView> Mesher<'a, V> {
         self.all_faces = false;
     }
 
+    /// Covers everything meshed from now on with one tile.
+    pub fn set_tile(&mut self, tile: Option<u8>) {
+        self.tile_override = tile;
+    }
+
     /// Any block with all its faces, as falling sand and carried blocks need.
     pub fn block_as(&mut self, id: u8, meta: u8, x: i32, y: i32, z: i32) -> bool {
         let start = self.out.len();
@@ -245,8 +251,6 @@ impl<'a, V: BlockView> Mesher<'a, V> {
     }
 
     fn tint(&self, at: At) -> [f32; 3] {
-        const SPRUCE: [u8; 3] = [0x61, 0x99, 0x61];
-        const BIRCH: [u8; 3] = [0x80, 0xa7, 0x55];
         let c = match at.id {
             2 => self.view.grass_color(at.x, at.z),
             18 if at.meta & 1 == 1 => SPRUCE,
@@ -835,7 +839,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             let id = self.view.id(cx, y, cz);
             if info::fluid(id) == Some(kind) {
                 let level = self.view.meta(cx, y, cz);
-                let gap = fluid_gap(level);
+                let gap = info::fluid_gap(level);
                 if level >= 8 || level == 0 {
                     // sources and falling fluid pull the corner up
                     missing += gap * 10.0;
@@ -1131,11 +1135,6 @@ fn scramble(seed: i64) -> i64 {
 pub fn tall_grass_sample(x: i32, y: i32, z: i32) -> (i32, i32) {
     let h = scramble(i64::from(x.wrapping_mul(3129871).wrapping_add(z.wrapping_mul(6129781)).wrapping_add(y)));
     ((h >> 14 & 31) as i32, (h >> 24 & 31) as i32)
-}
-
-/// Part of the block a fluid level leaves empty.
-fn fluid_gap(level: u8) -> f32 {
-    f32::from(if level >= 8 { 1 } else { level + 1 }) / 9.0
 }
 
 /// Direction a fluid surface flows in, as a texture angle. `None` when it is still.

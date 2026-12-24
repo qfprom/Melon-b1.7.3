@@ -120,6 +120,11 @@ pub fn fluid(id: u8) -> Option<Fluid> {
     }
 }
 
+/// Part of the block a fluid level leaves empty.
+pub fn fluid_gap(level: u8) -> f32 {
+    f32::from(if level >= 8 { 1 } else { level + 1 }) / 9.0
+}
+
 /// Material is solid (the `isSolid` flag), used by fluid surfaces.
 pub fn material_solid(id: u8) -> bool {
     !matches!(id, 0 | 6 | 8..=11 | 27 | 28 | 31 | 32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 66 | 69 | 75..=78 | 83 | 90 | 93 | 94)

@@ -469,6 +469,11 @@ impl Renderer {
         self.load_image(path)
     }
 
+    /// Like `image`, but always the game's own file.
+    pub fn builtin_image(&self, path: &str) -> Option<Image> {
+        self.archives.last()?.image(strip_flags(path).0)
+    }
+
     /// Any file of the active pack or the jar (`font.txt`, language files, ...).
     pub fn resource(&self, path: &str) -> Option<Vec<u8>> {
         self.archives.iter().find_map(|a| a.read(path))

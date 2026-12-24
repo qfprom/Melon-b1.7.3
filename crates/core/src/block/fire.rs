@@ -235,7 +235,8 @@ impl Behavior for Tnt {
             super::spawn_drop(w, p, ItemDrop { id: TNT as i16, count: 1, damage: 0 });
         } else {
             let (x, y, z) = prime(w, p, FUSE);
-            w.play_sound(x, y, z, "random.fuse", 1.0, 1.0);
+            // Heard from the feet of the burning block, half its height down.
+            w.play_sound(x, y - 0.49f32 as f64, z, "random.fuse", 1.0, 1.0);
         }
     }
     fn on_clicked(&self, w: &mut World, p: BlockPos, _: u8, player: &mut Entity) {

@@ -78,10 +78,7 @@ pub fn grow_sapling(w: &mut World, p: BlockPos) {
     let kind = w.meta_at(p) & 3;
     w.set_block_raw(p.x, p.y, p.z, AIR, 0);
     let big = !matches!(kind, 1 | 2) && w.rand.next_i32_bound(10) == 0;
-    let mut rand = w.rand.clone();
-    let grown = glue::grow_tree(w, &mut rand, p, kind, big);
-    w.rand = rand;
-    if !grown { w.set_block_raw(p.x, p.y, p.z, SAPLING, kind); }
+    if !glue::grow_tree(w, p, kind, big) { w.set_block_raw(p.x, p.y, p.z, SAPLING, kind); }
 }
 
 pub struct Mushroom;

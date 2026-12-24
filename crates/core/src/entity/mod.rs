@@ -12,6 +12,11 @@ pub enum EntityKind {
     Player,
     /// Lightning bolt with (ticks left visible, flashes left).
     Lightning,
+    Item { id: i16, count: i8, damage: i16 },
+    PrimedTnt { fuse: i32 },
+    Minecart,
+    /// Any animal or monster.
+    Mob,
 }
 
 #[derive(Debug, Clone)]
@@ -45,6 +50,14 @@ impl Default for Entity {
 
 impl Entity {
     pub fn is_player(&self) -> bool { matches!(self.kind, EntityKind::Player) }
+
+    pub fn is_living(&self) -> bool { matches!(self.kind, EntityKind::Player | EntityKind::Mob) }
+    pub fn is_minecart(&self) -> bool { self.kind == EntityKind::Minecart }
+
+    /// Move, stopping at blocks. The stub passes through everything.
+    pub fn move_entity(&mut self, _world: &mut World, dx: f64, dy: f64, dz: f64) {
+        self.set_position(self.x + dx, self.y + dy, self.z + dz);
+    }
 
     pub fn bounding_box(&self) -> Aabb { self.aabb }
 

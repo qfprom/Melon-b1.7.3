@@ -136,7 +136,7 @@ pub fn load_player(dir:&Path) -> Result<Option<(crate::game::Player, crate::item
                 let id = match m.get("id") { Some(NbtTag::Short(v)) => *v as u16, _ => continue };
                 let count = match m.get("Count") { Some(NbtTag::Byte(v)) => *v as u8, _ => continue };
                 let damage = match m.get("Damage") { Some(NbtTag::Short(v)) => *v as u16, _ => 0 };
-                if slot < inv.slots.len() { inv.slots[slot] = Some(crate::items::ItemStack::new(id,count,damage)); }
+                if slot < inv.slots.len() { inv.slots[slot] = Some(crate::items::ItemStack::new(id as i16,count as i8,damage as i16)); }
             }
         }
     }

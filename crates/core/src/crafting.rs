@@ -1,267 +1,277 @@
-use crate::items::ItemStack;
+//! Crafting recipes and matching. The table is checked, in order, against the jar's registry by
+//! `tools/test_recipes_parity.py`.
 
-#[derive(Debug, Clone)]
-pub struct Recipe {
-    pub pattern: Vec<Option<(u16, i16)>>, // (id, dmg). dmg -1 = any
-    pub width: usize,
-    pub height: usize,
-    pub out: ItemStack,
-    pub shapeless: bool,
+use crate::item::ItemStack;
+use std::sync::OnceLock;
+
+/// Ingredient damage that accepts every variant.
+pub const ANY: i16 = -1;
+
+const fn out(id: i16, count: i8, damage: i16) -> ItemStack { ItemStack::new(id, count, damage) }
+
+/// Letters used in the shaped patterns: (letter, item ID, damage). A space is an empty cell.
+const LEGEND: &[(char, i16, i16)] = &[
+    ('W', 5, ANY), ('C', 4, ANY), ('/', 280, 0), ('I', 265, 0), ('G', 266, 0), ('D', 264, 0), ('s', 287, 0),
+    ('l', 351, 4), ('L', 334, 0), ('F', 51, ANY), ('R', 331, 0), ('B', 340, 0), ('g', 289, 0), ('n', 12, ANY),
+    ('M', 335, 0), ('u', 353, 0), ('e', 344, 0), ('w', 296, 0), ('p', 70, ANY), ('c', 35, ANY), ('H', 41, ANY),
+    ('a', 260, 0), ('P', 339, 0), ('k', 345, 0), ('b', 261, 0), ('t', 76, ANY), ('o', 1, ANY), ('z', 332, 0),
+    ('y', 337, 0), ('r', 336, 0), ('d', 348, 0), ('f', 318, 0), ('q', 288, 0), ('m', 40, ANY), ('x', 39, ANY),
+    ('v', 281, 0), ('h', 338, 0), ('N', 24, ANY), ('K', 263, 0), ('j', 263, 1), ('i', 351, 3), ('U', 86, ANY),
+    ('T', 50, ANY), ('E', 54, ANY), ('V', 328, 0), ('O', 61, ANY), ('S', 341, 0), ('Y', 33, ANY), ('J', 42, ANY),
+    ('Q', 57, ANY), ('Z', 22, ANY), ('X', 17, ANY),
+];
+
+const SHAPED: &[(ItemStack, &str)] = &[
+    (out(270, 1, 0), "WWW| / | / "), // pickaxeWood
+    (out(274, 1, 0), "CCC| / | / "), // pickaxeStone
+    (out(257, 1, 0), "III| / | / "), // pickaxeIron
+    (out(278, 1, 0), "DDD| / | / "), // pickaxeDiamond
+    (out(285, 1, 0), "GGG| / | / "), // pickaxeGold
+    (out(261, 1, 0), " /s|/ s| /s"), // bow
+    (out(41, 1, 0), "GGG|GGG|GGG"), // blockGold
+    (out(42, 1, 0), "III|III|III"), // blockIron
+    (out(57, 1, 0), "DDD|DDD|DDD"), // blockDiamond
+    (out(22, 1, 0), "lll|lll|lll"), // blockLapis
+    (out(54, 1, 0), "WWW|W W|WWW"), // chest
+    (out(61, 1, 0), "CCC|C C|CCC"), // furnace
+    (out(299, 1, 0), "L L|LLL|LLL"), // chestplateCloth
+    (out(300, 1, 0), "LLL|L L|L L"), // leggingsCloth
+    (out(303, 1, 0), "F F|FFF|FFF"), // chestplateChain
+    (out(304, 1, 0), "FFF|F F|F F"), // leggingsChain
+    (out(307, 1, 0), "I I|III|III"), // chestplateIron
+    (out(308, 1, 0), "III|I I|I I"), // leggingsIron
+    (out(311, 1, 0), "D D|DDD|DDD"), // chestplateDiamond
+    (out(312, 1, 0), "DDD|D D|D D"), // leggingsDiamond
+    (out(315, 1, 0), "G G|GGG|GGG"), // chestplateGold
+    (out(316, 1, 0), "GGG|G G|G G"), // leggingsGold
+    (out(84, 1, 0), "WWW|WDW|WWW"), // jukebox
+    (out(25, 1, 0), "WWW|WRW|WWW"), // musicBlock
+    (out(47, 1, 0), "WWW|BBB|WWW"), // bookshelf
+    (out(46, 1, 0), "gng|ngn|gng"), // tnt
+    (out(65, 2, 0), "/ /|///|/ /"), // ladder
+    (out(323, 1, 0), "WWW|WWW| / "), // sign
+    (out(354, 1, 0), "MMM|ueu|www"), // cake
+    (out(66, 16, 0), "I I|I/I|I I"), // rail
+    (out(27, 6, 0), "G G|G/G|GRG"), // goldenRail
+    (out(28, 6, 0), "I I|IpI|IRI"), // detectorRail
+    (out(53, 4, 0), "W  |WW |WWW"), // stairsWood
+    (out(346, 1, 0), "  /| /s|/ s"), // fishingRod
+    (out(67, 4, 0), "C  |CC |CCC"), // stairsStone
+    (out(321, 1, 0), "///|/c/|///"), // painting
+    (out(322, 1, 0), "HHH|HaH|HHH"), // appleGold
+    (out(347, 1, 0), " G |GRG| G "), // clock
+    (out(345, 1, 0), " I |IRI| I "), // compass
+    (out(358, 1, 0), "PPP|PkP|PPP"), // map
+    (out(23, 1, 0), "CCC|CbC|CRC"), // dispenser
+    (out(33, 1, 0), "WWW|CIC|CRC"), // pistonBase
+    (out(271, 1, 0), "WW|W/| /"), // hatchetWood
+    (out(290, 1, 0), "WW| /| /"), // hoeWood
+    (out(275, 1, 0), "CC|C/| /"), // hatchetStone
+    (out(291, 1, 0), "CC| /| /"), // hoeStone
+    (out(258, 1, 0), "II|I/| /"), // hatchetIron
+    (out(292, 1, 0), "II| /| /"), // hoeIron
+    (out(279, 1, 0), "DD|D/| /"), // hatchetDiamond
+    (out(293, 1, 0), "DD| /| /"), // hoeDiamond
+    (out(286, 1, 0), "GG|G/| /"), // hatchetGold
+    (out(294, 1, 0), "GG| /| /"), // hoeGold
+    (out(298, 1, 0), "LLL|L L"), // helmetCloth
+    (out(301, 1, 0), "L L|L L"), // bootsCloth
+    (out(302, 1, 0), "FFF|F F"), // helmetChain
+    (out(305, 1, 0), "F F|F F"), // bootsChain
+    (out(306, 1, 0), "III|I I"), // helmetIron
+    (out(309, 1, 0), "I I|I I"), // bootsIron
+    (out(310, 1, 0), "DDD|D D"), // helmetDiamond
+    (out(313, 1, 0), "D D|D D"), // bootsDiamond
+    (out(314, 1, 0), "GGG|G G"), // helmetGold
+    (out(317, 1, 0), "G G|G G"), // bootsGold
+    (out(85, 2, 0), "///|///"), // fence
+    (out(324, 1, 0), "WW|WW|WW"), // doorWood
+    (out(96, 2, 0), "WWW|WWW"), // trapdoor
+    (out(330, 1, 0), "II|II|II"), // doorIron
+    (out(281, 4, 0), "W W| W "), // bowl
+    (out(328, 1, 0), "I I|III"), // minecart
+    (out(333, 1, 0), "W W|WWW"), // boat
+    (out(325, 1, 0), "I I| I "), // bucket
+    (out(356, 1, 0), "tRt|ooo"), // diode
+    (out(355, 1, 0), "ccc|WWW"), // bed
+    (out(359, 1, 0), " I|I "), // shears
+    (out(58, 1, 0), "WW|WW"), // workbench
+    (out(24, 1, 0), "nn|nn"), // sandStone
+    (out(80, 1, 0), "zz|zz"), // snow
+    (out(82, 1, 0), "yy|yy"), // clay
+    (out(45, 1, 0), "rr|rr"), // brick
+    (out(89, 1, 0), "dd|dd"), // lightgem
+    (out(35, 1, 0), "ss|ss"), // cloth.white
+    (out(259, 1, 0), "I | f"), // flintAndSteel
+    (out(269, 1, 0), "W|/|/"), // shovelWood
+    (out(273, 1, 0), "C|/|/"), // shovelStone
+    (out(256, 1, 0), "I|/|/"), // shovelIron
+    (out(277, 1, 0), "D|/|/"), // shovelDiamond
+    (out(284, 1, 0), "G|/|/"), // shovelGold
+    (out(268, 1, 0), "W|W|/"), // swordWood
+    (out(272, 1, 0), "C|C|/"), // swordStone
+    (out(267, 1, 0), "I|I|/"), // swordIron
+    (out(276, 1, 0), "D|D|/"), // swordDiamond
+    (out(283, 1, 0), "G|G|/"), // swordGold
+    (out(262, 4, 0), "f|/|q"), // arrow
+    (out(282, 1, 0), "m|x|v"), // mushroomStew
+    (out(282, 1, 0), "x|m|v"), // mushroomStew
+    (out(357, 8, 0), "wiw"), // cookie
+    (out(339, 3, 0), "hhh"), // paper
+    (out(340, 1, 0), "P|P|P"), // book
+    (out(44, 3, 3), "CCC"), // stoneSlab.cobble
+    (out(44, 3, 0), "ooo"), // stoneSlab.stone
+    (out(44, 3, 1), "NNN"), // stoneSlab.sand
+    (out(44, 3, 2), "WWW"), // stoneSlab.wood
+    (out(297, 1, 0), "www"), // bread
+    (out(280, 4, 0), "W|W"), // stick
+    (out(50, 4, 0), "K|/"), // torch
+    (out(50, 4, 0), "j|/"), // torch
+    (out(91, 1, 0), "U|T"), // litpumpkin
+    (out(342, 1, 0), "E|V"), // minecartChest
+    (out(343, 1, 0), "O|V"), // minecartFurnace
+    (out(69, 1, 0), "/|C"), // lever
+    (out(76, 1, 0), "R|/"), // notGate
+    (out(77, 1, 0), "o|o"), // button
+    (out(70, 1, 0), "oo"), // pressurePlate
+    (out(72, 1, 0), "WW"), // pressurePlate
+    (out(29, 1, 0), "S|Y"), // pistonStickyBase
+    (out(266, 9, 0), "H"), // ingotGold
+    (out(265, 9, 0), "J"), // ingotIron
+    (out(264, 9, 0), "Q"), // emerald
+    (out(351, 9, 4), "Z"), // dyePowder.blue
+    (out(353, 1, 0), "h"), // sugar
+    (out(5, 4, 0), "X"), // wood
+];
+
+const SHAPELESS: &[(ItemStack, &[(i16, i16)])] = &[
+    (out(351, 4, 13), &[(351, 4), (351, 1), (351, 1), (351, 15)]), // dyePowder.magenta
+    (out(351, 3, 7), &[(351, 0), (351, 15), (351, 15)]), // dyePowder.silver
+    (out(351, 3, 13), &[(351, 4), (351, 1), (351, 9)]), // dyePowder.magenta
+    (out(35, 1, 15), &[(351, 0), (35, 0)]), // cloth.black
+    (out(35, 1, 14), &[(351, 1), (35, 0)]), // cloth.red
+    (out(35, 1, 13), &[(351, 2), (35, 0)]), // cloth.green
+    (out(35, 1, 12), &[(351, 3), (35, 0)]), // cloth.brown
+    (out(35, 1, 11), &[(351, 4), (35, 0)]), // cloth.blue
+    (out(35, 1, 10), &[(351, 5), (35, 0)]), // cloth.purple
+    (out(35, 1, 9), &[(351, 6), (35, 0)]), // cloth.cyan
+    (out(35, 1, 8), &[(351, 7), (35, 0)]), // cloth.silver
+    (out(35, 1, 7), &[(351, 8), (35, 0)]), // cloth.gray
+    (out(35, 1, 6), &[(351, 9), (35, 0)]), // cloth.pink
+    (out(35, 1, 5), &[(351, 10), (35, 0)]), // cloth.lime
+    (out(35, 1, 4), &[(351, 11), (35, 0)]), // cloth.yellow
+    (out(35, 1, 3), &[(351, 12), (35, 0)]), // cloth.lightBlue
+    (out(35, 1, 2), &[(351, 13), (35, 0)]), // cloth.magenta
+    (out(35, 1, 1), &[(351, 14), (35, 0)]), // cloth.orange
+    (out(35, 1, 0), &[(351, 15), (35, 0)]), // cloth.white
+    (out(351, 2, 9), &[(351, 1), (351, 15)]), // dyePowder.pink
+    (out(351, 2, 14), &[(351, 1), (351, 11)]), // dyePowder.orange
+    (out(351, 2, 10), &[(351, 2), (351, 15)]), // dyePowder.lime
+    (out(351, 2, 8), &[(351, 0), (351, 15)]), // dyePowder.gray
+    (out(351, 2, 7), &[(351, 8), (351, 15)]), // dyePowder.silver
+    (out(351, 2, 12), &[(351, 4), (351, 15)]), // dyePowder.lightBlue
+    (out(351, 2, 6), &[(351, 4), (351, 2)]), // dyePowder.cyan
+    (out(351, 2, 5), &[(351, 4), (351, 1)]), // dyePowder.purple
+    (out(351, 2, 13), &[(351, 5), (351, 9)]), // dyePowder.magenta
+    (out(351, 2, 11), &[(37, 0)]), // dyePowder.yellow
+    (out(351, 2, 1), &[(38, 0)]), // dyePowder.red
+    (out(351, 3, 15), &[(352, 0)]), // dyePowder.white
+];
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pattern {
+    /// `cells` row by row, `width` cells per row.
+    Shaped { width: usize, cells: Vec<Option<(i16, i16)>> },
+    Shapeless(Vec<(i16, i16)>),
 }
 
-pub fn recipe_book() -> Vec<Recipe> {
-    let mut v = Vec::new();
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),None,Some((280,0)),None,None,Some((280,0)),None], width:3, height:3, out:ItemStack::new(270,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),Some((4,-1)),Some((4,-1)),None,Some((280,0)),None,None,Some((280,0)),None], width:3, height:3, out:ItemStack::new(274,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((265,0)),Some((265,0)),None,Some((280,0)),None,None,Some((280,0)),None], width:3, height:3, out:ItemStack::new(257,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),Some((264,0)),Some((264,0)),None,Some((280,0)),None,None,Some((280,0)),None], width:3, height:3, out:ItemStack::new(278,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),Some((266,0)),Some((266,0)),None,Some((280,0)),None,None,Some((280,0)),None], width:3, height:3, out:ItemStack::new(285,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![None,Some((280,0)),Some((287,0)),Some((280,0)),None,Some((287,0)),None,Some((280,0)),Some((287,0))], width:3, height:3, out:ItemStack::new(261,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0))], width:3, height:3, out:ItemStack::new(41,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0))], width:3, height:3, out:ItemStack::new(42,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0))], width:3, height:3, out:ItemStack::new(57,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((351,4)),Some((351,4)),Some((351,4)),Some((351,4)),Some((351,4)),Some((351,4)),Some((351,4)),Some((351,4)),Some((351,4))], width:3, height:3, out:ItemStack::new(22,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),None,Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:3, out:ItemStack::new(54,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),Some((4,-1)),Some((4,-1)),Some((4,-1)),None,Some((4,-1)),Some((4,-1)),Some((4,-1)),Some((4,-1))], width:3, height:3, out:ItemStack::new(61,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((334,0)),None,Some((334,0)),Some((334,0)),Some((334,0)),Some((334,0)),Some((334,0)),Some((334,0)),Some((334,0))], width:3, height:3, out:ItemStack::new(299,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((334,0)),Some((334,0)),Some((334,0)),Some((334,0)),None,Some((334,0)),Some((334,0)),None,Some((334,0))], width:3, height:3, out:ItemStack::new(300,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((51,-1)),None,Some((51,-1)),Some((51,-1)),Some((51,-1)),Some((51,-1)),Some((51,-1)),Some((51,-1)),Some((51,-1))], width:3, height:3, out:ItemStack::new(303,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((51,-1)),Some((51,-1)),Some((51,-1)),Some((51,-1)),None,Some((51,-1)),Some((51,-1)),None,Some((51,-1))], width:3, height:3, out:ItemStack::new(304,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),None,Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0))], width:3, height:3, out:ItemStack::new(307,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),None,Some((265,0)),Some((265,0)),None,Some((265,0))], width:3, height:3, out:ItemStack::new(308,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),None,Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0))], width:3, height:3, out:ItemStack::new(311,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),None,Some((264,0)),Some((264,0)),None,Some((264,0))], width:3, height:3, out:ItemStack::new(312,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),None,Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0))], width:3, height:3, out:ItemStack::new(315,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),None,Some((266,0)),Some((266,0)),None,Some((266,0))], width:3, height:3, out:ItemStack::new(316,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((264,0)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:3, out:ItemStack::new(84,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((331,0)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:3, out:ItemStack::new(25,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((340,0)),Some((340,0)),Some((340,0)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:3, out:ItemStack::new(47,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((289,0)),Some((12,-1)),Some((289,0)),Some((12,-1)),Some((289,0)),Some((12,-1)),Some((289,0)),Some((12,-1)),Some((289,0))], width:3, height:3, out:ItemStack::new(46,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((280,0)),None,Some((280,0)),Some((280,0)),Some((280,0)),Some((280,0)),Some((280,0)),None,Some((280,0))], width:3, height:3, out:ItemStack::new(65,2,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),None,Some((280,0)),None], width:3, height:3, out:ItemStack::new(323,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((335,0)),Some((335,0)),Some((335,0)),Some((353,0)),Some((344,0)),Some((353,0)),Some((296,0)),Some((296,0)),Some((296,0))], width:3, height:3, out:ItemStack::new(354,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),None,Some((265,0)),Some((265,0)),Some((280,0)),Some((265,0)),Some((265,0)),None,Some((265,0))], width:3, height:3, out:ItemStack::new(66,16,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),None,Some((266,0)),Some((266,0)),Some((280,0)),Some((266,0)),Some((266,0)),Some((331,0)),Some((266,0))], width:3, height:3, out:ItemStack::new(27,6,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),None,Some((265,0)),Some((265,0)),Some((70,-1)),Some((265,0)),Some((265,0)),Some((331,0)),Some((265,0))], width:3, height:3, out:ItemStack::new(28,6,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),None,None,Some((5,-1)),Some((5,-1)),None,Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:3, out:ItemStack::new(53,4,0), shapeless:false});
-    v.push(Recipe{pattern:vec![None,None,Some((280,0)),None,Some((280,0)),Some((287,0)),Some((280,0)),None,Some((287,0))], width:3, height:3, out:ItemStack::new(346,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),None,None,Some((4,-1)),Some((4,-1)),None,Some((4,-1)),Some((4,-1)),Some((4,-1))], width:3, height:3, out:ItemStack::new(67,4,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((280,0)),Some((280,0)),Some((280,0)),Some((280,0)),Some((35,-1)),Some((280,0)),Some((280,0)),Some((280,0)),Some((280,0))], width:3, height:3, out:ItemStack::new(321,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((41,-1)),Some((41,-1)),Some((41,-1)),Some((41,-1)),Some((260,0)),Some((41,-1)),Some((41,-1)),Some((41,-1)),Some((41,-1))], width:3, height:3, out:ItemStack::new(322,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![None,Some((266,0)),None,Some((266,0)),Some((331,0)),Some((266,0)),None,Some((266,0)),None], width:3, height:3, out:ItemStack::new(347,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![None,Some((265,0)),None,Some((265,0)),Some((331,0)),Some((265,0)),None,Some((265,0)),None], width:3, height:3, out:ItemStack::new(345,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((339,0)),Some((339,0)),Some((339,0)),Some((339,0)),Some((345,0)),Some((339,0)),Some((339,0)),Some((339,0)),Some((339,0))], width:3, height:3, out:ItemStack::new(358,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),Some((4,-1)),Some((4,-1)),Some((4,-1)),Some((261,0)),Some((4,-1)),Some((4,-1)),Some((331,0)),Some((4,-1))], width:3, height:3, out:ItemStack::new(23,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((4,-1)),Some((265,0)),Some((4,-1)),Some((4,-1)),Some((331,0)),Some((4,-1))], width:3, height:3, out:ItemStack::new(33,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(271,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),None,Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(290,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),Some((4,-1)),Some((4,-1)),Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(275,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),Some((4,-1)),None,Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(291,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((265,0)),Some((265,0)),Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(258,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((265,0)),None,Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(292,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),Some((264,0)),Some((264,0)),Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(279,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),Some((264,0)),None,Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(293,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),Some((266,0)),Some((266,0)),Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(286,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),Some((266,0)),None,Some((280,0)),None,Some((280,0))], width:2, height:3, out:ItemStack::new(294,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((334,0)),Some((334,0)),Some((334,0)),Some((334,0)),None,Some((334,0))], width:3, height:2, out:ItemStack::new(298,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((334,0)),None,Some((334,0)),Some((334,0)),None,Some((334,0))], width:3, height:2, out:ItemStack::new(301,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((51,-1)),Some((51,-1)),Some((51,-1)),Some((51,-1)),None,Some((51,-1))], width:3, height:2, out:ItemStack::new(302,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((51,-1)),None,Some((51,-1)),Some((51,-1)),None,Some((51,-1))], width:3, height:2, out:ItemStack::new(305,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),None,Some((265,0))], width:3, height:2, out:ItemStack::new(306,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),None,Some((265,0)),Some((265,0)),None,Some((265,0))], width:3, height:2, out:ItemStack::new(309,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),Some((264,0)),Some((264,0)),Some((264,0)),None,Some((264,0))], width:3, height:2, out:ItemStack::new(310,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),None,Some((264,0)),Some((264,0)),None,Some((264,0))], width:3, height:2, out:ItemStack::new(313,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),Some((266,0)),Some((266,0)),Some((266,0)),None,Some((266,0))], width:3, height:2, out:ItemStack::new(314,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),None,Some((266,0)),Some((266,0)),None,Some((266,0))], width:3, height:2, out:ItemStack::new(317,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((280,0)),Some((280,0)),Some((280,0)),Some((280,0)),Some((280,0)),Some((280,0))], width:3, height:2, out:ItemStack::new(85,2,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:2, height:3, out:ItemStack::new(324,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:2, out:ItemStack::new(96,2,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0))], width:2, height:3, out:ItemStack::new(330,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),None,Some((5,-1)),None,Some((5,-1)),None], width:3, height:2, out:ItemStack::new(281,4,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),None,Some((265,0)),Some((265,0)),Some((265,0)),Some((265,0))], width:3, height:2, out:ItemStack::new(328,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),None,Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:2, out:ItemStack::new(333,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),None,Some((265,0)),None,Some((265,0)),None], width:3, height:2, out:ItemStack::new(325,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((76,-1)),Some((331,0)),Some((76,-1)),Some((1,-1)),Some((1,-1)),Some((1,-1))], width:3, height:2, out:ItemStack::new(356,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((35,-1)),Some((35,-1)),Some((35,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:2, out:ItemStack::new(355,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![None,Some((265,0)),Some((265,0)),None], width:2, height:2, out:ItemStack::new(359,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1)),Some((5,-1))], width:2, height:2, out:ItemStack::new(58,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((12,-1)),Some((12,-1)),Some((12,-1)),Some((12,-1))], width:2, height:2, out:ItemStack::new(24,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((332,0)),Some((332,0)),Some((332,0)),Some((332,0))], width:2, height:2, out:ItemStack::new(80,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((337,0)),Some((337,0)),Some((337,0)),Some((337,0))], width:2, height:2, out:ItemStack::new(82,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((336,0)),Some((336,0)),Some((336,0)),Some((336,0))], width:2, height:2, out:ItemStack::new(45,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((348,0)),Some((348,0)),Some((348,0)),Some((348,0))], width:2, height:2, out:ItemStack::new(89,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((287,0)),Some((287,0)),Some((287,0)),Some((287,0))], width:2, height:2, out:ItemStack::new(35,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),None,None,Some((318,0))], width:2, height:2, out:ItemStack::new(259,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((280,0)),Some((280,0))], width:1, height:3, out:ItemStack::new(269,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),Some((280,0)),Some((280,0))], width:1, height:3, out:ItemStack::new(273,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((280,0)),Some((280,0))], width:1, height:3, out:ItemStack::new(256,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),Some((280,0)),Some((280,0))], width:1, height:3, out:ItemStack::new(277,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),Some((280,0)),Some((280,0))], width:1, height:3, out:ItemStack::new(284,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((280,0))], width:1, height:3, out:ItemStack::new(268,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),Some((4,-1)),Some((280,0))], width:1, height:3, out:ItemStack::new(272,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((265,0)),Some((265,0)),Some((280,0))], width:1, height:3, out:ItemStack::new(267,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((264,0)),Some((264,0)),Some((280,0))], width:1, height:3, out:ItemStack::new(276,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((266,0)),Some((266,0)),Some((280,0))], width:1, height:3, out:ItemStack::new(283,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((318,0)),Some((280,0)),Some((288,0))], width:1, height:3, out:ItemStack::new(262,4,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((40,-1)),Some((39,-1)),Some((281,0))], width:1, height:3, out:ItemStack::new(282,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((39,-1)),Some((40,-1)),Some((281,0))], width:1, height:3, out:ItemStack::new(282,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((296,0)),Some((351,3)),Some((296,0))], width:3, height:1, out:ItemStack::new(357,8,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((338,0)),Some((338,0)),Some((338,0))], width:3, height:1, out:ItemStack::new(339,3,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((339,0)),Some((339,0)),Some((339,0))], width:1, height:3, out:ItemStack::new(340,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((4,-1)),Some((4,-1)),Some((4,-1))], width:3, height:1, out:ItemStack::new(44,3,3), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((1,-1)),Some((1,-1)),Some((1,-1))], width:3, height:1, out:ItemStack::new(44,3,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((24,-1)),Some((24,-1)),Some((24,-1))], width:3, height:1, out:ItemStack::new(44,3,1), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1)),Some((5,-1))], width:3, height:1, out:ItemStack::new(44,3,2), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((296,0)),Some((296,0)),Some((296,0))], width:3, height:1, out:ItemStack::new(297,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1))], width:1, height:2, out:ItemStack::new(280,4,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((263,0)),Some((280,0))], width:1, height:2, out:ItemStack::new(50,4,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((263,1)),Some((280,0))], width:1, height:2, out:ItemStack::new(50,4,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((86,-1)),Some((50,-1))], width:1, height:2, out:ItemStack::new(91,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((54,-1)),Some((328,0))], width:1, height:2, out:ItemStack::new(342,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((61,-1)),Some((328,0))], width:1, height:2, out:ItemStack::new(343,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((280,0)),Some((4,-1))], width:1, height:2, out:ItemStack::new(69,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((331,0)),Some((280,0))], width:1, height:2, out:ItemStack::new(76,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((1,-1)),Some((1,-1))], width:1, height:2, out:ItemStack::new(77,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((1,-1)),Some((1,-1))], width:2, height:1, out:ItemStack::new(70,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((5,-1)),Some((5,-1))], width:2, height:1, out:ItemStack::new(72,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((341,0)),Some((33,-1))], width:1, height:2, out:ItemStack::new(29,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((41,-1))], width:1, height:1, out:ItemStack::new(266,9,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((42,-1))], width:1, height:1, out:ItemStack::new(265,9,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((57,-1))], width:1, height:1, out:ItemStack::new(264,9,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((22,-1))], width:1, height:1, out:ItemStack::new(351,9,4), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((338,0))], width:1, height:1, out:ItemStack::new(353,1,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((17,-1))], width:1, height:1, out:ItemStack::new(5,4,0), shapeless:false});
-    v.push(Recipe{pattern:vec![Some((351,4)),Some((351,1)),Some((351,1)),Some((351,15))], width:4, height:1, out:ItemStack::new(351,4,13), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,0)),Some((351,15)),Some((351,15))], width:3, height:1, out:ItemStack::new(351,3,7), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,4)),Some((351,1)),Some((351,9))], width:3, height:1, out:ItemStack::new(351,3,13), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,0)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,15), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,1)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,14), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,2)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,13), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,3)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,12), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,4)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,11), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,5)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,10), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,6)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,9), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,7)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,8), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,8)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,7), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,9)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,6), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,10)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,5), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,11)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,4), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,12)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,3), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,13)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,2), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,14)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,1), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,15)),Some((35,0))], width:2, height:1, out:ItemStack::new(35,1,0), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,1)),Some((351,15))], width:2, height:1, out:ItemStack::new(351,2,9), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,1)),Some((351,11))], width:2, height:1, out:ItemStack::new(351,2,14), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,2)),Some((351,15))], width:2, height:1, out:ItemStack::new(351,2,10), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,0)),Some((351,15))], width:2, height:1, out:ItemStack::new(351,2,8), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,8)),Some((351,15))], width:2, height:1, out:ItemStack::new(351,2,7), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,4)),Some((351,15))], width:2, height:1, out:ItemStack::new(351,2,12), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,4)),Some((351,2))], width:2, height:1, out:ItemStack::new(351,2,6), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,4)),Some((351,1))], width:2, height:1, out:ItemStack::new(351,2,5), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((351,5)),Some((351,9))], width:2, height:1, out:ItemStack::new(351,2,13), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((37,0))], width:1, height:1, out:ItemStack::new(351,2,11), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((38,0))], width:1, height:1, out:ItemStack::new(351,2,1), shapeless:true});
-    v.push(Recipe{pattern:vec![Some((352,0))], width:1, height:1, out:ItemStack::new(351,3,15), shapeless:true});
-    v
-}
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recipe { pub output: ItemStack, pub pattern: Pattern }
 
-fn normalize(grid: &[Option<(u16,i16)>], w:usize, h:usize) -> (Vec<Option<(u16,i16)>>,usize,usize) {
-    let mut min_x=w; let mut min_y=h; let mut max_x=0; let mut max_y=0; let mut any=false;
-    for y in 0..h { for x in 0..w { if grid[y*w+x].is_some() { any=true; min_x=min_x.min(x); min_y=min_y.min(y); max_x=max_x.max(x); max_y=max_y.max(y); } } }
-    if !any { return (vec![],0,0); }
-    let nw=max_x-min_x+1; let nh=max_y-min_y+1;
-    let mut out=vec![None;nw*nh];
-    for y in 0..nh { for x in 0..nw { out[y*nw+x]=grid[(min_y+y)*w + (min_x+x)]; } }
-    (out,nw,nh)
-}
+fn accepts(want: (i16, i16), have: &ItemStack) -> bool { want.0 == have.id && (want.1 == ANY || want.1 == have.damage) }
 
-fn ing_matches(recipe: (u16,i16), got: (u16,i16)) -> bool {
-    recipe.0 == got.0 && (recipe.1 < 0 || recipe.1 == got.1)
-}
-
-fn pattern_matches(recipe: &[Option<(u16,i16)>], grid: &[Option<(u16,i16)>]) -> bool {
-    if recipe.len() != grid.len() { return false; }
-    for (r,g) in recipe.iter().zip(grid.iter()) {
-        match (r,g) {
-            (None,None) => {}
-            (Some(rr), Some(gg)) => if !ing_matches(*rr,*gg) { return false; },
-            _ => return false,
-        }
-    }
-    true
-}
-
-pub fn craft(grid:&[Option<u16>], w:usize, h:usize) -> Option<ItemStack> {
-    let g2: Vec<Option<(u16,i16)>> = grid.iter().map(|x| x.map(|id| (id, 0i16))).collect();
-    craft_dmg(&g2, w, h)
-}
-
-pub fn craft_dmg(grid:&[Option<(u16,i16)>], w:usize, h:usize) -> Option<ItemStack> {
-    let (ng,nw,nh)=normalize(grid,w,h);
-    if ng.is_empty() { return None; }
-    for r in recipe_book() {
-        if r.shapeless {
-            let mut a: Vec<(u16,i16)> = ng.iter().filter_map(|x| *x).collect();
-            let mut b: Vec<(u16,i16)> = r.pattern.iter().filter_map(|x| *x).collect();
-            // match shapeless with wildcard damage: try to assign each recipe ingredient to a grid item
-            if a.len() != b.len() { continue; }
-            let mut used = vec![false; a.len()];
-            let mut ok = true;
-            // sort for determinism (wildcards last)
-            b.sort_by_key(|x| (x.0, x.1));
-            a.sort_by_key(|x| (x.0, x.1));
-            // greedy with wildcard support
-            let mut used2 = vec![false; a.len()];
-            let mut all_ok = true;
-            for need in &b {
-                let mut found = false;
-                for (i,got) in a.iter().enumerate() {
-                    if !used2[i] && ing_matches(*need, *got) { used2[i]=true; found=true; break; }
-                }
-                if !found { all_ok=false; break; }
-            }
-            if all_ok { return Some(r.out); }
-        } else {
-            if r.width==nw && r.height==nh && pattern_matches(&r.pattern, &ng) { return Some(r.out); }
-            // try mirrored
-            if r.width==nw && r.height==nh {
-                let mut mirrored = vec![None; r.pattern.len()];
-                for y in 0..r.height { for x in 0..r.width { mirrored[y*r.width + (r.width-1-x)] = r.pattern[y*r.width + x]; } }
-                if pattern_matches(&mirrored, &ng) { return Some(r.out); }
+impl Recipe {
+    pub fn matches(&self, grid: &Grid) -> bool {
+        match &self.pattern {
+            Pattern::Shaped { width, cells } => grid.trimmed().is_some_and(|(x0, y0, w, h)| {
+                // Every pattern fills its own bounding box, so the filled part of the grid must have the same size.
+                let fits = |mirror: bool| {
+                    (0..w * h).all(|i| {
+                        let (x, y) = (i % w, i / w);
+                        let want = cells[y * w + if mirror { w - 1 - x } else { x }];
+                        match (want, grid.0[y0 + y][x0 + x]) {
+                            (None, None) => true,
+                            (Some(want), Some(have)) => accepts(want, &have),
+                            _ => false,
+                        }
+                    })
+                };
+                w == *width && w * h == cells.len() && (fits(true) || fits(false))
+            }),
+            Pattern::Shapeless(parts) => {
+                let mut left = parts.clone();
+                grid.0.iter().flatten().flatten().all(|have| {
+                    left.iter().position(|&want| accepts(want, have)).map(|i| left.remove(i)).is_some()
+                }) && left.is_empty()
             }
         }
     }
-    None
+}
+
+/// Crafting input as a 3x3 square; a 2x2 grid uses its top left corner.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Grid(pub [[Option<ItemStack>; 3]; 3]);
+
+impl Grid {
+    /// `cells` row by row, `width` cells per row.
+    pub fn new(cells: &[Option<ItemStack>], width: usize) -> Self {
+        let mut grid = Self::default();
+        for (i, cell) in cells.iter().enumerate() { grid.0[i / width][i % width] = *cell; }
+        grid
+    }
+
+    /// (x, y, width, height) of the smallest box holding every filled cell.
+    fn trimmed(&self) -> Option<(usize, usize, usize, usize)> {
+        let columns: Vec<usize> = (0..3).filter(|&x| (0..3).any(|y| self.0[y][x].is_some())).collect();
+        let rows: Vec<usize> = (0..3).filter(|&y| self.0[y].iter().any(Option::is_some)).collect();
+        let (x0, y0) = (*columns.first()?, *rows.first()?);
+        Some((x0, y0, columns.last()? - x0 + 1, rows.last()? - y0 + 1))
+    }
+}
+
+/// All recipes in the order the game tries them.
+pub fn recipes() -> &'static [Recipe] {
+    static BOOK: OnceLock<Vec<Recipe>> = OnceLock::new();
+    BOOK.get_or_init(|| {
+        let letter = |c: char| LEGEND.iter().find(|l| l.0 == c).map(|&(_, id, damage)| (id, damage));
+        let shaped = SHAPED.iter().map(|&(output, rows)| Recipe {
+            output,
+            pattern: Pattern::Shaped {
+                width: rows.split('|').next().map_or(0, str::len),
+                cells: rows.chars().filter(|&c| c != '|').map(letter).collect(),
+            },
+        });
+        let shapeless = SHAPELESS.iter().map(|&(output, parts)| Recipe { output, pattern: Pattern::Shapeless(parts.to_vec()) });
+        shaped.chain(shapeless).collect()
+    })
+}
+
+/// What a crafting grid makes. `cells` row by row, `width` 2 or 3 cells per row.
+pub fn craft(cells: &[Option<ItemStack>], width: usize) -> Option<ItemStack> {
+    let grid = Grid::new(cells, width);
+    recipes().iter().find(|r| r.matches(&grid)).map(|r| r.output)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn craft_planks_and_table() {
-        let out = craft(&[Some(17)],1,1).unwrap();
-        assert_eq!(out.id,5); assert_eq!(out.count,4);
-        let out2 = craft(&[Some(5),Some(5),Some(5),Some(5)],2,2).unwrap();
-        assert_eq!(out2.id,58);
-    }
-    #[test]
-    fn craft_stick_and_pickaxe() {
-        let stick = craft(&[Some(5),Some(5)],1,2).unwrap();
-        assert_eq!(stick.id,280);
-        let pick = craft(&[Some(4),Some(4),Some(4),None,Some(280),None,None,Some(280),None],3,3).unwrap();
-        assert_eq!(pick.id,274);
-    }
-    #[test]
-    fn craft_more_beta_items() {
-        let sword = craft(&[Some(4),Some(4),Some(280)],1,3).unwrap();
-        assert_eq!(sword.id,272);
-        let bread = craft(&[Some(296),Some(296),Some(296)],3,1).unwrap();
-        assert_eq!(bread.id,297);
-        let bed = craft(&[Some(35),Some(35),Some(35),Some(5),Some(5),Some(5)],3,2).unwrap();
-        assert_eq!(bed.id,355);
-        let bucket = craft(&[Some(265),None,Some(265),None,Some(265),None],3,2).unwrap();
-        assert_eq!(bucket.id,325);
-        let sign = craft(&[Some(5),Some(5),Some(5),Some(5),Some(5),Some(5),None,Some(280),None],3,3).unwrap();
-        assert_eq!(sign.id,323);
+    fn hoe_works_mirrored_and_in_any_corner() {
+        let (p, s) = (Some(ItemStack::new(5, 1, 0)), Some(ItemStack::one(280)));
+        assert_eq!(craft(&[p, p, None, s, None, None, s, None, None], 3), Some(ItemStack::one(290)));
+        assert_eq!(craft(&[None, p, p, None, None, s, None, None, s], 3), Some(ItemStack::one(290)));
+        assert_eq!(craft(&[None, p, p, None, s, None, None, s, None], 3), Some(ItemStack::one(290)));
+        assert_eq!(craft(&[p, p, None, s, None, None, None, s, None], 3), None);
     }
 }

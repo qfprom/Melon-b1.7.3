@@ -4,7 +4,7 @@
 
 use super::{is_known_item, ChunkRecord, EntityRecord, LevelRecord, LoadedChunk, PlayerRecord, TileEntityRecord, WorldStorage};
 use crate::dimension::Dimension;
-use crate::entity::{Entity, EntityKind};
+use crate::entity::{mobs, Entity, EntityKind};
 use crate::nbt::Compound;
 use crate::tile_entity::TileEntity;
 use crate::world::{Chunk, ChunkBundle, ChunkStore, NibbleArray, World};
@@ -27,8 +27,8 @@ pub struct KeptRecords {
 // SWARM-STUB: these four know no kinds yet, so everything saved stays in `KeptRecords`. Fill them in
 // as agents 5, 6, 7 and 9 bring their structs: a record turned live here is saved from its live form.
 
-fn entity_from_record(_record: &EntityRecord) -> Option<Entity> { None }
-fn entity_to_record(_entity: &Entity) -> Option<EntityRecord> { None }
+fn entity_from_record(record: &EntityRecord) -> Option<Entity> { mobs::saved::from_record(record) }
+fn entity_to_record(entity: &Entity) -> Option<EntityRecord> { mobs::saved::to_record(entity) }
 fn tile_from_record(_record: &TileEntityRecord) -> Option<TileEntity> { None }
 fn tile_to_record(_at: (i32, i32, i32), _tile: &TileEntity) -> Option<TileEntityRecord> { None }
 

@@ -4,14 +4,13 @@
 //! belongs to one kind sits in its [`EntityKind`] variant.
 
 use super::{Behavior, Entity, EntityKind};
-use crate::nbt::NbtTag;
-use std::collections::BTreeMap;
 
 pub mod ai;
 mod animals;
 mod ghast;
 mod hands;
 mod hostile;
+pub mod saved;
 mod slime;
 mod squid;
 mod wolf;
@@ -75,54 +74,3 @@ pub fn new_mob(kind: EntityKind) -> Entity {
 
 /// A new mob by its save name, such as "Zombie".
 pub fn new_by_name(name: &str) -> Option<Entity> { EntityKind::from_save_name(name).filter(|k| k.is_mob()).map(new_mob) }
-
-/// Save fields only this kind of mob has, added to those of every living entity.
-pub fn write_extra(e: &Entity, out: &mut BTreeMap<String, NbtTag>) {
-    let flag = |b: bool| NbtTag::Byte(b as i8);
-    let mut put = |name: &str, tag| { out.insert(name.into(), tag); };
-    match &e.kind {
-        EntityKind::Creeper(c) if c.powered => put("powered", flag(true)),
-        EntityKind::Slime(s) => put("Size", NbtTag::Int(s.size - 1)),
-        EntityKind::PigZombie(p) => put("Anger", NbtTag::Short(p.anger as i16)),
-        EntityKind::Pig(p) => put("Saddle", flag(p.saddled)),
-        EntityKind::Sheep(s) => {
-            put("Sheared", flag(s.sheared));
-            put("Color", NbtTag::Byte(s.color as i8));
-        }
-        EntityKind::Wolf(w) => {
-            put("Angry", flag(w.angry));
-            put("Sitting", flag(w.sitting));
-            put("Owner", NbtTag::String(w.owner.clone()));
-        }
-        _ => {}
-    }
-}
-
-/// Read back what [`write_extra`] stored. Missing fields read as zero. Call after placing the entity.
-pub fn read_extra(e: &mut Entity, tag: &BTreeMap<String, NbtTag>) {
-    let number = |name: &str| match tag.get(name) {
-        Some(NbtTag::Byte(v)) => *v as i32,
-        Some(NbtTag::Short(v)) => *v as i32,
-        Some(NbtTag::Int(v)) => *v,
-        _ => 0,
-    };
-    match &mut e.kind {
-        EntityKind::Creeper(c) => c.powered = number("powered") != 0,
-        EntityKind::Slime(_) => slime::set_size(e, number("Size") + 1),
-        EntityKind::PigZombie(p) => p.anger = number("Anger"),
-        EntityKind::Pig(p) => p.saddled = number("Saddle") != 0,
-        EntityKind::Sheep(s) => {
-            s.sheared = number("Sheared") != 0;
-            s.color = number("Color") as u8 & 15;
-        }
-        EntityKind::Wolf(w) => {
-            w.angry = number("Angry") != 0;
-            w.sitting = number("Sitting") != 0;
-            if let Some(NbtTag::String(owner)) = tag.get("Owner").filter(|t| !matches!(t, NbtTag::String(s) if s.is_empty())) {
-                w.owner = owner.clone();
-                w.tamed = true;
-            }
-        }
-        _ => {}
-    }
-}

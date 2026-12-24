@@ -377,16 +377,17 @@ impl App {
 
         self.check_focus();
         self.apply_mouse_look();
+        // The graph already shows the frame it is drawn in.
+        if self.show_debug {
+            self.graph.push((self.clock)().mono_ns, tick_time);
+        } else {
+            self.graph.last_ns = Some((self.clock)().mono_ns);
+        }
         self.draw(partial);
         self.driver.frame_done();
 
         if !self.active && self.fullscreen {
             self.toggle_fullscreen();
-        }
-        if self.show_debug {
-            self.graph.push((self.clock)().mono_ns, tick_time);
-        } else {
-            self.graph.last_ns = Some((self.clock)().mono_ns);
         }
     }
 

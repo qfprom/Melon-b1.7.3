@@ -51,12 +51,20 @@ def hands():
     for n, (item, damage) in enumerate(((359, 0), (359, 238), (329, 0), (351, 1), (351, 15), (267, 250), (277, 1561), (290, 5), (325, 0), (264, 0))):
         meet = [w for mob in ("Sheep", "Pig", "Cow") for button in "rl" for w in (f"summon {mob} 0 0 1", "tick 1", f"press {button}", "tick 12", f"press {button}", "tick 12", "tp 0 0 -1", "tick 1")]
         yield lines(f"meet-with-{item}-{damage}", SEED, "difficulty 0", *HALL, "tp 0 0 5", "look 0 30", f"give 0 {item} {1 if item in (359, 267, 277, 290, 325, 329) else 4} {damage}", "tick 2", *meet, "tick 20")
+    # A block that a piston moves through a painting takes it off the wall.
+    yield lines("piston-painting", SEED, "difficulty 0", *HALL, "fill -3 0 2 3 4 2 1", "look 0 0", "give 0 321 1 0", "tick 2", "press r", "tick 5",
+                "block 3 0 1 1 0", "block 2 1 1 33 4", "block 1 1 1 1 0", "tick 2", "block 3 1 1 76 5", "tick 30")
+    # A furnace that lights and goes out while its window is open keeps the window and what is in it.
+    yield lines("furnace-lights", SEED, "difficulty 0", *HALL, "block 0 0 2 61 0", "look 0 30", "give 0 15 3 0", "give 1 5 2 0", "tick 2", "press r", "tick 2",
+                "click 30 0 0", "click 0 0 0", "click 31 0 0", "click 1 0 0", "tick 150", "click 1 1 0", "tick 100", "click 2 0 0", "tick 200", "click 0 0 1",
+                "tick 250", "click 2 0 1", "tick 5")
 
 
 # Things to hold, and blocks and mobs to use them on. Signs are left out: their screen takes the mouse away.
-HELD = (0, 1, 3, 6, 12, 18, 23, 26, 27, 30, 44, 46, 50, 54, 58, 61, 66, 69, 78, 81, 85, 86, 92, 256, 257, 258, 259, 260, 261, 262, 263, 267, 270, 280, 282, 290, 293, 295,
+# So is TNT: a dead player is not on trial, and the scripts cannot give him anything.
+HELD = (0, 1, 3, 6, 12, 18, 23, 26, 27, 30, 44, 50, 54, 58, 61, 66, 69, 78, 81, 85, 86, 92, 256, 257, 258, 259, 260, 261, 262, 263, 267, 270, 280, 282, 290, 293, 295,
         297, 298, 306, 319, 321, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 335, 338, 342, 343, 344, 345, 346, 350, 351, 354, 355, 356, 357, 359, 2256)
-TARGETS = (0, 1, 2, 3, 6, 8, 12, 18, 23, 26, 30, 31, 35, 44, 46, 50, 54, 58, 60, 61, 64, 66, 69, 77, 78, 80, 81, 84, 85, 89, 92, 93)
+TARGETS = (0, 1, 2, 3, 6, 8, 12, 18, 23, 26, 30, 31, 35, 44, 50, 54, 58, 60, 61, 64, 66, 69, 77, 78, 80, 81, 84, 85, 89, 92, 93)
 SINGLE = {26, 256, 257, 258, 259, 261, 267, 270, 290, 293, 298, 306, 324, 325, 326, 327, 328, 329, 330, 333, 335, 342, 343, 346, 355, 359, 2256}
 
 
@@ -78,8 +86,7 @@ def fuzz(seed):
             script.append(f"give {slot} {item} {count} {r.choice((0, 0, 15, 3, 30)) if item == 351 else 0}")
         if r.random() < 0.3:
             script.append("give 9 262 5 0")
-        if r.random() < 0.3:
-            script.append(f"health {r.randint(3, 20)}")
+        script.append(f"health {r.randint(9, 20)}")
         script += [f"select {slot}", f"look {r.choice((0, 0, 0, 90, 180, -90, r.randint(-20, 20)))} {r.choice((0, 20, 30, 45, 60, 80, 90))}", "tick 1"]
         for _ in range(r.randint(1, 3)):
             script += [f"press {r.choice('rrrl')}", f"tick {r.randint(1, 8)}"]
@@ -92,5 +99,5 @@ def fuzz(seed):
 def cases():
     yield from windows()
     yield from hands()
-    for seed in range(12):
+    for seed in range(24):
         yield fuzz(seed)

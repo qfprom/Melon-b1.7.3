@@ -102,7 +102,7 @@ impl Probe {
         let (seed, count, hands) = (self.seed, self.count, self.hands);
         let game = self.game.as_mut().expect("case comes first");
         // All unseeded randomness starts anew before each change, as before each tick.
-        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "hurt" | "respawn") { reset(&mut game.world, seed, count, hands); }
+        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "nether" | "bolt" | "dog" | "hurt" | "respawn") { reset(&mut game.world, seed, count, hands); }
         let (x, y, z) = game.player().map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
         let id = game.player_id;
         match p[0] {
@@ -157,12 +157,34 @@ impl Probe {
             }
             "difficulty" => game.world.difficulty = i(p[1]) as u8,
             "health" => if let Some(e) = game.player_mut() { e.living.health = i(p[1]); },
+            "nether" => {
+                for (before, health) in [(true, 0), (false, 20)] {
+                    if let Some(e) = game.player_mut() { e.living.health = health; }
+                    if before { game.travel(); }
+                }
+                if let Some(e) = game.player_mut() { e.place(e.x, 64.0, e.z, e.yaw, e.pitch); }
+                let w = &mut game.world;
+                (w.rand, w.tick_seed, w.cave_sound_wait) = (JavaRandom::new(seed + 5), seed as i32, 6000);
+                self.dump(true);
+            }
+            "bolt" => game.world.strike_lightning((x + i(p[1])) as f64, (y + i(p[2])) as f64, (z + i(p[3])) as f64),
+            "stock" => {
+                let at = (x + i(p[1]), y + i(p[2]), z + i(p[3]));
+                game.world.tile_entities.get_mut(&at).and_then(TileEntity::storage_mut).expect("a container").set(i(p[4]) as usize, item(&p[5..]));
+            }
+            "dog" => {
+                let mut e = mobs::new_by_name("Wolf").unwrap();
+                if let EntityKind::Wolf(w) = &mut e.kind { (w.tamed, w.owner) = (true, p[4].into()); }
+                e.place(x as f64 + d(p[1]) + 0.5, y as f64 + d(p[2]), z as f64 + d(p[3]) + 0.5, 0.0, 0.0);
+                game.world.spawn_entity(e);
+            }
             "hurt" => { with_entity(&mut game.world, id, |e, w| e.hurt(w, None, i(p[1]))); }
             "respawn" => {
                 game.respawn();
                 if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(seed)); }
                 self.dump(true);
             }
+            "revive" => if game.player().is_none_or(|e| e.living.health <= 0) { self.run(&["respawn"], "respawn") },
             other => panic!("unknown command {other}"),
         }
     }

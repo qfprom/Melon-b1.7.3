@@ -34,6 +34,12 @@ impl Behavior for Object {
         if matches!(e.kind, EntityKind::Minecart(_)) { minecart::collide(e, world, other) } else { e.base_push(world, other) }
     }
 
+    /// The slightest push takes a picture off its wall. Beta drops another one if it happens again before the
+    /// picture is gone.
+    fn move_entity(&self, e: &mut Entity, world: &mut World, dx: f64, dy: f64, dz: f64) {
+        if matches!(e.kind, EntityKind::Painting(_)) { shaken(e, world, dx, dy, dz) } else { e.base_move(world, dx, dy, dz) }
+    }
+
     fn hurt(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>, damage: i32) -> bool {
         attack(e, world, by, damage)
     }
@@ -66,10 +72,11 @@ impl Behavior for Object {
     }
 }
 
-/// Hurt `e` in the name of entity `by`, or of nobody.
-pub(crate) fn strike(e: &mut Entity, world: &mut World, by: Option<i32>, damage: i32) -> bool {
+/// Hurt entity `target` in the name of entity `by`, or of nobody. True when the hit counted.
+pub(crate) fn strike(world: &mut World, target: i32, by: Option<i32>, damage: i32) -> bool {
+    // Looked up while everybody is in place: people do get hit by their own arrows.
     let by = by.and_then(|id| world.entity_or_departed(id)).map(Attacker::of);
-    e.hurt(world, by.as_ref(), damage)
+    world.with_entity(target, |e, world| e.hurt(world, by.as_ref(), damage)) == Some(true)
 }
 
 /// Is the box in water, counting how high each cell is filled?

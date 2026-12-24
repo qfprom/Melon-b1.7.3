@@ -67,15 +67,15 @@ def explain(script, tick, saves=(".", ".")):
         print(*(f"    {name:5} {l[:1200]}" for l in side[:12]), sep="\n")
 
 
-def cases():
-    return [*game_cases.cases(), *journey_cases.cases()]
-
-
 def other_worlds(script, more):
     """The script itself, then the same in `more` other worlds."""
     head, body = script.split("\n", 1)
     kind, name, seed, *rest = head.split()
     return [script] + [" ".join([kind, f"{name}+{n}", str(int(seed) + 1000003 * n), *rest]) + f"\n{body}" for n in range(1, more + 1)]
+
+
+def cases():
+    return [*game_cases.cases(), *journey_cases.cases()]
 
 
 def options(scripts):

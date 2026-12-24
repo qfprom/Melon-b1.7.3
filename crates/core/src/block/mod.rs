@@ -97,13 +97,24 @@ impl Behavior for Reacts {
         match id {
             64 | 71 => redstone::use_door(w, p.x, p.y, p.z, id),
             96 => { redstone::swing_trapdoor(w, p.x, p.y, p.z); true }
+            25 => { redstone::tune_note(w, p.x, p.y, p.z); true }
             _ => false,
+        }
+    }
+    fn on_clicked(&self, w: &mut World, p: BlockPos, id: u8, _: &mut Entity) {
+        match id {
+            25 => redstone::play_note(w, p.x, p.y, p.z),
+            64 => { redstone::use_door(w, p.x, p.y, p.z, id); }
+            96 => redstone::swing_trapdoor(w, p.x, p.y, p.z),
+            _ => {}
         }
     }
 }
 
 struct Torch;
 impl Behavior for Torch {
+    fn can_place_at(&self, w: &World, p: BlockPos, id: u8) -> bool { redstone::can_place_at(w, p.x, p.y, p.z, id) }
+    fn on_placed_on_face(&self, w: &mut World, p: BlockPos, _: u8, face: u8) { redstone::place_torch(w, p.x, p.y, p.z, face) }
     fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) { redstone::attach_torch(w, p.x, p.y, p.z, id) }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) { redstone::check_torch(w, p.x, p.y, p.z, id) }
 }
@@ -222,9 +233,10 @@ pub fn selection_box(_world: &World, x: i32, y: i32, z: i32) -> Aabb {
 pub fn drop_items(world: &mut World, x: i32, y: i32, z: i32, id: u8, meta: u8, chance: f32) {
     if behavior(id).drop_items(world, BlockPos::new(x, y, z), id, meta, chance) { return; }
     let (item, damage) = match id {
-        46 | 78 | 20 | 51 => return,
+        8..=11 | 20 | 46 | 51 | 78 => return,
         1 => (4, 0),
         6 => (6, meta as i16 & 3),
+        30 => (287, 0),
         32 => (-1, 0),
         55 => (331, 0),
         64 | 71 if meta & 8 != 0 => (0, 0),

@@ -19,8 +19,10 @@ import java.util.*;
  *   touch X Y Z N          entity N is inside the block
  *   tick N                 run N world ticks
  *   power                  report the power queries for the whole box
+ *   boxes                  report the collision box of every cell a piston is moving something through
  *   flow                   report the fluid flow vector for the whole box
  */
+@SuppressWarnings({"unchecked", "rawtypes", "deprecation"})
 public class CircuitOracle {
     static OWorld w;
     static String name;
@@ -223,6 +225,17 @@ public class CircuitOracle {
         out.println(s.append("\"}"));
     }
 
+    static void boxes() {
+        StringBuilder s = new StringBuilder("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"boxes\":\"");
+        for (int x = box[0]; x <= box[3]; x++) for (int y = box[1]; y <= box[4]; y++) for (int z = box[2]; z <= box[5]; z++) {
+            if (w.a(x, y, z) != 36) continue;
+            eq b = uu.m[36].e(w, x, y, z);
+            if (b == null) s.append("none ");
+            else for (double v : new double[] {b.a, b.b, b.c, b.d, b.e, b.f}) s.append(hex(v)).append(' ');
+        }
+        out.println(s.append("\"}"));
+    }
+
     static void flow() {
         StringBuilder s = new StringBuilder("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"flow\":\"");
         for (int x = box[0]; x <= box[3]; x++) for (int y = box[1]; y <= box[4]; y++) for (int z = box[2]; z <= box[5]; z++) {
@@ -251,10 +264,17 @@ public class CircuitOracle {
             } catch (NullPointerException | StackOverflowError | ArrayIndexOutOfBoundsException e) {
                 // the real game would have crashed here: say so and skip the rest of the case
                 crashed = true;
-                out.println("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"crash\":\"" + e.getClass().getSimpleName() + "\"}");
+                out.println("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"crash\":\"" + why(e) + "\"}");
             }
         }
         out.flush();
+    }
+
+    static String why(Throwable e) {
+        StackTraceElement[] t = e.getStackTrace();
+        String s = e.getClass().getSimpleName();
+        for (int i = 0; i < 3 && i < t.length; i++) s += " < " + t[i].getClassName() + "." + t[i].getMethodName();
+        return s;
     }
 
     static void run(String[] p) throws Exception {
@@ -282,8 +302,9 @@ public class CircuitOracle {
                     else uu.m[a[4]].a(w, a[1], a[2], a[3], m);
                 }
                 break;
-            case "use": if (b != null) b.a(w, a[1], a[2], a[3], (gs) null); break;
-            case "hit": if (b != null) b.b(w, a[1], a[2], a[3], (gs) null); break;
+            // these two need a real player: a dispenser opens its window, TNT looks at the held item
+            case "use": if (b != null && !(b instanceof xq)) b.a(w, a[1], a[2], a[3], (gs) null); break;
+            case "hit": if (b != null && !(b instanceof ah)) b.b(w, a[1], a[2], a[3], (gs) null); break;
             case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
             case "ent": {
                 sn old = ents.remove(a[1]);
@@ -299,6 +320,7 @@ public class CircuitOracle {
             case "tick": for (int i = 0; i < a[1]; i++) { report(); w.step(); tick++; } report(); break;
             case "power": power(); break;
             case "flow": flow(); break;
+            case "boxes": boxes(); break;
             default: throw new IllegalArgumentException(p[0]);
         }
     }

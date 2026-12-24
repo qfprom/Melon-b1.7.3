@@ -78,27 +78,36 @@ def first_difference(beta, ours):
 
 
 def shrink(case):
-    """Remove commands while the case still fails."""
-    def fails(lines):
-        c = Case(case.name, case.box)
-        c.lines = lines
-        beta, ours = run_both([c])
-        return first_difference([json.loads(l) for l in beta], [json.loads(l) for l in ours])
+    """Remove commands while the case still fails. Tries every removal of one size in a single run."""
+    def failures(scripts):
+        batch = []
+        for n, lines in enumerate(scripts):
+            c = Case(f"try{n}", case.box)
+            c.lines = lines
+            batch.append(c)
+        beta, ours = (split(o) for o in run_both(batch))
+        return [first_difference(beta.get(c.name, []), ours.get(c.name, [])) for c in batch]
     lines, size = case.lines, max(1, len(case.lines) // 2)
     while True:
-        i = 0
-        while i < len(lines):
-            shorter = lines[:i] + lines[i + size:]
-            if shorter and lines[0] in shorter and fails(shorter):
+        starts = range(1, len(lines), size)
+        found = failures([lines[:i] + lines[i + size:] for i in starts]) if len(lines) > 1 else []
+        droppable = [i for i, f in zip(starts, found) if f]
+        if not droppable:
+            if size == 1:
+                break
+            size //= 2
+            continue
+        # Drop as many of them together as still fails, or else just the first.
+        for share in (1, 2, 4, len(droppable)):
+            picked = droppable[:max(1, len(droppable) // share)]
+            gone = {k for i in picked for k in range(i, i + size)}
+            shorter = [l for k, l in enumerate(lines) if k not in gone]
+            if len(picked) == 1 or failures([shorter])[0]:
                 lines = shorter
-            else:
-                i += size
-        if size == 1:
-            break
-        size //= 2
+                break
     print("smallest failing script:")
     print("\n".join("  " + l for l in lines))
-    print("  -> " + fails(lines)[1])
+    print("  -> " + failures([lines])[0][1])
 
 
 def main(title, fixed, fuzz, count):

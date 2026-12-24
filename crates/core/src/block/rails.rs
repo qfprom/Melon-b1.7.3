@@ -182,6 +182,8 @@ impl Track {
 }
 
 fn settle(world: &mut World, x: i32, y: i32, z: i32, force: bool) {
+    // Removing the block that was here before can already have popped the new rail off. Beta crashes then.
+    if !is_rail_at(world, x, y, z) { return; }
     let powered = is_powered(world, x, y, z);
     Track::at(world, (x, y, z)).settle(world, powered, force);
 }

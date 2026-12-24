@@ -105,6 +105,18 @@ impl Probe {
         let _ = writeln!(out, "{{\"c\":\"{}\",\"t\":{},\"power\":\"{s}\"}}", self.name, self.tick);
     }
 
+    fn boxes(&self, out: &mut String) {
+        let mut s = String::new();
+        for (x, y, z) in self.cells() {
+            if self.world.block_id(x, y, z) != pistons::MOVING_BLOCK { continue; }
+            match pistons::moving_collision_box(&self.world, x, y, z) {
+                None => s.push_str("none "),
+                Some(b) => for v in [b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z] { let _ = write!(s, "{} ", bits(v)); },
+            }
+        }
+        let _ = writeln!(out, "{{\"c\":\"{}\",\"t\":{},\"boxes\":\"{s}\"}}", self.name, self.tick);
+    }
+
     fn flow(&self, out: &mut String) {
         let mut s = String::new();
         for (x, y, z) in self.cells() {
@@ -176,6 +188,7 @@ impl Probe {
             }
             "power" => self.power(out),
             "flow" => self.flow(out),
+            "boxes" => self.boxes(out),
             other => panic!("unknown command {other}"),
         }
     }

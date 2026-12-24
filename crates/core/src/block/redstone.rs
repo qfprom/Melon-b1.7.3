@@ -709,10 +709,9 @@ pub fn power_response(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u
         TNT if power_changed && is_powered(world, x, y, z) => prime_and_clear(world, x, y, z),
         NOTE_BLOCK if power_changed => {
             let on = is_strongly_powered(world, x, y, z);
-            let Some(TileEntity::Note { powered, .. }) = world.tile_entities.get_mut(&(x, y, z)) else { return };
-            let rose = on && !*powered;
-            let changed = std::mem::replace(powered, on) != on;
-            if changed && rose { play_note(world, x, y, z); }
+            let Some((_, powered)) = note_state(world, x, y, z) else { return };
+            let was = std::mem::replace(powered, on);
+            if on && !was { play_note(world, x, y, z); }
         }
         WOODEN_DOOR | IRON_DOOR => door_neighbor(world, x, y, z, id, from),
         TRAPDOOR => {
@@ -741,10 +740,20 @@ fn prime_and_clear(world: &mut World, x: i32, y: i32, z: i32) {
     clear(world, x, y, z);
 }
 
+/// Pitch and last power of a note block. The state is made on the first look, as Beta does: a note block
+/// that replaces a lit torch hears the torch go out before it is fully placed.
+fn note_state(world: &mut World, x: i32, y: i32, z: i32) -> Option<(&mut i8, &mut bool)> {
+    let fresh = TileEntity::Note { note: 0, powered: false };
+    match world.tile_entities.entry((x, y, z)).or_insert(fresh) {
+        TileEntity::Note { note, powered } => Some((note, powered)),
+        _ => None,
+    }
+}
+
 /// Play a note block if there is air above it. What stands below picks the instrument.
 pub fn play_note(world: &mut World, x: i32, y: i32, z: i32) {
     if world.block_id(x, y + 1, z) != 0 { return; }
-    let Some(TileEntity::Note { note, .. }) = world.tile_entities.get(&(x, y, z)) else { return };
+    let Some((note, _)) = note_state(world, x, y, z) else { return };
     let note = *note as i32;
     let instrument = match world.block_id(x, y - 1, z) {
         1 | 4 | 7 | 14..=16 | 21..=24 | 43..=45 | 48 | 49 | 52 | 56 | 61 | 62 | 67 | 70 | 73 | 74 | 87 | 89 => 1,
@@ -754,6 +763,12 @@ pub fn play_note(world: &mut World, x: i32, y: i32, z: i32) {
         _ => 0,
     };
     block_action(world, x, y, z, instrument, note);
+}
+
+/// Right click on a note block: one semitone up, back to the lowest after 24, then play it.
+pub fn tune_note(world: &mut World, x: i32, y: i32, z: i32) {
+    if let Some((note, _)) = note_state(world, x, y, z) { *note = (*note + 1) % 25; }
+    play_note(world, x, y, z);
 }
 
 /// The note block action arrived: make the sound and the particle.

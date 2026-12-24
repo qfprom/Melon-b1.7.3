@@ -9,7 +9,7 @@ Commands, one per line (see MobsOracle.run for the authority):
   tick n / state / quiet 0|1                    run, dump, drop sounds and particles from the output
   hit mob damage attacker|-1 / use mob item count damage / ride a b|-1 / move mob x y z / bolt mob
   path mob x y z range / pathto a b range / canspawn mob
-  biomes / spawn hostile peaceful rounds / ambush / spawner x y z Kind delay / clear
+  storm / spawn hostile peaceful rounds / ambush / spawner x y z Kind delay / clear
   save mob / reload mob
 Entities are numbered in the order they appear.
 """
@@ -17,12 +17,12 @@ import random
 
 NIGHT, NOON = 18000, 6000
 WALKERS = ["Pig", "Sheep", "Cow", "Chicken", "Wolf", "Zombie", "Skeleton", "Spider", "Creeper", "PigZombie"]
-ALL = WALKERS + ["Giant", "Slime", "Ghast", "Squid"]
+ALL = WALKERS + ["Giant", "Slime", "Ghast", "Squid", "Monster"]
 STONE, GRASS, WATER, LAVA, GLOW = 1, 2, 9, 11, 89
 
 
-def case(name, *lines, seed=1, time=NIGHT, difficulty=2, radius=3, height=20, build=()):
-    return "\n".join([f"case {name}", f"world {seed} {time} {difficulty} {radius} {height} 0", *build, f"go {seed * 31 + 7}", *lines]) + "\n"
+def case(name, *lines, seed=1, time=NIGHT, difficulty=2, radius=3, height=20, build=(), nether=0):
+    return "\n".join([f"case {name}", f"world {seed} {time} {difficulty} {radius} {height} {nether}", *build, f"go {seed * 31 + 7}", *lines]) + "\n"
 
 
 def rough(rng, y=20, span=12, n=60, extra=()):
@@ -128,13 +128,23 @@ def cases():
         rng = random.Random(2000 + i)
         build = [f"fill {x} {y} {z} {x + 9} {y + 2} {z + 9} 0 0" for x, y, z in ((rng.randint(-150, 140), rng.randint(5, 50), rng.randint(-150, 140)) for _ in range(250))]
         build += [f"fill {x} {50} {z} {x + 20} {62} {z + 20} {WATER} 0" for x, z in ((rng.randint(-150, 130), rng.randint(-150, 130)) for _ in range(12))]
-        out.append(case(f"spawn-{i}", "player 3 64 3", *(["player 40 64 -30 Alex"] if i % 3 == 2 else []), "biomes", f"spawn 1 {i % 2} 25", "clear", "spawn 1 1 10",
+        out.append(case(f"spawn-{i}", "player 3 64 3", *(["player 40 64 -30 Alex"] if i % 3 == 2 else []), f"spawn 1 {i % 2} 25", "clear", "spawn 1 1 10",
                         seed=i * 977 + 5, radius=12, height=63, difficulty=i % 4, time=NIGHT if i % 4 else NOON, build=build))
+    for i in range(4):
+        rng = random.Random(2500 + i)
+        build = [f"fill {x} {y} {z} {x + 14} {y + 6} {z + 14} 0 0" for x, y, z in ((rng.randint(-150, 135), rng.randint(5, 50), rng.randint(-150, 135)) for _ in range(200))]
+        out.append(case(f"spawn-nether-{i}", "player 3 64 3", "spawn 1 1 30", "clear", "spawn 1 0 10", seed=i * 977 + 7, radius=12, height=63, difficulty=i, build=build, nether=1))
+        out.append(case(f"spawn-storm-{i}", "player 3 64 3", "storm", "spawn 1 1 30", seed=i * 977 + 9, radius=12, height=63, time=NOON, build=build))
     for i in range(20):
         rng = random.Random(3000 + i)
         out.append(case(f"ambush-{i}", "player 0.5 20 0.5", *["ambush"] * 5, "tick 20", seed=i + 1, build=rough(rng, n=25) + ["fill -1 20 0 -1 20 0 26 0"]))
+    # What a spawner counts as its own kind: pigmen are zombies, and most hostiles are monsters.
+    for kind, other in [("Zombie", "PigZombie"), ("PigZombie", "Zombie"), ("Monster", "Spider"), ("Monster", "Slime"), ("Mob", "Pig")]:
+        add(f"spawner-full-{kind}-{other}", "player 5.5 20 1.5", f"spawner 0 21 0 {kind} 5", *[f"mob {other} {k}.5 20 3.5 0" for k in range(-3, 3)], "tick 12", build=["fill 0 21 0 0 21 0 52 0"])
     for i, kind in enumerate(ALL):
         add(f"spawner-{kind}", "player 5.5 20 1.5", f"spawner 0 21 0 {kind} 5", "tick 30", seed=i + 141, build=["fill 0 21 0 0 21 0 52 0"])
+        add(f"storm-{kind}", "player 9.5 20 3.5", f"mob {kind} 0.5 20 0.5 30 fire=60", "storm", "tick 200", seed=i + 181, time=NOON)
+        add(f"nether-{kind}", "player 6.5 20 3.5", f"mob {kind} 0.5 20 0.5 30", "tick 200", seed=i + 201, nether=1)
         add(f"canspawn-{kind}", "player 40 20 0", *[f"mob {kind} {x}.5 {y} 0.5 0" for x in range(-12, 13, 6) for y in (3, 10, 20)], *[f"canspawn {k}" for k in range(1, 16)],
             seed=i + 161, time=NIGHT if i % 2 else NOON, build=["fill -14 10 -3 14 12 3 0 0", f"fill -14 3 -3 14 3 3 {WATER} 0", f"fill 6 13 0 6 13 0 {GLOW} 0"])
     return out

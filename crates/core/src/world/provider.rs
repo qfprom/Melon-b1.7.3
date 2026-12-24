@@ -269,8 +269,9 @@ impl World {
     /// Chunks that need saving in a routine autosave, or before leaving if `all`. Those loaded first come first.
     fn chunks_to_save(&self, all: bool) -> Vec<(i32, i32)> {
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
-            let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
-            c.modified || c.had_entities && self.time >= c.last_save + wait
+            // Somebody may have set the clock back, so a full save asks for another time, not for a later one.
+            let due = if all { self.time != c.last_save } else { self.time >= c.last_save + ENTITY_SAVE_PERIOD };
+            c.modified || c.had_entities && due
         }).map(|(&at, c)| (c.order, at)).collect();
         wanted.sort_unstable();
         wanted.into_iter().map(|(_, at)| at).collect()

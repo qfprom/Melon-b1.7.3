@@ -74,10 +74,8 @@ impl World {
     }
 
     fn ray_block(&self, [x, y, z]: [i32; 3], from: [f64; 3], to: Vec3d, liquids: bool, solid_only: bool) -> Option<RayHit> {
-        const FIRE: u8 = 51;
         let id = self.block_id(x, y, z);
-        if id == 0 || id == FIRE { return None; }
-        if tables::is_liquid(id) && !(liquids && self.block_meta(x, y, z) == 0) { return None; }
+        if !block::is_targetable(id, self.block_meta(x, y, z), liquids) { return None; }
         if solid_only && self.block_boxes(x, y, z).is_empty() { return None; }
         block::pistons::aimed_at(self, crate::BlockPos::new(x, y, z), id);
         // Work relative to the block, as Beta does, so rounding comes out the same.

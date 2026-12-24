@@ -100,7 +100,7 @@ def in_room(n, back=1.5, pitch=8.0, up=0.0):
 
 def studio():
     """Mobs, objects and paintings, one per room."""
-    out = ["create studio 404", "load 48 16 7", "clear"]
+    out = ["create studio 404", "load 48 16 16", "clear"]
     for n, (name, kind, tags) in enumerate(MOBS):
         if name in LARGE:
             x, z = 26 * LARGE.index(name), -40
@@ -118,7 +118,7 @@ def studio():
 def workshop():
     """Containers and other things in rooms of their own, then rooms full of blocks."""
     y = FLOOR + 1
-    out = ["create workshop 404", "load 48 16 7", "clear"]
+    out = ["create workshop 404", "load 48 16 16", "clear"]
     for n, (_, build) in enumerate(THINGS):
         x, z = corner(n)
         places = dict(x=x + 5, y=y, z=z + 4, x0=x + 4, x1=x + 6, ya=y + 1, yb=y + 2, yd=y - 1, zb=z + 5)
@@ -132,12 +132,13 @@ def workshop():
 
 
 # `=name command` keeps the answer, three numbers, for scenes; $name0 to $name2 use them right away.
+# More land than any scene loads, so that no game makes land, and animals on it, during a scene.
 WORLDS = {
     "studio": studio(),
     "workshop": workshop(),
-    "land": ["create land 404", "=cave cave 0 0 40", "=sea sea 0 0 150", "load 0 0 10", "load $cave0 $cave2 10", "load $sea0 $sea2 10", "clear", "=top top 0 0", "leave"],
-    "winter": ["create winter 7", "=snow snow 40", "load $snow0 $snow1 10", "clear", "=top top $snow0 $snow1", "leave"],
-    "nether": ["create nether 404", "nether", "=arrival where", "load $arrival0 $arrival2 10", "=cave cave $arrival0 $arrival2 60", "clear", "leave"],
+    "land": ["create land 404", "=cave cave 0 0 40", "=sea sea 0 0 150", "load 0 0 14", "load $cave0 $cave2 14", "load $sea0 $sea2 14", "clear", "=top top 0 0", "leave"],
+    "winter": ["create winter 7", "=snow snow 40", "load $snow0 $snow1 14", "clear", "=top top $snow0 $snow1", "leave"],
+    "nether": ["create nether 404", "nether", "=arrival where", "load $arrival0 $arrival2 14", "=cave cave $arrival0 $arrival2 60", "clear", "leave"],
 }
 
 # ---------------------------------------------------------------------------------------------- scenes

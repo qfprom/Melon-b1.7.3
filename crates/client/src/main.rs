@@ -6,6 +6,7 @@ use melon_client::figures::Figures;
 use melon_client::gui::Resources;
 use melon_client::crash;
 use melon_client::host::{self, Deadline, End};
+use melon_client::memory::Memory;
 use melon_client::menus::Menus;
 use melon_client::options::OptionsFile;
 use melon_client::painter::{show_splash, Painter};
@@ -167,10 +168,15 @@ fn run(args: Args) -> Result<i32, String> {
         let guid_map = surface.resource("achievement/map.txt").unwrap_or_default();
         let records = Records::open(&dir, &username, &String::from_utf8_lossy(&guid_map));
         let saves = dir.join("saves");
-        let painter = Painter::new(surface, &dir, &options, args.stepped.unwrap_or(Now::read().mono_ns));
+        let mut painter = Painter::new(surface, &dir, &options, args.stepped.unwrap_or(Now::read().mono_ns));
+        painter.fixed_seed = args.stepped;
+        let mut menus = Menus::new(resources.clone(), saves.clone(), clock()().wall_ms);
+        if args.stepped.is_some() {
+            menus.memory = || Memory { max: 1, total: 0, free: 0 };
+        }
         Ok(Parts {
             models: Box::new(Figures::new(resources.font.clone())),
-            gui: Box::new(Menus::new(resources, saves.clone(), clock()().wall_ms)),
+            gui: Box::new(menus),
             renderer: Box::new(painter),
             sessions: Box::new(Worlds { saves, records: Rc::new(RefCell::new(records)) }),
             audio,

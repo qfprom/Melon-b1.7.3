@@ -300,6 +300,7 @@ impl App {
         let mut out = String::from("{");
         let screen = self.parts.gui.screen().map_or("null".into(), |s| json_string(&s.name));
         out += &format!("\"screen\":{screen},\"ticks\":{},\"paused\":{},", self.ticks, self.paused);
+        out += &format!("\"entities\":{},", self.session.as_ref().map_or(0, |s| s.world().entities.len()));
         out += &format!("\"captured\":{},\"fps\":{},", self.captured, json_string(&self.fps_text));
         out += &format!("\"third_person\":{},\"hide_hud\":{},", self.camera.third_person, self.hide_hud);
         out += &format!("\"size\":[{},{}],", self.config.size.0, self.config.size.1);

@@ -254,7 +254,7 @@ impl Figures {
             let middle = [x, y, z].map(|v| f64::from(v) + 0.5);
             (0..3).map(|i| (middle[i] - sight.camera[i]).powi(2)).sum::<f64>() < DRAW_DISTANCE * DRAW_DISTANCE
         };
-        for (&at, tile) in &world.tile_entities {
+        for (at, tile) in world.tile_entities.iter() {
             let ((x, y, z), pos) = (at, [at.0, at.1, at.2]);
             if !near(at) {
                 continue;
@@ -281,10 +281,10 @@ impl Figures {
                 _ => {}
             }
         }
-        for m in world.moving_blocks.iter().filter(|m| near(m.pos)) {
+        for (at, m) in world.tile_entities.all_moving().filter(|(at, _)| near(*at)) {
             let piston = MovingPiston {
-                pos: [m.pos.0, m.pos.1, m.pos.2],
-                id: m.id.into(),
+                pos: [at.0, at.1, at.2],
+                id: m.block.into(),
                 meta: m.meta.into(),
                 facing: m.facing.into(),
                 extending: m.extending,

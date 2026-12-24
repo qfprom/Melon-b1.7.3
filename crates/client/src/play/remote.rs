@@ -43,6 +43,7 @@ const DIFFICULTY: u8 = 3;
 const RETURNS_PER_TICK: usize = 10;
 const LIGHT_BATCHES_PER_TICK: usize = 20;
 const MAP: i16 = 358;
+const MOVING_BLOCK: u8 = 36;
 
 /// Statistics that the client counts itself. The server reports the others.
 fn is_own_stat(id: i32) -> bool {
@@ -84,7 +85,11 @@ impl Land<'_> {
 
 /// Signs, chests and so on have data beside the block. Give it to a new one, and drop that of an old one.
 fn fix_tile(world: &mut World, (x, y, z): At) {
-    let wanted = TileEntity::for_block(world.block_id(x, y, z));
+    let id = world.block_id(x, y, z);
+    if id == MOVING_BLOCK {
+        return; // The piston sees to it.
+    }
+    let wanted = TileEntity::for_block(id);
     let kind = |t: &TileEntity| std::mem::discriminant(t);
     if world.tile_entity(x, y, z).map(kind) == wanted.as_ref().map(kind) {
         return;
@@ -105,10 +110,7 @@ impl ClientWorld for Land<'_> {
         for id in inside {
             self.waiting.extend(self.world.forget_entity(id));
         }
-        let tiles: Vec<_> = self.world.tile_entities.keys().filter(|at| (at.0 >> 4, at.2 >> 4) == (cx, cz)).copied().collect();
-        for (x, y, z) in tiles {
-            self.world.remove_tile_entity(x, y, z);
-        }
+        self.world.tile_entities.take_chunk(cx, cz);
         self.world.prepare_chunk(cx, cz, false);
         self.chunk_changed(cx, cz);
     }

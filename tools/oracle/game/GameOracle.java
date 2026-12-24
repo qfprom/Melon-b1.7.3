@@ -86,6 +86,7 @@ public class GameOracle {
             case "rain" -> { ei g = (ei) get(fd.class, w, "x"); g.b(true); g.f(i(p[1])); g.a(p[2].equals("1")); g.e(i(p[1])); }
             case "difficulty" -> mc.z.y = i(p[1]);
             case "health" -> me.Y = i(p[1]);
+            case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             default -> throw new IllegalArgumentException(p[0]);
         }

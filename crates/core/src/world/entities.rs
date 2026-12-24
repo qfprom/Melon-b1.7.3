@@ -3,7 +3,7 @@
 use super::{tables, World};
 use crate::entity::objects::projectile::shot_by;
 use crate::block::pistons;
-use crate::entity::Entity;
+use crate::entity::{Entity, EntityKind};
 use crate::events::Event;
 use crate::physics::Aabb;
 use crate::tile_entity::TileEntity;
@@ -54,13 +54,20 @@ impl World {
     /// shot something that is still around.
     pub fn entity_or_departed(&self, id: i32) -> Option<&Entity> { self.entity(id).or_else(|| self.departed.iter().find(|e| e.id == id)) }
 
-    /// Mark an entity for removal. It leaves the list at its next turn, as in Beta.
+    /// Everyone who plays in this world, the dead included until they respawn.
+    pub fn players(&self) -> impl Iterator<Item = &Entity> {
+        self.entities.iter().chain(&self.departed).filter(|e| matches!(&e.kind, EntityKind::Player(p) if !p.gone))
+    }
+
+    /// Mark an entity for removal. It leaves the list at its next turn, as in Beta. A player stops counting as
+    /// one at once.
     pub fn remove_entity(&mut self, id: i32) {
-        let Some(e) = self.entity_mut(id) else { return; };
-        e.dead = true;
-        let (rider, vehicle) = (e.rider.take(), e.vehicle.take());
-        if let Some(r) = rider.and_then(|r| self.entity_mut(r)) { r.vehicle = None; }
-        if let Some(v) = vehicle.and_then(|v| self.entity_mut(v)) { v.rider = None; }
+        if let Some(r) = self.entity(id).and_then(|e| e.rider) { self.with_entity(r, |r, world| r.mount(world, None)); }
+        self.with_entity(id, |e, world| if e.vehicle.is_some() { e.mount(world, None) });
+        if let Some(e) = self.entities.iter_mut().chain(&mut self.departed).find(|e| e.id == id) {
+            e.dead = true;
+            if e.is_player() { e.player_mut().gone = true; }
+        }
     }
 
     /// Drop every entity that is marked dead, without ticking anything (used on respawn).
@@ -160,7 +167,7 @@ impl World {
     /// ID of the player nearest to a point, no further than `range` (negative: any distance).
     pub fn closest_player(&self, x: f64, y: f64, z: f64, range: f64) -> Option<i32> {
         let mut best: Option<(f64, i32)> = None;
-        for p in self.entities.iter().chain(self.departed.iter().filter(|e| e.dead)).filter(|e| e.is_player()) {
+        for p in self.players() {
             let d = distance_sq(p, x, y, z);
             if (range < 0.0 || d < range * range) && best.is_none_or(|(b, _)| d < b) { best = Some((d, p.id)); }
         }

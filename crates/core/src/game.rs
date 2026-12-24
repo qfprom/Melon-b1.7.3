@@ -128,9 +128,12 @@ impl Game {
         (player.player_mut().local, player.player_mut().dimension) = (true, world.dimension);
         let player_id = world.spawn_entity(player);
         let workers = start_workers(&world);
+        // The screen that led here had the mouse until now.
+        let mut clicks = player::Clicks::default();
+        clicks.pause();
         Self {
             world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
-            input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::default(),
+            input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks,
             source, left_behind: HashMap::new(), workers,
         }
     }

@@ -55,6 +55,7 @@ public class GameOracle {
                 blockRandoms(seed);
                 fd world = new fd(new NoSave(), "w", seed, (xa) null);
                 mc.a(world, "Generating level", null);
+                mc.a((da) null); // The screen that made the world closes, which hands the mouse to the game.
                 uu.L.a(true); // The renderer does this when it gets the world, after the land around the spawn is made.
                 set(sn.class, mc.h, "bs", new Random(seed + 77));
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);

@@ -36,9 +36,13 @@ public class DetLoader extends ClassLoader {
         }
     }
 
+    /** The big tree seeds its generator before it uses it, so whether it draws a seed first cannot be seen. */
+    private static final String SEEDED_LATER = "ih";
+
     private static byte[] rewrite(byte[] in) {
         ClassFile cf = ClassFile.of(ClassFile.StackMapsOption.STACK_MAPS_WHEN_REQUIRED);
         ClassModel cm = cf.parse(in);
+        if (cm.thisClass().asInternalName().equals(SEEDED_LATER)) return in;
         return cf.transformClass(cm, ClassTransform.transformingMethodBodies((b, e) -> {
             if (e instanceof InvokeInstruction i) {
                 String owner = i.owner().asInternalName(), name = i.name().stringValue(), type = i.type().stringValue();

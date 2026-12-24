@@ -1,5 +1,6 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
+use crate::block::pistons::{start_moving, MovingBlock};
 use super::{tables, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
 use crate::dimension::nether::due_after_load;
@@ -116,7 +117,12 @@ impl World {
         chunk.last_save = self.time;
         chunk.sections = Default::default();
         self.chunks.insert(at, chunk);
-        for ((x, y, z), tile) in tile_entities { self.set_tile_entity(x, y, z, tile); }
+        for (at, tile) in tile_entities {
+            match tile {
+                TileEntity::Piston(p) => start_moving(self, MovingBlock::from_tile(at, &p)), // SWARM-STUB (agent 2): keep
+                tile => self.set_tile_entity(at.0, at.1, at.2, tile),
+            }
+        }
         for e in entities { self.spawn_entity(e); }
         self.events.push(Event::ChunkLoaded { cx: at.0, cz: at.1 });
         self.populate_around(at.0, at.1);
@@ -153,8 +159,10 @@ impl World {
             if self.entity(id).is_some_and(|e| !e.is_player()) { entities.extend(self.forget_entity(id)); }
         }
         let tiles = self.tiles_in(cx, cz);
-        let tile_entities = tiles.into_iter()
+        let mut tile_entities: Vec<_> = tiles.into_iter()
             .filter_map(|at| self.remove_tile_entity(at.0, at.1, at.2).map(|t| (at, t))).collect();
+        // SWARM-STUB (agent 2): keep. Blocks pistons move are tile entities in a save.
+        tile_entities.extend(self.moving_blocks.take_chunk(cx, cz).iter().map(|m| (m.pos, TileEntity::Piston(m.to_tile()))));
         let chunk = self.chunks.remove(&(cx, cz))?;
         self.events.push(Event::ChunkUnloaded { cx, cz });
         Some(ChunkBundle { chunk, entities, tile_entities, needs_sky_light: false })
@@ -184,8 +192,12 @@ impl World {
             .filter_map(|&id| self.entity(id)).filter(|e| !e.is_player() && !e.dead)
     }
 
-    pub fn chunk_tile_entities(&self, cx: i32, cz: i32) -> impl Iterator<Item = ((i32, i32, i32), &TileEntity)> {
-        self.tiles_in(cx, cz).into_iter().map(|at| (at, &self.tile_entities[&at]))
+    /// Tile entities of a chunk, blocks on the move included.
+    pub fn chunk_tile_entities(&self, cx: i32, cz: i32) -> Vec<((i32, i32, i32), TileEntity)> {
+        let resting = self.tiles_in(cx, cz).into_iter().map(|at| (at, self.tile_entities[&at].clone()));
+        let moving = self.moving_blocks.iter().filter(|m| (m.pos.0 >> 4, m.pos.2 >> 4) == (cx, cz))
+            .map(|m| (m.pos, TileEntity::Piston(m.to_tile())));
+        resting.chain(moving).collect()
     }
 
     /// Write one chunk. Returns false if that failed; the chunk then still counts as changed.

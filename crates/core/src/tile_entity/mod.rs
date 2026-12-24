@@ -2,11 +2,9 @@
 //!
 //! `World::tile_entities` maps a position to one of these. The position itself is not stored here.
 
-mod nbt;
 mod piston;
 mod sign;
 
-pub use nbt::{items_from_nbt, items_to_nbt};
 pub use piston::Piston;
 pub use sign::{Sign, LINE_CHARS};
 pub use crate::entity::spawner::MobSpawner;
@@ -31,6 +29,7 @@ pub enum TileEntity {
     Jukebox { record: i32 },
     /// `note` 0..=24; `powered` is not saved.
     Note { note: u8, powered: bool },
+    /// Only in saves and unloaded chunks: `World::moving_blocks` has those that move.
     Piston(Piston),
 }
 
@@ -123,7 +122,6 @@ impl TileEntity {
                 if step.changed { world.events.push(crate::events::Event::TileEntityChanged { x, y, z }); }
             }
             Self::MobSpawner(spawner) => spawner.tick(world, x, y, z),
-            Self::Piston(piston) => piston.tick(world, x, y, z),
             _ => {}
         }
     }

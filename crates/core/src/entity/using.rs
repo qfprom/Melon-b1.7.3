@@ -142,19 +142,22 @@ fn places(at: Screen) -> Vec<BlockPos> {
 /// Run `f` with the storage behind a window. It works on a copy, which goes back to where it came from.
 fn with_storage<R>(world: &mut World, at: Screen, lost: &mut Lost, f: impl FnOnce(&mut World, &mut dyn Storage) -> R) -> R {
     if let Screen::Cart(id) = at { return with_cargo(world, id, &mut lost[0], f); }
-    let empty = match at {
+    // Made only when needed: an empty dispenser draws a seed.
+    let empty = || match at {
         Screen::Furnace(_) => TileEntity::Furnace(Default::default()),
         Screen::Dispenser(_) => TileEntity::Dispenser(Default::default()),
         _ => TileEntity::Chest(Default::default()),
     };
-    let same_kind = |t: &&TileEntity| std::mem::discriminant(*t) == std::mem::discriminant(&empty);
+    let same_kind = |t: &&TileEntity| matches!((at, *t),
+        (Screen::Furnace(_), TileEntity::Furnace(_)) | (Screen::Dispenser(_), TileEntity::Dispenser(_))
+        | (Screen::Chest(_) | Screen::LargeChest(..), TileEntity::Chest(_)));
     let places = places(at);
     // A store that is neither here nor remembered counts as lost and empty, so that no slot is ever missing.
     let mut stores: Vec<TileEntity> = places.iter().zip(lost.iter_mut()).map(|(p, lost)| match lost {
         Some(tile) => tile.clone(),
         None => match world.tile_entities.get(&(p.x, p.y, p.z)).filter(same_kind) {
             Some(tile) => tile.clone(),
-            None => lost.insert(empty.clone()).clone(),
+            None => lost.insert(empty()).clone(),
         },
     }).collect();
     let mut halves = stores.iter_mut().filter_map(TileEntity::storage_mut);
@@ -166,7 +169,7 @@ fn with_storage<R>(world: &mut World, at: Screen, lost: &mut Lost, f: impl FnOnc
     for ((p, tile), lost) in places.into_iter().zip(stores).zip(lost) {
         if lost.is_some() { *lost = Some(tile); continue; }
         world.tile_entities.insert((p.x, p.y, p.z), tile);
-        if let Some(c) = world.chunks.get_mut(&(p.x >> 4, p.z >> 4)) { c.modified = true; }
+        world.touch_tile_entity(p.x, p.y, p.z);
     }
     out
 }

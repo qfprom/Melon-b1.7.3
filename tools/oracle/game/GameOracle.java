@@ -48,13 +48,15 @@ public class GameOracle {
         dc me = mc == null ? null : mc.h;
         int x = me == null ? 0 : in.b(me.aM), y = me == null ? 0 : in.b(me.aW.b), z = me == null ? 0 : in.b(me.aO);
         switch (p[0]) {
-            // case <name> <seed> [hands]
+            // case <name> <seed> [hands] [name=<player>]
             case "case" -> {
                 out.println(line);
-                seed = Long.parseLong(p[2]); count = 0; hands = p.length > 3;
+                seed = Long.parseLong(p[2]); count = 0; hands = List.of(p).contains("hands");
                 Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
+                for (String word : p) if (word.startsWith("name=")) mc.k = new gr(word.substring(5), "");
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
+                uu.L.a(false);
                 Det.reset(seed);
                 blockRandoms(seed);
                 fd world = new fd(new NoSave(), "w", seed, (xa) null);
@@ -103,6 +105,10 @@ public class GameOracle {
             // Changes from outside. Places are relative to the block the feet are in.
             case "look" -> { me.aS = (float) d(p[1]); me.aT = (float) d(p[2]); }
             case "tp" -> me.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, me.aS, me.aT);
+            case "goto" -> me.c(d(p[1]) + 0.5, d(p[2]), d(p[3]) + 0.5, me.aS, me.aT);
+            case "view" -> view(w, x >> 4, z >> 4, i(p[1]));
+            case "fancy" -> uu.L.a(p[1].equals("1"));
+            case "to" -> me.c(d(p[1]) + 0.5, y, d(p[2]) + 0.5, me.aS, me.aT);
             case "give" -> me.c.a[i(p[1])] = new iz(i(p[2]), i(p[3]), i(p[4]));
             case "wear" -> me.c.b[i(p[1])] = new iz(i(p[2]), 1, 0);
             case "block" -> { reset(); w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]), i(p[5])); }
@@ -112,10 +118,19 @@ public class GameOracle {
             case "rain" -> { ei g = (ei) get(fd.class, w, "x"); g.b(true); g.f(i(p[1])); g.a(p[2].equals("1")); g.e(i(p[1])); }
             case "difficulty" -> mc.z.y = i(p[1]);
             case "health" -> me.Y = i(p[1]);
+            case "nether" -> {
+                reset(); me.Y = 0; mc.m(); me.Y = 20; w = mc.f; me.c(me.aM, 64, me.aO, me.aS, me.aT);
+                w.r = new Random(seed + 5); set(fd.class, w, "g", (int) seed); set(fd.class, w, "Q", 6000);
+                dump(true);
+            }
+            case "bolt" -> { reset(); w.a(new c(w, x + i(p[1]), y + i(p[2]), z + i(p[3]))); }
+            case "stock" -> ((lw) w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]))).a(i(p[4]), new iz(i(p[5]), i(p[6]), i(p[7])));
+            case "dog" -> { reset(); gi e = new gi(w); e.d(true); e.a(p[4]); e.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, 0f, 0f); w.b(e); }
             case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "try-click" -> { if (mc.r instanceof id) { p[0] = "click"; run(p, line); } }
             case "try-respawn" -> { if (me.Y <= 0) { p[0] = "respawn"; run(p, line); } }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
+            case "revive" -> { if (me.Y <= 0) run(new String[]{"respawn"}, "respawn"); }
             default -> throw new IllegalArgumentException(p[0]);
         }
     }
@@ -146,6 +161,14 @@ public class GameOracle {
         blockRandoms(s);
         if (hands && mc.f != null) { mc.f.r = new Random(s); set(fd.class, mc.f, "g", (int) s); }
         if (mc.f != null) for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
+    }
+
+    /** Make the chunks in view, nearest first, as drawing them would. */
+    static void view(fd w, int cx, int cz, int far) {
+        List<int[]> all = new ArrayList<>();
+        for (int x = -far; x <= far; x++) for (int z = -far; z <= far; z++) all.add(new int[]{x * x + z * z, cx + x, cz + z});
+        all.sort(Arrays::compare);
+        for (int[] c : all) w.c(c[1], c[2]);
     }
 
     static void blockRandoms(long s) throws Exception {
@@ -183,7 +206,8 @@ public class GameOracle {
         for (Object o : w.b) { String l = entity((sn) o); h.text(l); if (detail) out.println("  " + l); }
         s.append(" entities ").append(w.b.size()).append(' ').append(h);
         List<String> tiles = new ArrayList<>();
-        for (Object o : w.c) { ow t = (ow) o; if (t instanceof uk) continue; tiles.add(tile(t)); }
+        // A furnace that goes on or off leaves an empty one behind in the list, which does nothing and is never saved.
+        for (Object o : w.c) { ow t = (ow) o; if (t instanceof uk || t instanceof sk && w.b(t.e, t.f, t.g) != t) continue; tiles.add(tile(t)); }
         Collections.sort(tiles);
         h = new Hash();
         for (String l : tiles) { h.text(l); if (detail) out.println("  tile " + l); }
@@ -226,7 +250,7 @@ public class GameOracle {
         StringBuilder s = new StringBuilder().append(t.e).append(' ').append(t.f).append(' ').append(t.g);
         if (t instanceof lw c) for (int n = 0; n < c.a(); n++) s.append(' ').append(stack(c.f_(n)));
         if (t instanceof sk f) s.append(" burn ").append(f.a).append(' ').append(f.b).append(' ').append(f.c);
-        if (t instanceof cy m) s.append(" wait ").append(m.a);
+        if (t instanceof cy m) s.append(" mob ").append(get(cy.class, m, "i")).append(" wait ").append(m.a);
         if (t instanceof yk n) s.append(" text ").append(String.join("|", n.a));
         if (t instanceof eg j) s.append(" record ").append(j.a);
         if (t instanceof tn n) s.append(" note ").append(n.a).append(' ').append(n.b ? 1 : 0);
@@ -273,7 +297,8 @@ public class GameOracle {
             if (detail && id != 0) out.println("  block " + (x - X) + " " + (y - Y) + " " + (z - Z) + " " + id + " " + meta);
         }
         List<String> tiles = new ArrayList<>();
-        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
+        // A furnace that lights leaves a blank twin in the world's list, which nobody can reach.
+        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && mc.f.b(t.e, t.f, t.g) == t && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
         Collections.sort(tiles);
         Hash stores = new Hash();
         for (String l : tiles) { stores.text(l); if (detail) out.println("  tile " + l); }
@@ -337,6 +362,9 @@ public class GameOracle {
             j = (Effects) blank(Effects.class);
             u = (Toast) blank(Toast.class);
             s = new Loading(this);
+            // Chat lines are measured before they are shown.
+            q = (sj) blank(sj.class);
+            set(sj.class, q, "b", new int[256]);
             t = (View) blank(View.class);
             set(px.class, t, "j", this);
             t.c = (Arm) blank(Arm.class);

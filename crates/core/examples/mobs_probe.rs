@@ -3,7 +3,7 @@
 
 use melon_core::entity::mobs::{new_by_name, read_extra, set_slime_size, write_extra};
 use melon_core::entity::pathfinding::{self, Path};
-use melon_core::entity::spawner::{ambush_sleepers, Habitat, NaturalSpawner, SpawnerBlock};
+use melon_core::entity::spawner::{ambush_sleepers, Habitat, NaturalSpawner, MobSpawner};
 use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::java_random::JavaRandom;
@@ -24,7 +24,7 @@ struct Probe {
     ticks: i64,
     radius: i32,
     spawner: NaturalSpawner,
-    blocks: Vec<((i32, i32, i32), SpawnerBlock)>,
+    blocks: Vec<((i32, i32, i32), MobSpawner)>,
     biomes: Vec<Habitat>,
 }
 
@@ -39,8 +39,9 @@ fn main() {
     }
 }
 
-fn hx(v: f64) -> String { format!("{:x}", v.to_bits()) }
-fn hf(v: f32) -> String { format!("{:x}", v.to_bits()) }
+// Java prints every NaN as the same bits.
+fn hx(v: f64) -> String { format!("{:x}", if v.is_nan() { 0x7ff8 << 48 } else { v.to_bits() }) }
+fn hf(v: f32) -> String { format!("{:x}", if v.is_nan() { 0x7fc0_0000 } else { v.to_bits() }) }
 fn rng(r: &JavaRandom) -> String { format!("{:x}", r.seed_state()) }
 fn int(s: &str) -> i32 { s.parse().unwrap_or_else(|_| panic!("number: {s}")) }
 fn num(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("number: {s}")) }
@@ -57,7 +58,7 @@ impl Probe {
             "world" => self.new_world(p),
             "fill" => {
                 let v: Vec<i32> = p[1..].iter().map(|s| int(s)).collect();
-                for x in v[0]..=v[3] { for y in v[1]..=v[4] { for z in v[2]..=v[5] { self.world.set_block_raw(x, y, z, v[6] as u8, v[7] as u8); } } }
+                for x in v[0]..=v[3] { for y in v[1]..=v[4] { for z in v[2]..=v[5] { self.put(x, y, z, v[6] as u8, v[7] as u8); } } }
             }
             "go" => {
                 self.light();
@@ -87,8 +88,8 @@ impl Probe {
             "hit" => {
                 let by = (p[3] != "-1").then(|| self.ent(p[3])).map(|id| Attacker::of(self.world.entity(id).unwrap()));
                 let id = self.ent(p[1]);
-                let r = with_entity(&mut self.world, id, |e, w| e.hurt(w, by.as_ref(), int(p[2]))).unwrap_or(false);
-                writeln!(self.out, "hit {r}").unwrap();
+                let r = with_entity(&mut self.world, id, |e, w| e.hurt(w, by.as_ref(), int(p[2])));
+                writeln!(self.out, "hit {}", r.map_or("gone".into(), |r| r.to_string())).unwrap();
                 self.flush();
             }
             "use" => self.use_item(p),
@@ -159,7 +160,7 @@ impl Probe {
                 self.flush();
             }
             "clear" => self.world.entities.retain(|e| e.is_player()),
-            "spawner" => self.blocks.push(((int(p[1]), int(p[2]), int(p[3])), SpawnerBlock { mob: p[4].into(), delay: int(p[5]), ..Default::default() })),
+            "spawner" => self.blocks.push(((int(p[1]), int(p[2]), int(p[3])), MobSpawner { mob: p[4].into(), delay: int(p[5]), ..Default::default() })),
             "save" => {
                 let mut tags = BTreeMap::new();
                 write_extra(self.world.entity(self.ent_ref(p[1])).unwrap(), &mut tags);
@@ -194,7 +195,7 @@ impl Probe {
         for cx in -r..=r { for cz in -r..=r { self.world.get_or_create_chunk(cx, cz); } }
         for x in -r * 16..(r + 1) * 16 { for z in -r * 16..(r + 1) * 16 { for y in 0..height {
             let id = if y == 0 { 7 } else if y < height - 4 { 1 } else if y < height - 1 { 3 } else { 2 };
-            self.world.set_block_raw(x, y, z, id, 0);
+            self.put(x, y, z, id, 0);
         }}}
     }
 
@@ -209,8 +210,17 @@ impl Probe {
         self.world.sky_darkening = ((1.0 - (1.0 - dark)) * 11.0) as i32;
     }
 
+    /// Set a block while the world is being built, without any rule reacting to it.
+    fn put(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) {
+        let c = self.world.get_or_create_chunk(x >> 4, z >> 4);
+        let (x, y, z) = ((x & 15) as usize, y as usize, (z & 15) as usize);
+        c.set_block_id(x, y, z, id).unwrap();
+        c.set_block_meta(x, y, z, meta).unwrap();
+    }
+
     /// Settle all light by flooding. The harness only needs the end state, not how the game gets there.
     fn light(&mut self) {
+        for c in self.world.chunks.values_mut() { c.rebuild_heights(); }
         let lo = -self.radius * 16;
         let side = (self.radius * 2 + 1) * 16;
         let at = |x: i32, y: i32, z: i32| ((x * side + z) * 128 + y) as usize;

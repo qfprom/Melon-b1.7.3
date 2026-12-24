@@ -1,7 +1,8 @@
 //! One running single-player world: owns the world and the local player, loads chunks around the
 //! player and runs everything in Beta's order. What blocks, items and creatures do lives with them.
 
-use crate::entity::{Entity, EntityKind};
+use crate::entity::{spawner::Habitat, Entity};
+use crate::worldgen::BetaBiome;
 use crate::world::{Chunk, ChunkStore, ChunkWorkers, Climate, Generator, World};
 use std::sync::Arc;
 
@@ -167,6 +168,12 @@ impl Generator for Overworld {
     fn climate(&self, x: i32, z: i32) -> Climate {
         let biome = self.0.biomes.biome_at(x, z);
         Climate { snows: biome.has_snow(), rains: biome.has_rain() }
+    }
+    fn habitat(&self, cx: i32, cz: i32) -> Habitat {
+        match self.0.biomes.biome_at(cx * 16, cz * 16) {
+            BetaBiome::Forest | BetaBiome::Taiga => Habitat::Woods,
+            _ => Habitat::Common,
+        }
     }
 }
 

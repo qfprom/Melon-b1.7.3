@@ -296,6 +296,8 @@ pub(super) fn tick_fireball(e: &mut Entity, world: &mut World) {
         if !world.remote {
             if let Hit::Entity(id) = hit { world.with_entity(id, |other, world| other.attack(world, owner, 0)); }
             crate::explosion::explode(world, None, e.x, e.y, e.z, 1.0, true);
+            // The blast also throws the fireball itself: from distance zero, so into nowhere.
+            if let Some(thrown) = world.entity(e.id) { e.push(thrown.motion_x, thrown.motion_y, thrown.motion_z); }
         }
         e.set_dead(world);
     }

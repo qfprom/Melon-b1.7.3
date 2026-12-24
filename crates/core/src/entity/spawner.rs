@@ -97,7 +97,12 @@ impl NaturalSpawner {
 pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) {
     let mut spawner = std::mem::take(&mut world.spawner);
     let terrain = world.generator.clone();
-    let habitat = |cx, cz| terrain.as_ref().map_or(Habitat::Common, |t| t.habitat(cx, cz));
+    let dimension = world.dimension;
+    let habitat = |cx, cz| match dimension {
+        -1 => Habitat::Nether,
+        1 => Habitat::Sky,
+        _ => terrain.as_ref().map_or(Habitat::Common, |t| t.habitat(cx, cz)),
+    };
     spawner.run(world, hostile, peaceful, &habitat);
     world.spawner = spawner;
 }
@@ -224,33 +229,33 @@ fn bedside(world: &World, x: i32, y: i32, z: i32, mut skip: i32) -> Option<(i32,
 
 /// The state of a monster spawner block.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SpawnerBlock {
+pub struct MobSpawner {
     /// Save name of what it makes.
     pub mob: String,
     pub delay: i32,
     /// Angle of the little figure inside.
-    pub spin: f64,
-    pub prev_spin: f64,
+    pub yaw: f64,
+    pub prev_yaw: f64,
 }
 
-impl Default for SpawnerBlock {
-    fn default() -> Self { Self { mob: "Pig".into(), delay: 20, spin: 0.0, prev_spin: 0.0 } }
+impl Default for MobSpawner {
+    fn default() -> Self { Self { mob: "Pig".into(), delay: 20, yaw: 0.0, prev_yaw: 0.0 } }
 }
 
-impl SpawnerBlock {
+impl MobSpawner {
     fn rest(&mut self, world: &mut World) { self.delay = 200 + world.rand.next_i32_bound(600); }
 
     /// One tick of the block at (x, y, z). Idle unless a player is within 16 blocks.
     pub fn tick(&mut self, world: &mut World, x: i32, y: i32, z: i32) {
-        self.prev_spin = self.spin;
+        self.prev_yaw = self.yaw;
         let corner = (x as f64, y as f64, z as f64);
         if closest_player(world, corner.0 + 0.5, corner.1 + 0.5, corner.2 + 0.5, 16.0).is_none() { return; }
         let mut spot = |c: i32| (c as f32 + world.rand.next_f32()) as f64;
         flames(&mut (spot(x), spot(y), spot(z)), world);
-        self.spin += (1000.0 / (self.delay as f32 + 200.0)) as f64;
-        while self.spin > 360.0 {
-            self.spin -= 360.0;
-            self.prev_spin -= 360.0;
+        self.yaw += (1000.0 / (self.delay as f32 + 200.0)) as f64;
+        while self.yaw > 360.0 {
+            self.yaw -= 360.0;
+            self.prev_yaw -= 360.0;
         }
         if world.remote { return; }
         if self.delay == -1 { self.rest(world); }

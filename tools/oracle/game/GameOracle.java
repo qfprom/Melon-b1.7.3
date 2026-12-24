@@ -254,7 +254,29 @@ public class GameOracle {
     }
     static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { } public void c() { } }
     static class Pictures extends ji { Pictures() { super(null, null); } public int b(String n) { return 0; } public void a() { } }
-    static class Scenery extends n { Scenery() { super(null, null); } public void a(fd w) { } public void d() { } }
+    /** Draws nothing, but listens to the world: the numbered effects take their random numbers from it. */
+    static class Scenery extends n {
+        Scenery() { super(null, null); }
+        public void a(fd w) {
+            try {
+                fd old = (fd) get(n.class, this, "k");
+                if (old != null) old.b((pm) this);
+                set(n.class, this, "k", w);
+            } catch (Exception e) { throw new RuntimeException(e); }
+            if (w != null) w.a((pm) this);
+        }
+        public void d() { }
+        public void a(gs who, int kind, int x, int y, int z, int data) { if (kind != 2001) super.a(who, kind, x, y, z, data); }
+        public void a(int x, int y, int z) { }
+        public void b(int x0, int y0, int z0, int x1, int y1, int z1) { }
+        public void a(String s, int x, int y, int z) { }
+        public void a(String s, double x, double y, double z, float v, float p) { }
+        public void a(String s, double x, double y, double z, double vx, double vy, double vz) { }
+        public void a(sn e) { }
+        public void b(sn e) { }
+        public void e() { }
+        public void a(int x, int y, int z, ow t) { }
+    }
     static class Effects extends dn { Effects() { super(null, null); } public void a() { } public void a(fd w) { } public void a(xw e) { } public void a(int x, int y, int z, int f) { } public void a(int x, int y, int z, int id, int m) { } }
     static class Toast extends vu { Toast() { super(null); } public void a(ny a) { } public void b(ny a) { } }
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }

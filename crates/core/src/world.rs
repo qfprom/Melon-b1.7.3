@@ -17,6 +17,7 @@ use std::sync::{Arc, LazyLock};
 
 mod chunk;
 mod coord_set;
+pub mod effects;
 mod entities;
 mod provider;
 mod reactions;
@@ -87,6 +88,10 @@ pub struct World {
     pub weather: Weather,
     /// True on a client joined to a server: no block callbacks, no ticks, the server decides.
     pub remote: bool,
+    /// Single player: someone sees and hears this world right here, so it works out its own effects (see
+    /// [`effects`]). A server's world does not, nor does that of a client joined to one, which plays
+    /// the numbers the server sends.
+    pub played_here: bool,
     /// Run scheduled ticks at once instead of queueing them (used while populating chunks).
     pub immediate_ticks: bool,
     /// Suppresses neighbour notifications while a block edits several cells.
@@ -149,7 +154,7 @@ impl World {
         Self {
             chunks: ChunkMap::default(), rand, seed, dimension: 0, time: 0, spawn: (0, 64, 0),
             entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: TileEntities::default(), events: Vec::new(),
-            weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
+            weather: Weather::default(), remote: false, played_here: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
@@ -174,7 +179,7 @@ impl World {
         let mut world = Self::with_generator(self.seed, generator);
         (world.store, world.spawn, world.difficulty) = (store, self.spawn, self.difficulty);
         world.next_entity_id = self.next_entity_id;
-        world.dimension = dimension.id();
+        (world.dimension, world.played_here) = (dimension.id(), self.played_here);
         world.follow_clock(self);
         world
     }
@@ -447,13 +452,6 @@ impl World {
         }
     }
 
-    pub fn play_aux(&mut self, kind: i32, x: i32, y: i32, z: i32, data: i32) {
-        self.events.push(Event::Aux { except: None, kind, x, y, z, data });
-    }
-    /// [`play_aux`](Self::play_aux) for something entity `except` already heard and saw locally.
-    pub fn play_aux_except(&mut self, except: i32, kind: i32, x: i32, y: i32, z: i32, data: i32) {
-        self.events.push(Event::Aux { except: Some(except), kind, x, y, z, data });
-    }
     /// A block does something by itself: note block, piston.
     pub fn block_action(&mut self, x: i32, y: i32, z: i32, a: i32, b: i32) {
         self.events.push(Event::BlockAction { x, y, z, a, b });

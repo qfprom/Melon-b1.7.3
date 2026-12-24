@@ -158,6 +158,7 @@ def heard(c, rnd):
             c("base")
             c("seed %d" % rnd.getrandbits(40))
             c("effect %d %d %d %d %d" % (x, y, z, kind, data))
+    c("motion 0")  # what comes off a wall flies with unseeded random numbers
     for _ in range(60):
         x, y, z = c.spot()
         block, m = rnd.choice([(64, rnd.randrange(8)), (96, rnd.randrange(8)), (71, rnd.randrange(8)), (23, rnd.randint(2, 5))])

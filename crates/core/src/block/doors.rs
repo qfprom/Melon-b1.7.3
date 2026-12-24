@@ -4,6 +4,7 @@ use super::pos::{opposite, EAST, NORTH};
 use super::{drop_items, info, is_powered, is_replaceable, Behavior};
 use crate::entity::Entity;
 use crate::events::Event;
+use crate::world::effects::DOOR;
 use crate::world::World;
 use crate::BlockPos;
 
@@ -16,7 +17,10 @@ pub const UPPER: u8 = 8;
 pub fn door_edge(meta: u8) -> u8 { if meta & OPEN == 0 { meta.wrapping_sub(1) & 3 } else { meta & 3 } }
 
 fn click_sound(w: &mut World, p: BlockPos, who: Option<i32>) {
-    w.events.push(Event::Aux { except: who, kind: 1003, x: p.x, y: p.y, z: p.z, data: 0 });
+    match who {
+        Some(who) => w.play_aux_except(who, DOOR, p.x, p.y, p.z, 0),
+        None => w.play_aux(DOOR, p.x, p.y, p.z, 0),
+    }
 }
 
 pub struct Door;

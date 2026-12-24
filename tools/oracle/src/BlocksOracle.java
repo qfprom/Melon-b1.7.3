@@ -81,6 +81,8 @@ public class BlocksOracle {
         public void a(int x, int y, int z) {}
         public void b(int a, int b, int c, int d, int e, int f) {}
         public void a(String s, double x, double y, double z, float v, float p) {
+            // An unseeded coin picks one of the two.
+            if (s.startsWith("random.door_")) s = "random.door";
             out.append(";snd ").append(s).append(' ').append(x).append(' ').append(y).append(' ').append(z)
                     .append(' ').append(v).append(' ').append(p);
         }
@@ -94,6 +96,7 @@ public class BlocksOracle {
         public void a(String s, int x, int y, int z) { out.append(";rec ").append(s).append(' ').append(x).append(' ').append(y).append(' ').append(z); }
         public void a(int x, int y, int z, ow t) {}
         public void a(gs p, int id, int x, int y, int z, int d) {
+            if (heard && Painter.draws(id)) return; // the renderer's answer says it all
             out.append(";aux ").append(id).append(' ').append(x).append(' ').append(y).append(' ').append(z).append(' ').append(d);
         }
     }
@@ -119,7 +122,8 @@ public class BlocksOracle {
         @Override public void b(sn e) {}
         @Override public void e() {}
         @Override public void a(int x, int y, int z, ow t) {}
-        @Override public void a(gs p, int id, int x, int y, int z, int d) { if (id != 2001) super.a(p, id, x, y, z, d); }
+        static boolean draws(int id) { return id == 1003 || id == 1004 || id == 2000; }
+        @Override public void a(gs p, int id, int x, int y, int z, int d) { if (draws(id)) super.a(p, id, x, y, z, d); }
     }
 
     static class Player extends gs {
@@ -136,7 +140,7 @@ public class BlocksOracle {
     static TestWorld world;
     static Listener listener;
     static OpenRandom rand;
-    static boolean showMotion;
+    static boolean showMotion, heard;
     static int held;
     static Map<Long, byte[]> seenBlocks, seenMeta;
 
@@ -150,6 +154,7 @@ public class BlocksOracle {
         world = new TestWorld();
         listener = new Listener();
         world.a(listener);
+        heard = false;
         rand = new OpenRandom(seed);
         world.r = rand;
         seenBlocks = new HashMap<>();
@@ -248,6 +253,8 @@ public class BlocksOracle {
         if (e instanceof hl) { iz i = ((hl) e).a; return "item " + i.c + "x" + i.a + ":" + i.i() + " " + at + " " + ((hl) e).c; }
         if (e instanceof ju) return "fall " + ((ju) e).a + " " + at;
         if (e instanceof qw) return "tnt " + ((qw) e).a + " " + at;
+        if (e instanceof sl || e instanceof vv || e instanceof by)
+            return "shot " + (e instanceof sl ? 262 : e instanceof vv ? 344 : 332) + " " + e.aM + " " + e.aN + " " + e.aO;
         return "entity " + e.getClass().getName() + " " + at;
     }
 
@@ -324,7 +331,7 @@ public class BlocksOracle {
                 if (world.b(x, y, z) instanceof az) setRandom(world.b(x, y, z), az.class, Long.parseLong(p[4]));
                 return "ok";
             }
-            case "heard": world.a((pm) Painter.of(world)); return "ok";
+            case "heard": world.a((pm) Painter.of(world)); heard = true; return "ok";
             case "effect": world.a((gs) null, a[4], x, y, z, a[5]); return delta();
             case "tile": return tile(world.b(x, y, z));
             case "tint": {

@@ -132,6 +132,7 @@ impl Game {
 
     /// Continue in a world that is already set up. `player` makes the player entity for it.
     pub fn from_world(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity) -> Self {
+        world.played_here = true;
         let mut player = player(&mut world);
         (player.player_mut().local, player.player_mut().dimension) = (true, world.dimension);
         let player_id = world.spawn_entity(player);

@@ -50,6 +50,8 @@ public class GuiOracle {
         }
         throw new RuntimeException(n);
     }
+    /** Set while the Escape key is handled: that closes a world menu for real. */
+    static boolean escape;
     static final Class<?> I = int.class, Z = boolean.class;
 
     static String dec(String s) { return java.net.URLDecoder.decode(s, StandardCharsets.UTF_8); }
@@ -78,7 +80,7 @@ public class GuiOracle {
         public boolean l() { return multiplayer; }
         public void a(da d) {
             // Starting a world from a menu closes the menu before the world exists; that title flash is not compared.
-            if (d == null && f == null && (r instanceof rq || r instanceof fj)) return;
+            if (d == null && f == null && !escape && (r instanceof rq || r instanceof fj)) return;
             if (r != null) r.h();
             if (d == null && f == null) d = new fu();
             else if (d == null && h.Y <= 0) d = new ch();
@@ -494,7 +496,7 @@ public class GuiOracle {
                 case "R": call(screen, "b", new Class<?>[] { I, I, I }, Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])); break;
                 case "B": org.lwjgl.input.Mouse.down = a[1].equals("1"); break;
                 case "S": Keyboard.shift = a[1].equals("1"); break;
-                case "K": call(screen, "a", new Class<?>[] { char.class, I }, (char) Integer.parseInt(a[1]), Integer.parseInt(a[2])); break;
+                case "K": escape = a[2].equals("1"); call(screen, "a", new Class<?>[] { char.class, I }, (char) Integer.parseInt(a[1]), Integer.parseInt(a[2])); escape = false; break;
                 case "T": for (int i = 0; i < Integer.parseInt(a[1]); i++) if (screen != null) screen.a(); else mc.v.a(); break;
                 case "C": mc.v.a(a.length > 1 ? dec(a[1]) : ""); break;
                 case "J": mc.v.b(dec(a[1])); break;

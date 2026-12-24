@@ -41,6 +41,8 @@ class Gen:
         if ids:
             i, top = r.choice(ids), 0
         damage = r.randint(0, top) if top else r.choice([0, 0, 0, 1, 2, 3, 7, 14, 15])
+        if i == 44:
+            damage &= 3  # Beta itself crashes on the name of any other slab.
         return "%d_%d_%d" % (i, r.choice([1, 1, 2, 9, 10, 63, 64, 127]), damage)
 
     def slots(self, n, density, ids=None, pop=False):
@@ -130,6 +132,8 @@ class Gen:
                     ev += ["B:0", "R:%d:%d:0" % (x, y), "D:%d:%d:0.5:%d" % (x, y, now)]
                     if screen in ("worlds", "packs") and r.random() < .3:
                         ev += ["B:1", "D:%d:%d:0.5:%d" % (x, y, now + r.choice([100, 249, 250, 400])), "B:0"]
+            elif lists and kind < .6:
+                ev += ["K:27:1", self.draw(screen, w, h, now)]
             elif kind < .8 and typing or kind < .4:
                 for _ in range(r.randint(1, 12)):
                     c = r.choice(CHARS)

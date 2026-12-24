@@ -16,6 +16,9 @@ A script starts with `case <name> <seed>`, which makes a new world with that see
     revive                        the same, if the player is dead
 
     look <yaw> <pitch>, tp <dx> <dy> <dz>, health <n>, hurt <n>
+    goto <x> <y> <z>              the one absolute place
+    view <n>                      make all chunks up to n away, nearest first, as drawing them would
+    fancy 0|1                     the graphics option, 1 at the start
     give <slot> <id> <count> <damage>, wear <0 boots..3 helmet> <id>
     block <dx> <dy> <dz> <id> <meta>, fill <dx> <dy> <dz> <dx> <dy> <dz> <id>
     summon <mob> <dx> <dy> <dz>, dog <dx> <dy> <dz> <owner>, bolt <dx> <dy> <dz>

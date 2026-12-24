@@ -48,6 +48,7 @@ pub type Source = Arc<dyn Fn(i64, Dimension) -> (Arc<dyn Generator>, Option<Box<
 pub fn unsaved_terrain() -> Source {
     Arc::new(|seed, dimension| match dimension {
         Dimension::Nether => (Arc::new(Nether::new(seed)), None),
+        Dimension::Sky => (Arc::new(crate::dimension::SkyGenerator::new(seed)), None),
         _ => (Arc::new(Overworld::new(seed)), None),
     })
 }
@@ -482,7 +483,7 @@ pub fn finished_chunk(seed: i64, cx: i32, cz: i32) -> Chunk {
     let mut world = World::with_generator(seed, Arc::new(Overworld::new(seed)));
     // Lava springs draw from the world's random, which Beta seeds from the clock. A fixed one lets
     // tools/test_worldgen_parity.py compare the result.
-    world.rand = JavaRandom::new(crate::gen_level::WORLD_RAND_SEED);
+    world.rand = JavaRandom::new(42);
     for x in cx - 1..=cx + 1 {
         for z in cz - 1..=cz + 1 {
             world.load_chunk(x, z);

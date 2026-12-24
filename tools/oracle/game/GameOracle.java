@@ -55,6 +55,7 @@ public class GameOracle {
                 Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
+                uu.L.a(false);
                 Det.reset(seed);
                 blockRandoms(seed);
                 fd world = new fd(new NoSave(), "w", seed, (xa) null);
@@ -103,6 +104,9 @@ public class GameOracle {
             // Changes from outside. Places are relative to the block the feet are in.
             case "look" -> { me.aS = (float) d(p[1]); me.aT = (float) d(p[2]); }
             case "tp" -> me.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, me.aS, me.aT);
+            case "goto" -> me.c(d(p[1]) + 0.5, d(p[2]), d(p[3]) + 0.5, me.aS, me.aT);
+            case "view" -> view(w, x >> 4, z >> 4, i(p[1]));
+            case "fancy" -> uu.L.a(p[1].equals("1"));
             case "give" -> me.c.a[i(p[1])] = new iz(i(p[2]), i(p[3]), i(p[4]));
             case "wear" -> me.c.b[i(p[1])] = new iz(i(p[2]), 1, 0);
             case "block" -> { reset(); w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]), i(p[5])); }
@@ -153,6 +157,14 @@ public class GameOracle {
         blockRandoms(s);
         if (hands && mc.f != null) { mc.f.r = new Random(s); set(fd.class, mc.f, "g", (int) s); }
         if (mc.f != null) for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
+    }
+
+    /** Make the chunks in view, nearest first, as drawing them would. */
+    static void view(fd w, int cx, int cz, int far) {
+        List<int[]> all = new ArrayList<>();
+        for (int x = -far; x <= far; x++) for (int z = -far; z <= far; z++) all.add(new int[]{x * x + z * z, cx + x, cz + z});
+        all.sort(Arrays::compare);
+        for (int[] c : all) w.c(c[1], c[2]);
     }
 
     static void blockRandoms(long s) throws Exception {
@@ -234,7 +246,7 @@ public class GameOracle {
         StringBuilder s = new StringBuilder().append(t.e).append(' ').append(t.f).append(' ').append(t.g);
         if (t instanceof lw c) for (int n = 0; n < c.a(); n++) s.append(' ').append(stack(c.f_(n)));
         if (t instanceof sk f) s.append(" burn ").append(f.a).append(' ').append(f.b).append(' ').append(f.c);
-        if (t instanceof cy m) s.append(" wait ").append(m.a);
+        if (t instanceof cy m) s.append(" mob ").append(get(cy.class, m, "i")).append(" wait ").append(m.a);
         if (t instanceof yk n) s.append(" text ").append(String.join("|", n.a));
         if (t instanceof eg j) s.append(" record ").append(j.a);
         if (t instanceof tn n) s.append(" note ").append(n.a).append(' ').append(n.b ? 1 : 0);

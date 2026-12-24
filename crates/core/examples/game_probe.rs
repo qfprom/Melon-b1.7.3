@@ -142,6 +142,18 @@ impl Probe {
                 let (yaw, pitch) = (e.yaw, e.pitch);
                 e.place(x as f64 + d(p[1]) + 0.5, y as f64 + d(p[2]), z as f64 + d(p[3]) + 0.5, yaw, pitch);
             },
+            "goto" => if let Some(e) = game.player_mut() {
+                let (yaw, pitch) = (e.yaw, e.pitch);
+                e.place(d(p[1]) + 0.5, d(p[2]), d(p[3]) + 0.5, yaw, pitch);
+            },
+            // Make the chunks in view, nearest first, as drawing them would.
+            "view" => {
+                let side = -i(p[1])..=i(p[1]);
+                let mut all: Vec<_> = side.clone().flat_map(|dx| side.clone().map(move |dz| (dx * dx + dz * dz, (x >> 4) + dx, (z >> 4) + dz))).collect();
+                all.sort_unstable();
+                for (_, cx, cz) in all { game.world.load_chunk(cx, cz); }
+            }
+            "fancy" => set_fancy_leaves(p[1] == "1"),
             "give" => if let Some(e) = game.player_mut() { e.player_mut().inventory.slots[i(p[1]) as usize] = item(&p[2..]); },
             "wear" => if let Some(e) = game.player_mut() { e.player_mut().inventory.armor[i(p[1]) as usize] = item(&[p[2], "1", "0"]); },
             "block" => { game.world.set_block_notify(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]) as u8, i(p[5]) as u8); }
@@ -336,7 +348,7 @@ fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
     if let Some(store) = t.storage() { for n in 0..store.len() { write!(s, " {}", stack(store.get(n))).unwrap(); } }
     match t {
         TileEntity::Furnace(f) => write!(s, " burn {} {} {}", f.burn, f.burn_total, f.cook).unwrap(),
-        TileEntity::MobSpawner(m) => write!(s, " wait {}", m.delay).unwrap(),
+        TileEntity::MobSpawner(m) => write!(s, " mob {} wait {}", m.mob, m.delay).unwrap(),
         TileEntity::Sign(t) => write!(s, " text {}", t.lines.join("|")).unwrap(),
         TileEntity::Jukebox { record } => write!(s, " record {record}").unwrap(),
         TileEntity::Note { note, powered } => write!(s, " note {note} {}", *powered as i32).unwrap(),

@@ -168,6 +168,10 @@ pub enum ClientEvent {
     BedMissing,
     Rain(bool),
     Sign { at: (i32, i32, i32), lines: [String; 4] },
+    /// Watched values of the player himself, such as whether he burns.
+    Learned(Metadata),
+    /// The server moves the player like any other entity, step by step. Without a look he keeps his own.
+    Pulled { to: [f64; 3], look: Option<(f32, f32)> },
     /// Something that is only seen or heard: animations, status, sounds, block actions, explosions, lightning, pick-ups,
     /// map data and statistics. The state here is already up to date.
     Effect(Packet),
@@ -235,6 +239,8 @@ pub struct NetClient {
     pub health: Option<i32>,
     /// Entity that the player rides.
     pub vehicle: Option<i32>,
+    /// Where the server has the player, for moves that count from there. In 1/32 blocks.
+    reported: [i32; 3],
     entities: HashMap<i32, RemoteEntity>,
     spawned: u32,
     /// Hotbar slots whose stack the server made larger.
@@ -281,6 +287,7 @@ impl NetClient {
             raining: false,
             health: None,
             vehicle: None,
+            reported: [0; 3],
             entities: HashMap::new(),
             spawned: 0,
             grown: Vec::new(),
@@ -806,6 +813,7 @@ impl NetClient {
         self.open = None;
         self.health = None;
         self.vehicle = None;
+        self.reported = [0; 3];
         self.digging = None;
         self.sent.pos = [0.0; 4];
         self.sent.look = [0.0; 2];
@@ -983,6 +991,11 @@ impl NetClient {
                     Packet::EntityLook { yaw, pitch, .. } => ([0; 3], Some((yaw, pitch))),
                     _ => return,
                 };
+                if entity_id == own {
+                    (0..3).for_each(|i| self.reported[i] = self.reported[i].wrapping_add(step[i] as i32));
+                    let to = self.reported.map(|v| v as f64 * UNIT);
+                    return self.events.push(ClientEvent::Pulled { to, look: look.map(|(y, p)| (degrees(y), degrees(p))) });
+                }
                 let Some(e) = self.entities.get_mut(&entity_id) else { return };
                 (0..3).for_each(|i| e.reported[i] = e.reported[i].wrapping_add(step[i] as i32));
                 // Without a look, a turn that is under way stops where it is.
@@ -991,6 +1004,11 @@ impl NetClient {
                 let place = e.reported.map(|v| v as f64 * UNIT);
                 e.news.place = Some((place, look));
                 e.glide(place, yaw, pitch);
+            }
+            Packet::EntityTeleport { entity_id, x, y, z, yaw, pitch } if entity_id == own => {
+                self.reported = [x, y, z];
+                let [x, y, z] = self.reported.map(|v| v as f64 * UNIT);
+                self.events.push(ClientEvent::Pulled { to: [x, y + 1.0 / 64.0, z], look: Some((degrees(yaw), degrees(pitch))) });
             }
             Packet::EntityTeleport { entity_id, x, y, z, yaw, pitch } => {
                 let Some(e) = self.entities.get_mut(&entity_id) else { return };
@@ -1001,7 +1019,9 @@ impl NetClient {
                 e.glide(place, yaw, pitch);
             }
             Packet::EntityMetadata { entity_id, metadata } => {
-                if let Some(e) = self.entities.get_mut(&entity_id) {
+                if entity_id == own {
+                    self.events.push(ClientEvent::Learned(metadata));
+                } else if let Some(e) = self.entities.get_mut(&entity_id) {
                     e.learn(metadata);
                 }
             }

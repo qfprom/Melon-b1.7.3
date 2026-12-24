@@ -353,6 +353,17 @@ impl Remote {
                     sign.lines = lines;
                 }
             }
+            ClientEvent::Learned(values) => {
+                if let Some(e) = self.world.entity_mut(id) {
+                    values.iter().for_each(|(index, value)| learn(e, *index, value));
+                }
+            }
+            ClientEvent::Pulled { to: [x, y, z], look } => {
+                if let Some(e) = self.world.entity_mut(id) {
+                    let (yaw, pitch) = look.unwrap_or((e.yaw, e.pitch));
+                    e.living.lerp = melon_core::entity::Lerp { steps: 3, x, y, z, yaw: yaw.into(), pitch: pitch.into() };
+                }
+            }
             ClientEvent::Effect(packet) => self.show(packet),
             ClientEvent::Disconnected { reason, kicked } => out.push(WorldEvent::Disconnected { reason, kicked }),
         }

@@ -281,7 +281,7 @@ impl GenLevel {
                 }
                 for y in y0..=y1 {
                     let old = self.light(b.kind, x, y, z);
-                    let id = self.block_id(x, y, z);
+                    let id = self.id(x, y, z);
                     let loss = opacity(id).max(1);
                     let source = match b.kind {
                         Light::Sky if self.can_see_sky(x, y, z) => 15,
@@ -335,7 +335,7 @@ impl GenLevel {
         let expected = match kind {
             Light::Sky if self.can_see_sky(x, y, z) => 15,
             Light::Sky => level,
-            Light::Block => level.max(emission(self.block_id(x, y, z))),
+            Light::Block => level.max(emission(self.id(x, y, z))),
         };
         if self.light(kind, x, y, z) != expected {
             self.queue_light(kind, [x, y, z], [x, y, z]);
@@ -425,8 +425,8 @@ impl GenLevel {
         for lx in x - reach..=x + reach {
             for ly in y - reach..=y + reach {
                 for lz in z - reach..=z + reach {
-                    if self.block_id(lx, ly, lz) == 18 {
-                        self.set_meta(lx, ly, lz, self.block_meta(lx, ly, lz) | 8);
+                    if self.id(lx, ly, lz) == 18 {
+                        self.set_meta(lx, ly, lz, self.meta(lx, ly, lz) | 8);
                     }
                 }
             }
@@ -437,7 +437,7 @@ impl GenLevel {
         match id {
             8..=11 => {
                 self.harden_lava(id, x, y, z);
-                if matches!(id, 8 | 10) && self.block_id(x, y, z) == id {
+                if matches!(id, 8 | 10) && self.id(x, y, z) == id {
                     self.schedule(id, x, y, z);
                 }
             }
@@ -453,13 +453,13 @@ impl GenLevel {
     }
 
     fn on_neighbour_change(&mut self, x: i32, y: i32, z: i32) {
-        let id = self.block_id(x, y, z);
+        let id = self.id(x, y, z);
         match id {
             8 | 10 => self.harden_lava(id, x, y, z),
             9 | 11 => {
                 self.harden_lava(id, x, y, z);
-                if self.block_id(x, y, z) == id {
-                    let meta = self.block_meta(x, y, z);
+                if self.id(x, y, z) == id {
+                    let meta = self.meta(x, y, z);
                     self.updates_suppressed = true;
                     self.set_block_raw(x, y, z, id - 1, meta);
                     self.schedule(id - 1, x, y, z);
@@ -469,7 +469,7 @@ impl GenLevel {
             12 | 13 => self.schedule(id, x, y, z),
             78 => {
                 // Snow needs a full solid cube below. Leaves fail with fancy graphics, the default.
-                let below = self.block_id(x, y - 1, z);
+                let below = self.id(x, y - 1, z);
                 if below == 18 || !(props::is_opaque_cube(below) || below == 43) {
                     self.place_notify(x, y, z, 0);
                 }
@@ -512,7 +512,7 @@ impl GenLevel {
             return;
         }
         if self.immediate_ticks {
-            if self.block_id(x, y, z) == id {
+            if self.id(x, y, z) == id {
                 self.tick(id, x, y, z, None);
             }
             return;
@@ -541,7 +541,7 @@ impl GenLevel {
 
     fn fall(&mut self, id: u8, x: i32, mut y: i32, z: i32) {
         assert!(self.instant_fall, "falling block entities belong to the running world");
-        let open = |l: &Self, y: i32| matches!(l.block_id(x, y, z), 0 | 8..=11 | 51);
+        let open = |l: &Self, y: i32| matches!(l.id(x, y, z), 0 | 8..=11 | 51);
         if y < 0 || !open(self, y - 1) {
             return;
         }
@@ -556,14 +556,14 @@ impl GenLevel {
 
     /// Lava that touches water becomes obsidian (source) or cobblestone (fast flow).
     fn harden_lava(&mut self, id: u8, x: i32, y: i32, z: i32) {
-        if !props::is_lava(id) || self.block_id(x, y, z) != id {
+        if !props::is_lava(id) || self.id(x, y, z) != id {
             return;
         }
         let touches = [(0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0), (0, 1, 0)];
-        if !touches.iter().any(|&(dx, dy, dz)| props::is_water(self.block_id(x + dx, y + dy, z + dz))) {
+        if !touches.iter().any(|&(dx, dy, dz)| props::is_water(self.id(x + dx, y + dy, z + dz))) {
             return;
         }
-        match self.block_meta(x, y, z) {
+        match self.meta(x, y, z) {
             0 => self.place_notify(x, y, z, 49),
             1..=4 => self.place_notify(x, y, z, 4),
             _ => {}
@@ -577,27 +577,41 @@ impl GenLevel {
         self.world_rand.next_f32();
     }
 
+    fn id(&self, x: i32, y: i32, z: i32) -> u8 {
+        if !(0..128).contains(&y) {
+            return 0;
+        }
+        self.chunk_at(x, z).map_or(0, |c| c.blocks[index(x, y, z)])
+    }
+
+    fn meta(&self, x: i32, y: i32, z: i32) -> u8 {
+        if !(0..128).contains(&y) {
+            return 0;
+        }
+        self.chunk_at(x, z).map_or(0, |c| nibble(&c.meta, index(x, y, z)))
+    }
+
     /// Fluid level of the same liquid as `id`: 0 is a source, 8 and up is falling, -1 is none.
     fn fluid_level(&self, id: u8, x: i32, y: i32, z: i32) -> i32 {
-        if same_liquid(id, self.block_id(x, y, z)) {
-            self.block_meta(x, y, z) as i32
+        if same_liquid(id, self.id(x, y, z)) {
+            self.meta(x, y, z) as i32
         } else {
             -1
         }
     }
 
     fn blocks_flow(&self, x: i32, y: i32, z: i32) -> bool {
-        let id = self.block_id(x, y, z);
+        let id = self.id(x, y, z);
         matches!(id, 63 | 64 | 65 | 71 | 83) || props::is_solid(id)
     }
 
     fn can_flow_into(&self, id: u8, x: i32, y: i32, z: i32) -> bool {
-        let there = self.block_id(x, y, z);
+        let there = self.id(x, y, z);
         !same_liquid(id, there) && !props::is_lava(there) && !self.blocks_flow(x, y, z)
     }
 
     fn settle(&mut self, id: u8, x: i32, y: i32, z: i32) {
-        let meta = self.block_meta(x, y, z);
+        let meta = self.meta(x, y, z);
         self.set_block_raw(x, y, z, id + 1, meta);
     }
 
@@ -627,8 +641,8 @@ impl GenLevel {
                 next = if above >= 8 { above } else { above + 8 };
             }
             if sources >= 2 && water {
-                let below = self.block_id(x, y - 1, z);
-                if props::is_solid(below) || same_liquid(id, below) && self.block_meta(x, y, z) == 0 {
+                let below = self.id(x, y - 1, z);
+                if props::is_solid(below) || same_liquid(id, below) && self.meta(x, y, z) == 0 {
                     next = 0;
                 }
             }
@@ -683,7 +697,7 @@ impl GenLevel {
         if !self.can_flow_into(id, x, y, z) {
             return;
         }
-        let there = self.block_id(x, y, z);
+        let there = self.id(x, y, z);
         if there > 0 {
             if id == 10 {
                 self.fizz();
@@ -736,18 +750,12 @@ fn same_liquid(a: u8, b: u8) -> bool {
 }
 
 impl GenWorld for GenLevel {
-    fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
-        if !(0..128).contains(&y) {
-            return 0;
-        }
-        self.chunk_at(x, z).map_or(0, |c| c.blocks[index(x, y, z)])
+    fn block_id(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        self.id(x, y, z)
     }
 
-    fn block_meta(&self, x: i32, y: i32, z: i32) -> u8 {
-        if !(0..128).contains(&y) {
-            return 0;
-        }
-        self.chunk_at(x, z).map_or(0, |c| nibble(&c.meta, index(x, y, z)))
+    fn block_meta(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        self.meta(x, y, z)
     }
 
     fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool {
@@ -793,14 +801,14 @@ impl GenWorld for GenLevel {
         self.light(Light::Sky, x, y, z) as u8
     }
 
-    fn full_light(&self, x: i32, y: i32, z: i32) -> u8 {
+    fn full_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
         if y < 0 {
             return 0;
         }
         self.light(Light::Sky, x, y, z).max(self.light(Light::Block, x, y, z)) as u8
     }
 
-    fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool {
+    fn can_see_sky(&mut self, x: i32, y: i32, z: i32) -> bool {
         y >= 0 && y >= self.height(x, z)
     }
 

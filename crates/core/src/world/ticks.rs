@@ -109,7 +109,7 @@ impl World {
         }
         if self.cave_sound_wait > 0 { self.cave_sound_wait -= 1; }
         for (cx, cz) in area.iter() {
-            if self.has_chunk(cx, cz) { self.tick_chunk(cx, cz); }
+            if self.load_chunk(cx, cz) { self.tick_chunk(cx, cz); }
         }
         self.tick_area = area;
     }
@@ -212,6 +212,7 @@ impl World {
         for _ in 0..1000 {
             let mut near = |c: i32| c + self.rand.next_i32_bound(16) - self.rand.next_i32_bound(16);
             let (x, y, z) = (near(x), near(y), near(z));
+            if (0..128).contains(&y) { self.reach(x, z); }
             let id = self.block_id(x, y, z);
             if id != 0 { block::random_display_tick(self, x, y, z, id); }
         }
@@ -220,6 +221,7 @@ impl World {
     /// Brighter of stored sky and block light, ignoring the time of day.
     pub fn stored_light(&self, x: i32, y: i32, z: i32) -> u8 {
         if y < 0 { return 0; }
+        self.chunk_read((x >> 4, z >> 4));
         self.light(LightKind::Sky, x, y, z).max(self.light(LightKind::Block, x, y, z))
     }
 }

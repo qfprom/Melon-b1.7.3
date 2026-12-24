@@ -7,6 +7,7 @@ use crate::dimension::travel::{portal_pitch, PortalTimer};
 use crate::events::Event;
 use crate::item::{def, Inventory, ItemKind};
 use crate::math_helper::atan;
+use crate::stats::{self, StatId};
 
 /// Blocks can be used from this far away, entities from [`ENTITY_REACH`].
 pub const BLOCK_REACH: f64 = 4.0;
@@ -56,6 +57,10 @@ pub struct PlayerData {
     /// Where the cape hangs, trailing behind.
     pub cape: [f64; 3], pub prev_cape: [f64; 3],
     pub fishing_hook: Option<i32>,
+    /// The window the player looks into.
+    pub window: Option<using::Window>,
+    /// The sign whose text the player types.
+    pub editing_sign: Option<BlockAt>,
     /// Where the current minecart ride began.
     pub ride_start: Option<BlockAt>,
     /// Progress for the statistics screen since the last time it was taken.
@@ -86,10 +91,17 @@ impl Controls {
 pub enum Stat {
     TicksPlayed, Walked, Swum, Fallen, Climbed, Flown, Dived, ByMinecart, ByBoat, ByPig, Jumps, ItemsDropped,
     DamageDealt, DamageTaken, Deaths, MobKills, PlayerKills,
-    /// Achievements: a minecart ride of 1 km, and a monster killed.
-    LongRide, MonsterKill,
+    /// Achievements: a minecart ride of 1 km, a monster killed, a deep fall on a pig.
+    LongRide, MonsterKill, FlyPig,
 }
-const STAT_COUNT: usize = Stat::MonsterKill as usize + 1;
+const STAT_COUNT: usize = Stat::FlyPig as usize + 1;
+/// Numbers of the same in the save format.
+const STAT_IDS: [StatId; STAT_COUNT] = [
+    stats::PLAY_ONE_MINUTE, stats::WALK_ONE_CM, stats::SWIM_ONE_CM, stats::FALL_ONE_CM, stats::CLIMB_ONE_CM, stats::FLY_ONE_CM,
+    stats::DIVE_ONE_CM, stats::MINECART_ONE_CM, stats::BOAT_ONE_CM, stats::PIG_ONE_CM, stats::JUMP, stats::DROP,
+    stats::DAMAGE_DEALT, stats::DAMAGE_TAKEN, stats::DEATHS, stats::MOB_KILLS, stats::PLAYER_KILLS,
+    stats::ON_A_RAIL, stats::KILL_ENEMY, stats::FLY_PIG,
+];
 
 /// Pending statistics. Item and block counts are kept as (item ID, amount).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -98,11 +110,24 @@ pub struct Stats {
     pub items_used: Vec<(i16, i32)>,
     pub items_broken: Vec<(i16, i32)>,
     pub blocks_mined: Vec<(u8, i32)>,
+    /// Everything else, by its number in the save format.
+    others: Vec<(StatId, i32)>,
 }
 
 impl Stats {
     pub fn add(&mut self, stat: Stat, n: i32) { self.counts[stat as usize] += n; }
     pub fn get(&self, stat: Stat) -> i32 { self.counts[stat as usize] }
+    pub fn count(&mut self, id: StatId, n: i32) { self.others.push((id, n)); }
+
+    /// Take everything counted since the last time, by its number in the save format.
+    pub fn take(&mut self) -> Vec<(StatId, i32)> {
+        let all = std::mem::take(self);
+        let items = |list: Vec<(i16, i32)>, id: fn(i16) -> Option<StatId>| list.into_iter().filter_map(move |(i, n)| Some((id(i)?, n)));
+        STAT_IDS.into_iter().zip(all.counts).filter(|&(_, n)| n != 0)
+            .chain(items(all.items_used, stats::used)).chain(items(all.items_broken, stats::broken))
+            .chain(all.blocks_mined.into_iter().filter_map(|(b, n)| Some((stats::mined(b)?, n))))
+            .chain(all.others).collect()
+    }
 }
 
 /// A new player at the origin. The caller places it, usually with [`respawn`] or from a save.
@@ -126,6 +151,7 @@ impl Behavior for PlayerBehavior {
     fn tick(&self, e: &mut Entity, world: &mut World) {
         lie_in_bed(e, world);
         living::tick(e, world);
+        using::check_window(e, world);
         trail_cape(e);
         let riding = e.vehicle.is_some();
         let p = e.player_mut();
@@ -145,6 +171,7 @@ impl Behavior for PlayerBehavior {
         if e.player().local { steer(e, world); }
         if world.difficulty == 0 && e.living.health < 20 && e.ticks_existed % 20 * 12 == 0 { living::heal(e, 1); }
         e.player_mut().inventory.tick();
+        using::update_maps(e, world);
         living::update(e, world);
 
         let alive = e.living.health > 0;
@@ -261,7 +288,10 @@ fn steer(e: &mut Entity, world: &mut World) {
         e.player_mut().portal.cooldown = 0;
         step.travel = false;
     }
-    if step.interrupts && !world.remote && e.vehicle.is_some() { e.mount(world, None); }
+    if step.interrupts {
+        if !world.remote && e.vehicle.is_some() { e.mount(world, None); }
+        using::close_window(world, e);
+    }
     if step.trigger_sound { portal_sound(e, world, "portal.trigger"); }
     if step.travel {
         portal_sound(e, world, "portal.travel");

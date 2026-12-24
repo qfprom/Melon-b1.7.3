@@ -3,7 +3,6 @@
 use crate::block::pistons::{start_moving, MovingBlock};
 use super::{tables, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
-use crate::dimension::nether::due_after_load;
 use crate::events::Event;
 use crate::tile_entity::TileEntity;
 use crate::Result;
@@ -137,8 +136,10 @@ impl World {
 
     /// Populate the chunks whose neighbours are complete now that this one is here.
     fn populate_around(&mut self, cx: i32, cz: i32) {
-        for (x, z) in due_after_load(cx, cz, |x, z| self.has_chunk(x, z)) {
-            if !self.chunks[&(x, z)].populated { self.populate_chunk(x, z); }
+        for (x, z) in [(cx, cz), (cx - 1, cz), (cx, cz - 1), (cx - 1, cz - 1)] {
+            // Asked anew each time, because populating may load more chunks.
+            let fresh = self.chunks.get(&(x, z)).is_some_and(|c| !c.populated);
+            if fresh && [(1, 0), (0, 1), (1, 1)].iter().all(|&(dx, dz)| self.has_chunk(x + dx, z + dz)) { self.populate_chunk(x, z); }
         }
     }
 
@@ -192,12 +193,22 @@ impl World {
             .filter_map(|&id| self.entity(id)).filter(|e| !e.is_player() && !e.dead)
     }
 
-    /// Tile entities of a chunk, blocks on the move included.
+    /// Tile entities of a chunk, blocks on the move included. In the order of Beta's hash map, because that is
+    /// the order they are saved in, and so the order they tick in after loading.
     pub fn chunk_tile_entities(&self, cx: i32, cz: i32) -> Vec<((i32, i32, i32), TileEntity)> {
-        let resting = self.tiles_in(cx, cz).into_iter().map(|at| (at, self.tile_entities[&at].clone()));
-        let moving = self.moving_blocks.iter().filter(|m| (m.pos.0 >> 4, m.pos.2 >> 4) == (cx, cz))
-            .map(|m| (m.pos, TileEntity::Piston(m.to_tile())));
-        resting.chain(moving).collect()
+        let here = |at: &(i32, i32, i32)| (at.0 >> 4, at.2 >> 4) == (cx, cz);
+        let mut unlisted: Vec<_> = self.tiles_in(cx, cz);
+        unlisted.retain(|at| !self.tile_order.contains(at));
+        let resting = self.tile_order.iter().copied().filter(here).chain(unlisted)
+            .filter_map(|at| Some((at, self.tile_entities.get(&at)?.clone())));
+        let moving = self.moving_blocks.iter().filter(|m| here(&m.pos)).map(|m| (m.pos, TileEntity::Piston(m.to_tile())));
+        let mut all: Vec<_> = resting.chain(moving).collect();
+        let buckets = (all.len() * 4).div_ceil(3).next_power_of_two().max(16) as u32;
+        all.sort_by_key(|&((x, y, z), _)| {
+            let hash = ((x & 15) * 8_976_890).wrapping_add(y.wrapping_mul(981_131)).wrapping_add(z & 15) as u32;
+            (hash ^ hash >> 16) & (buckets - 1)
+        });
+        all
     }
 
     /// Write one chunk. Returns false if that failed; the chunk then still counts as changed.

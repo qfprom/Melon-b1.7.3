@@ -174,6 +174,9 @@ impl<'a> Reader<'a> {
                 6 => MetaValue::Position(self.i32()?, self.i32()?, self.i32()?),
                 _ => return malformed("unknown metadata type 7"),
             };
+            if out.len() == META_LIMIT {
+                return malformed("Too many entity values");
+            }
             out.push((head & 31, value));
         }
     }
@@ -209,6 +212,8 @@ pub enum MetaValue {
 pub type Metadata = Vec<(u8, MetaValue)>;
 
 const META_END: u8 = 127;
+/// There are 32 indexes, so a longer list repeats itself. Beta reads on until its memory is full.
+const META_LIMIT: usize = 256;
 
 impl From<crate::item::ItemStack> for WireItem {
     fn from(s: crate::item::ItemStack) -> Self {

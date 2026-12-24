@@ -1,7 +1,8 @@
 //! Runs an [`App`], either in a window or offscreen at the same pace.
 
-use crate::app::{App, HostRequest, NOT_SAVED, NOT_SAVED_WHY};
+use crate::app::{App, HostRequest, NOT_SAVED};
 use crate::crash;
+use crate::plug::Unsaved;
 use crate::input::{key_code, KeyEvent};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -51,11 +52,11 @@ pub enum End {
 /// Save everything after the last frame. `crash` is the error that ended the game, if one did.
 fn finish(app: &mut App, end: End) -> End {
     let is_crash = matches!(end, End::Failed(_));
-    let is_saved = crash::guard(|| if is_crash { app.crash() } else { app.shutdown() });
-    let trouble = match is_saved {
-        Ok(true) => return end,
-        Ok(false) => format!("{NOT_SAVED}. {NOT_SAVED_WHY}"),
-        Err(e) => format!("{NOT_SAVED}.\n{e}"),
+    let result = crash::guard(|| if is_crash { app.crash() } else { app.shutdown() });
+    let trouble = match result {
+        Ok(Ok(())) => return end,
+        Ok(Err(Unsaved::Conflict)) => format!("{NOT_SAVED}, because another program has it open."),
+        Ok(Err(Unsaved::Failed(e))) | Err(e) => format!("{NOT_SAVED}.\n{e}"),
     };
     End::Failed(if let End::Failed(e) = end { format!("{e}\n\n{trouble}") } else { trouble })
 }

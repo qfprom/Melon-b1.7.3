@@ -142,7 +142,7 @@ fn run(args: Args) -> Result<i32, String> {
     let size = args.size.unwrap_or((854, 480));
     let config = Config {
         resources: args.resources.or_else(find_resources),
-        username: args.username.unwrap_or_else(|| format!("Player{}", Now::read().wall_ms % 1000)),
+        username: args.username.unwrap_or_else(made_up_name),
         size,
         fullscreen: args.fullscreen,
         ignore_focus: scripted,
@@ -198,6 +198,14 @@ fn run(args: Args) -> Result<i32, String> {
         }
         End::Failed(e) => Err(e),
     }
+}
+
+/// Beta's name for a player who gives none.
+fn made_up_name() -> String {
+    let name = format!("Player{}", Now::read().wall_ms % 1000);
+    #[cfg(feature = "extras")]
+    let name = melon_client::extras::keep_name(name);
+    name
 }
 
 /// Melon keeps its own folder, so the real game's options and worlds stay as they are.

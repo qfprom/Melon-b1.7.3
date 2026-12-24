@@ -70,7 +70,7 @@ impl Slice {
 
 impl Region {
     pub fn chunk(cx: i32, cz: i32) -> Self {
-        Self { x: cx * 16, y: 0, z: cz * 16, size_x: 16, size_y: WORLD_HEIGHT, size_z: 16 }
+        Self { x: cx.wrapping_mul(16), y: 0, z: cz.wrapping_mul(16), size_x: 16, size_y: WORLD_HEIGHT, size_z: 16 }
     }
 
     /// Size of the inflated payload that the packet's size fields announce.
@@ -80,12 +80,15 @@ impl Region {
 
     fn slices(&self) -> Vec<Slice> {
         let span = |start: i32, size: i32, chunk: i32| {
-            ((start - chunk * 16).max(0) as usize, (start + size - chunk * 16).min(16) as usize)
+            let first = start.wrapping_sub(chunk.wrapping_mul(16));
+            (first.max(0) as usize, (first + size).min(16) as usize)
         };
         let y = (self.y.clamp(0, WORLD_HEIGHT) as usize, (self.y + self.size_y).clamp(0, WORLD_HEIGHT) as usize);
+        // Past the end of the numbers a region wraps around and touches nothing.
+        let last = |start: i32, size: i32| start.wrapping_add(size - 1) >> 4;
         let mut out = Vec::new();
-        for chunk_x in self.x >> 4..=(self.x + self.size_x - 1) >> 4 {
-            for chunk_z in self.z >> 4..=(self.z + self.size_z - 1) >> 4 {
+        for chunk_x in self.x >> 4..=last(self.x, self.size_x) {
+            for chunk_z in self.z >> 4..=last(self.z, self.size_z) {
                 out.push(Slice {
                     chunk_x,
                     chunk_z,

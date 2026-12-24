@@ -165,7 +165,8 @@ impl Game {
         }
     }
 
-    pub fn player(&self) -> Option<&Entity> { self.world.entity(self.player_id) }
+    /// The player, also as the body that leaves the world a second after death: the game goes on seeing through it.
+    pub fn player(&self) -> Option<&Entity> { self.world.entity_or_departed(self.player_id) }
     pub fn player_mut(&mut self) -> Option<&mut Entity> { self.world.entity_mut(self.player_id) }
 
     pub fn player_chunk(&self) -> (i32, i32) {

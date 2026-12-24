@@ -10,10 +10,10 @@ use melon_core::net::region::{compress, ChunkArrays, Region};
 use melon_core::packets::{BlockRecord, Packet};
 use melon_core::save::WorldSave;
 use melon_core::tile_entity::TileEntity;
+use melon_core::unwind::finally;
 use melon_core::world::{Generator, World};
 use melon_core::Result;
 use std::collections::{HashMap, HashSet};
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -105,14 +105,12 @@ impl Worlds {
         let (first, others) = self.places.split_at_mut(1);
         let home = &mut first[0].world;
         let Some(place) = index.checked_sub(1).map(|i| &mut others[i]) else { return f(home) };
-        let mut lend = |world: &mut World| {
+        let lend = |home: &mut World, world: &mut World| {
             std::mem::swap(&mut home.maps, &mut world.maps);
             std::mem::swap(&mut home.item_rand, &mut world.item_rand);
         };
-        lend(&mut place.world);
-        let out = catch_unwind(AssertUnwindSafe(|| f(&mut place.world)));
-        lend(&mut place.world);
-        out.unwrap_or_else(|fault| resume_unwind(fault))
+        lend(home, &mut place.world);
+        finally(&mut (home, &mut place.world), |(_, world)| f(world), |(home, world)| lend(home, world))
     }
 
     /// One tick of a world: weather, time, blocks, light, then everything that moves by itself.

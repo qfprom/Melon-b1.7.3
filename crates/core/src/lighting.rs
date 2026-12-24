@@ -150,7 +150,7 @@ impl World {
         for x in lo[0]..=hi[0] {
             for z in lo[2]..=hi[2] {
                 // Light needs the chunks one block around the column.
-                if !self.area_loaded(x - 1, 0, z - 1, x + 1, 1, z + 1) { continue; }
+                if !self.has_chunk(x >> 4, z >> 4) || !self.area_loaded(x - 1, 0, z - 1, x + 1, 1, z + 1) { continue; }
                 for y in y0..=y1 { self.relight_cell(kind, x, y, z, [hi[0], y1, hi[2]]); }
             }
         }

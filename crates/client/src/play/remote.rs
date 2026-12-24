@@ -20,7 +20,7 @@ use melon_core::item::ItemStack;
 use melon_core::net::adapter::ClientWorld;
 use melon_core::net::client::{Body, ClientEvent, NetClient, News, RemoteEntity};
 use melon_core::net::entity::EntityKind as Report;
-use melon_core::net::region::Region;
+use melon_core::net::region::{Region, WORLD_HEIGHT};
 use melon_core::net::window::WindowKind;
 use melon_core::net::wire::{MetaValue, WireItem};
 use melon_core::packets::Packet;
@@ -36,9 +36,10 @@ use std::time::{Duration, Instant};
 type At = (i32, i32, i32);
 
 const TICK: Duration = Duration::from_millis(50);
+const STEPS_PER_FRAME: u32 = 10;
 /// A server never says how hard it is. Beta assumes the worst.
 const DIFFICULTY: u8 = 3;
-/// Entities that wait for their chunk, tried per tick.
+/// Entities that come back per tick.
 const RETURNS_PER_TICK: usize = 10;
 const LIGHT_BATCHES_PER_TICK: usize = 20;
 const MAP: i16 = 358;
@@ -72,8 +73,8 @@ fn blank_world(seed: i64, dimension: i32) -> World {
 /// The world as packets change it.
 struct Land<'a> {
     world: &'a mut World,
-    /// Entities whose chunk is not there.
-    waiting: &'a mut Vec<Entity>,
+    /// Entities whose chunk went away. They leave the world for a moment.
+    unloaded: &'a mut Vec<i32>,
 }
 
 impl Land<'_> {
@@ -99,16 +100,29 @@ fn fix_tile(world: &mut World, (x, y, z): At) {
     }
 }
 
+/// The same for a box of blocks in one chunk, both corners included.
+fn fix_tiles(world: &mut World, (cx, cz): (i32, i32), low: At, high: At) {
+    let inside = |&(x, y, z): &At| {
+        (low.0..=high.0).contains(&x) && (low.1..=high.1).contains(&y) && (low.2..=high.2).contains(&z)
+    };
+    let mut places: Vec<At> = world.tile_entities.in_chunk(cx, cz).into_iter().map(|(at, _)| at).filter(inside).collect();
+    let has_tile: [bool; 256] = std::array::from_fn(|id| TileEntity::for_block(id as u8).is_some());
+    let Some(chunk) = world.get_chunk(cx, cz) else { return };
+    // Blocks are stored by x, then z, then y.
+    let cells = chunk.blocks.iter().enumerate().filter(|(_, &id)| has_tile[id as usize]);
+    places.extend(cells.map(|(i, _)| (cx * 16 + (i >> 11) as i32, i as i32 & 127, cz * 16 + (i >> 7 & 15) as i32)).filter(inside));
+    for at in places {
+        fix_tile(world, at);
+    }
+}
+
 impl ClientWorld for Land<'_> {
     fn prepare_chunk(&mut self, cx: i32, cz: i32, load: bool) {
         if load {
             return self.world.prepare_chunk(cx, cz, true);
         }
         let there = |e: &Entity| (e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) == (cx, cz);
-        let inside: Vec<_> = self.world.entities.iter().filter(|e| there(e) && !is_local(e)).map(|e| e.id).collect();
-        for id in inside {
-            self.waiting.extend(self.world.forget_entity(id));
-        }
+        self.unloaded.extend(self.world.entities.iter().filter(|e| there(e) && !is_local(e)).map(|e| e.id));
         self.world.tile_entities.take_chunk(cx, cz);
         self.world.prepare_chunk(cx, cz, false);
         self.chunk_changed(cx, cz);
@@ -116,15 +130,21 @@ impl ClientWorld for Land<'_> {
 
     fn apply_region(&mut self, r: &Region, raw: &[u8]) {
         self.world.apply_region(r, raw);
-        let (x1, y1, z1) = (r.x + r.size_x - 1, r.y + r.size_y - 1, r.z + r.size_z - 1);
-        for x in r.x..=x1 {
-            for z in r.z..=z1 {
-                for y in r.y..=y1 {
-                    fix_tile(self.world, (x, y, z));
-                }
-            }
+        let (y0, y1) = (r.y.max(0), (r.y + r.size_y).min(WORLD_HEIGHT) - 1);
+        if y0 > y1 {
+            return;
         }
-        self.world.events.push(Event::AreaDirty { x0: r.x, y0: r.y, z0: r.z, x1, y1, z1 });
+        // Only what is there: a server may name any place at all.
+        for (cx, cz) in r.chunks() {
+            if !self.world.has_chunk(cx, cz) {
+                continue;
+            }
+            let (x, z) = (cx * 16, cz * 16);
+            let (x0, z0) = (r.x.max(x), r.z.max(z));
+            let (x1, z1) = (r.x.saturating_add(r.size_x - 1).min(x + 15), r.z.saturating_add(r.size_z - 1).min(z + 15));
+            fix_tiles(self.world, (cx, cz), (x0, y0, z0), (x1, y1, z1));
+            self.world.events.push(Event::AreaDirty { x0, y0, z0, x1, y1, z1 });
+        }
     }
 
     fn set_block(&mut self, x: i32, y: i32, z: i32, block: u8, meta: u8) {
@@ -169,7 +189,7 @@ impl ClientWorld for Land<'_> {
         let maps = std::mem::take(&mut self.world.maps);
         *self.world = blank_world(self.world.seed, dimension.into());
         self.world.maps = maps;
-        self.waiting.clear();
+        self.unloaded.clear();
     }
 }
 
@@ -184,7 +204,9 @@ pub struct Remote {
     username: String,
     /// Spawn number of every entity that the world got from the server.
     known: HashMap<i32, u32>,
+    /// Entities that left the world while the server still has them.
     waiting: Vec<Entity>,
+    unloaded: Vec<i32>,
     /// The player has a place in the world.
     placed: bool,
 }
@@ -193,7 +215,7 @@ impl Remote {
     fn new(net: NetClient, username: &str, records: SharedRecords) -> Self {
         Self {
             net, world: blank_world(0, 0), hands: Hands::new(records), username: username.into(), known: HashMap::new(),
-            waiting: Vec::new(), placed: false,
+            waiting: Vec::new(), unloaded: Vec::new(), placed: false,
         }
     }
 
@@ -237,11 +259,14 @@ impl Remote {
         if self.world.weather.flash > 0 {
             self.world.weather.flash -= 1;
         }
+        for id in std::mem::take(&mut self.unloaded) {
+            self.waiting.extend(self.world.forget_entity(id));
+        }
         self.world.update_entities();
         self.await_guesses();
         self.recall();
 
-        self.world.time += 1;
+        self.world.time = self.world.time.wrapping_add(1);
         self.world.refresh_sky_darkening();
         self.talk();
         self.world.time = self.net.time;
@@ -259,21 +284,15 @@ impl Remote {
         self.follow();
     }
 
-    /// Entities that left the world by themselves, or whose chunk was not there, come back for as long as the
-    /// server has them.
+    /// Entities that left the world by themselves or with their chunk come back for as long as the server has them.
     fn recall(&mut self) {
         let (net, known) = (&self.net, &self.known);
         let left = std::mem::take(&mut self.world.left);
         self.waiting.extend(left.into_iter().filter(|e| !is_local(e)));
         self.waiting.retain(|e| net.entity(e.id).is_some_and(|r| known.get(&e.id) == Some(&r.serial)));
-        for e in std::mem::take(&mut self.waiting).into_iter().enumerate() {
-            let (i, e) = e;
-            let there = self.world.has_chunk(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) || e.is_player();
-            if i < RETURNS_PER_TICK && there {
-                self.world.spawn_entity(e);
-            } else {
-                self.waiting.push(e);
-            }
+        let now = self.waiting.len().min(RETURNS_PER_TICK);
+        for e in self.waiting.drain(..now) {
+            self.world.bring_back(e);
         }
     }
 
@@ -284,7 +303,7 @@ impl Remote {
         if let Some(e) = self.world.entity(self.id()) {
             self.net.select_slot(e.player().inventory.selected);
         }
-        let events = self.net.tick(&mut Land { world: &mut self.world, waiting: &mut self.waiting }, &mut body);
+        let events = self.net.tick(&mut Land { world: &mut self.world, unloaded: &mut self.unloaded }, &mut body);
         self.meet();
         for event in events {
             self.hear(event, &body);
@@ -321,6 +340,7 @@ impl Remote {
             ClientEvent::Respawned { world_changed, .. } => {
                 if world_changed {
                     self.known.clear();
+                    self.waiting.clear();
                     out.extend([WorldEvent::WorldChanged, WorldEvent::Open(Screen::Downloading)]);
                 } else {
                     out.extend([WorldEvent::NewPlayer, WorldEvent::CloseScreen]);
@@ -364,6 +384,7 @@ impl Remote {
                     e.living.lerp = melon_core::entity::Lerp { steps: 3, x, y, z, yaw: yaw.into(), pitch: pitch.into() };
                 }
             }
+            ClientEvent::Collected { item, by } => self.show_pickup(&item, by),
             ClientEvent::Effect(packet) => self.show(packet),
             ClientEvent::Disconnected { reason, kicked } => out.push(WorldEvent::Disconnected { reason, kicked }),
         }
@@ -390,18 +411,6 @@ impl Remote {
                     let _ = player::lie_down(e, w, (x, y.into(), z));
                 });
             }
-            Packet::CollectItem { item_entity_id, collector_id } => {
-                let own = self.net.entity_id;
-                let by = if world.entity(collector_id).is_some() { collector_id } else { own };
-                let Some(e) = world.entity(item_entity_id).cloned() else { return };
-                let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
-                world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
-                world.events.push(Event::PickedUp {
-                    // Only a server counts what was picked up.
-                    id: e.id, by, count: 0, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch],
-                    kind: Box::new(e.kind),
-                });
-            }
             Packet::SoundEffect { effect, x, y, z, data } => world.play_aux(effect, x, y.into(), z, data),
             // `Land` did block actions and explosions as they came.
             Packet::Lightning { kind: 1, x, y, z, .. } => {
@@ -414,6 +423,25 @@ impl Remote {
             Packet::Statistic { statistic, amount } if !is_own_stat(statistic) => self.hands.count(statistic, amount.into()),
             _ => {}
         }
+    }
+
+    /// The item flies to whoever took it. One that came in the same tick never got into the world.
+    fn show_pickup(&mut self, item: &RemoteEntity, by: i32) {
+        let world = &mut self.world;
+        let by = if world.entity(by).is_some() { by } else { self.net.entity_id };
+        let here = if self.known.get(&item.id) == Some(&item.serial) {
+            world.entity(item.id).or_else(|| self.waiting.iter().find(|e| e.id == item.id)).cloned()
+        } else {
+            arrival(item)
+        };
+        let Some(e) = here else { return };
+        let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
+        world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
+        world.events.push(Event::PickedUp {
+            // Only a server counts what was picked up.
+            id: item.id, by, count: 0, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch],
+            kind: Box::new(e.kind),
+        });
     }
 
     // --- entities ---
@@ -432,12 +460,7 @@ impl Remote {
                 if let (EntityKind::Arrow(a), Report::Arrow { owner }) = (&mut e.kind, &r.kind) {
                     a.shooter = Some(*owner).filter(|&o| o == self.net.entity_id || self.net.entity(o).is_some());
                 }
-                let chunk = (e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4);
-                if e.is_player() || self.world.has_chunk(chunk.0, chunk.1) {
-                    self.world.spawn_entity(e);
-                } else {
-                    self.waiting.push(e);
-                }
+                self.world.spawn_entity(e);
             }
             if let Some(e) = self.waiting.iter_mut().find(|e| e.id == id) {
                 inform(e, &self.world, r, news);
@@ -682,10 +705,8 @@ impl Session for Remote {
 
     fn tick(&mut self, input: MoveInput, _options: &Options, _show: Show) {
         self.with_player(|e, _| e.player_mut().controls = hands::controls(input));
-        let charge = |s: &Self| s.e().map_or(0.0, |e| e.player().portal.charge);
-        let before = charge(self);
         self.step();
-        if charge(self) > before {
+        if hands::in_portal(&self.world, self.id()) {
             self.hands.out.push(WorldEvent::CloseScreen);
         }
     }
@@ -785,10 +806,10 @@ impl Session for Remote {
         self.net.chat(text);
     }
 
-    fn close(&mut self, _show: Show) -> bool {
+    fn close(&mut self, _show: Show) -> Result<(), Unsaved> {
         self.net.disconnect();
         self.hands.records.borrow_mut().save();
-        true
+        Ok(())
     }
 
     fn player_entity(&self) -> Option<&Entity> {
@@ -911,7 +932,14 @@ impl Loader for RemoteLoader {
                 Err(TryRecvError::Disconnected) => Self::failed("The connection thread stopped".into()),
             };
         };
+        let mut steps = 0;
         while Instant::now() >= self.next_tick {
+            if steps == STEPS_PER_FRAME {
+                // Too slow to catch up: forget the ticks that are missing, as the game's timer does.
+                self.next_tick = Instant::now();
+                break;
+            }
+            steps += 1;
             self.next_tick += TICK;
             session.step();
             let over = session.hands.out.iter().find_map(|e| match e {
@@ -934,5 +962,152 @@ impl Loader for RemoteLoader {
                 working(if joined { Joining::Downloading } else { Joining::LoggingIn(String::new()) })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::records::Records;
+    use super::*;
+    use melon_core::net::region::compress;
+    use std::cell::RefCell;
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    use std::rc::Rc;
+
+    const OWN: i32 = 7;
+
+    /// A client on a loopback connection whose other end is the test.
+    struct Table {
+        client: Remote,
+        server: TcpStream,
+    }
+
+    impl Table {
+        fn joined() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let net = NetClient::connect(listener.local_addr().unwrap(), "Player").unwrap();
+            let client = Remote::new(net, "Player", Rc::new(RefCell::new(Records::in_memory())));
+            let mut table = Self { client, server: listener.accept().unwrap().0 };
+            table.play(vec![Packet::Handshake { username_or_hash: "-".into() }]);
+            table.play(vec![Packet::Login { protocol_version: OWN, username: String::new(), map_seed: 0, dimension: 0 }]);
+            assert!(table.client.e().is_some());
+            table
+        }
+
+        /// Everything arrives within one tick.
+        fn play(&mut self, packets: Vec<Packet>) {
+            let mut bytes = Vec::new();
+            for packet in packets {
+                packet.encode(&mut bytes).unwrap();
+            }
+            self.server.write_all(&bytes).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+            self.client.step();
+        }
+
+        fn over(&self) -> bool {
+            self.client.hands.out.iter().any(|e| matches!(e, WorldEvent::Disconnected { .. }))
+        }
+    }
+
+    fn item(entity_id: i32) -> Packet {
+        Packet::SpawnItem { entity_id, item_id: 4, count: 1, damage: 0, x: 0, y: 80 * 32, z: 0, vx: 0, vy: 0, vz: 0 }
+    }
+
+    fn map(x: i32, y: i16, z: i32, size: u8, block: u8) -> Packet {
+        let side = size as usize + 1;
+        let mut raw = vec![0; side * side * side * 5 / 2];
+        raw[..side * side * side].fill(block);
+        Packet::MapChunk { x, y, z, x_size_minus1: size, y_size_minus1: size, z_size_minus1: size, compressed_data: compress(&raw) }
+    }
+
+    #[test]
+    fn an_item_that_came_and_went_in_one_tick_is_seen_and_heard() {
+        let mut t = Table::joined();
+        t.play(vec![item(50), Packet::CollectItem { item_entity_id: 50, collector_id: 99 }]);
+        let mut out = Vec::new();
+        t.client.drain_events(&mut out);
+        assert!(out.iter().any(|e| matches!(e, WorldEvent::PickedUp(p) if p.id == 50 && p.by == OWN)));
+        assert!(out.iter().any(|e| matches!(e, WorldEvent::Sound { name, .. } if name == "random.pop")));
+        assert!(t.client.world.entity(50).is_none());
+    }
+
+    #[test]
+    fn beds_and_riders_that_make_no_sense_change_nothing() {
+        let mut t = Table::joined();
+        let bed = |in_bed| Packet::UseBed { entity_id: OWN, in_bed, x: 0, y: 64, z: 0 };
+        t.play(vec![item(50), bed(1), Packet::AttachEntity { entity_id: 98, vehicle_id: 50 }]);
+        assert!(!t.client.e().unwrap().player().sleeping);
+        assert_eq!(t.client.world.entity(50).unwrap().rider, None);
+        t.play(vec![bed(0)]);
+        assert!(t.client.e().unwrap().player().sleeping);
+    }
+
+    #[test]
+    fn announcing_a_chunk_again_blanks_it() {
+        let mut t = Table::joined();
+        let load = Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true };
+        t.play(vec![load.clone(), map(0, 0, 0, 15, 54)]);
+        assert_eq!(t.client.world.get_block(3, 4, 5), Some(54));
+        assert!(t.client.world.tile_entities.get(&(3, 4, 5)).is_some());
+        t.play(vec![load]);
+        assert_eq!(t.client.world.get_block(3, 4, 5), Some(0));
+        assert!(t.client.world.tile_entities.is_empty());
+    }
+
+    #[test]
+    fn entities_move_where_no_chunk_is() {
+        let mut t = Table::joined();
+        let start = t.client.e().unwrap().y;
+        t.play(vec![item(50)]);
+        for _ in 0..10 {
+            t.client.step();
+        }
+        assert!(t.client.world.entity(50).unwrap().y < 80.0);
+        // The player falls while the terrain comes, until the server says where he is.
+        assert!(t.client.e().unwrap().y < start && !t.client.placed);
+        t.play(vec![Packet::PlayerPositionLook { x: 8.5, y: 71.62, stance: 70.0, z: 8.5, yaw: 0.0, pitch: 0.0, on_ground: false }]);
+        let e = t.client.e().unwrap();
+        assert!(t.client.placed && (e.x, e.z) == (8.5, 8.5) && (e.y - 71.62).abs() < 0.01, "{} {} {}", e.x, e.y, e.z);
+        // Its chunk goes away, and it is back in the next tick but one at the latest.
+        t.play(vec![Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }, Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: false }]);
+        t.client.step();
+        t.client.step();
+        assert!(t.client.world.entity(50).is_some());
+    }
+
+    #[test]
+    fn no_place_is_too_far_away() {
+        let mut t = Table::joined();
+        let ends = [i32::MIN, i32::MIN + 5, i32::MIN >> 4, -1, i32::MAX >> 4, i32::MAX - 5, i32::MAX];
+        let began = Instant::now();
+        for a in ends {
+            for b in ends {
+                t.play(vec![
+                    Packet::PreChunk { chunk_x: a, chunk_z: b, load: true },
+                    map(a, 0, b, 15, 54),
+                    map(a, i16::MIN, b, 7, 54),
+                    map(a, i16::MAX, b, 7, 54),
+                    Packet::MultiBlockChange { chunk_x: a, chunk_z: b, records: vec![] },
+                    Packet::BlockChange { x: a, y: 255, z: b, block_type: 54, block_metadata: 0 },
+                    Packet::BlockChange { x: a, y: 1, z: b, block_type: 50, block_metadata: 0 },
+                    Packet::UpdateSign { x: a, y: 1, z: b, lines: Default::default() },
+                    Packet::PreChunk { chunk_x: a, chunk_z: b, load: false },
+                ]);
+                t.client.hands.out.iter().for_each(|e| if let WorldEvent::Disconnected { reason, .. } = e { panic!("{reason}") });
+            }
+        }
+        assert!(began.elapsed() < Duration::from_secs(60), "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn an_endless_list_of_entity_values_ends_the_connection() {
+        let mut t = Table::joined();
+        let values = |count| vec![(0, MetaValue::Byte(0)); count];
+        t.play(vec![Packet::EntityMetadata { entity_id: 50, metadata: values(256) }]);
+        assert!(!t.over());
+        t.play(vec![Packet::EntityMetadata { entity_id: 50, metadata: values(257) }]);
+        assert!(t.over());
     }
 }

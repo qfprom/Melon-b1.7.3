@@ -2,7 +2,7 @@
 
 use crate::entity_render::hand::{self, Hand, MAP_TEXTURE};
 use crate::entity_render::item::Stack;
-use crate::entity_render::living::{self, Cape, Living, Mob, Player, Sleep, Wolf};
+use crate::entity_render::living::{self, ArmorPoses, Cape, Living, Mob, Player, Sleep, Wolf};
 use crate::entity_render::objects::{self, Angler, Body, CartKind, DroppedItem, Rocking, Track};
 use crate::entity_render::tiles::{self, MovingPiston, DRAW_DISTANCE};
 use crate::entity_render::{Canvas, Font, Span, Surroundings, View};
@@ -18,6 +18,7 @@ use melon_core::item::{def, ItemStack};
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use melon_core::Vec3d;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -41,6 +42,9 @@ pub struct Figures {
     textures: Vec<(String, Image)>,
     /// The mobs that turn inside spawners, by name.
     caged: HashMap<String, Option<(Entity, Living)>>,
+    armor_poses: Rc<Cell<ArmorPoses>>,
+    /// A slime has been drawn, see [`Canvas::normalize`].
+    normalize: bool,
     /// Entities drawn in the last frame.
     drawn: usize,
 }
@@ -54,7 +58,7 @@ fn array(v: Vec3d) -> [f64; 3] {
 }
 
 fn position(e: &Entity) -> Span<[f64; 3]> {
-    Span([e.prev_x, e.prev_y, e.prev_z], [e.x, e.y, e.z])
+    Span(e.drawn_from, [e.x, e.y, e.z])
 }
 
 /// Same item object in Beta's eyes: use wears a tool down without swapping it.
@@ -98,6 +102,7 @@ fn player(e: &Entity, p: &PlayerData, world: &World) -> Player {
             yaw: bed_direction(world, p).map_or(0.0, |d| [90.0, 0.0, 270.0, 180.0][usize::from(d)]),
         }),
         fishing: p.fishing_hook.is_some(),
+        armor_poses: Rc::default(),
         // Beta downloads capes from a server that is long gone.
         cape: None::<Cape>,
     }
@@ -196,13 +201,23 @@ impl Figures {
             map: (Vec::new(), false),
             textures: Vec::new(),
             caged: HashMap::new(),
+            armor_poses: Rc::default(),
+            normalize: false,
             drawn: 0,
+        }
+    }
+
+    /// All players share the armour models, the one on the inventory screen too.
+    fn dress(&self, living: &mut Living) {
+        if let Mob::Player(p) = &mut living.mob {
+            p.armor_poses = self.armor_poses.clone();
         }
     }
 
     fn entity(&self, c: &mut Canvas, e: &Entity, frame: &WorldFrame, view: &View, sight: &Sight) {
         let world = frame.session.world();
         if let Some(mut living) = creature(e, world) {
+            self.dress(&mut living);
             if let EntityKind::Player(p) = &e.kind {
                 living.label = (!p.local && !frame.hide_hud).then(|| p.name.clone());
             } else if frame.show_debug {
@@ -224,7 +239,7 @@ impl Figures {
             EntityKind::Fireball(_) => objects::fireball(c, view, &b),
             EntityKind::FishingHook(h) => {
                 let angler = h.projectile.shooter.and_then(|id| world.entity(id)).map(|a| Angler {
-                    pos: position(a),
+                    pos: Span([a.prev_x, a.prev_y, a.prev_z], [a.x, a.y, a.z]),
                     yaw: Span(a.prev_yaw, a.yaw),
                     pitch: Span(a.prev_pitch, a.pitch),
                     body_yaw: Span(a.living.prev_body_yaw, a.living.body_yaw),
@@ -389,6 +404,7 @@ impl EntityModels for Figures {
     }
 
     fn draw(&mut self, stage: Stage, frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {
+        c.normalize = self.normalize;
         let view = view(frame, options, sight.camera);
         match stage {
             Stage::Entities => {
@@ -404,7 +420,7 @@ impl EntityModels for Figures {
                     let sees = matches!(e.kind, EntityKind::FishingHook(_))
                         || (sight.sees)([b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z]);
                     let is_shown = Some(e.id) != viewer || frame.camera.third_person || frame.player.sleeping;
-                    if in_range(e, sight.camera) && sees && is_shown && world.has_chunk(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) {
+                    if in_range(e, sight.camera) && sees && is_shown && world.counts_as_loaded(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4) {
                         self.drawn += 1;
                         self.entity(c, e, frame, &view, sight);
                     }
@@ -415,6 +431,7 @@ impl EntityModels for Figures {
             Stage::Hand => {}
             Stage::Overlays => self.overlays(c, frame),
         }
+        self.normalize = c.normalize;
     }
 
     fn picked_up(&mut self, item: &PickedUp, at: [f64; 3], frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {
@@ -439,6 +456,8 @@ impl EntityModels for Figures {
     fn figure(&mut self, figure: &EntityView, frame: &WorldFrame, options: &Options, world: &dyn Surroundings, c: &mut Canvas) {
         let Some(e) = frame.session.player_entity() else { return };
         let Some(mut living) = creature(e, frame.session.world()) else { return };
+        self.dress(&mut living);
+        c.normalize = self.normalize;
         living.pos = Span::still(living.pos.1);
         living.body_yaw = Span::still(figure.body_yaw);
         living.head_yaw = Span::still(figure.yaw);

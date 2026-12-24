@@ -14,6 +14,7 @@ use melon_core::game::{Game, Stage};
 use melon_core::item::{ItemStack, MapData, MapMarker as Marker};
 use melon_core::save;
 use melon_core::stats;
+use melon_core::unwind::finally;
 use melon_core::world::World;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -59,10 +60,12 @@ pub struct Local {
     hands: Hands,
     dimension: i32,
     closed: bool,
+    /// Chunks to load around the player, when it is not up to the options. Harnesses switch loading off.
+    pub load_radius: Option<i32>,
 }
 
 impl Local {
-    fn new(mut game: Game, username: &str, records: SharedRecords) -> Self {
+    pub fn new(mut game: Game, username: &str, records: SharedRecords) -> Self {
         if let Some(e) = game.player_mut() {
             e.player_mut().name = username.into();
         }
@@ -81,7 +84,11 @@ impl Local {
         // Loading news is of no use before the first frame.
         game.world.events.clear();
         let dimension = game.world.dimension;
-        Self { game, last, hands, dimension, closed: false }
+        Self { game, last, hands, dimension, closed: false, load_radius: None }
+    }
+
+    pub fn game_mut(&mut self) -> &mut Game {
+        &mut self.game
     }
 
     fn id(&self) -> i32 {
@@ -92,6 +99,7 @@ impl Local {
         self.e().map_or([0.0; 3], |e| [e.x, e.y, e.z])
     }
 
+    /// The player, also for the time between his death and his next life.
     fn e(&self) -> Option<&Entity> {
         self.game.player()
     }
@@ -136,19 +144,18 @@ impl Session for Local {
 
     fn tick(&mut self, input: MoveInput, options: &Options, show: Show) {
         self.game.world.difficulty = options.difficulty as u8;
-        self.game.load_radius = super::load_radius(options);
+        self.game.load_radius = self.load_radius.unwrap_or_else(|| super::load_radius(options));
         if let Some(e) = self.game.player_mut() {
             e.player_mut().controls = hands::controls(input);
         }
-        let charge = self.e().map_or(0.0, |e| e.player().portal.charge);
-        self.hands.records.borrow_mut().swap(&mut self.game.stats);
+        let swap = |local: &mut Self| local.hands.records.borrow_mut().swap(&mut local.game.stats);
+        swap(self);
         let title = if self.dimension == NETHER { LEAVING } else { "Entering the Nether" };
         let (last, ears) = (self.last.clone(), self.ears());
-        self.game.tick_watched(&mut on_screen([title; 2], &last, ears, show));
-        self.hands.records.borrow_mut().swap(&mut self.game.stats);
+        finally(self, |local| local.game.tick_watched(&mut on_screen([title; 2], &last, ears, show)), swap);
         let unlocked = std::mem::take(&mut self.game.unlocked);
         self.hands.out.extend(unlocked.iter().map(|a| WorldEvent::Achievement(records::number(a))));
-        if self.e().is_some_and(|e| e.player().portal.charge > charge) {
+        if hands::in_portal(&self.game.world, self.id()) {
             self.hands.out.push(WorldEvent::CloseScreen);
         }
         self.check_dimension();
@@ -156,7 +163,13 @@ impl Session for Local {
     }
 
     fn drain_events(&mut self, out: &mut Vec<WorldEvent>) {
-        out.extend(self.game.world.drain_events().into_iter().filter_map(convert));
+        let events = self.game.world.drain_events();
+        if events.contains(&Event::SaveConflict) {
+            // The world belongs to somebody else now.
+            self.closed = true;
+            self.hands.records.borrow_mut().save();
+        }
+        out.extend(events.into_iter().filter_map(convert));
         out.append(&mut self.hands.out);
     }
 
@@ -243,14 +256,23 @@ impl Session for Local {
     fn chat(&mut self, _text: &str) {}
 
     /// What an open window holds outside the inventory is lost, as in Beta.
-    fn close(&mut self, show: Show) -> bool {
-        if !std::mem::replace(&mut self.closed, true) {
-            let (last, ears) = (self.last.clone(), self.ears());
-            let is_saved = self.game.save_watched(&mut on_screen([""; 2], &last, ears, show));
-            self.hands.records.borrow_mut().save();
-            return is_saved;
+    fn close(&mut self, show: Show) -> Result<(), Unsaved> {
+        if std::mem::replace(&mut self.closed, true) {
+            return Ok(());
         }
-        true
+        let (last, ears) = (self.last.clone(), self.ears());
+        self.game.world.events.clear();
+        let is_saved = self.game.save_watched(&mut on_screen([""; 2], &last, ears, show));
+        self.hands.records.borrow_mut().save();
+        let events = self.game.world.drain_events();
+        if events.contains(&Event::SaveConflict) {
+            return Err(Unsaved::Conflict);
+        }
+        let error = events.into_iter().find_map(|e| if let Event::SaveFailed { error } = e { Some(error) } else { None });
+        match error {
+            None if is_saved => Ok(()),
+            error => Err(Unsaved::Failed(error.unwrap_or_default())),
+        }
     }
     fn save_step(&mut self, first: bool) -> bool {
         self.game.save_step(first)

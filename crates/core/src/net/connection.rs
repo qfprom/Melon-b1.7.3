@@ -16,7 +16,7 @@ const DRAIN_READS: usize = 16;
 /// Estimated bytes in the send queue before the game gives up.
 pub const OVERFLOW_BYTES: usize = 1 << 20;
 /// Packets handled per tick at most.
-pub const PACKETS_PER_TICK: usize = 100;
+pub const PACKETS_PER_TICK: usize = 101;
 
 /// Why a connection ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,7 +216,7 @@ impl Connection {
         Ok(!self.outgoing.is_empty())
     }
 
-    /// Once per game tick, after `pump`: up to 100 received packets, plus the overflow and timeout checks.
+    /// Once per game tick, after `pump`: up to 101 received packets, plus the overflow and timeout checks.
     pub fn tick(&mut self) -> Vec<Packet> {
         if self.queued_bytes > OVERFLOW_BYTES {
             self.close(CloseReason::Overflow);

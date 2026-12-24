@@ -2,11 +2,11 @@
 
 Both sides read the same commands (documented in tools/oracle/src/BlocksOracle.java) and print one line per
 answer: changed blocks, the state of the random generator, new items and entities, sounds and particles.
-Numbers are compared exactly. Usage: python tools/test_blocks_parity.py [-v] [category ...]
+Numbers are compared exactly. MELON_SEED and MELON_SCALE choose other and more cases. Usage: python tools/test_blocks_parity.py [-v] [category ...]
 """
 import json, random, sys
 from collections import OrderedDict
-from oracle_lib import run_oracle, run_probe
+from oracle_lib import SCALE, rng, run_oracle, run_probe
 
 IDS = range(1, 97)
 FLUIDS = {8, 9, 10, 11}
@@ -472,10 +472,10 @@ def main():
     verbose = "-v" in sys.argv
     chosen = [a for a in sys.argv[1:] if a != "-v"] or list(CATEGORIES)
     failed = False
-    for name in chosen:
+    for name, again in [(name, again) for name in chosen for again in range(1 if name in ("statics", "textures", "shapes") else SCALE)]:
         c = Cases()
         c.category = name
-        CATEGORIES[name](c, random.Random(name))
+        CATEGORIES[name](c, rng(f"{name} {again}" if again else name))
         text = "\n".join(c.lines) + "\n"
         want = dict(json.loads(line) for line in run_oracle("BlocksOracle", text))
         got = dict(json.loads(line) for line in run_probe("blocks_probe", [], text))

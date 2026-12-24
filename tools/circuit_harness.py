@@ -45,7 +45,7 @@ def run_oracle(text):
     cached = os.path.join(lib.CACHE, f"circuits-{digest.hexdigest()[:20]}.txt")
     if not os.path.exists(cached):
         lib.compile_oracles()
-        r = subprocess.run(["java", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
+        r = subprocess.run(["java", "-Xmx1g", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
                            input=text, capture_output=True, text=True, timeout=300, check=True)
         os.makedirs(lib.CACHE, exist_ok=True)
         lib._write_atomic(cached, r.stdout)
@@ -138,6 +138,7 @@ def main(title, fixed, fuzz, count):
     p = argparse.ArgumentParser()
     p.add_argument("--cases", type=int, default=count)
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--batch", type=int, default=100, help="cases per process; the smaller, the less memory")
     p.add_argument("--only")
     p.add_argument("--shrink", action="store_true")
     a = p.parse_args()
@@ -146,8 +147,8 @@ def main(title, fixed, fuzz, count):
         cases = [c for c in cases if c.name == a.only]
     assert cases and len({c.name for c in cases}) == len(cases)
     beta, ours, bad, ticks, cells, crashes = {}, {}, [], 0, 0, []
-    for i in range(0, len(cases), 100):
-        b, m = run_both(cases[i:i + 100])
+    for i in range(0, len(cases), a.batch):
+        b, m = run_both(cases[i:i + a.batch])
         beta.update(split(b))
         ours.update(split(m))
     for c in cases:

@@ -3,11 +3,12 @@
 Each case is a list of commands, one per line, starting with "case <name> <seed> <difficulty>". The ground is
 stone up to y=59 around the origin; see PlayerOracle.java for the commands. The first entity is the player.
 """
-import os
 import random
+from oracle_lib import SCALE, SEED
 
-# More seeds for a deeper search: MELON_FUZZ=10 runs ten times as many random walks.
-FUZZ = int(os.environ.get("MELON_FUZZ", "1"))
+# More seeds for a deeper search: MELON_SCALE=10 runs ten times as many random walks, MELON_SEED=1 runs others.
+FUZZ = SCALE
+FIRST = SEED * 100000
 
 GROUND = [1, 1, 1, 79, 88, 60, 44, 18, 12]
 CLUTTER = [(1, 0), (44, 0), (44, 0), (53, 0), (53, 1), (67, 2), (67, 3), (88, 0), (81, 0), (30, 0), (30, 0), (65, 2), (65, 3),
@@ -44,19 +45,19 @@ def wander(r, ticks):
 
 
 def fuzz():
-    for n in range(60 * FUZZ):
+    for n in range(FIRST, FIRST + 60 * FUZZ):
         r = random.Random(1000000 + n)
         yield case(f"walk-{n}", [terrain(r), f"player 0.5 60 0.5 {r.uniform(-180, 180):.2f}", *wander(r, 160), "stats"], n, n % 4)
-    for n in range(30 * FUZZ):
+    for n in range(FIRST, FIRST + 30 * FUZZ):
         r = random.Random(2000000 + n)
         mobs = [f"mob {r.uniform(-3, 3):.3f} {r.uniform(60, 66):.3f} {r.uniform(-3, 3):.3f} {r.uniform(-180, 180):.2f}" for _ in range(4)]
         yield case(f"crowd-{n}", [terrain(r, density=0.1), "player 0.5 60 0.5 0", *mobs, *wander(r, 160)], n, n % 4)
     deep = [(9, 0)] * 6 + [(8, 1), (8, 2), (8, 4), (8, 6), (8, 7), (8, 8), (8, 9), (1, 0), (44, 0), (0, 0), (65, 3)]
-    for n in range(20 * FUZZ):
+    for n in range(FIRST, FIRST + 20 * FUZZ):
         r = random.Random(3000000 + n)
         yield case(f"water-{n}", [terrain(r, density=0.8, palette=deep), "player 0.5 60 0.5 0", "mob 2.5 61 1.5 0", *wander(r, 200), "stats"], n)
     hot = [(11, 0)] * 6 + [(10, 2), (10, 6), (1, 0), (51, 0), (9, 0), (0, 0)]
-    for n in range(12 * FUZZ):
+    for n in range(FIRST, FIRST + 12 * FUZZ):
         r = random.Random(4000000 + n)
         yield case(f"lava-{n}", [terrain(r, density=0.6, palette=hot), "player 0.5 60 0.5 0", "mob 2.5 61 1.5 0", "set 1 immune=1", *wander(r, 120)], n, 1 + n % 3)
 

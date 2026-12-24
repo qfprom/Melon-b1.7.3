@@ -7,9 +7,9 @@ Exit 0 when everything matches. Usage: python tools/test_containers_parity.py
 """
 import json, random
 from items_cases import ITEMS, compare, stack
-from oracle_lib import run_oracle
+from oracle_lib import SCALE, rng, run_oracle
 
-rng = random.Random(0xC71C)
+rng = rng(0xC71C)
 RECIPES = [json.loads(l) for l in run_oracle("RecipeListOracle") if '"shape' in l]
 OWN = {"player": 9, "workbench": 10, "chest": 27, "double": 54, "furnace": 3, "dispenser": 9}
 ARMOR = list(range(298, 318)) + [86]
@@ -85,6 +85,6 @@ def blank_grid(case, steps):
         steps[-1][2][:10] = [None] * 10
     return steps
 
-clicks = [click_case(kind) for kind in OWN for _ in range(400)]
-compare("containers", clicks + [inventory_case() for _ in range(600)],
-        f"{sum(c.split(' ')[4].count(',') + 1 for c in clicks)} clicks in 6 windows, 600 inventory runs", 3000, normalize=blank_grid)
+clicks = [click_case(kind) for kind in OWN for _ in range(400 * SCALE)]
+compare("containers", clicks + [inventory_case() for _ in range(600 * SCALE)],
+        f"{sum(c.split(' ')[4].count(',') + 1 for c in clicks)} clicks in 6 windows, {600 * SCALE} inventory runs", 3000, normalize=blank_grid)

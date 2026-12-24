@@ -9,9 +9,9 @@ Fails too when some recipe's output never came out of the jar. Usage: python too
 """
 import json, os, random, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from oracle_lib import run_oracle, run_probe
+from oracle_lib import SCALE, rng, run_oracle, run_probe
 
-rng = random.Random(0xC0A7)
+rng = rng(0xC0A7)
 
 def layouts(recipe):
     """(grid size, cells) for every placement; cells are (id, damage) or None."""
@@ -30,7 +30,7 @@ def layouts(recipe):
                                 cells[(oy + y) * size + ox + (w - 1 - x if mirror else x)] = (part[0], part[2])
                         yield size, cells
         elif len(recipe["in"]) <= size * size:
-            for _ in range(12):
+            for _ in range(12 * SCALE):
                 cells = [(p[0], p[2]) for p in recipe["in"]] + [None] * (size * size - len(recipe["in"]))
                 rng.shuffle(cells)
                 yield size, cells
@@ -67,7 +67,7 @@ def main():
                 grids.append((size, g))
                 direct += 1
             grids += near_misses(size, g, pool)
-    for _ in range(4000):
+    for _ in range(4000 * SCALE):
         size = rng.choice((2, 3))
         few = rng.sample(pool, rng.randint(1, 3))
         grids.append((size, [rng.choice(few) if rng.random() < 0.7 else None for _ in range(size * size)]))

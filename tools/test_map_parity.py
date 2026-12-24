@@ -4,10 +4,10 @@ Maps are crafted, found without data or given with any scale, then carried by up
 made-up land. After each tick the centre, scale, markers, unsent rows per player and all pixels are compared.
 Exit 0 when everything matches. Usage: python tools/test_map_parity.py
 """
-import random
 from items_cases import compare
+from oracle_lib import SCALE, rng
 
-rng = random.Random(0x3A9)
+rng = rng(0x3A9)
 
 def map_case(kind):
     dimension = rng.choice((0, 0, 0, -1))
@@ -34,5 +34,5 @@ def map_case(kind):
         steps.append(f"{rng.randrange(count)}:{int(rng.random() < 0.85)}:{'+'.join(states)}")
     return f"map {kind} {center[0]} {center[1]} {scale} {map_dimension} {dimension} {land} {count} {','.join(steps)}"
 
-cases = [map_case(kind) for kind in ["have"] * 100 + ["craft"] * 30 + ["make"] * 20]
+cases = [map_case(kind) for kind in (["have"] * 100 + ["craft"] * 30 + ["make"] * 20) * SCALE]
 compare("map", cases, f"{sum(c.count(',') + 1 for c in cases)} ticks", 150)

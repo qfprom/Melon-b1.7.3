@@ -1,7 +1,7 @@
 """Compares the player and living-entity rules with the real game, bit for bit, tick by tick.
 
 Used by test_physics_parity.py, test_player_parity.py and test_mining_parity.py, which each take
-[-v] [case name regex ...]. MELON_FUZZ=<n> runs n times as many random walks.
+[-v] [case name regex ...]. MELON_SCALE and MELON_SEED (oracle_lib.py) give more and other random walks.
 
 Both sides run the scripts of player_cases.py. Any difference, crash or missing output fails. The one change to the game's
 code besides fixed seeds: Math.sin and Math.cos run as StrictMath, because their last bit depends on the JVM.

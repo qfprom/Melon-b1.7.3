@@ -232,10 +232,10 @@ impl Probe {
     }
 
     /// Put every chunk in again, one by one, giving each its first light as a new chunk gets it.
-    fn light(&mut self) {
+    fn light(&mut self, r: i32) {
         self.full = true;
         let mut old: BTreeMap<(i32, i32), Chunk> = self.world.chunks.drain().collect();
-        for x in -12..12 { for z in -12..12 {
+        for x in -r..r { for z in -r..r {
             let mut chunk = old.remove(&(x, z)).unwrap_or_else(|| Chunk::new(x, z));
             chunk.populated = true;
             self.world.insert_loaded(ChunkBundle { chunk, entities: Vec::new(), tile_entities: Vec::new(), needs_sky_light: true });
@@ -253,6 +253,11 @@ impl Probe {
         match p[0] {
             "seed" => w.rand = JavaRandom::new(p[1].parse().unwrap()),
             "nether" => w.set_dimension(-1),
+            "storm" => {
+                let s = &mut w.weather;
+                (s.rain_strength, s.prev_rain_strength, s.thunder_strength, s.prev_thunder_strength) = (1.0, 1.0, 1.0, 1.0);
+                (s.raining, s.thundering, s.rain_time, s.thunder_time) = (true, true, 6000, 6000);
+            }
             "box" => self.area = [1, 2, 3, 4, 5, 6].map(n),
             "init" => {
                 let c = w.get_or_create_chunk(x >> 4, z >> 4);
@@ -298,10 +303,15 @@ impl Probe {
                 self.away.insert((x, y), record);
             }
             "load" => {
-                let record = self.away.remove(&(x, y)).expect("an unloaded chunk");
+                // The oracle stops the case here, which happens while a case is being reduced.
+                let Some(record) = self.away.remove(&(x, y)) else { return };
+                let before = w.events.len();
                 w.insert_loaded(chunk_from_record(LoadedChunk { record, needs_sky_light: false, needs_block_light: false }));
+                // The oracle tells of entities that are new, not of those that come back.
+                let back = w.events.split_off(before);
+                w.events.extend(back.into_iter().filter(|e| !matches!(e, Event::EntityAdded { .. })));
             }
-            "full" => self.light(),
+            "full" => self.light(if n(1) > 0 { n(1) } else { 12 }),
             "btick" => block::update_tick(w, x, y, z, here),
             "ent" => {
                 self.put_entity(n(1), p[2], (f(3), f(4), f(5)));

@@ -24,11 +24,13 @@ import java.util.*;
  *   ray X Y Z X Y Z LIQUIDS SOLID  report what a ray hits
  *   display X Y Z          one round of idle block effects around a viewer
  *   unload CX CZ, load CX CZ  save a chunk and take it out of the world; bring it back from the save
- *   full                   light everything, then run whole game ticks: entities, weather, light, random block ticks
+ *   full [R]               light everything, then run whole game ticks: entities, weather, light, random block ticks;
+ *                          the world is chunks -R to R-1 (12 if not given)
  *   touch X Y Z N          entity N is inside the block
  *   tick N                 run N world ticks
  *   power                  report the power queries for the whole box
- *   nether                 use the Nether's rules (lava flows further)
+ *   nether                 use the Nether's rules (no sky, water boils away, lava flows further); before any block
+ *   storm                  rain and thunder at full strength
  *   boxes                  report the collision box and the bounds of every cell a piston is moving something through
  *   flow                   report the fluid flow vector for the whole box
  */
@@ -43,7 +45,7 @@ public class CircuitOracle {
     static List<Object> log = new ArrayList<>();
     static SRand blockRand;
     static boolean full;
-    static Map<Long, Object[]> away = new HashMap<>();
+    static Map<Long, nu> away = new HashMap<>();
     static Map<Integer, sn> ents = new TreeMap<>();
     static PrintStream out;
 
@@ -89,7 +91,7 @@ public class CircuitOracle {
     static class Chunks implements cl {
         final fd world;
         final Map<Long, lm> map = new HashMap<>();
-        /** With `full`: chunks -12 to 11, and only those already lit. */
+        /** With `full`: only the chunks that are already lit. */
         boolean wide;
         lm outside;
         Chunks(fd world) { this.world = world; }
@@ -241,6 +243,15 @@ public class CircuitOracle {
         Det.reset(0L);
     }
 
+    /** Entities of chunks just taken out. Beta strikes them off its list when the next tick starts, before anything reads it. */
+    static List leaving() {
+        try {
+            java.lang.reflect.Field f = fd.class.getDeclaredField("D");
+            f.setAccessible(true);
+            return (List) f.get(w);
+        } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+    }
+
     static int cells() { return (box[3] - box[0] + 1) * (box[4] - box[1] + 1) * (box[5] - box[2] + 1); }
 
     static int[] scan() {
@@ -276,7 +287,7 @@ public class CircuitOracle {
             if (!first) s.append(',');
             first = false;
             sn n = e.getValue();
-            if (n.be) { first = s.charAt(s.length() - 1) == '['; if (!first) s.setLength(s.length() - 1); continue; }
+            if (n.be || !w.b.contains(n) || leaving().contains(n)) { first = s.charAt(s.length() - 1) == '['; if (!first) s.setLength(s.length() - 1); continue; }
             s.append("\"" + e.getKey() + " " + hex(n.aM) + " " + hex(n.aN) + " " + hex(n.aO) + "\"");
         }
         s.append(']');
@@ -284,7 +295,7 @@ public class CircuitOracle {
             long light = 0;
             for (int x = box[0]; x <= box[3]; x++) for (int y = box[1]; y <= box[4]; y++) for (int z = box[2]; z <= box[5]; z++)
                 light = light * 31 + w.a(eb.a, x, y, z) * 16 + w.a(eb.b, x, y, z);
-            s.append(",\"l\":\"").append(Long.toHexString(light)).append(' ').append(w.g).append(' ').append(w.b.size()).append('"');
+            s.append(",\"l\":\"").append(Long.toHexString(light)).append(' ').append(w.g).append(' ').append(w.b.size() - leaving().size()).append('"');
         }
         out.println(s.append('}'));
         log.clear();
@@ -331,29 +342,26 @@ public class CircuitOracle {
     static void unload(int x, int z) {
         Chunks land = (Chunks) w.v;
         lm c = land.map.remove(Chunks.key(x, z));
-        List<nu> tags = new ArrayList<>();
-        for (Object t : c.l.values()) { nu n = new nu(); ((ow) t).b(n); tags.add(n); }
+        nu tag = new nu();
+        to.a(c, w, tag);
         c.f();
-        away.put(Chunks.key(x, z), new Object[] {c, tags});
+        away.put(Chunks.key(x, z), tag);
     }
 
     static void load(int x, int z) {
-        Object[] saved = away.remove(Chunks.key(x, z));
-        lm old = (lm) saved[0], c = new lm(w, old.b, x, z);
-        c.e = old.e; c.f = old.f; c.g = old.g; c.h = old.h; c.n = old.n;
-        for (nu n : (List<nu>) saved[1]) { ow t = ow.c(n); if (t != null) c.a(t); }
+        lm c = to.a(w, away.remove(Chunks.key(x, z)));
         ((Chunks) w.v).map.put(Chunks.key(x, z), c);
         c.e();
     }
 
     /** Put every chunk in again, one by one, giving each its first light as a new chunk gets it. */
-    static void light() {
+    static void light(int r) {
         full = true;
         Chunks land = (Chunks) w.v;
         Map<Long, lm> old = new HashMap<>(land.map);
         land.map.clear();
         land.wide = true;
-        for (int x = -12; x < 12; x++) for (int z = -12; z < 12; z++) {
+        for (int x = -r; x < r; x++) for (int z = -r; z < r; z++) {
             lm c = old.get(Chunks.key(x, z));
             if (c == null) { c = new lm(w, new byte[32768], x, z); c.c = true; }
             c.n = true;
@@ -425,7 +433,19 @@ public class CircuitOracle {
         switch (p[0]) {
             case "case": fresh(); name = p[1]; break;
             case "seed": w.r = new SRand(Long.parseLong(p[1])); break;
-            case "nether": w.t.d = true; break;
+            case "nether": {
+                xa there = xa.a(-1);
+                there.a(w);
+                java.lang.reflect.Field t = fd.class.getDeclaredField("t");
+                t.setAccessible(true);
+                t.set(w, there);
+                break;
+            }
+            case "storm": {
+                for (String s : new String[] {"i", "j", "k", "l"}) { java.lang.reflect.Field f = fd.class.getDeclaredField(s); f.setAccessible(true); f.setFloat(w, 1.0F); }
+                w.x().a(true); w.x().b(true); w.x().e(6000); w.x().f(6000);
+                break;
+            }
             case "box": for (int i = 0; i < 6; i++) box[i] = a[i + 1]; break;
             case "init": {
                 lm c = w.c(a[1] >> 4, a[3] >> 4);
@@ -457,7 +477,7 @@ public class CircuitOracle {
             case "display": w.q(a[1], a[2], a[3]); break;
             case "unload": unload(a[1], a[2]); break;
             case "load": load(a[1], a[2]); break;
-            case "full": light(); break;
+            case "full": light(p.length > 1 ? a[1] : 12); break;
             case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;
             case "ent": {
                 sn old = ents.remove(a[1]);

@@ -5,10 +5,9 @@ Exit 0 when everything matches. Usage: python tools/test_protocol_parity.py
 """
 import json, os, random, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from oracle_lib import run_oracle, run_probe
+from oracle_lib import SCALE, rng, run_oracle, run_probe
 
-def gen_cases():
-    rng = random.Random(0x50524F54)
+def gen_cases(rng):
     cases = []
     cases.append({"type":"keepalive"})
     for s in ["", "Steve", "a", "A"*16, "hello world", "x_y-z"]:
@@ -17,11 +16,11 @@ def gen_cases():
         cases.append({"type":"disconnect","reason":s})
     for t in [0, 1, -1, 123456789, -999999999, 24000, 20*60*20]:
         cases.append({"type":"time","time":t})
-    for _ in range(50):
+    for _ in range(50 * SCALE):
         cases.append({"type":"time","time":rng.randint(-10**9,10**9)})
     for x in [0,1,-1,100,-100,999999]:
         cases.append({"type":"spawn","x":x,"y":64,"z":-x})
-    for _ in range(30):
+    for _ in range(30 * SCALE):
         cases.append({"type":"spawn","x":rng.randint(-10**6,10**6),"y":rng.randint(0,128),"z":rng.randint(-10**6,10**6)})
     for h in [0,1,10,20,-1]:
         cases.append({"type":"health","health":h})
@@ -30,7 +29,7 @@ def gen_cases():
     return cases
 
 def main():
-    cases = gen_cases()
+    cases = gen_cases(rng(0x50524F54))
     stdin = "\n".join(json.dumps(c, separators=(',',':')) for c in cases) + "\n"
     beta = [json.loads(l) for l in run_oracle("ProtocolOracle", stdin)]
     ours = [json.loads(l) for l in run_probe("protocol_probe", [], stdin)]

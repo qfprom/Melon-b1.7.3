@@ -5,10 +5,10 @@ sounds with exact position and pitch, rays, spawns, statistics) and the logs mus
 Block placement rules and painting space are taken from the jar's answers: they are not the items' business.
 Exit 0 when everything matches. Usage: python tools/test_item_use_parity.py
 """
-import random
 from items_cases import BLOCKS, ITEMS, compare, stack
+from oracle_lib import SCALE, rng
 
-rng = random.Random(0x17E3)
+rng = rng(0x17E3)
 # Blocks some item treats specially, so that the fuzz hits those paths often.
 SPECIAL = [2, 3, 6, 8, 9, 10, 11, 27, 28, 59, 60, 64, 66, 71, 78, 84]
 
@@ -35,19 +35,19 @@ def use(kind, held, clicked=None, side=None):
 
 cases = ["blocks"]
 for item in ITEMS:
-    for _ in range(30):
+    for _ in range(30 * SCALE):
         cases.append(use("block", stack(rng, item)))
-    for _ in range(8):
+    for _ in range(8 * SCALE):
         cases.append(use("air", stack(rng, item)))
 # The items with their own rules get more.
 for item in [259, 295, 323, 324, 330, 331, 338, 354, 355, 356, 321, 328, 342, 343, 2256, 2257, 290, 294]:
-    for _ in range(250):
+    for _ in range(250 * SCALE):
         cases.append(use("block", stack(rng, item)))
 for clicked in (2, 6, 59):
-    for _ in range(150):
+    for _ in range(150 * SCALE):
         cases.append(use("block", stack(rng, 351, 15), clicked, 1))
 for item in (261, 325, 326, 327, 332, 333, 335, 344, 346):
-    for _ in range(250):
+    for _ in range(250 * SCALE):
         cases.append(use("air", stack(rng, item)))
 for item in ITEMS:
     for action in ("use", "hit", "dig"):

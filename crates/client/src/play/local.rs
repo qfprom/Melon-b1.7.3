@@ -14,6 +14,7 @@ use melon_core::game::{Game, Stage};
 use melon_core::item::{ItemStack, MapData, MapMarker as Marker};
 use melon_core::save;
 use melon_core::stats;
+use melon_core::unwind::finally;
 use melon_core::world::World;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -141,11 +142,11 @@ impl Session for Local {
             e.player_mut().controls = hands::controls(input);
         }
         let charge = self.e().map_or(0.0, |e| e.player().portal.charge);
-        self.hands.records.borrow_mut().swap(&mut self.game.stats);
+        let swap = |local: &mut Self| local.hands.records.borrow_mut().swap(&mut local.game.stats);
+        swap(self);
         let title = if self.dimension == NETHER { LEAVING } else { "Entering the Nether" };
         let (last, ears) = (self.last.clone(), self.ears());
-        self.game.tick_watched(&mut on_screen([title; 2], &last, ears, show));
-        self.hands.records.borrow_mut().swap(&mut self.game.stats);
+        finally(self, |local| local.game.tick_watched(&mut on_screen([title; 2], &last, ears, show)), swap);
         let unlocked = std::mem::take(&mut self.game.unlocked);
         self.hands.out.extend(unlocked.iter().map(|a| WorldEvent::Achievement(records::number(a))));
         if self.e().is_some_and(|e| e.player().portal.charge > charge) {

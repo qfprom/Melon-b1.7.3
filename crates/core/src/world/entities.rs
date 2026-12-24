@@ -7,6 +7,7 @@ use crate::entity::{Entity, EntityKind, PlayerData};
 use crate::events::Event;
 use crate::physics::Aabb;
 use crate::tile_entity::TileEntity;
+use crate::unwind::finally;
 
 /// Entities stand still unless chunks this many blocks around them are loaded.
 const ACTIVE_MARGIN: i32 = 32;
@@ -109,10 +110,11 @@ impl World {
         };
         let seats = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
-        let out = f(&mut e, self);
-        self.follow_stand_in(&mut e, seats);
-        if let Some(i) = self.index_of(id) { self.entities[i] = e; }
-        Some(out)
+        // The player must not get lost when the game fails, because the world is saved after that.
+        Some(finally(&mut (self, &mut e), |(world, e)| f(e, world), |(world, e)| {
+            world.follow_stand_in(e, seats);
+            if let Some(i) = world.index_of(id) { std::mem::swap(&mut world.entities[i], *e); }
+        }))
     }
 
     /// Pass on what happened to the stand-in of a lifted entity since it had this `(rider, vehicle)`: it died,

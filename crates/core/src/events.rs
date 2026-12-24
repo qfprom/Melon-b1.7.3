@@ -30,7 +30,7 @@ pub enum Event {
     EntityStatus { id: i32, status: i8 },
     /// Arm swing and similar (packet 18).
     EntityAnimation { id: i32, animation: i8 },
-    /// Lightning struck here; the bolt entity is in `World::weather_entities`.
+    /// Lightning struck here; the bolt is in `World::bolts`.
     Lightning { id: i32, x: f64, y: f64, z: f64 },
     /// Rain started (`true`) or stopped.
     RainChanged { raining: bool },

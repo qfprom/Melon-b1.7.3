@@ -27,9 +27,8 @@ pub mod crafting;
 pub mod furnace;
 pub mod tools;
 pub mod lighting;
-pub mod mobs;
 pub mod weather;
-pub mod nether;
+pub mod dimension;
 pub mod events;
 pub mod block; // SWARM-STUB: agent 3
 pub mod entity; // SWARM-STUB: agent 5

@@ -100,6 +100,42 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     z.copysign(y)
 }
 
+/// Natural logarithm of a normal positive number. Java's gaussian numbers depend on its last bit.
+///
+/// Follows the published fdlibm algorithm: split off the power of two, then a polynomial in f / (2 + f).
+pub fn ln(x: f64) -> f64 {
+    const LN2_HI: f64 = 6.93147180369123816490e-01;
+    const LN2_LO: f64 = 1.90821492927058770002e-10;
+    const EVEN: [f64; 3] = [3.999999999940941908e-01, 2.222219843214978396e-01, 1.531383769920937332e-01];
+    const ODD: [f64; 4] = [6.666666666666735130e-01, 2.857142874366239149e-01, 1.818357216161805012e-01, 1.479819860511658591e-01];
+    let bits = x.to_bits();
+    let high = (bits >> 32) as i32;
+    let fraction = high & 0xfffff;
+    // Pick the exponent that leaves a mantissa between sqrt(2)/2 and sqrt(2).
+    let carry = (fraction + 0x95f64) & 0x100000;
+    let k = ((high >> 20) - 1023 + (carry >> 20)) as f64;
+    let mantissa = f64::from_bits(((fraction | (carry ^ 0x3ff00000)) as u64) << 32 | bits & 0xffff_ffff);
+    let f = mantissa - 1.0;
+    let join = |tail: f64| if k == 0.0 { f - tail } else { k * LN2_HI - ((tail - k * LN2_LO) - f) };
+    if (0x000fffff & (2 + fraction)) < 3 {
+        if f == 0.0 { return k * LN2_HI + k * LN2_LO; }
+        return join(f * f * (0.5 - 0.33333333333333333 * f));
+    }
+    let s = f / (2.0 + f);
+    let z = s * s;
+    let w = z * z;
+    let r = z * (ODD[0] + w * (ODD[1] + w * (ODD[2] + w * ODD[3]))) + w * (EVEN[0] + w * (EVEN[1] + w * EVEN[2]));
+    if (fraction - 0x6147a) | (0x6b851 - fraction) > 0 {
+        let half = 0.5 * f * f;
+        let tail = s * (half + r);
+        if k == 0.0 { f - (half - tail) } else { k * LN2_HI - ((half - (tail + k * LN2_LO)) - f) }
+    } else if k == 0.0 {
+        f - s * (f - r)
+    } else {
+        k * LN2_HI - ((s * (f - r) - k * LN2_LO) - f)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

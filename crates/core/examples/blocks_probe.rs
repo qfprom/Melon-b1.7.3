@@ -5,6 +5,7 @@ use melon_core::entity::{new_player, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::java_random::JavaRandom;
 use melon_core::item::ItemStack;
+use melon_core::lighting::LightKind;
 use melon_core::physics::Aabb;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::{Chunk, World};
@@ -40,11 +41,19 @@ impl Bench {
 
     /// Compute height maps and light from scratch, as loading the chunks would.
     fn light(&mut self) {
-        for x in -R..R { for z in -R..R { melon_core::lighting::recalc_sky_light(&mut self.w, x, z); } }
-        for x in -R..R { for z in -R..R { melon_core::lighting::recalc_block_light_simple(&mut self.w, x, z); } }
+        for x in -R..R { for z in -R..R {
+            let Some(c) = self.w.chunks.get_mut(&(x, z)) else { continue };
+            c.init_sky_light();
+            let shining: Vec<[i32; 3]> = (0..32768).filter(|&i| block::info(c.blocks[i as usize]).light > 0)
+                .map(|i| [x * 16 + (i >> 11), i & 127, z * 16 + (i >> 7 & 15)]).collect();
+            let heights = c.height_map;
+            for i in 0..256 { self.w.queue_steps_around(x * 16 + (i & 15), z * 16 + (i >> 4), heights[i as usize] as i32); }
+            for at in shining { self.w.queue_light(LightKind::Block, at, at); }
+        } }
+        self.settle();
     }
 
-    fn settle(&mut self) {}
+    fn settle(&mut self) { self.w.finish_lighting(); }
 
     fn delta(&mut self) -> String {
         self.settle();
@@ -232,7 +241,7 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             let mut s = String::new();
             for _ in 0..a(1) {
                 b.w.time += 1;
-                b.w.run_scheduled_ticks();
+                b.w.run_scheduled_ticks(false);
                 b.settle();
                 let d = b.delta();
                 let _ = write!(s, " |{d}");

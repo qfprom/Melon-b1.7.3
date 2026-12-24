@@ -9,9 +9,10 @@ use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
 use crate::populate::{GenWorld, TreeKind};
 use crate::tile_entity::TileEntity;
-use crate::world::World;
+use crate::world::{BlockCall, BlockHook, World};
 use crate::BlockPos;
 use std::cell::RefCell;
+use std::sync::{Arc, Mutex};
 
 /// Items leaving a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,9 +96,9 @@ pub fn explode(_world: &mut World, _x: f64, _y: f64, _z: f64, _power: f32, _fire
 
 // --- weather (agent 2) ---
 
-pub fn is_raining(_world: &World) -> bool { false } // STUB
+pub fn is_raining(world: &World) -> bool { world.weather.is_raining() }
 /// Does rain fall on this very block?
-pub fn rains_at(_world: &World, _p: BlockPos) -> bool { false } // STUB
+pub fn rains_at(world: &World, p: BlockPos) -> bool { world.is_rained_on(p.x, p.y, p.z) }
 
 // --- tile entities ---
 
@@ -147,10 +148,10 @@ pub fn keep_tile_entity<R>(world: &mut World, p: BlockPos, swap: impl FnOnce(&mu
 
 // --- trees (agent 1) ---
 
-/// The live world as the tree generators see it.
-struct Grove<'a>(&'a mut World);
+/// The live world as the feature generators see it: trees grown from saplings and chunk population.
+pub struct LiveWorld<'a>(pub &'a mut World);
 
-impl GenWorld for Grove<'_> {
+impl GenWorld for LiveWorld<'_> {
     fn block_id(&self, x: i32, y: i32, z: i32) -> u8 { self.0.block_id(x, y, z) }
     fn block_meta(&self, x: i32, y: i32, z: i32) -> u8 { self.0.block_meta(x, y, z) }
     fn set_block_raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) -> bool { self.0.set_block_raw(x, y, z, id, meta) }
@@ -159,11 +160,41 @@ impl GenWorld for Grove<'_> {
     fn full_light(&self, x: i32, y: i32, z: i32) -> u8 { self.0.get_light(x, y.clamp(0, 127), z) }
     fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool { self.0.can_see_sky(x, y, z) }
     fn height(&self, x: i32, z: i32) -> i32 { self.0.height(x, z) }
-    // Trees never fall, flow or hold anything.
+    // Beta's flag only matters while springs run their ticks at once, and `immediate_ticks` covers that.
     fn set_instant_fall(&mut self, _: bool) {}
-    fn tick_immediately(&mut self, _: u8, _: i32, _: i32, _: i32, _: &mut JavaRandom) {}
-    fn set_chest_slot(&mut self, _: i32, _: i32, _: i32, _: i32, _: i16, _: i8, _: i16) {}
-    fn set_spawner_mob(&mut self, _: i32, _: i32, _: i32, _: &'static str) {}
+    fn tick_immediately(&mut self, id: u8, x: i32, y: i32, z: i32, rand: &mut JavaRandom) {
+        let w = &mut *self.0;
+        // The first tick draws from `rand`, the ticks it sets off draw from the world. A hook sees them start.
+        let own = Arc::new(Mutex::new(std::mem::replace(&mut w.rand, rand.clone())));
+        let shared = own.clone();
+        let nested: BlockHook = Arc::new(move |w, call, x, y, z, id| match call {
+            BlockCall::Placed => super::on_placed(w, x, y, z, id),
+            BlockCall::Removed => super::on_removed(w, x, y, z, id),
+            BlockCall::Neighbor(from) => super::on_neighbor_change(w, x, y, z, id, from),
+            BlockCall::Tick => {
+                let hook = w.block_hook.take();
+                std::mem::swap(&mut w.rand, &mut shared.lock().unwrap());
+                super::update_tick(w, x, y, z, id);
+                std::mem::swap(&mut w.rand, &mut shared.lock().unwrap());
+                w.block_hook = hook;
+            }
+        });
+        let outer = w.block_hook.replace(nested);
+        w.immediate_ticks = true;
+        super::update_tick(w, x, y, z, id);
+        w.immediate_ticks = false;
+        w.block_hook = outer;
+        std::mem::swap(&mut w.rand, &mut own.lock().unwrap());
+        *rand = own.lock().unwrap().clone();
+    }
+    fn set_chest_slot(&mut self, x: i32, y: i32, z: i32, slot: i32, item: i16, count: i8, damage: i16) {
+        if let Some(store) = self.0.tile_entities.get_mut(&(x, y, z)).and_then(|t| t.storage_mut()) {
+            store.set(slot as usize, Some(ItemStack::new(item, count, damage)));
+        }
+    }
+    fn set_spawner_mob(&mut self, x: i32, y: i32, z: i32, mob: &'static str) {
+        if let Some(TileEntity::MobSpawner(s)) = self.0.tile_entities.get_mut(&(x, y, z)) { s.mob = mob.into(); }
+    }
 }
 
 /// Grow a tree for a sapling of `kind` (1 spruce, 2 birch, else oak; `big` for the large oak).
@@ -177,7 +208,7 @@ pub fn grow_tree(world: &mut World, p: BlockPos, kind: u8, big: bool) -> bool {
     };
     // Setting tree blocks draws nothing, so the generator can be out of the world meanwhile.
     let mut rand = world.rand.clone();
-    let mut grove = Grove(world);
+    let mut grove = LiveWorld(world);
     let grown = match tree {
         TreeKind::BigOak => big_tree::generate_with(&mut grove, &mut rand, p.x, p.y, p.z, big_tree::SAPLING_BALL_HEIGHT),
         _ => tree.grow(&mut grove, &mut rand, p.x, p.y, p.z),

@@ -5,6 +5,7 @@ mod mesher;
 mod render; // SWARM-STUB: app agent wires this in
 
 use melon_core::game::{Game, Input};
+use wgpu_old as wgpu; // SWARM-STUB: for gpu.rs
 use melon_core::world::Chunk;
 use std::collections::HashSet;
 use std::sync::mpsc::{self, TryRecvError};

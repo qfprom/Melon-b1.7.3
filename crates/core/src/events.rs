@@ -26,18 +26,24 @@ pub enum Event {
     /// Entity entered or left the world.
     EntityAdded { id: i32 },
     EntityRemoved { id: i32 },
-    // SWARM-STUB: added by the client integrator, who shows the item flying to its new owner.
-    /// Entity `by` picked up all or part of an item or arrow.
-    PickedUp { id: i32, by: i32, kind: crate::entity::EntityKind, at: [f64; 3], motion: [f64; 3], turn: [f32; 2] },
     /// Entity status byte (packet 38): 2 hurt, 3 died, 6/7 taming, 8 shake.
     EntityStatus { id: i32, status: i8 },
     /// Arm swing and similar (packet 18).
     EntityAnimation { id: i32, animation: i8 },
+    /// Entity `by` picked `count` things up (packet 22). A client shows the thing, which may have left the
+    /// world by now, flying from here to it.
+    PickedUp { id: i32, by: i32, count: i32, kind: Box<crate::entity::EntityKind>, at: [f64; 3], motion: [f64; 3], turn: [f32; 2] },
     /// Lightning struck here; the bolt is in `World::bolts`.
     Lightning { id: i32, x: f64, y: f64, z: f64 },
     /// Rain started (`true`) or stopped.
     RainChanged { raining: bool },
     TileEntityChanged { x: i32, y: i32, z: i32 },
+    /// Something could not be written to the save. At most one per round of saving; whatever it was is tried
+    /// again in the next.
+    SaveFailed { error: String },
+    /// Another program has opened this world, so nothing is saved from here on. Beta leaves the world without
+    /// saving and shows "Level save conflict".
+    SaveConflict,
     ChunkLoaded { cx: i32, cz: i32 },
     ChunkUnloaded { cx: i32, cz: i32 },
     /// Chat line for the local player or for everyone on a server.

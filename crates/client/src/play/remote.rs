@@ -438,7 +438,9 @@ impl Remote {
         let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
         world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
         world.events.push(Event::PickedUp {
-            id: e.id, by, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch], kind: e.kind,
+            // Only a server counts what was picked up.
+            id: item.id, by, count: 0, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch],
+            kind: Box::new(e.kind),
         });
     }
 
@@ -804,10 +806,10 @@ impl Session for Remote {
         self.net.chat(text);
     }
 
-    fn close(&mut self, _show: Show) -> bool {
+    fn close(&mut self, _show: Show) -> Result<(), Unsaved> {
         self.net.disconnect();
         self.hands.records.borrow_mut().save();
-        true
+        Ok(())
     }
 
     fn player_entity(&self) -> Option<&Entity> {
@@ -960,5 +962,152 @@ impl Loader for RemoteLoader {
                 working(if joined { Joining::Downloading } else { Joining::LoggingIn(String::new()) })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::records::Records;
+    use super::*;
+    use melon_core::net::region::compress;
+    use std::cell::RefCell;
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    use std::rc::Rc;
+
+    const OWN: i32 = 7;
+
+    /// A client on a loopback connection whose other end is the test.
+    struct Table {
+        client: Remote,
+        server: TcpStream,
+    }
+
+    impl Table {
+        fn joined() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let net = NetClient::connect(listener.local_addr().unwrap(), "Player").unwrap();
+            let client = Remote::new(net, "Player", Rc::new(RefCell::new(Records::in_memory())));
+            let mut table = Self { client, server: listener.accept().unwrap().0 };
+            table.play(vec![Packet::Handshake { username_or_hash: "-".into() }]);
+            table.play(vec![Packet::Login { protocol_version: OWN, username: String::new(), map_seed: 0, dimension: 0 }]);
+            assert!(table.client.e().is_some());
+            table
+        }
+
+        /// Everything arrives within one tick.
+        fn play(&mut self, packets: Vec<Packet>) {
+            let mut bytes = Vec::new();
+            for packet in packets {
+                packet.encode(&mut bytes).unwrap();
+            }
+            self.server.write_all(&bytes).unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+            self.client.step();
+        }
+
+        fn over(&self) -> bool {
+            self.client.hands.out.iter().any(|e| matches!(e, WorldEvent::Disconnected { .. }))
+        }
+    }
+
+    fn item(entity_id: i32) -> Packet {
+        Packet::SpawnItem { entity_id, item_id: 4, count: 1, damage: 0, x: 0, y: 80 * 32, z: 0, vx: 0, vy: 0, vz: 0 }
+    }
+
+    fn map(x: i32, y: i16, z: i32, size: u8, block: u8) -> Packet {
+        let side = size as usize + 1;
+        let mut raw = vec![0; side * side * side * 5 / 2];
+        raw[..side * side * side].fill(block);
+        Packet::MapChunk { x, y, z, x_size_minus1: size, y_size_minus1: size, z_size_minus1: size, compressed_data: compress(&raw) }
+    }
+
+    #[test]
+    fn an_item_that_came_and_went_in_one_tick_is_seen_and_heard() {
+        let mut t = Table::joined();
+        t.play(vec![item(50), Packet::CollectItem { item_entity_id: 50, collector_id: 99 }]);
+        let mut out = Vec::new();
+        t.client.drain_events(&mut out);
+        assert!(out.iter().any(|e| matches!(e, WorldEvent::PickedUp(p) if p.id == 50 && p.by == OWN)));
+        assert!(out.iter().any(|e| matches!(e, WorldEvent::Sound { name, .. } if name == "random.pop")));
+        assert!(t.client.world.entity(50).is_none());
+    }
+
+    #[test]
+    fn beds_and_riders_that_make_no_sense_change_nothing() {
+        let mut t = Table::joined();
+        let bed = |in_bed| Packet::UseBed { entity_id: OWN, in_bed, x: 0, y: 64, z: 0 };
+        t.play(vec![item(50), bed(1), Packet::AttachEntity { entity_id: 98, vehicle_id: 50 }]);
+        assert!(!t.client.e().unwrap().player().sleeping);
+        assert_eq!(t.client.world.entity(50).unwrap().rider, None);
+        t.play(vec![bed(0)]);
+        assert!(t.client.e().unwrap().player().sleeping);
+    }
+
+    #[test]
+    fn announcing_a_chunk_again_blanks_it() {
+        let mut t = Table::joined();
+        let load = Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true };
+        t.play(vec![load.clone(), map(0, 0, 0, 15, 54)]);
+        assert_eq!(t.client.world.get_block(3, 4, 5), Some(54));
+        assert!(t.client.world.tile_entities.get(&(3, 4, 5)).is_some());
+        t.play(vec![load]);
+        assert_eq!(t.client.world.get_block(3, 4, 5), Some(0));
+        assert!(t.client.world.tile_entities.is_empty());
+    }
+
+    #[test]
+    fn entities_move_where_no_chunk_is() {
+        let mut t = Table::joined();
+        let start = t.client.e().unwrap().y;
+        t.play(vec![item(50)]);
+        for _ in 0..10 {
+            t.client.step();
+        }
+        assert!(t.client.world.entity(50).unwrap().y < 80.0);
+        // The player falls while the terrain comes, until the server says where he is.
+        assert!(t.client.e().unwrap().y < start && !t.client.placed);
+        t.play(vec![Packet::PlayerPositionLook { x: 8.5, y: 71.62, stance: 70.0, z: 8.5, yaw: 0.0, pitch: 0.0, on_ground: false }]);
+        let e = t.client.e().unwrap();
+        assert!(t.client.placed && (e.x, e.z) == (8.5, 8.5) && (e.y - 71.62).abs() < 0.01, "{} {} {}", e.x, e.y, e.z);
+        // Its chunk goes away, and it is back in the next tick but one at the latest.
+        t.play(vec![Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }, Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: false }]);
+        t.client.step();
+        t.client.step();
+        assert!(t.client.world.entity(50).is_some());
+    }
+
+    #[test]
+    fn no_place_is_too_far_away() {
+        let mut t = Table::joined();
+        let ends = [i32::MIN, i32::MIN + 5, i32::MIN >> 4, -1, i32::MAX >> 4, i32::MAX - 5, i32::MAX];
+        let began = Instant::now();
+        for a in ends {
+            for b in ends {
+                t.play(vec![
+                    Packet::PreChunk { chunk_x: a, chunk_z: b, load: true },
+                    map(a, 0, b, 15, 54),
+                    map(a, i16::MIN, b, 7, 54),
+                    map(a, i16::MAX, b, 7, 54),
+                    Packet::MultiBlockChange { chunk_x: a, chunk_z: b, records: vec![] },
+                    Packet::BlockChange { x: a, y: 255, z: b, block_type: 54, block_metadata: 0 },
+                    Packet::BlockChange { x: a, y: 1, z: b, block_type: 50, block_metadata: 0 },
+                    Packet::UpdateSign { x: a, y: 1, z: b, lines: Default::default() },
+                    Packet::PreChunk { chunk_x: a, chunk_z: b, load: false },
+                ]);
+                t.client.hands.out.iter().for_each(|e| if let WorldEvent::Disconnected { reason, .. } = e { panic!("{reason}") });
+            }
+        }
+        assert!(began.elapsed() < Duration::from_secs(60), "{:?}", began.elapsed());
+    }
+
+    #[test]
+    fn an_endless_list_of_entity_values_ends_the_connection() {
+        let mut t = Table::joined();
+        let values = |count| vec![(0, MetaValue::Byte(0)); count];
+        t.play(vec![Packet::EntityMetadata { entity_id: 50, metadata: values(256) }]);
+        assert!(!t.over());
+        t.play(vec![Packet::EntityMetadata { entity_id: 50, metadata: values(257) }]);
+        assert!(t.over());
     }
 }

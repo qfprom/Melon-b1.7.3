@@ -137,8 +137,8 @@ impl Session for Scripted {
     fn chat(&mut self, text: &str) {
         self.add(format!("chat {text}"));
     }
-    fn close(&mut self, _: Show) -> bool {
-        true
+    fn close(&mut self, _: Show) -> Result<(), Unsaved> {
+        Ok(())
     }
 }
 

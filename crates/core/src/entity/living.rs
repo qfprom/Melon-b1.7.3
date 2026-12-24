@@ -360,7 +360,11 @@ pub fn knock_back(e: &mut Entity, dx: f64, dz: f64) {
     e.motion_z = e.motion_z / 2.0 - dz / len * PUSH;
 }
 
-pub fn die(e: &mut Entity, world: &mut World, _by: Option<&Attacker>) {
+pub fn die(e: &mut Entity, world: &mut World, by: Option<&Attacker>) {
+    // Whoever strikes with his own hand is lifted out of the world just now; `player::attack` credits him.
+    if let Some(killer) = by.and_then(|a| world.player_or_departed_mut(a.id)) { super::player::credit_kill(killer, &e.kind); }
+    // Shot by his own arrow, which Beta counts as a player killed.
+    if let EntityKind::Player(p) = &mut e.kind { if by.is_some_and(|a| a.id == e.id) { p.stats.add(super::player::Stat::PlayerKills, 1); } }
     if !world.remote { e.behavior().drop_loot(e, world); }
     world.events.push(Event::EntityStatus { id: e.id, status: 3 });
 }

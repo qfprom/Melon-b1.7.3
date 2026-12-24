@@ -118,7 +118,7 @@ impl TileEntity {
 
     /// One game tick. The world takes the tile entity out of its map while this runs and puts it back after,
     /// unless the block was replaced by something else.
-    pub fn tick(&mut self, world: &mut World, x: i32, y: i32, z: i32) {
+    pub fn tick(&mut self, world: &mut World, x: i32, y: i32, z: i32) -> bool {
         match self {
             Self::Furnace(furnace) => {
                 let step = furnace.step(world.remote);
@@ -129,9 +129,10 @@ impl TileEntity {
                     world.set_meta_notify(x, y, z, meta);
                 }
                 if step.changed { world.events.push(crate::events::Event::TileEntityChanged { x, y, z }); }
+                step.lit.is_some()
             }
-            Self::MobSpawner(spawner) => spawner.tick(world, x, y, z),
-            _ => {}
+            Self::MobSpawner(spawner) => { spawner.tick(world, x, y, z); false }
+            _ => false,
         }
     }
 }

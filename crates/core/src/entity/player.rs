@@ -26,6 +26,9 @@ pub type BlockAt = (i32, i32, i32);
 pub struct PlayerData {
     pub name: String,
     pub inventory: Inventory,
+    /// No longer one of the world's players: respawned in a new body, or went to another dimension. The old body
+    /// may still lie in the world for a tick.
+    pub gone: bool,
     /// This program's own player: moves by `controls`. Others are moved by the network.
     pub local: bool,
     pub controls: Controls,
@@ -773,7 +776,7 @@ pub fn wake_ambushed(e: &mut Entity, world: &mut World) { wake_up(e, world, true
 // --- respawning ---
 
 /// A fresh body for a player who died. The chunks around the world spawn and the bed must be loaded.
-/// Keeps the name, ID and dimension. Stands at the bed, or at the world spawn when there is none or it is blocked.
+/// Keeps the name and dimension. Stands at the bed, or at the world spawn when there is none or it is blocked.
 pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     let was = old.player();
     let bed = was.spawn;
@@ -781,7 +784,8 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
     if bed.is_some() && beside.is_none() { say_to_player(world, "tile.bed.notValid"); }
 
     let mut e = new_player(&was.name);
-    e.id = old.id;
+    // A server knows the player by number. Elsewhere the world picks a new one.
+    e.id = if world.remote { old.id } else { 0 };
     let p = e.player_mut();
     (p.local, p.controls, p.dimension) = (was.local, was.controls, was.dimension);
     p.stats = was.stats.clone();

@@ -1,7 +1,7 @@
 //! Rust side of the mob harness. Reads the script made by tools/mobs_cases.py on stdin and prints what the oracle
 //! (tools/oracle/src/MobsOracle.java) prints for the same script. Compared by tools/test_mobs_parity.py.
 
-use melon_core::entity::mobs::{new_by_name, read_extra, set_slime_size, write_extra};
+use melon_core::entity::mobs::{new_by_name, saved, set_slime_size};
 use melon_core::entity::pathfinding::{self, Path};
 use melon_core::entity::spawner::{ambush_sleepers, Habitat, NaturalSpawner, MobSpawner};
 use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
@@ -9,10 +9,11 @@ use melon_core::events::Event;
 use melon_core::java_random::JavaRandom;
 use melon_core::lighting::{block_emission, opacity};
 use melon_core::math_helper;
-use melon_core::nbt::NbtTag;
+use melon_core::nbt::{Compound, NbtTag};
+use melon_core::save::EntityRecord;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
 
@@ -164,23 +165,13 @@ impl Probe {
                 self.world.set_tile_entity(int(p[1]), int(p[2]), int(p[3]), TileEntity::MobSpawner(block));
             }
             "save" => {
-                let mut tags = BTreeMap::new();
-                write_extra(self.world.entity(self.ent_ref(p[1])).unwrap(), &mut tags);
-                let fields: Vec<String> = tags.iter().map(|(k, v)| format!("{k}:{}", tag(v))).collect();
-                writeln!(self.out, "save true {{{}}}", fields.join(",")).unwrap();
+                let record = saved::to_record(self.world.entity(self.ent_ref(p[1])).unwrap()).unwrap();
+                writeln!(self.out, "save true {}", compound(&record.to_nbt())).unwrap();
             }
             "reload" => {
-                let old = self.world.entity(self.ent_ref(p[1])).unwrap().clone();
-                let mut tags = BTreeMap::new();
-                write_extra(&old, &mut tags);
-                let mut e = new_by_name(old.kind.save_name().unwrap()).unwrap();
-                e.place(old.x, old.y - old.y_offset as f64, old.z, old.yaw, old.pitch);
-                (e.motion_x, e.motion_y, e.motion_z) = (old.motion_x, old.motion_y, old.motion_z);
-                (e.on_ground, e.fire, e.air, e.fall_distance) = (old.on_ground, old.fire, old.air, old.fall_distance);
-                let (l, o) = (&mut e.living, &old.living);
-                (l.health, l.hurt_time, l.death_time, l.attack_time) = (o.health, o.hurt_time, o.death_time, o.attack_time);
-                read_extra(&mut e, &tags);
-                self.world.spawn_entity(e);
+                let record = saved::to_record(self.world.entity(self.ent_ref(p[1])).unwrap()).unwrap();
+                let read = EntityRecord::from_nbt(&record.to_nbt()).unwrap().unwrap();
+                self.world.spawn_entity(saved::from_record(&read).unwrap());
             }
             other => panic!("unknown command {other}"),
         }
@@ -363,8 +354,17 @@ fn tag(t: &NbtTag) -> String {
         NbtTag::Short(v) => format!("{v}s"),
         NbtTag::Int(v) => format!("{v}i"),
         NbtTag::String(v) => format!("\"{v}\""),
+        NbtTag::Float(v) => hf(*v) + "f",
+        NbtTag::Double(v) => hx(*v) + "d",
+        NbtTag::List { items, .. } => format!("[{}]", items.iter().map(tag).collect::<Vec<_>>().join(",")),
         other => format!("{other:?}"),
     }
+}
+
+fn compound(c: &Compound) -> String {
+    let mut fields: Vec<String> = c.iter().map(|(k, v)| format!("{k}:{}", tag(v))).collect();
+    fields.sort();
+    format!("{{{}}}", fields.join(","))
 }
 
 fn option(e: &mut Entity, kv: &str) {

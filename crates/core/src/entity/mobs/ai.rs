@@ -47,7 +47,7 @@ pub fn creature(e: &mut Entity, world: &mut World) {
         let turn = wrap_degrees(heading(x - e.x, z - e.z) - e.yaw).clamp(-30.0, 30.0);
         e.living.forward = e.living.speed;
         e.yaw += turn;
-        if let Some(t) = e.living.target.filter(|_| e.living.circling).and_then(|t| world.entity(t)) {
+        if let Some(t) = e.living.target.filter(|_| e.living.circling).and_then(|t| world.entity_or_departed(t)) {
             let walking = e.yaw;
             e.yaw = heading(t.x - e.x, t.z - e.z);
             let off = (walking - e.yaw + 90.0) * PI / 180.0;
@@ -75,7 +75,7 @@ fn advance(e: &mut Entity) -> Option<(f64, f64, f64)> {
 }
 
 fn chase(e: &mut Entity, world: &World) {
-    let path = e.living.target.and_then(|t| world.entity(t)).and_then(|t| pathfinding::to_entity(world, e, t, 16.0));
+    let path = e.living.target.and_then(|t| world.entity_or_departed(t)).and_then(|t| pathfinding::to_entity(world, e, t, 16.0));
     e.living.path = path;
 }
 

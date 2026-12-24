@@ -284,6 +284,8 @@ pub struct OptionsFile {
 
 impl OptionsFile {
     pub fn new(dir: &Path) -> Self {
+        #[cfg(feature = "extras")]
+        crate::extras::load(dir);
         OptionsFile { path: dir.join("options.txt") }
     }
 

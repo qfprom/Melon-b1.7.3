@@ -107,6 +107,9 @@ impl Screen for Chat {
     fn name(&self) -> &'static str {
         "chat"
     }
+    fn key_repeat(&self) -> bool {
+        true
+    }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons
     }
@@ -141,6 +144,9 @@ pub struct Sleep {
 impl Screen for Sleep {
     fn name(&self) -> &'static str {
         "sleep"
+    }
+    fn key_repeat(&self) -> bool {
+        true
     }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons
@@ -265,6 +271,9 @@ impl Screen for EditSign {
     fn name(&self) -> &'static str {
         "sign"
     }
+    fn key_repeat(&self) -> bool {
+        true
+    }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons
     }
@@ -294,6 +303,7 @@ impl Screen for EditSign {
         if cx.res.font.allows(ch) && line.chars().count() < 15 {
             line.push(ch);
         }
+        cx.act(Action::SignTyped(self.lines.clone()));
     }
 
     fn draw(&mut self, cx: &mut Cx, c: &mut Canvas, mx: i32, my: i32, _partial: f32) {

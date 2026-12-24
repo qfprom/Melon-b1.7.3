@@ -132,7 +132,7 @@ impl Seat {
                 let mut slots = self.inventory.clone();
                 slots.grid.fill(None);
                 slots.result = None;
-                e.player_mut().window = Some(Window { at: Screen::Inventory, slots });
+                e.player_mut().window = Some(Window::new(Screen::Inventory, slots));
             }
         }
     }
@@ -144,8 +144,8 @@ impl Seat {
         let (id, conn) = (self.window, &mut self.conn);
         let crafts = matches!(window.slots.kind, ContainerKind::Player | ContainerKind::Workbench);
         let inventory = &e.player().inventory;
-        using::with_storage(world, window.at, |_, storage| {
-            for (slot, item) in window.slots.changed_slots(inventory, storage) {
+        window.with_storage(world, |slots, storage| {
+            for (slot, item) in slots.changed_slots(inventory, storage) {
                 // The client works out the result of its crafting grid itself.
                 if !quietly && !(crafts && slot == 0) {
                     conn.send(Packet::SetSlot { window_id: id, slot: slot as i16, item: item.map(Into::into) });
@@ -167,13 +167,14 @@ impl Seat {
 
     /// Send the whole visible window and the cursor.
     pub fn send_window(&mut self, e: &mut Entity, world: &mut World) {
-        let Some(window) = &e.player().window else { return };
+        let Some(mut window) = e.player_mut().window.take() else { return };
         let inventory = &e.player().inventory;
-        let items = using::with_storage(world, window.at, |_, storage| {
-            (0..window.slots.slot_count()).map(|i| window.slots.get(i, inventory, storage).map(Into::into)).collect()
+        let items = window.with_storage(world, |slots, storage| {
+            (0..slots.slot_count()).map(|i| slots.get(i, inventory, storage).map(Into::into)).collect()
         });
         self.conn.send(Packet::WindowItems { window_id: self.window, items });
         self.send_cursor(inventory.held);
+        e.player_mut().window = Some(window);
         self.sync_window(e, world, true);
     }
 

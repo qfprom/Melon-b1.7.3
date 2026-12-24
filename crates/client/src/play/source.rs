@@ -147,6 +147,18 @@ mod tests {
     use melon_core::game::finished_chunk;
 
     #[test]
+    fn rays_pass_fire_and_hit_all_of_a_cactus() {
+        let mut world = World::with_seed(7);
+        world.put_chunk(finished_chunk(7, -1, 0));
+        let climates = Climates::new(7);
+        world.set_block_raw(-5, 100, 5, 51, 0);
+        world.set_block_raw(-3, 100, 5, 81, 0);
+        let w = Source { world: &world, climates: &climates };
+        assert_eq!(w.ray_hit([-7.5, 100.5, 5.5], [-1.5, 100.5, 5.5]), Some([-3.0, 100.5, 5.5]));
+        assert_eq!(w.ray_hit([-2.98, 102.5, 5.5], [-2.98, 99.0, 5.5]), Some([-2.98, 101.0, 5.5]));
+    }
+
+    #[test]
     fn shows_the_worlds_cells_and_climate() {
         let mut world = World::with_seed(7);
         world.put_chunk(finished_chunk(7, -1, 0));

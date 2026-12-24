@@ -197,6 +197,8 @@ pub enum Action {
     /// The container screen is gone: return the cursor stack and crafting grid.
     CloseWindow,
     OpenedInventory,
+    /// A key changed the text of the sign, which shows at once.
+    SignTyped([String; 4]),
     SignDone([String; 4]),
     /// Send the sign text to the server.
     SendSign([String; 4]),

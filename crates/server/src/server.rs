@@ -773,7 +773,7 @@ fn take_out(world: &mut World, id: i32) -> Option<Entity> {
     let e = world.forget_entity(id);
     let left = world.departed.iter().position(|e| e.id == id).map(|i| world.departed.remove(i));
     let mut e = e.or(left)?;
-    e.dead = false;
+    (e.dead, e.player_mut().gone) = (false, false);
     Some(e)
 }
 

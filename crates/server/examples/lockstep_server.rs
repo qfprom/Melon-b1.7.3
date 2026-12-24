@@ -1,4 +1,4 @@
-//! The dedicated server for tools/test_session_parity.py, one tick per request, so that a busy machine changes nothing.
+//! The dedicated server for tools/test_server_session_parity.py, one tick per request, so that a busy machine changes nothing.
 //!
 //! `lockstep_server DIR TICKS`: prints the game port and the control port. Every byte on the control connection runs one
 //! tick and is answered with one byte. Ends with the connection, on a stop command, or after TICKS.

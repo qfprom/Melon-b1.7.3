@@ -1,6 +1,7 @@
 //! Objects to and from their save records.
 
-use super::{arrow, boat, dropped_item, falling_block, minecart, painting_with, primed_tnt, thrown_snowball};
+use super::item::still_item;
+use super::{arrow, boat, falling_block, minecart, painting_with, primed_tnt, thrown_snowball};
 use super::{CHEST_CART, FURNACE_CART};
 use crate::entity::{Entity, EntityKind, ProjectileData};
 use crate::item::ItemStack;
@@ -53,7 +54,7 @@ pub fn from_record(record: &EntityRecord) -> Option<Entity> {
     let stack = |r: &ItemRecord| ItemStack::new(r.id, r.count, r.damage);
     let mut e = match &record.data {
         EntityData::Item { health, age, stack: item } => {
-            let mut e = dropped_item(x, y, z, stack(item));
+            let mut e = still_item(x, y, z, stack(item));
             if let EntityKind::Item(i) = &mut e.kind { (i.health, i.age) = (*health as i32, *age as i32); }
             e
         }
@@ -73,7 +74,14 @@ pub fn from_record(record: &EntityRecord) -> Option<Entity> {
             if let EntityKind::PrimedTnt(t) = &mut e.kind { t.fuse = *fuse as i32; }
             e
         }
-        EntityData::FallingSand { tile } => falling_block(x, y, z, *tile),
+        EntityData::FallingSand { tile } => {
+            // Beta sizes a falling block only when it leaves the grid. One from a save has the size of any
+            // new entity, stands on its position and does not keep others from building.
+            let mut e = falling_block(x, y, z, *tile);
+            e.set_size(0.6, 1.8);
+            (e.y_offset, e.prevents_spawning) = (0.0, false);
+            e
+        }
         EntityData::Minecart(cart) => {
             let mut e = minecart(x, y, z, match cart {
                 MinecartRecord::Empty => 0,

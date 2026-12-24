@@ -1,0 +1,141 @@
+"""Harness: the game's own client code plays a session against our dedicated server.
+
+The server binds to 127.0.0.1, stops after a fixed number of ticks and runs in step with the client. At the end the blocks that the game's client
+holds must equal the blocks in the server's save. The server's inner rules have no oracle, because the client jar
+holds no server classes. This checks what the client sees of them.
+Exit 0 when every check passes. Usage: python tools/test_server_session_parity.py [-v] [play|zoo|gate ...]
+"""
+import glob, json, os, shutil, subprocess, sys, tempfile, threading
+from oracle_lib import JAR, OUT, ROOT, compile_oracles
+
+TICKS = 8000
+# Seconds for one script. An idle machine needs less than one minute.
+LIMIT = 500
+# Only for class loading: the game's classes name LWJGL types. Nothing opens a window.
+LIBRARIES = JAR.replace("\\", "/").split("/com/mojang/")[0]
+LWJGL = sorted(glob.glob(LIBRARIES + "/org/lwjgl/lwjgl/lwjgl*/2.*/*.jar"))
+
+
+def world_tool(command, folder):
+    exe = os.path.join(ROOT, "target", "debug", "examples", "session_world")
+    return subprocess.run([exe, command, folder], capture_output=True, text=True, timeout=120, check=True).stdout
+
+
+def compare_entities(seen, saved):
+    """Every entity that the client sees must lie in the save close to that place, one for one."""
+    left = [(n, [float(v) for v in p]) for n, *p in (line.split() for line in saved.splitlines())]
+    lost = []
+    for name, *place in seen:
+        # Clients put some entities at their middle and the save lists the bottom, so height counts less.
+        near = [e for e in left if e[0] == name and abs(e[1][0] - place[0]) + abs(e[1][2] - place[2]) < 0.8
+                and abs(e[1][1] - place[1]) < 1.5]
+        if near:
+            left.remove(near[0])
+        else:
+            lost.append([name, *place])
+    return lost
+
+
+def play(script, world, properties, lists, verbose):
+    """Run one script of the oracle against a fresh server. Returns the checks."""
+    folder = tempfile.mkdtemp(prefix="melon_session_")
+    with open(os.path.join(folder, "server.properties"), "w") as f:
+        f.write(f"server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nview-distance=3\nspawn-protection=0\n{properties}")
+    for name, text in lists.items():
+        with open(os.path.join(folder, name), "w") as f:
+            f.write(text)
+    world_tool(world, os.path.join(folder, "world"))
+    server = subprocess.Popen([os.path.join(ROOT, "target", "debug", "examples", "lockstep_server"), folder, str(TICKS)],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    log = []
+    threading.Thread(target=lambda: log.extend(line.rstrip() for line in server.stderr), daemon=True).start()
+    checks, found, done, java_error = [], {}, False, ""
+    try:
+        port, control = server.stdout.readline().split()
+        try:
+            java = subprocess.run(["java", "-cp", os.pathsep.join([JAR, OUT] + LWJGL), "SessionOracle", port, script, control],
+                                  capture_output=True, text=True, timeout=LIMIT)
+            output, java_error = java.stdout, java.stderr
+        except subprocess.TimeoutExpired as e:
+            output, java_error = (e.stdout or b"").decode(errors="replace"), "the client did not finish in time"
+        for line in output.splitlines():
+            entry = json.loads(line)
+            if "check" in entry:
+                checks.append(entry)
+            elif "done" in entry:
+                done = True
+            elif entry.get("hashes") != "start":
+                found.update(entry)
+        try:
+            code = server.wait(20)
+        except subprocess.TimeoutExpired:
+            code = "still running"
+        checks.append({"check": "script ran to its end", "ok": done, "detail": java_error[-300:]})
+        checks.append({"check": "server stopped by command", "ok": code == 0, "detail": code})
+        saved = os.path.join(folder, "world")
+        if "chunks" in found:
+            blocks = dict(l.split(" ", 1) for l in world_tool("hash", saved).splitlines())
+            wrong = [c for c, h in found["chunks"].items() if blocks.get(c) != h]
+            checks.append({"check": "client and save hold the same blocks", "ok": len(found["chunks"]) >= 25 and not wrong,
+                           "detail": f"{len(found['chunks'])} chunks, different: {wrong}"})
+        if "map" in found:
+            colors = world_tool("map", saved).split()
+            checks.append({"check": "client and save hold the same map", "ok": int(colors[0]) == found["map"] and int(colors[1]) > 500,
+                           "detail": f"{found['map']} / {colors}"})
+        if "entities" in found:
+            lost = compare_entities(found["entities"], world_tool("entities", saved))
+            checks.append({"check": "client and save hold the same entities", "ok": len(found["entities"]) >= 12 and not lost,
+                           "detail": f"{len(found['entities'])} entities, not in the save: {lost}"})
+    finally:
+        if server.poll() is None:
+            server.kill()
+        server.wait()
+        shutil.rmtree(folder, ignore_errors=True)
+    bad = [c for c in checks if not c["ok"]]
+    print(f"session {script}: {len(checks)} checks, {len(bad)} failed", flush=True)
+    for c in checks if verbose else bad:
+        print(f"  {'ok ' if c['ok'] else 'BAD'} {c['check']}: {str(c['detail'])[:500]}")
+    if verbose:
+        print("\n".join(log[-60:]))
+        print(java_error[-3000:])
+    return bad
+
+
+SESSIONS = {
+    # Monsters would wake whoever sleeps in the open.
+    "play": ("make", "save-interval=200\nspawn-monsters=false\n", {"ops.txt": "alice\n", "banned-players.txt": "eve\n"}),
+    "zoo": ("zoo", "save-interval=6000\n", {"ops.txt": "alice\n"}),
+    "gate": ("storm", "spawn-monsters=false\nwhite-list=true\n", {"ops.txt": "alice\n", "white-list.txt": "bob\ncarol\n"}),
+}
+
+
+def program():
+    """The server program itself: start, a stop command from the console, and the end."""
+    folder = tempfile.mkdtemp(prefix="melon_session_")
+    try:
+        with open(os.path.join(folder, "server.properties"), "w") as f:
+            f.write("server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\n")
+        run = subprocess.run([os.path.join(ROOT, "target", "debug", "melon-server"), "--dir", folder, "--ticks", "2000"],
+                             input="stop\n", capture_output=True, text=True, encoding="utf-8", timeout=LIMIT)
+        saved = os.path.exists(os.path.join(folder, "world", "level.dat"))
+        ok = run.returncode == 0 and "Listening on 127.0.0.1" in run.stderr and "Stopped" in run.stderr and saved
+        print(f"server program: 1 check, {int(not ok)} failed", flush=True)
+        if not ok:
+            print(f"  BAD exit {run.returncode}, saved {saved}: {run.stderr[-500:]}")
+        return ok
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def main():
+    verbose = "-v" in sys.argv
+    wanted = [a for a in sys.argv[1:] if a != "-v"] or list(SESSIONS)
+    compile_oracles()
+    subprocess.run(["cargo", "build", "-q", "-p", "melon-server", "--bins", "--examples"], cwd=ROOT, check=True,
+                   timeout=900, stderr=subprocess.DEVNULL)
+    bad = [c for script in wanted for c in play(script, *SESSIONS[script], verbose)]
+    return 1 if bad or not program() else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

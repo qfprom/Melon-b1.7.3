@@ -1,5 +1,6 @@
 //! Connects the interface to the shell: keeps its view of the game current and carries out its actions.
 
+use crate::memory;
 use crate::gui::screens::*;
 use crate::gui::{self, graph, Resources, View};
 use crate::options::{Effect, Options};
@@ -14,13 +15,17 @@ const OPEN_INVENTORY: usize = 0;
 /// Screens that show statistics, and the ones leading there.
 const SHOWS_STATS: [&str; 3] = ["pause", "achievements", "stats"];
 /// Screens that list the saved worlds, and the ones leading there.
-const SHOWS_WORLDS: [&str; 5] = ["title", "worlds", "create", "rename", "confirm"];
+/// Screens that lead to the list of worlds. The list itself must not change while it shows, because its rows are
+/// known by their place.
+const LEADS_TO_WORLDS: [&str; 4] = ["title", "create", "rename", "confirm"];
 
 pub struct Menus {
     gui: gui::Gui,
     saves: PathBuf,
     /// The interface was made without the final size and options.
     is_ready: bool,
+    /// The next frame is the first of the pause menu.
+    new_pause: bool,
 }
 
 fn to_gui(o: &Options) -> gui::Options {
@@ -92,7 +97,7 @@ fn player(session: &dyn Session) -> gui::Player {
 impl Menus {
     pub fn new(res: Resources, saves: PathBuf) -> Self {
         let view = View { logged_in: true, utc_offset: crate::screenshot::utc_offset(), ..View::default() };
-        Self { gui: gui::Gui::new(res, view, 854, 480, 0), saves, is_ready: false }
+        Self { gui: gui::Gui::new(res, view, 854, 480, 0), saves, is_ready: false, new_pause: true }
     }
 
     fn name(&self) -> &'static str {
@@ -210,6 +215,9 @@ impl Menus {
             A::Chat(text) => out(GuiAction::Chat(text)),
             A::Quit => out(GuiAction::Quit),
             A::LeaveContainer => {
+                if let Some(s) = ctx.session.as_deref_mut() {
+                    s.leave_window();
+                }
                 self.gui.close();
                 for action in self.gui.take_actions() {
                     self.carry_out(action, from, ctx);
@@ -221,13 +229,14 @@ impl Menus {
                 }
                 ctx.actions.push(GuiAction::LeaveWorld);
             }
-            A::LeaveBed | A::ClickSlot { .. } | A::CloseWindow | A::OpenedInventory | A::SignDone(_) | A::SendSign(_) => {
+            A::LeaveBed | A::ClickSlot { .. } | A::CloseWindow | A::OpenedInventory | A::SignTyped(_) | A::SignDone(_) | A::SendSign(_) => {
                 let Some(s) = ctx.session.as_deref_mut() else { return };
                 match action {
                     A::LeaveBed => s.leave_bed(),
                     A::ClickSlot { slot, button, shift } => s.click_window(slot, button, shift),
                     A::CloseWindow => s.close_window(),
                     A::OpenedInventory => s.opened_inventory(),
+                    A::SignTyped(lines) => s.type_sign(lines),
                     // With a server the text goes out when the screen closes, however that happens.
                     A::SignDone(lines) if !s.is_remote() => s.finish_sign(lines),
                     A::SendSign(lines) => s.finish_sign(lines),
@@ -253,7 +262,7 @@ impl plug::Gui for Menus {
             Some(plug::Screen::Sleeping) => gui.open(Sleep::default()),
             Some(plug::Screen::Inventory) => gui.open(Container::new(ContainerKind::Inventory, "")),
             Some(plug::Screen::Chat) => gui.open(Chat::default()),
-            Some(plug::Screen::Disconnected { title, reason }) => gui.open(Disconnected::new(&title, &reason, &[])),
+            Some(plug::Screen::Disconnected { title, reason }) => gui.open(Disconnected::because(&title, &reason)),
             Some(plug::Screen::Container { kind, title }) => gui.open(Container::new(kind, &title)),
             Some(plug::Screen::Sign { lines, wall, meta }) => gui.open(EditSign::new(lines, wall, meta)),
             Some(plug::Screen::Connecting) => gui.open(Connecting::default()),
@@ -277,12 +286,16 @@ impl plug::Gui for Menus {
             name: shown_name.into(),
             pauses_game: screen.pauses_game(),
             passes_input: name == "inventory",
-            key_repeat: matches!(name, "chat" | "sleep" | "sign" | "create" | "rename" | "multiplayer"),
+            key_repeat: screen.key_repeat(),
         })
     }
 
     fn resize(&mut self, ctx: &mut GuiContext) {
         let (w, h) = ctx.size.window;
+        self.new_pause = true;
+        if self.name() == "worlds" {
+            self.list_worlds();
+        }
         self.run(ctx, |gui| gui.resize(w, h));
     }
 
@@ -291,7 +304,7 @@ impl plug::Gui for Menus {
     }
 
     fn mouse_down(&mut self, x: i32, y: i32, button: i32, ctx: &mut GuiContext) {
-        if SHOWS_WORLDS.contains(&self.name()) {
+        if LEADS_TO_WORLDS.contains(&self.name()) {
             self.list_worlds();
         }
         self.run(ctx, |gui| {
@@ -342,12 +355,21 @@ impl plug::Gui for Menus {
             out.push(GuiLayer { layer: self.gui.loading_layer(&p.title, &p.stage, p.percent), span: Span::Visible });
             return;
         }
+        let is_paused = self.name() == "pause";
+        if is_paused {
+            self.gui.view.saving = ctx.session.as_deref_mut().is_some_and(|s| !s.save_step(self.new_pause));
+        }
+        self.new_pause = !is_paused;
         let ((mx, my), height) = (frame.mouse, ctx.size.window.1);
         let layers = self.run(ctx, |gui| {
+            gui.set_mouse_down(0, frame.pressed);
             gui.view.hide_gui = frame.hide_hud;
             gui.view.show_debug = frame.debug.is_some();
             if let Some(d) = &frame.debug {
-                (gui.view.debug.fps, gui.view.debug.lines) = (d.fps.into(), d.lines.clone());
+                let debug = &mut gui.view.debug;
+                (debug.fps, debug.lines) = (d.fps.into(), d.lines.clone());
+                let memory = memory::read();
+                (debug.max_memory, debug.total_memory, debug.free_memory) = (memory.max, memory.total, memory.free);
             }
             let has_hud = frame.in_world && (!frame.hide_hud || gui.screen().is_some());
             let hud = has_hud.then(|| gui.hud_layer(frame.partial));

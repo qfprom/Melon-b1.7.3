@@ -151,6 +151,7 @@ pub fn chunk_from_record(loaded: LoadedChunk) -> ChunkBundle {
     chunk.height_map.copy_from_slice(&record.height_map);
     chunk.populated = record.terrain_populated;
     chunk.last_save = record.last_update;
+    chunk.had_entities = !(record.entities.is_empty() && record.other_entities.is_empty());
     (chunk.kept.other_entities, chunk.kept.other_tile_entities) = (record.other_entities, record.other_tile_entities);
     let (mut entities, mut tile_entities) = (Vec::new(), Vec::new());
     for (place, e) in record.entities.into_iter().enumerate() {
@@ -277,7 +278,7 @@ impl ChunkStore for DimensionChunks {
         }
         world.write_level(level);
         // Between two dimensions the player is in neither world. The last saved one stays then.
-        let player = match (world.entities.iter().find(|e| e.is_player()), &level.player) {
+        let player = match (world.players().next(), &level.player) {
             (Some(p), old) => Some(player_to_record(p, self.dimension, old.as_ref())?),
             (None, Some(old)) => Some(PlayerRecord::from_nbt(old, is_known_item)?),
             (None, None) => None,

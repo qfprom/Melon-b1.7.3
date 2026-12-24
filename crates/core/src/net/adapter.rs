@@ -1,6 +1,7 @@
 //! What server packets do to the world of a client.
 
 use super::region::{ChunkArraysMut, Region};
+use crate::packets::Packet;
 use crate::world::{Chunk, NibbleArray, World};
 
 /// World operations that server packets cause on a client.
@@ -13,6 +14,16 @@ pub trait ClientWorld {
     fn block(&self, x: i32, y: i32, z: i32) -> (u8, u8);
     /// Forget every chunk: login or another dimension.
     fn reset(&mut self, dimension: i8);
+    /// A piston moves or a note block plays. A world that shows this changes the blocks by itself.
+    fn act_on_block(&mut self, _at: (i32, i32, i32), _a: u8, _b: u8) {}
+    /// An explosion packet. False when the world leaves it to the client to take the blocks away.
+    fn explode(&mut self, _packet: &Packet) -> bool {
+        false
+    }
+    /// Blocks that the world changed by itself since the last call, with what was there before.
+    fn take_guesses(&mut self) -> Vec<((i32, i32, i32), (u8, u8))> {
+        Vec::new()
+    }
 }
 
 impl ClientWorld for World {

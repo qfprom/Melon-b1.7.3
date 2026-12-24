@@ -99,14 +99,18 @@ const fn key(p: BlockPos) -> (i32, i32, i32) { (p.x, p.y, p.z) }
 pub fn add_tile_entity(world: &mut World, p: BlockPos, id: u8) {
     if let Some(t) = TileEntity::for_block(id) { world.tile_entities.insert(key(p), t); }
 }
-pub fn remove_tile_entity(world: &mut World, p: BlockPos) { world.tile_entities.remove(&key(p)); }
+pub fn remove_tile_entity(world: &mut World, p: BlockPos) {
+    let Some(gone) = world.tile_entities.remove(&key(p)) else { return };
+    if gone.storage().is_some() { using::store_gone(world, p, &gone); }
+}
 
-/// Take every stack out of the container at `p`, in slot order.
+/// Take every stack out of the container at `p`, in slot order. Stacks of count 0 stay behind, as in Beta, where
+/// a window that is open on a breaking container still shows them.
 pub fn take_contents(world: &mut World, p: BlockPos) -> Vec<ItemDrop> {
     let Some(store) = world.tile_entities.get_mut(&key(p)).and_then(|t| t.storage_mut()) else { return Vec::new() };
     (0..store.len()).filter_map(|slot| {
         let stack = store.get(slot)?;
-        store.set(slot, None);
+        store.set(slot, Some(ItemStack { count: 0, ..stack }));
         Some(ItemDrop { id: stack.id, count: stack.count, damage: stack.damage })
     }).collect()
 }

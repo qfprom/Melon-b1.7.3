@@ -10,7 +10,7 @@ use crate::container::{Container, ContainerHost, ContainerKind, DoubleChest, NoS
 use crate::item::usage::{use_on_air, use_on_block, ItemUser};
 use crate::item::{def, ItemKind, MapHolder, WorldHands};
 use crate::stats::{self, StatId};
-use crate::tile_entity::TileEntity;
+use crate::tile_entity::{Chest, TileEntity};
 
 const WORKBENCH: u8 = 58;
 
@@ -19,7 +19,22 @@ const WORKBENCH: u8 = 58;
 pub struct Window {
     pub at: Screen,
     pub slots: Container,
+    /// Stores that left the world while the window was open: the block at `at` or its first half, and the second
+    /// half. Until the window closes at the player's next turn, clicks still work on them.
+    lost: Lost,
 }
+
+impl Window {
+    pub fn new(at: Screen, slots: Container) -> Self { Self { at, slots, lost: Default::default() } }
+
+    /// Look at the slots together with what is behind them in the world.
+    pub fn with_storage<R>(&mut self, world: &mut World, f: impl FnOnce(&mut Container, &mut dyn Storage) -> R) -> R {
+        let Self { at, slots, lost } = self;
+        with_storage(world, *at, lost, |_, storage| f(slots, storage))
+    }
+}
+
+type Lost = [Option<TileEntity>; 2];
 
 // --- right click ---
 
@@ -29,15 +44,20 @@ pub fn right_click(world: &mut World, player: i32, target: Option<Target>) {
         None => {}
         Some(Target::Entity(id)) => { world.with_entity(player, |e, w| super::player::interact(e, w, id)); }
         Some(Target::Block(hit)) => {
-            let held = held(world, player);
-            if use_block(world, player, (hit.x, hit.y, hit.z), hit.face) {
-                if let Some(e) = world.entity_mut(player) { swing_arm(e); }
-                return;
-            }
-            if held.is_none() { return; }
+            let before = held(world, player);
+            let used = use_block(world, player, (hit.x, hit.y, hit.z), hit.face);
+            if used { if let Some(e) = world.entity_mut(player) { swing_arm(e); } }
+            let Some(before) = before else { return };
+            // Used on a block, the hand dips only while some of the stack is left.
+            if held(world, player).is_some_and(|now| now.count != before.count) { dip_hand(world, player); }
+            if used { return; }
         }
     }
-    use_item(world, player);
+    if use_item(world, player) { dip_hand(world, player); }
+}
+
+fn dip_hand(world: &mut World, player: i32) {
+    if let Some(e) = world.entity_mut(player) { let dips = &mut e.player_mut().hand_dips; *dips = dips.wrapping_add(1); }
 }
 
 fn held(world: &World, player: i32) -> Option<ItemStack> { world.entity(player).and_then(|e| e.player().held()) }
@@ -85,7 +105,7 @@ pub fn open_window(world: &mut World, e: &mut Entity, at: Screen) {
     };
     let p = e.player_mut();
     if at == Screen::Inventory { p.stats.count(stats::OPEN_INVENTORY, 1); }
-    p.window = Some(Window { at, slots: Container::new(kind) });
+    p.window = Some(Window { at, slots: Container::new(kind), lost: Lost::default() });
 }
 
 /// Close the window, if any. What lies in the crafting grid or on the cursor falls out.
@@ -100,7 +120,7 @@ pub fn close_window(world: &mut World, e: &mut Entity) {
 pub fn click_window(world: &mut World, e: &mut Entity, slot: i32, button: u8, shift: bool) -> Option<ItemStack> {
     let mut window = e.player_mut().window.take()?;
     let mut inventory = std::mem::take(&mut e.player_mut().inventory);
-    let before = with_storage(world, window.at, |world, storage| {
+    let before = with_storage(world, window.at, &mut window.lost, |world, storage| {
         window.slots.click(slot, button, shift, &mut inventory, storage, &mut Pockets { world, e })
     });
     let p = e.player_mut();
@@ -108,46 +128,96 @@ pub fn click_window(world: &mut World, e: &mut Entity, slot: i32, button: u8, sh
     before
 }
 
-/// Run `f` with the storage behind a window. It is out of the world for that long.
-pub fn with_storage<R>(world: &mut World, at: Screen, f: impl FnOnce(&mut World, &mut dyn Storage) -> R) -> R {
-    let places: Vec<_> = match at {
-        Screen::Furnace(p) | Screen::Dispenser(p) | Screen::Chest(p) => vec![(p.x, p.y, p.z)],
-        Screen::LargeChest(a, b) => vec![(a.x, a.y, a.z), (b.x, b.y, b.z)],
-        Screen::Cart(id) => return with_cargo(world, id, f),
-        Screen::Inventory | Screen::Workbench(_) => vec![],
+/// What the open window shows, in slot order: the furnace, the dispenser, the chest or the two halves of a large
+/// one. The cargo of a minecart comes as a chest. Includes what has left the world while the window was open, and
+/// is empty for the player's own inventory and the workbench.
+pub fn window_stores(world: &World, window: &Window) -> Vec<TileEntity> {
+    if let Screen::Cart(id) = window.at {
+        let cargo = match world.entity(id).map(|e| &e.kind) { Some(EntityKind::Minecart(c)) => &c.cargo[..], _ => &[] };
+        return vec![window.lost[0].clone().unwrap_or_else(|| TileEntity::Chest(chest_of(cargo)))];
+    }
+    places(window.at).iter().zip(&window.lost)
+        .filter_map(|(p, lost)| lost.as_ref().or_else(|| world.tile_entities.get(&(p.x, p.y, p.z))).cloned()).collect()
+}
+
+/// The blocks whose stores a window shows, in slot order.
+fn places(at: Screen) -> Vec<BlockPos> {
+    match at {
+        Screen::Furnace(p) | Screen::Dispenser(p) | Screen::Chest(p) => vec![p],
+        Screen::LargeChest(a, b) => vec![a, b],
+        Screen::Inventory | Screen::Workbench(_) | Screen::Cart(_) => vec![],
+    }
+}
+
+/// Run `f` with the storage behind a window. It works on a copy, which goes back to where it came from.
+fn with_storage<R>(world: &mut World, at: Screen, lost: &mut Lost, f: impl FnOnce(&mut World, &mut dyn Storage) -> R) -> R {
+    if let Screen::Cart(id) = at { return with_cargo(world, id, &mut lost[0], f); }
+    let empty = match at {
+        Screen::Furnace(_) => TileEntity::Furnace(Default::default()),
+        Screen::Dispenser(_) => TileEntity::Dispenser(Default::default()),
+        _ => TileEntity::Chest(Default::default()),
     };
-    let mut tiles: Vec<Option<TileEntity>> = places.iter().map(|at| world.tile_entities.remove(at)).collect();
-    let mut stores = tiles.iter_mut().filter_map(|t| t.as_mut().and_then(TileEntity::storage_mut));
-    let out = match (stores.next(), stores.next()) {
+    let same_kind = |t: &&TileEntity| std::mem::discriminant(*t) == std::mem::discriminant(&empty);
+    let places = places(at);
+    // A store that is neither here nor remembered counts as lost and empty, so that no slot is ever missing.
+    let mut stores: Vec<TileEntity> = places.iter().zip(lost.iter_mut()).map(|(p, lost)| match lost {
+        Some(tile) => tile.clone(),
+        None => match world.tile_entities.get(&(p.x, p.y, p.z)).filter(same_kind) {
+            Some(tile) => tile.clone(),
+            None => lost.insert(empty.clone()).clone(),
+        },
+    }).collect();
+    let mut halves = stores.iter_mut().filter_map(TileEntity::storage_mut);
+    let out = match (halves.next(), halves.next()) {
         (Some(first), Some(second)) => f(world, &mut DoubleChest(first, second)),
         (Some(only), None) => f(world, only),
         _ => f(world, &mut NoStorage),
     };
-    for (at, tile) in places.into_iter().zip(tiles) {
-        if let Some(tile) = tile { world.tile_entities.insert(at, tile); }
-        if let Some(c) = world.chunks.get_mut(&(at.0 >> 4, at.2 >> 4)) { c.modified = true; }
+    for ((p, tile), lost) in places.into_iter().zip(stores).zip(lost) {
+        if lost.is_some() { *lost = Some(tile); continue; }
+        world.tile_entities.insert((p.x, p.y, p.z), tile);
+        if let Some(c) = world.chunks.get_mut(&(p.x >> 4, p.z >> 4)) { c.modified = true; }
     }
     out
 }
 
-/// The 27 slots of a chest minecart.
-struct Cargo(Vec<Option<ItemStack>>);
-
-impl Storage for Cargo {
-    fn len(&self) -> usize { 27 }
-    fn get(&self, slot: usize) -> Option<ItemStack> { self.0.get(slot).copied().flatten() }
-    fn set(&mut self, slot: usize, stack: Option<ItemStack>) { if let Some(s) = self.0.get_mut(slot) { *s = stack; } }
-}
-
-fn with_cargo<R>(world: &mut World, cart: i32, f: impl FnOnce(&mut World, &mut dyn Storage) -> R) -> R {
+fn with_cargo<R>(world: &mut World, cart: i32, lost: &mut Option<TileEntity>, f: impl FnOnce(&mut World, &mut dyn Storage) -> R) -> R {
     fn cargo(world: &mut World, cart: i32) -> Option<&mut Vec<Option<ItemStack>>> {
         match world.entity_mut(cart).map(|e| &mut e.kind) { Some(EntityKind::Minecart(c)) => Some(&mut c.cargo), _ => None }
     }
-    let Some(taken) = cargo(world, cart).map(std::mem::take) else { return f(world, &mut NoStorage) };
-    let mut store = Cargo(taken);
-    let out = f(world, &mut store);
-    if let Some(slots) = cargo(world, cart) { *slots = store.0; }
+    let mut chest = match lost {
+        Some(TileEntity::Chest(chest)) => chest.clone(),
+        _ => match cargo(world, cart) {
+            Some(slots) => chest_of(slots),
+            None => { *lost = Some(TileEntity::Chest(Chest::default())); Chest::default() }
+        },
+    };
+    let out = f(world, &mut chest);
+    if lost.is_some() { *lost = Some(TileEntity::Chest(chest)); } else if let Some(slots) = cargo(world, cart) { *slots = chest.slots.to_vec(); }
     out
+}
+
+/// A chest with the cargo of a minecart, which may have been saved with fewer slots.
+fn chest_of(cargo: &[Option<ItemStack>]) -> Chest {
+    Chest { slots: std::array::from_fn(|slot| cargo.get(slot).copied().flatten()) }
+}
+
+/// A block's store leaves the world, with contents that were just thrown out (Beta leaves their stacks behind, at
+/// count 0). Windows open on it keep it.
+pub fn store_gone(world: &mut World, p: BlockPos, store: &TileEntity) {
+    keep_for_windows(world, store, |at| places(at).iter().position(|&q| q == p));
+}
+/// The same for a chest minecart.
+pub(super) fn cart_gone(world: &mut World, cart: i32, cargo: &[Option<ItemStack>]) {
+    keep_for_windows(world, &TileEntity::Chest(chest_of(cargo)), |at| (at == Screen::Cart(cart)).then_some(0));
+}
+
+fn keep_for_windows(world: &mut World, store: &TileEntity, half: impl Fn(Screen) -> Option<usize>) {
+    for e in &mut world.entities {
+        let EntityKind::Player(p) = &mut e.kind else { continue };
+        let Some(window) = &mut p.window else { continue };
+        if let Some(half) = half(window.at) { window.lost[half].get_or_insert_with(|| store.clone()); }
+    }
 }
 
 /// Can the player still use what the window belongs to?
@@ -172,8 +242,8 @@ fn in_reach(e: &Entity, world: &World, at: Screen) -> bool {
 /// Once per tick: a window closes when its owner is gone or too far away.
 pub(super) fn check_window(e: &mut Entity, world: &mut World) {
     if world.remote { return; }
-    let Some(at) = e.player().window.as_ref().map(|w| w.at) else { return };
-    if !e.is_alive() || !in_reach(e, world, at) { close_window(world, e); }
+    let Some((at, lost)) = e.player().window.as_ref().map(|w| (w.at, w.lost.iter().any(Option::is_some))) else { return };
+    if lost || !e.is_alive() || !in_reach(e, world, at) { close_window(world, e); }
 }
 
 /// Where clicks put what leaves the window.

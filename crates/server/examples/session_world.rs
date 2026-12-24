@@ -1,4 +1,4 @@
-//! World for tools/test_session_parity.py and tests/client_session.rs.
+//! World for tools/test_server_session_parity.py and tests/client_session.rs.
 //!
 //! `make DIR`: a flat save with the blocks and players that the session needs.
 //! `zoo DIR`: the same with animals, monsters, vehicles, rails, water and redstone.

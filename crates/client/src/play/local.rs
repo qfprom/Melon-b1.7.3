@@ -8,22 +8,54 @@ use crate::gui::Window;
 use crate::input::MoveInput;
 use crate::options::Options;
 use crate::plug::*;
-use melon_core::block;
 use melon_core::entity::{player, using, Entity};
-use melon_core::game::Game;
+use melon_core::events::Event;
+use melon_core::game::{Game, Stage};
 use melon_core::item::{ItemStack, MapData, MapMarker as Marker};
 use melon_core::save;
 use melon_core::stats;
-use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 
+const SIMULATING: &str = "Simulating world for a bit";
 /// Chunks loaded before play starts, in each direction.
 const START_RADIUS: i32 = 8;
 
+const NETHER: i32 = -1;
+const LEAVING: &str = "Leaving the Nether";
+const RESPAWNING: &str = "Respawning";
+
+/// Puts the core's stages on the loading screen. The second title takes over when the land of the first is ready
+/// and another wait begins. `last` is where the events of a world go that the player leaves, `ears` where he is.
+fn on_screen<'a>(titles: [&'a str; 2], last: &'a LastEvents, ears: [f64; 3], show: Show<'a>) -> impl FnMut(Stage, Option<f32>) + 'a {
+    let mut ready = false;
+    let mut title = titles[0];
+    move |stage, done| {
+        if std::mem::replace(&mut ready, stage == Stage::Simulating) {
+            title = titles[1];
+        }
+        if stage == Stage::SavingChunks {
+            let events = last.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default();
+            show(Wait::Leaving { events: events.into_iter().filter_map(convert).collect(), ears });
+        }
+        let text = match stage {
+            Stage::SavingChunks => "Saving chunks",
+            Stage::BuildingTerrain => "Building terrain",
+            Stage::Simulating => SIMULATING,
+        };
+        let percent = done.map_or(-1, |d| (d * 100.0).round() as i32);
+        show(Wait::Screen(&Progress { title: title.into(), stage: text.into(), percent, joining: None }));
+    }
+}
+
+/// Events of a world that is being left.
+type LastEvents = Arc<Mutex<Vec<Event>>>;
+
 pub struct Local {
     game: Game,
+    last: LastEvents,
     hands: Hands,
     dimension: i32,
     closed: bool,
@@ -39,14 +71,25 @@ impl Local {
             hands.count(stat, amount);
         }
         game.steered = true;
+        let last = LastEvents::default();
+        let keep = last.clone();
+        game.on_leave = Some(Box::new(move |events| {
+            if let Ok(mut last) = keep.lock() {
+                last.extend(events);
+            }
+        }));
         // Loading news is of no use before the first frame.
         game.world.events.clear();
         let dimension = game.world.dimension;
-        Self { game, hands, dimension, closed: false }
+        Self { game, last, hands, dimension, closed: false }
     }
 
     fn id(&self) -> i32 {
         self.game.player_id
+    }
+
+    fn ears(&self) -> [f64; 3] {
+        self.e().map_or([0.0; 3], |e| [e.x, e.y, e.z])
     }
 
     fn e(&self) -> Option<&Entity> {
@@ -64,11 +107,6 @@ impl Local {
             self.dimension = self.game.world.dimension;
             self.hands.out.push(WorldEvent::WorldChanged);
         }
-    }
-
-    fn save(&mut self) {
-        self.game.save();
-        self.hands.records.borrow_mut().save();
     }
 }
 
@@ -96,8 +134,7 @@ impl Session for Local {
         }
     }
 
-    fn tick(&mut self, input: MoveInput, options: &Options) {
-        block::set_fancy_leaves(options.fancy_graphics);
+    fn tick(&mut self, input: MoveInput, options: &Options, show: Show) {
         self.game.world.difficulty = options.difficulty as u8;
         self.game.load_radius = super::load_radius(options);
         if let Some(e) = self.game.player_mut() {
@@ -105,7 +142,9 @@ impl Session for Local {
         }
         let charge = self.e().map_or(0.0, |e| e.player().portal.charge);
         self.hands.records.borrow_mut().swap(&mut self.game.stats);
-        self.game.tick();
+        let title = if self.dimension == NETHER { LEAVING } else { "Entering the Nether" };
+        let (last, ears) = (self.last.clone(), self.ears());
+        self.game.tick_watched(&mut on_screen([title; 2], &last, ears, show));
         self.hands.records.borrow_mut().swap(&mut self.game.stats);
         let unlocked = std::mem::take(&mut self.game.unlocked);
         self.hands.out.extend(unlocked.iter().map(|a| WorldEvent::Achievement(records::number(a))));
@@ -182,6 +221,8 @@ impl Session for Local {
         }
     }
     fn pick_block(&mut self, x: i32, y: i32, z: i32) {
+        // The block may be far away, and looking at it loads its chunk.
+        self.game.world.load_chunk(x >> 4, z >> 4);
         let id = self.block_id(x, y, z);
         if let Some(e) = self.game.player_mut() {
             e.player_mut().inventory.select_item(super::picked_item(id));
@@ -192,21 +233,27 @@ impl Session for Local {
         self.game.world.with_entity(id, player::throw_held_item);
     }
 
-    fn respawn(&mut self) {
-        let had_bed = self.e().is_some_and(|e| e.player().spawn.is_some());
-        self.game.respawn();
-        if had_bed && self.e().is_some_and(|e| e.player().spawn.is_none()) {
-            self.hands.out.push(WorldEvent::Translated("tile.bed.notValid".into()));
-        }
+    fn respawn(&mut self, show: Show) {
+        // Nobody respawns in the Nether, so that takes a journey first.
+        let first = if self.dimension == NETHER { LEAVING } else { RESPAWNING };
+        let (last, ears) = (self.last.clone(), self.ears());
+        self.game.respawn_watched(&mut on_screen([first, RESPAWNING], &last, ears, show));
         self.check_dimension();
     }
     fn chat(&mut self, _text: &str) {}
 
-    fn close(&mut self) {
+    /// What an open window holds outside the inventory is lost, as in Beta.
+    fn close(&mut self, show: Show) -> bool {
         if !std::mem::replace(&mut self.closed, true) {
-            self.close_window();
-            self.save();
+            let (last, ears) = (self.last.clone(), self.ears());
+            let is_saved = self.game.save_watched(&mut on_screen([""; 2], &last, ears, show));
+            self.hands.records.borrow_mut().save();
+            return is_saved;
         }
+        true
+    }
+    fn save_step(&mut self, first: bool) -> bool {
+        self.game.save_step(first)
     }
 
     fn player_entity(&self) -> Option<&Entity> {
@@ -228,11 +275,12 @@ impl Session for Local {
         let id = self.id();
         self.hands.open_inventory(&mut self.game.world, id);
     }
+    fn type_sign(&mut self, lines: [String; 4]) {
+        self.hands.type_sign(&mut self.game.world, lines);
+    }
     fn finish_sign(&mut self, lines: [String; 4]) {
+        self.type_sign(lines);
         let Some(at) = self.hands.sign.take() else { return };
-        if let Some(TileEntity::Sign(sign)) = self.game.world.tile_entities.get_mut(&at) {
-            sign.lines = lines;
-        }
         if let Some(chunk) = self.game.world.chunks.get_mut(&(at.0 >> 4, at.2 >> 4)) {
             chunk.modified = true;
         }
@@ -294,7 +342,7 @@ fn load(saves: &std::path::Path, folder: &str, name: &str, seed: i64, is_new: bo
     let mut game = Game::open_watched(saves, folder, name, seed, &mut |done| say(title, "Building terrain", (done * 100.0) as i32))?;
     // The land that is ready lies around the spawn point, and the player may be elsewhere.
     game.load_around_player(START_RADIUS, |_| {});
-    say(title, "Simulating world for a bit", -1);
+    say(title, SIMULATING, -1);
     Ok(game)
 }
 

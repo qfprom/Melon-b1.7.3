@@ -8,7 +8,8 @@ const SHEET: &str = "/gui/gui.png";
 
 #[derive(Clone, Debug)]
 pub struct Slider {
-    pub opt: Opt,
+    /// `None` for the sliders of `extras`, which go by their button ID.
+    pub opt: Option<Opt>,
     pub value: f32,
     pub dragging: bool,
 }
@@ -35,7 +36,7 @@ impl Button {
     }
     pub fn option(cx: &Cx, opt: Opt, x: i32, y: i32) -> Self {
         let o = &cx.view.options;
-        let slider = opt.is_slider().then(|| Slider { opt, value: o.slider(opt), dragging: false });
+        let slider = opt.is_slider().then(|| Slider { opt: Some(opt), value: o.slider(opt), dragging: false });
         Self { slider, ..Self::sized(opt as i32, x, y, 150, &o.label(&cx.res.lang, opt)) }
     }
 
@@ -46,8 +47,13 @@ impl Button {
     fn slide(&mut self, cx: &mut Cx, mx: i32) {
         let Some(s) = &mut self.slider else { return };
         s.value = ((mx - (self.x + 4)) as f32 / (self.w - 8) as f32).clamp(0.0, 1.0);
-        cx.set_slider(s.opt, s.value);
-        self.label = cx.view.options.label(&cx.res.lang, s.opt);
+        #[cfg(feature = "extras")]
+        if s.opt.is_none() {
+            self.label = crate::extras::slide(self.id, s.value);
+        }
+        let Some(opt) = s.opt else { return };
+        cx.set_slider(opt, s.value);
+        self.label = cx.view.options.label(&cx.res.lang, opt);
     }
 
     pub fn draw(&mut self, cx: &mut Cx, c: &mut Canvas, mx: i32, my: i32) {
@@ -107,9 +113,21 @@ pub struct TextField {
     pub focused: bool,
 }
 
-/// Drops the last character.
+/// The character Ctrl+V types.
+pub const PASTE: char = '\u{16}';
+/// A paste stops at this length, whatever the field allows.
+const PASTE_END: usize = 32;
+
+/// Length as Java counts it.
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// Drops the last UTF-16 unit. Half of a pair stays behind as U+FFFD, which draws nothing, like Java's.
 pub fn backspace(text: &mut String) {
-    text.pop();
+    if text.pop().is_some_and(|c| c.len_utf16() == 2) {
+        text.push(char::REPLACEMENT_CHARACTER);
+    }
 }
 
 impl TextField {
@@ -126,14 +144,15 @@ impl TextField {
         if !self.focused {
             return;
         }
-        let len = self.text.chars().count();
-        if ch == '\u{16}' {
-            self.text.extend(cx.view.clipboard.chars().take(32usize.saturating_sub(len)));
+        if ch == PASTE {
+            let room = PASTE_END.saturating_sub(units(&self.text));
+            let pasted: Vec<u16> = cx.view.clipboard.encode_utf16().take(room).collect();
+            self.text.push_str(&String::from_utf16_lossy(&pasted));
         }
         if code == 14 {
             backspace(&mut self.text);
         }
-        if cx.res.font.allows(ch) && (self.max == 0 || self.text.chars().count() < self.max) {
+        if cx.res.font.allows(ch) && (self.max == 0 || units(&self.text) < self.max) {
             self.text.push(ch);
         }
     }

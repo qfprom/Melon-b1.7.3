@@ -68,6 +68,8 @@ cargo run -p melon-client              # terminal 2
 
 `GOAL.md` (mission), `docs/ROADMAP.md` (plan), `docs/PROGRESS.md` (state), `CLAUDE.md` (agent rules).
 
+Our own additions that Beta does not have, off by default: [`docs/EXTRAS.md`](docs/EXTRAS.md).
+
 ## Legal
 
 Independent reimplementation. Do not redistribute Mojang/Microsoft binaries, decompiled source or assets.

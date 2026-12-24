@@ -1,6 +1,6 @@
 //! Rust side of tools/test_game_parity.py: plays the scripts of tools/game_cases.py in a real [`Game`] and prints
 //! the state after every tick. Twin of tools/oracle/game/GameOracle.java.
-use melon_core::block::{glue::seed_block_rand, Screen};
+use melon_core::block::{set_fancy_leaves, glue::seed_block_rand, Screen};
 use melon_core::entity::{mobs, unseeded, using, with_entity, Entity, EntityKind};
 use melon_core::game::{unsaved_terrain, Game};
 use melon_core::input::{Action, Button, MoveKey};
@@ -68,6 +68,7 @@ impl Probe {
             println!("{line}");
             (self.seed, self.count) = (p[2].parse().unwrap(), 0);
             unseeded::reset(self.seed);
+            seed_block_rand(self.seed);
             let source = unsaved_terrain();
             let (generator, _) = source(self.seed, melon_core::dimension::Dimension::Overworld);
             let mut world = World::with_generator(self.seed, generator);
@@ -75,7 +76,9 @@ impl Probe {
             world.tick_seed = unseeded::new_random().next_i32();
             world.rand = unseeded::new_random();
             world.cave_sound_wait = world.rand.next_i32_bound(12_000);
+            set_fancy_leaves(false);
             let mut game = Game::start(world, source);
+            set_fancy_leaves(true);
             game.load_radius = 0;
             if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
             println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
@@ -87,6 +90,8 @@ impl Probe {
             (self.seed, self.count, self.snapshots, self.stats) = (p[2].parse().unwrap(), 0, 0, Stats::new());
             (self.item_rand, self.difficulty) = (JavaRandom::new(self.seed ^ 0x17E3), None);
             unseeded::reset(self.seed);
+            seed_block_rand(self.seed);
+            set_fancy_leaves(false);
             return self.enter();
         }
         if p[0] == "open" {
@@ -165,6 +170,7 @@ impl Probe {
         let mut game = Game::open(&saves(), "w", "w", self.seed).expect("the world opens");
         game.load_radius = 0;
         (game.stats, game.world.item_rand) = (std::mem::take(&mut self.stats), self.item_rand.clone());
+        set_fancy_leaves(true);
         // An option of the player, not of the world.
         if let Some(d) = self.difficulty { game.world.difficulty = d; }
         if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
@@ -222,6 +228,11 @@ impl Probe {
                 write!(s, " {v:x}").unwrap();
             }
             if detail { println!("{s}"); }
+            if detail && std::env::var("MELON_CELLS").is_ok_and(|at| at == format!("{},{}", c.x, c.z)) {
+                for (n, column) in c.blocks.chunks(128).enumerate() {
+                    println!("  cells {} {} {}", n / 16, n % 16, column.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(" "));
+                }
+            }
         }
         println!("  land {}", h.map(|h| format!("{:x}", h.0)).join(" "));
     }

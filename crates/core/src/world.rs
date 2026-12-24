@@ -165,7 +165,6 @@ impl World {
         self.tick_seed = unseeded::new_random().next_i32();
         self.rand = unseeded::new_random();
         self.cave_sound_wait = self.rand.next_i32_bound(12_000);
-        self.item_rand = unseeded::new_random();
     }
 
     /// A world that makes its own terrain. Chunks appear as they are asked for.

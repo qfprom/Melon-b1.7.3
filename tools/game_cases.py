@@ -27,7 +27,7 @@ def lines(name, seed, *script):
 
 
 # A lit stone hall high above the ground: nothing of the landscape matters in it.
-HALL = ("fill -9 60 -9 9 60 9 1", "tp 0 61 0", "tick 5")
+HALL = ("fill -9 39 -9 9 39 9 1", "tp 0 40 0", "tick 5")
 
 
 def cases():

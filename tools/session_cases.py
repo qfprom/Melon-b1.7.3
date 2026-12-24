@@ -41,7 +41,7 @@ def cases():
     yield lines("riding", 8, "difficulty 0", *HALL, "fill -6 0 2 6 0 2 66", "give 0 328 1 0", "look 0 50", "tick 3", "press r", "tick 5",
                 "select 1", "press r", "tick 20", *QUIT, "tick 30", "move f 1", "look 90 0", "tick 60", *QUIT, "tick 30", "quit")
     yield lines("containers", 9, "difficulty 0", *HALL, "block 0 0 2 54 0", "look 0 30", "give 0 4 20 0", "tick 45", *QUIT, "tick 5",
-                "press r", "tick 3", "click 54 0 0", "click 3 0 0", "tick 2", "close", "tick 45", *QUIT, "tick 5",
+                "press r", "tick 3", "click 36 0 0", "click 3 0 0", "tick 2", "close", "tick 45", *QUIT, "tick 5",
                 "block 0 0 2 25 0", "tick 45", *QUIT, "tick 5", "press r", "tick 5", "press r", "tick 45", *QUIT, "tick 5",
                 "block 0 0 2 23 2", "tick 45", *QUIT, "tick 5", "press r", "tick 3", "click 36 0 0", "click 4 0 0", "close", "tick 45", *QUIT,
                 "tick 5", "block -1 0 2 76 5", "tick 10", "block -1 0 2 0 0", "tick 45", *QUIT, "tick 5", "quit")

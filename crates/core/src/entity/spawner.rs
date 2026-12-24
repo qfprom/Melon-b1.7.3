@@ -1,6 +1,7 @@
 //! Where new mobs come from: the natural spawner, monster spawner blocks and the ambush of a bad night's sleep.
 
 use super::mobs::{self, new_by_name, new_mob, sheep_color};
+use super::player::beside_bed;
 use super::{closest_player, is_normal_cube, living, pathfinding, Entity, EntityKind};
 use crate::events::Event;
 use crate::math_helper::floor_d as floor;
@@ -202,7 +203,7 @@ fn ambush(world: &mut World, player: i32) -> bool {
         let Some(path) = pathfinding::to_entity(world, &mob, p, 32.0).filter(|p| p.points.len() > 1) else { continue };
         let close = |a: i32, b: f64| (a as f64 - b).abs() < 1.5;
         if !path.end().is_some_and(|(ex, ey, ez)| close(ex, px) && close(ez, pz) && close(ey, py)) { continue; }
-        let (bx, by, bz) = bedside(world, floor(px), floor(py), floor(pz), 1).unwrap_or((x, y + 1, z));
+        let (bx, by, bz) = beside_bed(world, (floor(px), floor(py), floor(pz)), 1).unwrap_or((x, y + 1, z));
         let (fx, fy, fz) = (bx as f32 + 0.5, by as f32, bz as f32 + 0.5);
         mob.place(fx as f64, fy as f64, fz as f64, 0.0, 0.0);
         let id = settle(world, mob, fx, fy, fz);
@@ -210,21 +211,6 @@ fn ambush(world: &mut World, player: i32) -> bool {
         return true;
     }
     false
-}
-
-/// SWARM-STUB: beds are agent 3's. A free spot next to a bed, after passing over `skip` others.
-fn bedside(world: &World, x: i32, y: i32, z: i32, mut skip: i32) -> Option<(i32, i32, i32)> {
-    let (hx, hz) = [(0, 1), (-1, 0), (0, -1), (1, 0)][(world.block_meta(x, y, z) & 3) as usize];
-    for half in 0..=1 {
-        for bx in x - hx * half - 1..=x - hx * half + 1 {
-            for bz in z - hz * half - 1..=z - hz * half + 1 {
-                if !is_normal_cube(world, bx, y - 1, bz) || !world.is_air(bx, y, bz) || !world.is_air(bx, y + 1, bz) { continue; }
-                if skip <= 0 { return Some((bx, y, bz)); }
-                skip -= 1;
-            }
-        }
-    }
-    None
 }
 
 /// The state of a monster spawner block.

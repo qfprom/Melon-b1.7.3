@@ -48,12 +48,13 @@ public class GameOracle {
         dc me = mc == null ? null : mc.h;
         int x = me == null ? 0 : in.b(me.aM), y = me == null ? 0 : in.b(me.aW.b), z = me == null ? 0 : in.b(me.aO);
         switch (p[0]) {
-            // case <name> <seed> [hands]
+            // case <name> <seed> [hands] [name=<player>]
             case "case" -> {
                 out.println(line);
-                seed = Long.parseLong(p[2]); count = 0; hands = p.length > 3;
+                seed = Long.parseLong(p[2]); count = 0; hands = List.of(p).contains("hands");
                 Mouse.events.clear(); Keyboard.events.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
+                for (String word : p) if (word.startsWith("name=")) mc.k = new gr(word.substring(5), "");
                 set(gm.class, null, "b", new Random(seed ^ 0x17E3));
                 uu.L.a(false);
                 Det.reset(seed);

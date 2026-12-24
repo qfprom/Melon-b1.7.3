@@ -67,7 +67,7 @@ impl Probe {
     fn run(&mut self, p: &[&str], line: &str) {
         if p[0] == "case" {
             println!("{line}");
-            (self.seed, self.count, self.hands) = (p[2].parse().unwrap(), 0, p.len() > 3);
+            (self.seed, self.count, self.hands) = (p[2].parse().unwrap(), 0, p.contains(&"hands"));
             unseeded::reset(self.seed);
             seed_block_rand(self.seed);
             let source = unsaved_terrain();
@@ -81,6 +81,7 @@ impl Probe {
             let mut game = Game::start(world, source);
             set_fancy_leaves(true);
             game.load_radius = 0;
+            if let Some(name) = p.iter().find_map(|w| w.strip_prefix("name=")) { game.name_player(name); }
             if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
             println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
             self.game = Some(game);

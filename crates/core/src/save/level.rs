@@ -100,11 +100,10 @@ impl LevelRecord {
     /// Writes through level.dat_new and keeps the previous file as level.dat_old.
     pub fn write(&self, world_dir: &Path) -> Result<()> {
         let [new, old, current] = ["level.dat_new", "level.dat_old", "level.dat"].map(|f| world_dir.join(f));
+        // Not forced to the disk: this runs every two seconds and would hold up the game for 5 to 25 ms. When a
+        // power failure leaves a damaged level.dat, `read` takes the old one.
         fs::write(&new, nbt::write_gzip(&NamedTag::root(self.to_nbt()))?)?;
-        if current.exists() {
-            if old.exists() { fs::remove_file(&old)?; }
-            fs::rename(&current, &old)?;
-        }
+        if current.exists() { fs::rename(&current, &old)?; }
         fs::rename(&new, &current)?;
         Ok(())
     }

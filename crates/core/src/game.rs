@@ -20,12 +20,8 @@ const ANCHOR_PERIOD: u64 = 30;
 const ANCHOR_RADIUS: i32 = 2;
 /// Random ticks reach 9 chunks, and populating a chunk needs one more around it.
 const MIN_LOAD_RADIUS: i32 = 10;
-/// Beta keeps every chunk it ever loaded until the player leaves the dimension. So does this, up to a
-/// number that Beta could not hold in memory either. Beyond it the furthest are saved and dropped.
-const MOST_CHUNKS: usize = 4096;
-/// Chunks added, dropped and asked for per tick, so a tick stays short.
+/// Chunks added and asked for per tick, so a tick stays short.
 const INSERTS_PER_TICK: usize = 4;
-const UNLOADS_PER_TICK: usize = 4;
 const REQUESTS_IN_FLIGHT: usize = 32;
 /// Beta does one batch of light per drawn frame. This many per tick keeps up with chunk loading.
 const LIGHT_BATCHES_PER_TICK: usize = 20;
@@ -306,7 +302,8 @@ impl Game {
         watch(Stage::Simulating, None);
     }
 
-    /// Bring in chunks around the player, nearest first, and drop those far behind.
+    /// Bring in chunks around the player, nearest first. As in Beta, every chunk stays until the player leaves
+    /// the dimension: what lives, grows or is scheduled there goes on where it was when he comes back.
     fn stream_chunks(&mut self) {
         if self.world.remote { return; }
         let (px, pz) = self.player_chunk();
@@ -330,12 +327,6 @@ impl Game {
             for (_, cx, cz) in missing.into_iter().take(REQUESTS_IN_FLIGHT - workers.pending()) {
                 if !self.world.load_saved_chunk(cx, cz) { workers.request(cx, cz); }
             }
-        }
-        // Without a save, dropping a chunk would lose what the player built there.
-        if self.world.store.is_some() && self.world.chunks.len() > MOST_CHUNKS.max((2 * radius as usize + 9).pow(2)) {
-            let far = |&(x, z): &(i32, i32)| (x - px).abs().max((z - pz).abs());
-            let edge = self.world.chunks.keys().map(far).max().unwrap_or(0);
-            self.world.unload_far_chunks(&[(px, pz)], edge - 1, UNLOADS_PER_TICK);
         }
     }
 
@@ -747,6 +738,7 @@ mod tests {
             game.tick();
             assert_eq!(game.world.players().count(), 1);
             assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+            assert!(game.world.departed.len() <= 1, "bodies pile up");
         }
     }
 }

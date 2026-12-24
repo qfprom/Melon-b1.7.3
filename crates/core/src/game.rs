@@ -1,7 +1,4 @@
-use crate::caves::MapGenCaves;
-use crate::java_random::JavaRandom;
 use crate::world::{Chunk, World};
-use crate::worldgen::{BetaTerrainGenerator, BiomeSource, biome_from_climate};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Input {
@@ -411,38 +408,10 @@ impl Game {
     }
 
     pub fn generate_chunk_static(seed:i64, cx: i32, cz: i32) -> Chunk {
-        let biome_source = BiomeSource::new(seed);
-        let (temps, hums, top, fill) = biome_source.sample_chunk(cx, cz);
-        let mut terrain = BetaTerrainGenerator::new(seed);
-        let mut blocks = terrain.generate_shape(cx, cz, &temps, &hums);
-        let mut caves = MapGenCaves::new();
-        caves.generate(seed, cx, cz, &mut blocks);
-        terrain.generate_surface(cx, cz, &mut blocks, &top, &fill);
+        // SWARM-STUB: single generation pipeline, shared with Chunk::generate_beta_shape.
         let mut chunk = Chunk::new(cx, cz);
-        chunk.blocks = blocks;
-        chunk.recalc_heightmap().ok();
-        let mut tmp = World::new();
-        tmp.put_chunk(chunk);
-        let mut rand = Self::chunk_rand(seed, cx, cz);
-        let bt = biome_source.get_temperatures(cx * 16 + 16, cz * 16 + 16, 1, 1);
-        let bh = biome_source.get_humidities(cx * 16 + 16, cz * 16 + 16, 1, 1);
-        let biome = biome_from_climate(bt[0] as f32, bh[0] as f32);
-        let snow_t = biome_source.get_temperatures(cx * 16 + 8, cz * 16 + 8, 16, 16);
-        let mut snow_temps = [0.5f64; 256];
-        snow_temps.copy_from_slice(&snow_t);
-        let tree_density = terrain.tree_density_noise((cx * 16) as f64 * 0.5, (cz * 16) as f64 * 0.5);
-        crate::populate::populate_chunk_world(&mut tmp, cx, cz, &mut rand, biome, tree_density, &snow_temps);
-        crate::lighting::recalc_sky_light(&mut tmp, cx, cz);
-        crate::lighting::recalc_block_light_simple(&mut tmp, cx, cz);
-        tmp.remove_chunk(cx, cz).unwrap_or_else(|| Chunk::new(cx, cz))
-    }
-
-    fn chunk_rand(seed: i64, cx: i32, cz: i32) -> JavaRandom {
-        let mut rand = JavaRandom::new(seed);
-        let r1 = (rand.next_long() / 2) * 2 + 1;
-        let r2 = (rand.next_long() / 2) * 2 + 1;
-        rand.set_seed(((cx as i64).wrapping_mul(r1)).wrapping_add((cz as i64).wrapping_mul(r2)) ^ seed);
-        rand
+        chunk.generate_beta_shape(seed).expect("overworld generation cannot fail");
+        chunk
     }
 
     pub fn top_solid_y(&self, x: i32, z: i32) -> Option<i32> {

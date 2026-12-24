@@ -36,7 +36,9 @@ fn main() {
 
     let (w, h) = (1280, 720);
     let mut r = Renderer::new_offscreen(w, h);
-    render::scene::Scene::new(&mut r, 0); // puts the animated tiles over the jar's placeholders
+    // fire replaces the jar's placeholder tile and needs a moment to grow
+    let mut animated = render::scene::Scene::new(&mut r, 0);
+    (0..40).for_each(|_| animated.tick_textures(&mut r, None));
     r.begin_frame([0.5, 0.7, 1.0, 1.0]);
     let view = View { partial: 1.0, yaw: 180.0, pitch: 12.0, camera: [0.0, 4.2, 11.0], viewer: [0.0, 4.2, 11.0], shadows: true, third_person: false };
     let rotation = mat::Mat::identity().rotate(view.pitch, 1.0, 0.0, 0.0).rotate(view.yaw + 180.0, 0.0, 1.0, 0.0);

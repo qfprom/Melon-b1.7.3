@@ -3,7 +3,7 @@
     python tools/visual_parity.py                     every scene
     python tools/visual_parity.py --only hud,title    groups, or scenes whose name contains the text
     python tools/visual_parity.py --list
-    python tools/visual_parity.py --reuse             take the real client's pictures from the last run
+    python tools/visual_parity.py --reuse             take the real client's pictures from an earlier run with the same scenes
 
 No window appears. The real client draws to a pbuffer (tools/oracle/capture) and ours to a texture. Both get
 the same script, clock, random numbers, options and saves, below .local/visual/. Nothing else is written, and
@@ -349,6 +349,13 @@ def play(kind, group, wanted):
 
 # --- comparing --------------------------------------------------------------------------------------
 
+def plan_of(group, wanted):
+    """Names everything a group's pictures depend on. Earlier scenes count too: the dark edges of the view adapt slowly."""
+    plays = [[s.name, s.world, s.at, s.settle, s.goals, s.first, s.commands, s.after, s.level, s.world and scenes.WORLDS[s.world]] for s in wanted]
+    with open(__file__, encoding="utf-8") as f:
+        return digest(f.read(), json.dumps([group.options, group.size, group.worlds, plays]))
+
+
 def compare(name):
     jar, ours = (np.asarray(Image.open(os.path.join(WORK, side, name + ".png")).convert("RGB")).astype(np.int16) for side in ("jar", "ours"))
     if jar.shape != ours.shape:
@@ -395,8 +402,15 @@ def main():
     results, started = {}, time.time()
     print(f"{'scene':28} {'differ %':>9} {'over 8 %':>9} {'largest':>7}  worst region (x y w h, mean)")
     for group, wanted in plan:
-        have = lambda s: args.reuse and os.path.exists(os.path.join(WORK, "jar", s.name + ".png"))
-        jar = play(RealGame, group, wanted) if not all(map(have, wanted)) else {}
+        stamp, plan_now = os.path.join(WORK, "jar", group.name + ".plan"), plan_of(group, wanted)
+        jar = {}
+        if not (args.reuse and os.path.exists(stamp) and open(stamp).read() == plan_now):
+            if os.path.exists(stamp):
+                os.remove(stamp)
+            jar = play(RealGame, group, wanted)
+            if not any(jar.values()):
+                with open(stamp, "w") as f:
+                    f.write(plan_now)
         ours = play(OurGame, group, wanted)
         for s in wanted:
             error = jar.get(s.name) or ours.get(s.name)

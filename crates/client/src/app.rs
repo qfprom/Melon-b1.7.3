@@ -573,6 +573,8 @@ impl App {
         self.new_player();
         self.parts.renderer.world_changed();
         self.open_screen(None);
+        // The title paused the game.
+        self.update_paused();
         // Clicks made while loading are stale.
         self.last_tick_ms = 0;
     }

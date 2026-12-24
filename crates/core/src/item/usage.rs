@@ -6,6 +6,7 @@
 use super::registry::{def, placed_meta, ItemKind};
 use super::stack::ItemStack;
 use super::Inventory;
+use crate::dimension::{evaporate_pitch, EVAPORATE_VOLUME};
 use crate::java_random::JavaRandom;
 use crate::math_helper::{cos, sin};
 use crate::stats::{self, StatId};
@@ -421,9 +422,8 @@ fn use_bucket(w: &mut dyn ItemWorld, user: &ItemUser, fluid: i16) -> Option<i16>
     if w.solid_material(w.block(x, y, z)) { return None; }
     if w.water_boils() && fluid as u8 == WATER[0] {
         let [ex, ey, ez] = user.eye();
-        let rand = w.world_rand();
-        let pitch = 2.6 + (rand.next_f32() - rand.next_f32()) * 0.8;
-        w.sound(ex + 0.5, ey + 0.5, ez + 0.5, "random.fizz", 0.5, pitch);
+        let pitch = evaporate_pitch(w.world_rand());
+        w.sound(ex + 0.5, ey + 0.5, ez + 0.5, "random.fizz", EVAPORATE_VOLUME, pitch);
         for _ in 0..8 {
             let at = [x, y, z].map(|v| v as f64 + w.loose_random());
             w.particle("largesmoke", at[0], at[1], at[2]);

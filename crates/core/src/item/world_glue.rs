@@ -92,7 +92,7 @@ impl ItemWorld for WorldHands<'_> {
         crate::block::containers::insert_record(self.world, crate::BlockPos::new(x, y, z), item as i32);
     }
     fn grow_sapling(&mut self, x: i32, y: i32, z: i32) { crate::block::plants::grow_sapling(self.world, crate::BlockPos::new(x, y, z)); }
-    fn ripen_crops(&mut self, x: i32, y: i32, z: i32) { self.world.set_meta_notify(x, y, z, 7); }
+    fn ripen_crops(&mut self, x: i32, y: i32, z: i32) { crate::block::plants::ripen_wheat(self.world, crate::BlockPos::new(x, y, z)); }
 
     fn swing(&mut self) { if let Some(user) = self.user() { swing_arm(user); } }
     fn heal(&mut self, amount: i32) { if let Some(user) = self.user() { living::heal(user, amount); } }

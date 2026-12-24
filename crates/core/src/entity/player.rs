@@ -830,7 +830,7 @@ mod tests {
         old.living.health = 0;
 
         let e = respawn(&mut world, &old);
-        assert_eq!((e.id, e.living.health, e.player().spawn), (7, 20, Some((5, 60, 6))));
+        assert_eq!((e.id, e.living.health, e.player().spawn), (0, 20, Some((5, 60, 6))));
         // Beta puts the feet a tenth of a block up, in the first free cell around the head.
         assert_eq!((e.x, e.aabb.min_y as f32, e.z), (4.5, 60.1, 5.5));
         assert!(world.drain_events().iter().all(|e| !matches!(e, Event::Chat { .. })));

@@ -1,7 +1,7 @@
 //! One running single-player world: owns the world and the local player, loads chunks around the
 //! player and runs everything in Beta's order. What blocks, items and creatures do lives with them.
 
-use crate::dimension::travel::{destination, respawn_dimension, Teleporter};
+use crate::dimension::travel::{destination, respawn_dimension, Teleporter, SEARCH as PORTAL_SEARCH};
 use crate::dimension::{Dimension, NetherGenerator};
 use crate::entity::{player, unseeded, Entity};
 use crate::events::Event;
@@ -71,6 +71,9 @@ pub struct Game {
     /// Called as the player leaves a dimension, with what happened there and was not picked up yet.
     pub on_leave: Option<Box<dyn FnMut(Vec<Event>)>>,
 }
+
+/// The dimension a player has just left, and whether all of it is in the save.
+struct Left { world: World, saved: bool }
 
 impl Game {
     /// A new, unsaved overworld for this seed, with the player standing at its spawn point.
@@ -186,8 +189,7 @@ impl Game {
         input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input);
         self.stream_chunks();
         if self.world.weather.flash > 0 { self.world.weather.flash -= 1; }
-        self.world.update_entities();
-        if self.player_mut().is_some_and(|p| std::mem::take(&mut p.player_mut().wants_travel)) { self.travel_watched(watch); }
+        if let Some(turn) = self.world.update_entities() { self.travel_in_turn(turn, watch); }
         let world = &mut self.world;
         if !world.remote {
             (world.spawn_hostile, world.spawn_peaceful) = (world.difficulty > 0, true);
@@ -218,27 +220,70 @@ impl Game {
     pub fn travel(&mut self) { self.travel_watched(&mut |_, _| {}); }
 
     pub fn travel_watched(&mut self, watch: Watch) {
-        let Some(p) = self.player() else { return; };
-        let (to, at) = destination(self.world.rules(), [p.x, p.y, p.z]);
-        self.enter(to, at, watch);
+        if let Some(left) = self.pass_portal(watch) { self.leave_behind(left); }
+    }
+
+    /// Travel in the middle of a tick, at the player's turn. The old dimension is saved as it is then. After that
+    /// he finishes his tick in the new one, and only then the rest of the old one has its turn.
+    fn travel_in_turn(&mut self, turn: usize, watch: Watch) {
+        if let Some(p) = self.player_mut() { p.player_mut().wants_travel = false; }
+        let Some(mut left) = self.pass_portal(watch) else { return; };
+        let id = self.player_id;
+        self.world.with_entity(id, player::finish_tick);
+        left.world.file_departed_player(id, &mut self.world);
+        if let Some(player) = self.player().cloned() {
+            left.world.follow_entity_ids(&self.world);
+            std::mem::swap(&mut self.world.item_rand, &mut left.world.item_rand);
+            let player = left.world.finish_round(turn, player);
+            std::mem::swap(&mut self.world.item_rand, &mut left.world.item_rand);
+            self.world.follow_entity_ids(&left.world);
+            if let Some(p) = self.player_mut() { *p = player; }
+        }
+        self.leave_behind(left);
+    }
+
+    fn pass_portal(&mut self, watch: Watch) -> Option<Left> {
+        let (to, at) = self.way_out(self.player()?);
+        let left = self.enter(to, at, watch)?;
         // The dead are not led to a portal.
-        if !self.player().is_some_and(|p| p.is_alive()) { return; }
+        if !self.player().is_some_and(|p| p.is_alive()) { return Some(left); }
         // Beta seeds the random of each arrival from the clock.
         let seed = unseeded::new_seed();
+        // The search for a portal makes all the land it looks at. West and north of zero that is a row more
+        // than the player arrived with.
+        let chunks = |c: f64| (c.floor() as i32 - PORTAL_SEARCH) >> 4..=(c.floor() as i32 + PORTAL_SEARCH) >> 4;
+        for cx in chunks(at[0]) {
+            for cz in chunks(at[2]) { self.world.load_chunk(cx, cz); }
+        }
         let feet = Teleporter::new(seed).arrive(&mut self.world.reactor(), at);
         if let (Some([x, y, z]), Some(p)) = (feet, self.world.entity_mut(self.player_id)) {
-            let y = y + p.y_offset as f64;
-            p.set_position(x, y, z);
-            (p.motion_x, p.motion_y, p.motion_z, p.pitch) = (0.0, 0.0, 0.0, 0.0);
+            p.place(x, y, z, p.yaw, 0.0);
+            (p.motion_x, p.motion_y, p.motion_z) = (0.0, 0.0, 0.0);
+        }
+        Some(left)
+    }
+
+    /// Where a portal takes this player. The dead are put there once and not twice, so less is added to their height.
+    fn way_out(&self, p: &Entity) -> (Dimension, [f64; 3]) {
+        let (to, mut at) = destination(self.world.rules(), [p.x, p.y, p.z]);
+        if !p.is_alive() { at[1] = p.y + p.y_offset as f64; }
+        (to, at)
+    }
+
+    /// Keep a dimension the player left if it is not in a save.
+    fn leave_behind(&mut self, Left { mut world, saved }: Left) {
+        self.world.events.extend(world.events.drain(..).filter(|e| matches!(e, Event::SaveFailed { .. } | Event::SaveConflict)));
+        if !saved {
+            world.forget_scheduled_ticks();
+            self.left_behind.insert(world.rules(), world);
         }
     }
 
     /// Swap the world for another dimension of it, and take the player along to `at`, dead or alive.
-    fn enter(&mut self, to: Dimension, at: [f64; 3], watch: Watch) {
+    fn enter(&mut self, to: Dimension, at: [f64; 3], watch: Watch) -> Option<Left> {
         if let Some(hook) = &mut self.on_leave { hook(self.world.drain_events()); }
-        let from = self.world.rules();
         self.world.remove_entity(self.player_id);
-        let Some(mut player) = self.world.entity_or_departed(self.player_id).cloned() else { return; };
+        let mut player = self.world.entity_or_departed(self.player_id).cloned()?;
         self.world.forget_entity(self.player_id);
         (player.dead, player.player_mut().gone) = (false, false);
         // Chunks still being made belong to the dimension that is left.
@@ -254,19 +299,17 @@ impl Game {
         // Items and maps belong to the whole game, not to one dimension.
         (self.world.maps, self.world.item_rand) = (std::mem::take(&mut left.maps), left.item_rand.clone());
         watch(Stage::SavingChunks, None);
+        if player.is_alive() { left.note_departure(at[0], at[2]); }
         let saved = left.store.is_some() && left.save_chunks(true);
-        self.world.events.extend(left.events.drain(..).filter(|e| matches!(e, Event::SaveFailed { .. } | Event::SaveConflict)));
-        if !saved {
-            left.forget_scheduled_ticks();
-            self.left_behind.insert(from, left);
-        }
         player.set_position(at[0], at[1], at[2]);
+        (player.prev_x, player.prev_y, player.prev_z) = (at[0], at[1], at[2]);
         let p = player.player_mut();
         // Keys held down on the way count again once they are pressed anew.
         (p.dimension, p.controls) = (to.id(), Default::default());
         self.workers = start_workers(&self.world);
         self.build_terrain((player.x, player.z), watch);
         self.world.spawn_entity(player);
+        Some(Left { world: left, saved })
     }
 
     /// Bring a dead player back, beside the bed he last slept in, else at the world spawn. Dying where
@@ -279,8 +322,8 @@ impl Game {
         let home = respawn_dimension(here);
         if home != here {
             if let Some(p) = self.world.entity_or_departed(self.player_id) {
-                let (_, at) = destination(here, [p.x, p.y, p.z]);
-                self.enter(home, at, watch);
+                let (_, at) = self.way_out(p);
+                if let Some(left) = self.enter(home, at, watch) { self.leave_behind(left); }
             }
         }
         // The bed is looked at first, which loads the chunks around it.

@@ -112,10 +112,13 @@ pub fn take_contents(world: &mut World, p: BlockPos) -> Vec<ItemDrop> {
         Some(ItemDrop { id: stack.id, count: stack.count, damage: stack.damage })
     }).collect()
 }
-/// Take one item from a random used slot of the dispenser. Beta gives each dispenser its own unseeded generator.
+/// Take one item from a random used slot of the dispenser.
 pub fn take_random_item(world: &mut World, p: BlockPos) -> Option<ItemDrop> {
     let Some(TileEntity::Dispenser(d)) = world.tile_entities.get_mut(&key(p)) else { return None };
-    let stack = with_block_rand(|rand| d.take_random(rand))?;
+    let mut rand = d.rand.clone();
+    let taken = d.take_random(&mut rand);
+    d.rand = rand;
+    let stack = taken?;
     Some(ItemDrop { id: stack.id, count: stack.count, damage: stack.damage })
 }
 /// Pitch of a note block, 0..=24, and whether it was powered when last checked.
@@ -205,11 +208,10 @@ pub fn grow_tree(world: &mut World, p: BlockPos, kind: u8, big: bool) -> bool {
 }
 
 /// Random numbers Beta takes from a block's own unseeded generator (chest and furnace spills).
-pub fn with_block_rand<R>(f: impl FnOnce(&mut JavaRandom) -> R) -> R {
-    thread_local! { static RAND: RefCell<JavaRandom> = RefCell::new(JavaRandom::new(
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64))); }
-    RAND.with_borrow_mut(f)
-}
+pub fn with_block_rand<R>(f: impl FnOnce(&mut JavaRandom) -> R) -> R { BLOCK_RAND.with_borrow_mut(f) }
+/// Restart that generator, so a harness can replay a run.
+pub fn seed_block_rand(seed: i64) { BLOCK_RAND.set(JavaRandom::new(seed)); }
+thread_local! { static BLOCK_RAND: RefCell<JavaRandom> = RefCell::new(crate::entity::unseeded::new_random()); }
 
 /// Does a torch or lever-like block accept the block at `p` as a floor?
 pub fn is_torch_floor(world: &World, p: BlockPos) -> bool { world.solid_cube_at(p) || world.id_at(p) == FENCE }

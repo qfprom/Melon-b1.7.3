@@ -111,7 +111,7 @@ impl Bench {
         let me = self.me;
         let w = &mut self.world;
         let mut stores: Vec<String> = Vec::new();
-        for ((x, y, z), t) in &w.tile_entities {
+        for ((x, y, z), t) in w.tile_entities.iter() {
             if let Some(s) = t.storage() { stores.push(format!("\"{x} {y} {z}{}\"", contents((0..s.len()).map(|n| s.get(n))))); }
             if let TileEntity::Jukebox { record } = t { stores.push(format!("\"{x} {y} {z} record {record}\"")); }
         }

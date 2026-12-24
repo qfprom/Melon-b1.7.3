@@ -1,6 +1,6 @@
 //! Pistons: pushing up to twelve blocks, sticky pulling, the head block and blocks in motion.
 //!
-//! While something moves, its cell holds block 36 and a [`MovingBlock`] record says what it will become.
+//! While something moves, its cell holds block 36 and a [`Piston`] tile entity says what it will become.
 //! Metadata of a piston or head: facing (side number) in the low bits, bit 8 for "extended" on the base
 //! and "sticky" on the head.
 
@@ -8,11 +8,10 @@ use crate::block::redstone::{block_action, clear, drop_block, is_replaceable, po
 use crate::block::{info, Behavior, Push};
 use crate::entity::Entity;
 use crate::physics::Aabb;
-use crate::tile_entity::Piston;
+use crate::tile_entity::{Piston, TileEntity};
 use crate::world::World;
 use crate::BlockPos;
 use std::cell::Cell;
-use std::collections::HashMap;
 
 pub const STICKY_PISTON: u8 = 29;
 pub const PISTON: u8 = 33;
@@ -34,10 +33,46 @@ thread_local! {
     /// A piston type (plain, sticky) ignores neighbour changes while one of its kind is acting.
     /// Beta keeps one flag per block type, and an inner action clears it for the outer one too.
     static BUSY: Cell<[bool; 2]> = const { Cell::new([false; 2]) };
+
+    /// Bounds each piston block type was last given. Beta keeps one box per type. A ray that meets a piston
+    /// or head sets it to that block's shape, a collision search near one sets it back to a full cube, and
+    /// the collision box of a *moving* piston or head is whatever was set last.
+    static BOUNDS: Cell<[Aabb; 4]> = const { Cell::new([FULL; 4]) };
 }
 
-/// Clear the "acting" flags, as if the game had just started.
-pub fn reset_shared_state() { BUSY.set([false; 2]); }
+const FULL: Aabb = Aabb { min_x: 0.0, min_y: 0.0, min_z: 0.0, max_x: 1.0, max_y: 1.0, max_z: 1.0 };
+
+fn bounds_slot(id: u8) -> Option<usize> { [STICKY_PISTON, PISTON, PISTON_HEAD, MOVING_BLOCK].iter().position(|&b| b == id) }
+
+/// The remembered bounds of a piston block type.
+pub(super) fn last_bounds(id: u8) -> Aabb { bounds_slot(id).map_or(FULL, |i| BOUNDS.get()[i]) }
+
+fn remember_bounds(id: u8, b: Aabb) {
+    let Some(i) = bounds_slot(id) else { return };
+    let mut all = BOUNDS.get();
+    all[i] = b;
+    BOUNDS.set(all);
+}
+
+/// A collision search met a piston or head at rest.
+pub(super) fn forget_bounds(id: u8) { remember_bounds(id, FULL); }
+
+/// A ray is about to be tested against the block at `p`.
+pub fn aimed_at(world: &World, p: BlockPos, id: u8) {
+    if bounds_slot(id).is_none() { return; }
+    if id != MOVING_BLOCK { return remember_bounds(id, crate::block::shape::bounds(world, p, id)); }
+    let Some(b) = moving_bounds(world, p) else { return };
+    if let Some(m) = world.tile_entities.moving(&(p.x, p.y, p.z)) {
+        if bounds_slot(m.block).is_some() { remember_bounds(m.block, crate::block::shape::bounds(world, p, m.block)); }
+    }
+    remember_bounds(MOVING_BLOCK, b);
+}
+
+/// Forget what block types remember between calls, as if the game had just started.
+pub fn reset_shared_state() {
+    BUSY.set([false; 2]);
+    BOUNDS.set([FULL; 4]);
+}
 
 fn set_busy(id: u8, on: bool) {
     let mut b = BUSY.get();
@@ -61,199 +96,52 @@ fn meta_at(world: &World, p: Pos) -> u8 { world.block_meta(p.0, p.1, p.2) }
 
 // --- blocks in motion ---
 
-/// A block on its way into the cell at `pos`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MovingBlock {
-    pub pos: Pos,
-    pub id: u8,
-    pub meta: u8,
-    /// The way the piston faces. Blocks travel that way when extending and against it otherwise.
-    pub facing: u8,
-    pub extending: bool,
-    /// This is the piston itself pulling its head back in.
-    pub is_base: bool,
-    pub progress: f32,
-    pub last_progress: f32,
-    done: bool,
+/// Put a moving block at its cell.
+pub fn start_moving(world: &mut World, p: Pos, moving: Piston) {
+    let here = block_at(world, p) == MOVING_BLOCK;
+    world.tile_entities.add(p, TileEntity::Piston(moving), here);
 }
 
-impl MovingBlock {
-    pub fn new(pos: Pos, id: u8, meta: u8, facing: u8, extending: bool, is_base: bool) -> Self {
-        Self { pos, id, meta, facing, extending, is_base, progress: 0.0, last_progress: 0.0, done: false }
-    }
-
-    /// Continue from a save, which holds one progress value (0, 0.5 or 1).
-    pub fn at_progress(self, progress: f32) -> Self { Self { progress, last_progress: progress, ..self } }
-
-    /// The record of a saved tile entity.
-    pub fn from_tile(pos: Pos, t: &Piston) -> Self {
-        Self::new(pos, t.block, t.meta, t.facing, t.extending, t.is_base).at_progress(t.last_progress)
-    }
-
-    /// The tile entity to save for this record.
-    pub fn to_tile(&self) -> Piston {
-        Piston {
-            block: self.id, meta: self.meta, facing: self.facing, extending: self.extending, is_base: self.is_base,
-            progress: self.progress, last_progress: self.last_progress,
-        }
-    }
-
-    pub fn progress_at(&self, partial: f32) -> f32 {
-        self.last_progress + (self.progress - self.last_progress) * partial.min(1.0)
-    }
-
-    /// Where to draw the block relative to its cell.
-    pub fn offset(&self, partial: f32) -> (f32, f32, f32) {
-        let p = self.progress_at(partial);
-        let back = if self.extending { p - 1.0 } else { 1.0 - p };
-        let (dx, dy, dz) = SIDES[self.facing as usize];
-        (back * dx as f32, back * dy as f32, back * dz as f32)
-    }
-}
-
-/// All blocks in motion, in the order they started: they also arrive in that order.
-///
-/// A record started while the list is being ticked joins it only after the pass, and until then nobody
-/// can find it by position. Pistons that trigger each other depend on that.
-#[derive(Debug, Clone, Default)]
-pub struct MovingBlocks {
-    records: HashMap<u32, MovingBlock>,
-    order: Vec<u32>,
-    late: Vec<u32>,
-    at: HashMap<Pos, u32>,
-    ticking: bool,
-    next: u32,
-}
-
-impl MovingBlocks {
-    pub fn iter(&self) -> impl Iterator<Item = &MovingBlock> {
-        self.order.iter().chain(&self.late).filter_map(|k| self.records.get(k)).filter(|m| !m.done)
-    }
-
-    pub fn get(&self, x: i32, y: i32, z: i32) -> Option<&MovingBlock> {
-        self.at.get(&(x, y, z)).and_then(|k| self.records.get(k)).filter(|m| !m.done)
-    }
-
-    /// Take out everything in a chunk that is being unloaded.
-    pub fn take_chunk(&mut self, cx: i32, cz: i32) -> Vec<MovingBlock> {
-        let inside = |p: &Pos| p.0 >> 4 == cx && p.2 >> 4 == cz;
-        let keys: Vec<u32> = self.at.iter().filter(|(p, _)| inside(p)).map(|(_, k)| *k).collect();
-        let mut out: Vec<(u32, MovingBlock)> = keys.into_iter()
-            .filter_map(|k| self.records.get(&k).filter(|m| !m.done).map(|m| (k, m.clone()))).collect();
-        out.sort_by_key(|(k, _)| *k);
-        self.at.retain(|p, _| !inside(p));
-        self.order.retain(|k| !self.records.get(k).is_some_and(|m| inside(&m.pos)));
-        self.records.retain(|_, m| !inside(&m.pos));
-        out.into_iter().map(|(_, m)| m).collect()
-    }
-
-    fn find(&mut self, p: Pos) -> Option<u32> {
-        let k = *self.at.get(&p)?;
-        if self.records.get(&k).is_some_and(|m| !m.done) { return Some(k); }
-        self.at.remove(&p);
-        None
-    }
-
-    fn finish(&mut self, k: u32) { if let Some(m) = self.records.get_mut(&k) { m.done = true; } }
-
-    /// Forget the record at a cell.
-    fn remove(&mut self, p: Pos) {
-        let found = self.find(p);
-        if let (Some(k), true) = (found, self.ticking) { return self.finish(k); }
-        if let Some(k) = found { self.order.retain(|o| *o != k); }
-        if let Some(k) = self.at.remove(&p) { self.finish(k); }
-        self.collect();
-    }
-
-    /// Drop records nothing refers to any more.
-    fn collect(&mut self) {
-        let Self { records, order, late, at, .. } = self;
-        records.retain(|k, m| !m.done || order.contains(k) || late.contains(k) || at.values().any(|v| v == k));
-    }
-}
-
-/// Put a record at its cell. Also for loading a save.
-pub fn start_moving(world: &mut World, moving: MovingBlock) {
-    let here = block_at(world, moving.pos) == MOVING_BLOCK;
-    let list = &mut world.moving_blocks;
-    let k = list.next;
-    list.next = list.next.wrapping_add(1);
-    let pos = moving.pos;
-    list.records.insert(k, moving);
-    if list.ticking {
-        list.late.push(k);
-    } else {
-        list.order.push(k);
-        if here { list.at.insert(pos, k); }
-    }
-}
-
-/// Advance every moving block by one tick. The world calls this with the other tile entities.
-pub fn tick_moving_blocks(world: &mut World) {
-    if world.moving_blocks.order.is_empty() && world.moving_blocks.late.is_empty() { return; }
-    world.moving_blocks.ticking = true;
-    let mut i = 0;
-    while i < world.moving_blocks.order.len() {
-        let k = world.moving_blocks.order[i];
-        if !is_done(world, k) { tick_one(world, k); }
-        if is_done(world, k) {
-            world.moving_blocks.order.remove(i);
-            let list = &mut world.moving_blocks;
-            if let Some(pos) = list.records.get(&k).map(|m| m.pos) {
-                if let Some(there) = list.at.remove(&pos) { list.finish(there); }
-            }
-        } else {
-            i += 1;
-        }
-    }
-    world.moving_blocks.ticking = false;
-    for k in std::mem::take(&mut world.moving_blocks.late) {
-        if is_done(world, k) { continue; }
-        let Some(pos) = world.moving_blocks.records.get(&k).map(|m| m.pos) else { continue };
-        world.moving_blocks.order.push(k);
-        if block_at(world, pos) == MOVING_BLOCK { world.moving_blocks.at.insert(pos, k); }
-    }
-    world.moving_blocks.collect();
-}
-
-fn is_done(world: &World, k: u32) -> bool { world.moving_blocks.records.get(&k).is_none_or(|m| m.done) }
-
-/// Two ticks of half a block each, and the third stores the block.
-fn tick_one(world: &mut World, k: u32) {
-    let Some(m) = world.moving_blocks.records.get_mut(&k) else { return };
+/// One tick of the record `k`: two of half a block each, and the third stores the block.
+pub(crate) fn tick_moving(world: &mut World, k: u32) {
+    let Some((p, m)) = world.tile_entities.piston_mut(k) else { return };
     m.last_progress = m.progress;
     if m.last_progress >= 1.0 {
         let m = m.clone();
-        push_entities(world, &m, 1.0, 0.25);
-        arrive(world, k, &m);
+        push_entities(world, p, &m, 1.0, 0.25);
+        arrive(world, k, p, &m);
         return;
     }
     m.progress = (m.progress + 0.5).min(1.0);
     if m.extending {
         let m = m.clone();
-        push_entities(world, &m, m.progress, m.progress - m.last_progress + 0.0625);
+        push_entities(world, p, &m, m.progress, m.progress - m.last_progress + 0.0625);
     }
 }
 
-fn arrive(world: &mut World, k: u32, m: &MovingBlock) {
-    world.moving_blocks.remove(m.pos);
-    world.moving_blocks.finish(k);
-    let (x, y, z) = m.pos;
-    if world.block_id(x, y, z) == MOVING_BLOCK { world.set_block_notify(x, y, z, m.id, m.meta); }
+fn arrive(world: &mut World, k: u32, (x, y, z): Pos, m: &Piston) {
+    world.tile_entities.remove(&(x, y, z));
+    world.tile_entities.finish(k);
+    if world.block_id(x, y, z) == MOVING_BLOCK { world.set_block_notify(x, y, z, m.block, m.meta); }
 }
 
 /// End the motion at once, when a piston turns round before the block arrived.
 fn arrive_now(world: &mut World, k: u32) {
-    let Some(m) = world.moving_blocks.records.get_mut(&k) else { return };
+    let Some((p, m)) = world.tile_entities.piston_mut(k) else { return };
     if m.last_progress >= 1.0 { return; }
     (m.progress, m.last_progress) = (1.0, 1.0);
     let m = m.clone();
-    arrive(world, k, &m);
+    arrive(world, k, p, &m);
 }
 
-fn push_entities(world: &mut World, m: &MovingBlock, progress: f32, distance: f32) {
+/// The record of the block moving through a cell.
+fn moving_key(world: &World, p: Pos) -> Option<u32> {
+    world.tile_entities.key_at(&p).filter(|k| world.tile_entities.piston(*k).is_some())
+}
+
+fn push_entities(world: &mut World, p: Pos, m: &Piston, progress: f32, distance: f32) {
     let back = if m.extending { 1.0 - progress } else { progress - 1.0 };
-    let Some(area) = swept_box(world, m, back) else { return };
+    let Some(area) = swept_box(world, p, m, back) else { return };
     let (dx, dy, dz) = SIDES[m.facing as usize];
     let (dx, dy, dz) = ((distance * dx as f32) as f64, (distance * dy as f32) as f64, (distance * dz as f32) as f64);
     for id in world.entities_in_aabb(&area) {
@@ -262,33 +150,32 @@ fn push_entities(world: &mut World, m: &MovingBlock, progress: f32, distance: f3
 }
 
 /// How far behind its cell the block was a tick ago, in blocks along the piston's direction.
-fn lag(m: &MovingBlock) -> f32 {
+fn lag(m: &Piston) -> f32 {
     let p = m.progress_at(0.0);
     if m.extending { 1.0 - p } else { p }
 }
 
 /// Collision box of the moving block, `back` blocks behind its cell.
-fn swept_box(world: &World, m: &MovingBlock, back: f32) -> Option<Aabb> {
-    if m.id == 0 || m.id == MOVING_BLOCK { return None; }
-    let (x, y, z) = m.pos;
-    let b = crate::block::shape::single_collision_box(world, BlockPos::new(x, y, z), m.id)?;
+fn swept_box(world: &World, (x, y, z): Pos, m: &Piston, back: f32) -> Option<Aabb> {
+    if m.block == 0 || m.block == MOVING_BLOCK { return None; }
+    let b = crate::block::shape::single_collision_box(world, BlockPos::new(x, y, z), m.block)?;
     let (dx, dy, dz) = SIDES[m.facing as usize];
     Some(b.offset(-((dx as f32 * back) as f64), -((dy as f32 * back) as f64), -((dz as f32 * back) as f64)))
 }
 
 /// Collision box of a cell something is moving through.
 pub fn moving_collision_box(world: &World, x: i32, y: i32, z: i32) -> Option<Aabb> {
-    let m = world.moving_blocks.get(x, y, z)?;
-    swept_box(world, m, lag(m))
+    let m = world.tile_entities.moving(&(x, y, z))?;
+    swept_box(world, (x, y, z), m, lag(m))
 }
 
 /// Bounds of a cell something is moving through, relative to the cell: those of the block inside, shifted.
 fn moving_bounds(world: &World, p: BlockPos) -> Option<Aabb> {
-    let m = world.moving_blocks.get(p.x, p.y, p.z)?;
-    if m.id == 0 || m.id == MOVING_BLOCK { return None; }
+    let m = world.tile_entities.moving(&(p.x, p.y, p.z))?;
+    if m.block == 0 || m.block == MOVING_BLOCK { return None; }
     let (dx, dy, dz) = SIDES[m.facing as usize];
     let by = |d: i32| -((d as f32 * lag(m)) as f64);
-    Some(crate::block::shape::bounds(world, p, m.id).offset(by(dx), by(dy), by(dz)))
+    Some(crate::block::shape::bounds(world, p, m.block).offset(by(dx), by(dy), by(dz)))
 }
 
 // --- what can move ---
@@ -375,10 +262,9 @@ fn sound(world: &mut World, (x, y, z): Pos, name: &'static str, pitch: f32) {
     world.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, name, 0.5, pitch);
 }
 
-fn put_moving(world: &mut World, m: MovingBlock, cell_meta: u8) {
-    let (x, y, z) = m.pos;
+fn put_moving(world: &mut World, (x, y, z): Pos, m: Piston, cell_meta: u8) {
     world.set_block_raw(x, y, z, MOVING_BLOCK, cell_meta);
-    start_moving(world, m);
+    start_moving(world, (x, y, z), m);
 }
 
 fn extend(world: &mut World, base: Pos, id: u8, facing: u8) -> bool {
@@ -395,9 +281,9 @@ fn extend(world: &mut World, base: Pos, id: u8, facing: u8) -> bool {
         let (moved, meta) = (block_at(world, behind), meta_at(world, behind));
         if behind == base && moved == id {
             let head = facing | if id == STICKY_PISTON { STICKY_HEAD } else { 0 };
-            put_moving(world, MovingBlock::new(p, PISTON_HEAD, head, facing, true, false), head);
+            put_moving(world, p, Piston::new(PISTON_HEAD, head, facing, true, false), head);
         } else {
-            put_moving(world, MovingBlock::new(p, moved, meta, facing, true, false), meta);
+            put_moving(world, p, Piston::new(moved, meta, facing, true, false), meta);
         }
         p = behind;
     }
@@ -406,8 +292,8 @@ fn extend(world: &mut World, base: Pos, id: u8, facing: u8) -> bool {
 
 fn retract(world: &mut World, base: Pos, id: u8, facing: u8) {
     let head = step(base, facing, 1);
-    if let Some(k) = world.moving_blocks.find(head) { arrive_now(world, k); }
-    put_moving(world, MovingBlock::new(base, id, facing, facing, false, true), facing);
+    if let Some(k) = moving_key(world, head) { arrive_now(world, k); }
+    put_moving(world, base, Piston::new(id, facing, facing, false, true), facing);
 
     let mut heard_at = base;
     if id == STICKY_PISTON && finish_push(world, step(base, facing, 2), facing) {
@@ -420,7 +306,7 @@ fn retract(world: &mut World, base: Pos, id: u8, facing: u8) {
             set_busy(id, false);
             clear(world, far.0, far.1, far.2);
             set_busy(id, true);
-            put_moving(world, MovingBlock::new(head, far_id, far_meta, facing, false, false), far_meta);
+            put_moving(world, head, Piston::new(far_id, far_meta, facing, false, false), far_meta);
             heard_at = head;
         } else {
             set_busy(id, false);
@@ -435,8 +321,8 @@ fn retract(world: &mut World, base: Pos, id: u8, facing: u8) {
 /// If a block is still being pushed into this cell in the piston's direction, put it down at once.
 fn finish_push(world: &mut World, p: Pos, facing: u8) -> bool {
     if block_at(world, p) != MOVING_BLOCK { return false; }
-    let Some(k) = world.moving_blocks.find(p) else { return false };
-    if !world.moving_blocks.records.get(&k).is_some_and(|m| m.facing == facing && m.extending) { return false; }
+    let Some(k) = moving_key(world, p) else { return false };
+    if !world.tile_entities.piston(k).is_some_and(|(_, m)| m.facing == facing && m.extending) { return false; }
     arrive_now(world, k);
     true
 }
@@ -460,7 +346,7 @@ pub fn facing_for_placer(x: i32, y: i32, z: i32, player: (f64, f64, f64), y_offs
 // --- hooks ---
 
 pub fn on_placed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    if is_piston(id) && world.moving_blocks.find((x, y, z)).is_none() { check_power(world, x, y, z); }
+    if is_piston(id) && !world.tile_entities.contains_key(&(x, y, z)) { check_power(world, x, y, z); }
 }
 
 pub fn on_placed_by(world: &mut World, x: i32, y: i32, z: i32, id: u8, player: (f64, f64, f64), y_offset: f32, yaw: f32) {
@@ -497,9 +383,9 @@ pub fn on_removed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
                 clear(world, base.0, base.1, base.2);
             }
         }
-        MOVING_BLOCK => match world.moving_blocks.find((x, y, z)) {
+        MOVING_BLOCK => match moving_key(world, (x, y, z)) {
             Some(k) => arrive_now(world, k),
-            None => world.moving_blocks.remove((x, y, z)),
+            None => { world.tile_entities.remove(&(x, y, z)); }
         },
         _ => {}
     }
@@ -507,7 +393,7 @@ pub fn on_removed(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
 
 /// Clicking a moving-block cell that lost its record removes it.
 pub fn on_activated(world: &mut World, x: i32, y: i32, z: i32, id: u8) -> bool {
-    if id != MOVING_BLOCK || world.moving_blocks.find((x, y, z)).is_some() { return false; }
+    if id != MOVING_BLOCK || world.tile_entities.contains_key(&(x, y, z)) { return false; }
     clear(world, x, y, z);
     true
 }
@@ -530,7 +416,7 @@ impl Behavior for Pistons {
     /// A cell in motion drops the block inside it. A head drops nothing: its piston does.
     fn drop_items(&self, w: &mut World, p: BlockPos, id: u8, _: u8, _: f32) -> bool {
         if id == MOVING_BLOCK {
-            if let Some((id, meta)) = w.moving_blocks.get(p.x, p.y, p.z).map(|m| (m.id, m.meta)) {
+            if let Some((id, meta)) = w.tile_entities.moving(&(p.x, p.y, p.z)).map(|m| (m.block, m.meta)) {
                 drop_block(w, p.x, p.y, p.z, id, meta);
             }
         }
@@ -540,7 +426,7 @@ impl Behavior for Pistons {
         (id == MOVING_BLOCK).then(|| moving_collision_box(w, p.x, p.y, p.z).into_iter().collect())
     }
     fn bounds_override(&self, w: &World, p: BlockPos, id: u8) -> Option<Aabb> {
-        if id == MOVING_BLOCK { moving_bounds(w, p) } else { None }
+        (id == MOVING_BLOCK).then(|| moving_bounds(w, p).unwrap_or_else(|| last_bounds(id)))
     }
 }
 
@@ -555,6 +441,8 @@ mod tests {
         w
     }
 
+    fn moving(w: &World) -> Vec<((i32, i32, i32), u8)> { w.tile_entities.all_moving().map(|(p, m)| (p, m.block)).collect() }
+
     /// The jar comparison is tools/test_pistons_parity.py. This guards the save and unload side of it.
     #[test]
     fn moving_blocks_leave_with_their_chunk_and_come_back() {
@@ -564,30 +452,15 @@ mod tests {
         w.set_block_raw(4, 63, 6, 1, 0);
         w.set_block_raw(4, 64, 6, crate::block::redstone::TORCH_ON, 5); // or it would pull back at once
         w.notify_block(4, 64, 5, crate::block::redstone::TORCH_ON);
-        assert_eq!(w.moving_blocks.iter().map(|m| (m.pos, m.id)).collect::<Vec<_>>(), [((6, 64, 5), 5), ((5, 64, 5), PISTON_HEAD)]);
-        tick_moving_blocks(&mut w);
-        assert!(w.moving_blocks.take_chunk(1, 0).is_empty());
-        let saved = w.moving_blocks.take_chunk(0, 0);
-        assert_eq!((saved.len(), w.moving_blocks.iter().count()), (2, 0));
-        for m in saved { start_moving(&mut w, MovingBlock::from_tile(m.pos, &m.to_tile())); }
-        for _ in 0..3 { tick_moving_blocks(&mut w); }
-        assert_eq!((w.block_id(5, 64, 5), w.block_id(6, 64, 5)), (PISTON_HEAD, 5));
-        assert_eq!(w.moving_blocks.iter().count(), 0);
-    }
-
-    /// Unloading and saving go through the chunk bundle, where moving blocks are tile entities.
-    #[test]
-    fn moving_blocks_travel_in_the_chunk_bundle() {
-        let mut w = world();
-        w.set_block_raw(6, 64, 5, MOVING_BLOCK, 0);
-        start_moving(&mut w, MovingBlock::new((6, 64, 5), 5, 0, 5, true, false));
-        tick_moving_blocks(&mut w);
+        assert_eq!(moving(&w), [((6, 64, 5), 5), ((5, 64, 5), PISTON_HEAD)]);
+        w.tick_tile_entities();
+        assert!(w.tile_entities.take_chunk(1, 0).is_empty());
         let bundle = w.unload_chunk(0, 0).unwrap();
-        assert_eq!((bundle.tile_entities.len(), w.moving_blocks.iter().count()), (1, 0));
+        assert_eq!((bundle.tile_entities.len(), moving(&w).len()), (2, 0));
         w.insert_loaded(bundle);
-        let m = w.moving_blocks.get(6, 64, 5).expect("the record is back");
-        assert_eq!((m.id, m.facing, m.progress), (5, 5, 0.0));
-        for _ in 0..3 { tick_moving_blocks(&mut w); }
-        assert_eq!(w.block_id(6, 64, 5), 5);
+        assert_eq!(moving(&w).len(), 2);
+        for _ in 0..3 { w.tick_tile_entities(); }
+        assert_eq!((w.block_id(5, 64, 5), w.block_id(6, 64, 5)), (PISTON_HEAD, 5));
+        assert!(moving(&w).is_empty());
     }
 }

@@ -5,7 +5,7 @@
 
 use crate::block::redstone::{clear, drop_block};
 use crate::block::Behavior;
-use crate::entity::unseeded::math_random;
+use crate::entity::unseeded;
 use crate::world::World;
 use crate::{BlockPos, Vec3d};
 use std::cell::RefCell;
@@ -141,11 +141,10 @@ fn fizz(world: &mut World, x: i32, y: i32, z: i32) {
     let pitch = 2.6 + (world.rand.next_f32() - world.rand.next_f32()) * 0.8;
     world.play_sound((x as f32 + 0.5) as f64, (y as f32 + 0.5) as f64, (z as f32 + 0.5) as f64, "random.fizz", 0.5, pitch);
     for _ in 0..8 {
-        let (dx, dz) = (math_random(), math_random());
+        let (dx, dz) = (unseeded::math_random(), unseeded::math_random());
         world.spawn_particle("largesmoke", x as f64 + dx, y as f64 + 1.2, z as f64 + dz, 0.0, 0.0, 0.0);
     }
 }
-
 
 // --- flowing ---
 

@@ -30,8 +30,6 @@ pub fn solid_box(world: &World, x: i32, y: i32, z: i32) -> Option<Aabb> {
     })
 }
 
-pub use crate::math_helper::atan2;
-
 /// Angle in degrees of the vector (`along`, `up`), as the flying objects compute it.
 pub fn degrees(y: f64, x: f64) -> f32 { (atan2(y, x) * 180.0 / std::f32::consts::PI as f64) as f32 }
 

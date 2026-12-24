@@ -1,9 +1,9 @@
 //! Boats.
 
-use super::geom::{atan2, grow};
 use super::trig::sin_cos;
 use super::{centered, drop_item, follow_server, submerged};
 use crate::entity::{floor, BoatData, Entity, EntityKind};
+use crate::math_helper::atan2;
 use crate::world::World;
 
 const PLANKS: i16 = 5;
@@ -93,7 +93,7 @@ pub(super) fn tick(e: &mut Entity, world: &mut World) {
     let yaw = (e.yaw as f64 + turn.clamp(-20.0, 20.0)) as f32;
     e.set_rotation(yaw, 0.0);
 
-    for id in world.entities_in_aabb(&grow(&e.aabb, 0.2f32 as f64, 0.0, 0.2f32 as f64)) {
+    for id in world.entities_in_aabb(&e.aabb.expand(0.2f32 as f64, 0.0, 0.2f32 as f64)) {
         if id == e.id || Some(id) == e.rider { continue; }
         if !world.entity(id).is_some_and(|o| matches!(o.kind, EntityKind::Boat(_))) { continue; }
         world.with_entity(id, |other, world| other.behavior().push(other, world, e));

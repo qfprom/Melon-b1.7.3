@@ -72,7 +72,8 @@ impl World {
     }
 
     /// Run `f` with the entity lifted out of the world, so it can use both. A stand-in with the same
-    /// ID, position and box stays behind.
+    /// ID, position and box stays behind. When something makes the stand-in get off its vehicle, or takes
+    /// away its rider, the entity follows as soon as it is back.
     pub fn with_entity<R>(&mut self, id: i32, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
         let i = self.index_of(id)?;
         let real = &self.entities[i];
@@ -80,10 +81,17 @@ impl World {
             id, x: real.x, y: real.y, z: real.z, width: real.width, height: real.height, y_offset: real.y_offset,
             aabb: real.aabb, rider: real.rider, vehicle: real.vehicle, ..Entity::default()
         };
+        let (rider, vehicle) = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
         let out = f(&mut e, self);
         if let Some(i) = self.index_of(id) {
-            e.dead |= self.entities[i].dead;
+            let left = &self.entities[i];
+            e.dead |= left.dead;
+            if left.rider != rider && e.rider == rider { e.rider = left.rider; }
+            if left.vehicle != vehicle && e.vehicle == vehicle {
+                e.vehicle = left.vehicle;
+                e.set_position(left.x, left.y, left.z);
+            }
             self.entities[i] = e;
         }
         Some(out)
@@ -169,7 +177,6 @@ impl World {
             }
         }
         self.tick_tile_entities();
-        crate::block::pistons::tick_moving_blocks(self); // SWARM-STUB (agent 2): keep this call.
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.

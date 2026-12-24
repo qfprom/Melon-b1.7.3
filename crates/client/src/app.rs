@@ -27,6 +27,8 @@ const TICKS_PER_SECOND: f32 = 20.0;
 const STALE_MOUSE_MS: i64 = 200;
 const PAUSE_WITHOUT_FOCUS_MS: i64 = 500;
 const GRAPH_LENGTH: usize = 512;
+/// Beta also writes changed statistics during play, this often.
+const STATS_PERIOD: i32 = 100;
 
 /// The replaceable parts of the client.
 pub struct Parts {
@@ -479,6 +481,7 @@ impl App {
     /// Hand a world to the renderer. Leaves follow the graphics option only from here on, so what was generated
     /// before treats them as the previous world did.
     fn show_world(&mut self) {
+        self.parts.sessions.save_stats();
         block::set_fancy_leaves(self.options.fancy_graphics);
         self.parts.renderer.world_changed();
     }
@@ -594,10 +597,17 @@ impl App {
                     self.new_player();
                 }
             }
-            GuiAction::Opened => self.release_mouse(),
+            GuiAction::Opened => {
+                self.parts.sessions.save_stats();
+                self.release_mouse();
+            }
             // While a world loads there is no game to go back to yet.
-            GuiAction::Closed if self.loader.is_none() => self.capture_mouse(),
-            GuiAction::Closed => {}
+            GuiAction::Closed => {
+                self.parts.sessions.save_stats();
+                if self.loader.is_none() {
+                    self.capture_mouse();
+                }
+            }
             GuiAction::Click => self.parts.audio.play_interface("random.click", 1.0, 1.0),
             GuiAction::SetOptions(options) => self.options = *options,
             GuiAction::Apply(effect) => self.apply_effect(effect),
@@ -651,6 +661,9 @@ impl App {
     pub fn tick(&mut self) {
         self.ticks += 1;
         self.run_driver();
+        if self.ticks % STATS_PERIOD == 0 {
+            self.parts.sessions.save_stats();
+        }
         self.with_gui(|gui, ctx| gui.tick_hud(ctx));
         if let Some(s) = &self.session {
             self.pick = s.pick(1.0);

@@ -249,6 +249,8 @@ pub trait Loader {
 
 pub trait SessionFactory {
     fn start(&mut self, request: &StartRequest, username: &str) -> Box<dyn Loader>;
+    /// Write the statistics if they changed.
+    fn save_stats(&mut self) {}
 }
 
 // ---------------------------------------------------------------------------------------------

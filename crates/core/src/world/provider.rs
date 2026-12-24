@@ -2,6 +2,7 @@
 
 use super::{tables, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
+use crate::dimension::nether::due_after_load;
 use crate::events::Event;
 use crate::tile_entity::TileEntity;
 use std::collections::{HashMap, VecDeque};
@@ -36,8 +37,14 @@ pub trait Generator: Send + Sync {
     /// What lives in a chunk, by the biome of its corner.
     fn habitat(&self, _cx: i32, _cz: i32) -> Habitat { Habitat::Common }
 
-    /// May a new world start in this column? `top` is the first block with air above, from y 63 up.
-    fn good_spawn(&self, top: u8) -> bool { const SAND: u8 = 12; top == SAND }
+    /// Does fresh terrain come with heights and sky light? The Nether's does not: Beta leaves both at
+    /// zero there until blocks change.
+    fn lights_new_chunks(&self) -> bool { true }
+
+    /// Terrain from `generate` for this chunk enters the world now. Generators whose populating
+    /// depends on the order of chunks learn that order here, because `generate` itself runs ahead of
+    /// time and on other threads.
+    fn entered(&self, _cx: i32, _cz: i32) {}
 }
 
 /// A chunk with everything that lives in it, as it is saved and loaded.
@@ -72,11 +79,15 @@ impl World {
 
     /// Add fresh terrain: give it first light, then populate whatever now has its neighbours.
     pub fn insert_generated(&mut self, mut chunk: Chunk) {
-        if self.has_sky { chunk.init_sky_light(); } else { chunk.rebuild_heights(); }
-        for x in 0..16 {
-            for z in 0..16 {
-                let h = chunk.height_map[(z << 4 | x) as usize] as i32;
-                self.queue_steps_around(chunk.x * 16 + x, chunk.z * 16 + z, h);
+        let Some(generator) = self.generator.clone() else { return self.insert_chunk(chunk); };
+        generator.entered(chunk.x, chunk.z);
+        if generator.lights_new_chunks() {
+            if self.has_sky() { chunk.init_sky_light(); } else { chunk.rebuild_heights(); }
+            for x in 0..16 {
+                for z in 0..16 {
+                    let h = chunk.height_map[(z << 4 | x) as usize] as i32;
+                    self.queue_steps_around(chunk.x * 16 + x, chunk.z * 16 + z, h);
+                }
             }
         }
         self.insert_chunk(chunk);
@@ -102,14 +113,10 @@ impl World {
         self.populate_around(cx, cz);
     }
 
-    /// A chunk is populated once the chunks at +x, +z and +x+z exist. The new chunk may complete
-    /// that square for itself and for three others.
+    /// Populate the chunks whose neighbours are complete now that this one is here.
     fn populate_around(&mut self, cx: i32, cz: i32) {
-        for (x, z) in [(cx, cz), (cx - 1, cz), (cx, cz - 1), (cx - 1, cz - 1)] {
-            let square = [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)];
-            if square.iter().all(|at| self.chunks.contains_key(at)) && !self.chunks[&(x, z)].populated {
-                self.populate_chunk(x, z);
-            }
+        for (x, z) in due_after_load(cx, cz, |x, z| self.has_chunk(x, z)) {
+            if !self.chunks[&(x, z)].populated { self.populate_chunk(x, z); }
         }
     }
 
@@ -192,13 +199,13 @@ impl World {
         self.block_id(x, y, z)
     }
 
-    /// Pick the spawn point of a new world: wander from the origin until the generator likes the ground.
+    /// Pick the spawn point of a new world: wander from the origin until the ground suits the dimension.
     pub fn find_spawn(&mut self) {
-        let Some(generator) = self.generator.clone() else { return; };
+        if self.generator.is_none() { return; }
         let (mut x, mut z) = (0, 0);
         loop {
             let top = self.surface_block(x, z);
-            if generator.good_spawn(top) { break; }
+            if self.rules().can_spawn_on(top) { break; }
             x += self.rand.next_i32_bound(64) - self.rand.next_i32_bound(64);
             z += self.rand.next_i32_bound(64) - self.rand.next_i32_bound(64);
         }

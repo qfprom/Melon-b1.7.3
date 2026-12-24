@@ -148,3 +148,9 @@ pub fn harvest(world: &mut World, x: i32, y: i32, z: i32, id: u8, meta: u8, play
         _ => drop_items(world, x, y, z, id, meta, 1.0),
     }
 }
+
+/// One block of `id` lies as an item at this point.
+pub fn pop_off(world: &mut World, [x, y, z]: [f64; 3], id: u8) {
+    let item = ItemDrop { id: id as i16, count: 1, damage: 0 };
+    glue::spawn(world, Spawn::Item { item, x, y, z, pickup_delay: 10, motion: None });
+}

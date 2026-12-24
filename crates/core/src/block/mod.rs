@@ -35,7 +35,7 @@ pub mod shape;
 pub mod texture;
 
 pub use containers::dispense;
-pub use drops::{drop_items, drops, harvest, spawn_drop};
+pub use drops::{pop_off, drop_items, drops, harvest, spawn_drop};
 pub use fire::prime_tnt;
 pub use glue::{ItemDrop, Screen};
 pub use material::{Material, Push};

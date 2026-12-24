@@ -63,7 +63,7 @@ impl World {
     }
 
     /// Take an entity out at once.
-    pub(super) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
+    pub(crate) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
         self.leave_section(id);
         let e = self.entities.remove(self.index_of(id)?);
         self.entity_index.remove(&id);

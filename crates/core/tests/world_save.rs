@@ -1,85 +1,77 @@
-﻿use melon_core::nbt::{self, NbtTag, NamedTag};
-use melon_core::region::RegionFile;
-use melon_core::world::Chunk;
-use std::collections::BTreeMap;
+//! Whole world folders through the public save API.
+
+use melon_core::nbt::{self, NbtTag};
+use melon_core::save::*;
+use melon_core::world::{Chunk, World};
 use std::fs;
 use std::path::PathBuf;
 
 fn temp_dir(name: &str) -> PathBuf {
-    let mut p = PathBuf::from(r"C:\Users\liqui\AppData\Local\Temp\opencode");
-    p.push("melon_world_tests");
-    p.push(name);
-    p
+    let dir = std::env::temp_dir().join(format!("melon_world_save_{}_{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    dir
 }
 
 #[test]
-fn save_and_load_minimal_world() {
-    let base = temp_dir("world1");
-    if base.exists() { fs::remove_dir_all(&base).unwrap(); }
-    let region_dir = base.join("region");
-    fs::create_dir_all(&region_dir).unwrap();
+fn a_live_world_survives_saving() {
+    let dir = temp_dir("live");
+    let mut world = World::new();
+    for (x, z) in [(0, 0), (-1, 0), (31, 32), (-33, -1)] {
+        let mut chunk = Chunk::new(x, z);
+        chunk.generate_simple_terrain(12345).unwrap();
+        world.put_chunk(chunk);
+    }
+    // Twice: the second save goes over existing chunks and keeps a level.dat_old.
+    for time in [10, 20] { save_world_meta(&world, &dir, -5, time, 1, 65, -2).unwrap(); }
+    let (loaded, seed, time, x, y, z) = load_world_meta(&dir).unwrap();
+    assert_eq!((seed, time, x, y, z), (-5, 20, 1, 65, -2));
+    assert_eq!(loaded.chunks.len(), 4);
+    for (at, chunk) in &world.chunks { assert_eq!(&loaded.chunks[at], chunk); }
 
-    // level.dat
-    let mut data = BTreeMap::new();
-    data.insert("RandomSeed".into(), NbtTag::Long(123456789));
-    data.insert("SpawnX".into(), NbtTag::Int(0));
-    data.insert("SpawnY".into(), NbtTag::Int(64));
-    data.insert("SpawnZ".into(), NbtTag::Int(0));
-    data.insert("Time".into(), NbtTag::Long(0));
-    data.insert("Version".into(), NbtTag::Int(1));
-    let mut root = BTreeMap::new();
-    root.insert("Data".into(), NbtTag::Compound(data));
-    let level = NamedTag::new("", NbtTag::Compound(root));
-    let gz = nbt::write_gzip(&level).unwrap();
-    fs::write(base.join("level.dat"), gz).unwrap();
-
-    // region
-    let mut chunk = Chunk::new(0, 0);
-    chunk.generate_flat().unwrap();
-    let mut region = RegionFile::new();
-    region.write_chunk_nbt(0, 0, &chunk.to_nbt(0, true), 1).unwrap();
-    region.save(&region_dir.join("r.0.0.mcr")).unwrap();
-
-    // load back
-    let level_bytes = fs::read(base.join("level.dat")).unwrap();
-    let loaded_level = nbt::read_gzip(&level_bytes).unwrap();
-    let root = loaded_level.tag.as_compound().unwrap();
-    let data = root.get("Data").unwrap().as_compound().unwrap();
-    match data.get("RandomSeed").unwrap() { NbtTag::Long(v) => assert_eq!(*v, 123456789), _ => panic!("seed") }
-
-    let loaded_region = RegionFile::load(&region_dir.join("r.0.0.mcr")).unwrap();
-    let chunk_tag = loaded_region.read_chunk_nbt(0,0).unwrap().expect("chunk");
-    let loaded_chunk = Chunk::from_nbt(&chunk_tag).unwrap();
-    assert_eq!(loaded_chunk.get_block_id(0,0,0).unwrap(), 7);
-    assert_eq!(loaded_chunk.get_block_id(0,4,0).unwrap(), 2);
-
-    fs::remove_dir_all(&base).unwrap();
+    // A damaged level.dat falls back to the previous one.
+    fs::write(dir.join("level.dat"), b"damaged").unwrap();
+    assert_eq!(LevelRecord::read(&dir).unwrap().time, 10);
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
-fn save_and_load_seeded_simple_terrain_world() {
-    let base = temp_dir("world_seeded1");
-    if base.exists() { fs::remove_dir_all(&base).unwrap(); }
-    let region_dir = base.join("region");
-    fs::create_dir_all(&region_dir).unwrap();
+fn another_program_opening_the_world_stops_saves() {
+    let saves = temp_dir("lock");
+    let storage = WorldStorage::open(&saves, "w", false).unwrap();
+    let mut level = LevelRecord::new(1, "w");
+    storage.save_level(&mut level, None).unwrap();
+    fs::write(saves.join("w").join("session.lock"), 1i64.to_be_bytes()).unwrap();
+    assert!(storage.save_level(&mut level, None).unwrap_err().to_string().contains("accessed from another location"));
+    fs::remove_dir_all(&saves).unwrap();
+}
 
-    let mut chunk = Chunk::new(0, 0);
-    chunk.generate_simple_terrain(12345).unwrap();
-    // save
-    let mut region = RegionFile::new();
-    region.write_chunk_nbt(0, 0, &chunk.to_nbt(0, true), 1).unwrap();
-    region.save(&region_dir.join("r.0.0.mcr")).unwrap();
+#[test]
+fn server_players_round_trip_and_cannot_leave_the_folder() {
+    let saves = temp_dir("players");
+    let storage = WorldStorage::open(&saves, "w", true).unwrap();
+    assert_eq!(storage.load_player("Notch").unwrap(), None);
+    let mut player = PlayerRecord::default();
+    player.main[3] = Some(ItemRecord::new(276, 1, 9));
+    for _ in 0..2 { storage.save_player("Notch", &player).unwrap(); }
+    let tag = storage.load_player("Notch").unwrap().unwrap();
+    assert_eq!(PlayerRecord::from_nbt(&tag, is_known_item).unwrap(), player);
+    for bad in ["", "..", "../level", "a\\b", "C:x"] { assert!(storage.load_player(bad).is_err(), "{bad}"); }
+    fs::remove_dir_all(&saves).unwrap();
+}
 
-    // load
-    let loaded_region = RegionFile::load(&region_dir.join("r.0.0.mcr")).unwrap();
-    let tag = loaded_region.read_chunk_nbt(0,0).unwrap().expect("chunk");
-    let loaded = Chunk::from_nbt(&tag).unwrap();
-    assert_eq!(loaded, chunk);
-
-    // determinism: regenerate and compare
-    let mut chunk2 = Chunk::new(0,0);
-    chunk2.generate_simple_terrain(12345).unwrap();
-    assert_eq!(loaded.blocks, chunk2.blocks);
-
-    fs::remove_dir_all(&base).unwrap();
+#[test]
+fn renaming_keeps_tags_melon_does_not_know() {
+    let saves = temp_dir("rename");
+    let storage = WorldStorage::open(&saves, "w", false).unwrap();
+    storage.save_level(&mut LevelRecord::new(1, "old"), None).unwrap();
+    let path = saves.join("w").join("level.dat");
+    let mut root = nbt::read_gzip(&fs::read(&path).unwrap()).unwrap().into_compound().unwrap();
+    let Some(NbtTag::Compound(data)) = root.get_mut("Data") else { panic!("no Data") };
+    data.put("Modded", 5i32);
+    fs::write(&path, nbt::write_gzip(&nbt::NamedTag::root(root)).unwrap()).unwrap();
+    rename_world(&saves, "w", " new ").unwrap();
+    let root = nbt::read_gzip(&fs::read(&path).unwrap()).unwrap().into_compound().unwrap();
+    let data = root.compound("Data").unwrap().unwrap();
+    assert_eq!((data.string("LevelName").unwrap(), data.int("Modded").unwrap()), ("new", 5));
+    fs::remove_dir_all(&saves).unwrap();
 }

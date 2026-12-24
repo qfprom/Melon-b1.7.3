@@ -398,9 +398,6 @@ impl Live {
         let dips = Rc::new(Cell::new(0));
         let resources = resources();
         let parts = Parts {
-            models: Box::new(Figures::new(resources.font.clone())),
-            renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0 }),
-            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves"), 0), player_seed, player }),
             models: Box::new(Watching { figures: Figures::new(resources.font.clone()), dips: dips.clone() }),
             renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0, splashes: Splashes::default() }),
             gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves"), 1_000_000), player_seed, player }),

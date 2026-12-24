@@ -29,8 +29,8 @@ format.
 
 **Not yet:**
 
-- **Multiplayer.** Our server runs and you can join it, but only on the same PC, and it still lacks much of the game: no mobs, no
-  fluids, no redstone. The version that runs the full game is being merged.
+- **Multiplayer.** Our server runs the same world as single player, with mobs, fluids, redstone and pistons, but you can only
+  join it from the same PC. We have no original server to compare it with, only what Beta's client sees of ours.
 - **Exact parity.** Most of what we compare is equal, not all of it. The list is in
   [known differences](docs/KNOWN_DIFFERENCES.md).
 - **Anything but Windows.** It is also meant to build on Linux, but nobody has played it there.
@@ -185,15 +185,15 @@ New-Item -ItemType Directory -Force "$env:APPDATA\.melon\saves"
 Copy-Item -Recurse "C:\path\to\saves\WorldFolder" "$env:APPDATA\.melon\saves\"
 ```
 
-**5. The server**, as far as it goes:
+**5. The server:**
 
 ```powershell
 cargo run --release -p melon-server -- --dir server
 ```
 
-It keeps its world and `server.properties` in the folder `server`. Type `help` for commands and `stop` to end it. It does not check
-names, so it only accepts players from the same PC. Join with Multiplayer and the address `127.0.0.1`, or start the client with
-`--connect 127.0.0.1`.
+It keeps its world and `server.properties` in the folder `server`. Type `help` for commands. `stop` or Ctrl+C saves the world and
+ends it. It does not check names, so it only accepts players from the same PC. Join with Multiplayer and the address `127.0.0.1`,
+or start the client with `--connect 127.0.0.1`.
 
 ## The swarm
 

@@ -28,6 +28,6 @@
 
 - Single player calls the core directly, without a server in between.
 - Rendering reads game state and never changes it.
-- One rule lives in one place. The server at `af24d5a` breaks this: `net/adapter.rs` has small rules of its own until
-  `swarm/server-int` is merged.
+- One rule lives in one place. The server ticks the core's own `World`, one for each dimension (`crates/server/src/worlds.rs`),
+  and adds only what players on a network need.
 - No new crate unless a module clearly needs one.

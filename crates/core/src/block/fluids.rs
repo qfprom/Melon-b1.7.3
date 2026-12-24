@@ -5,7 +5,7 @@
 
 use crate::block::redstone::{clear, drop_block};
 use crate::block::Behavior;
-use crate::java_random::JavaRandom;
+use crate::entity::unseeded;
 use crate::world::World;
 use crate::{BlockPos, Vec3d};
 use std::cell::RefCell;
@@ -30,7 +30,6 @@ thread_local! {
     /// The spread directions last picked by water and lava. Beta keeps one list per block type, so a
     /// tick that runs inside another (instant ticks while a chunk is populated) replaces the outer one.
     static DIRECTIONS: RefCell<[[bool; 4]; 2]> = const { RefCell::new([[false; 4]; 2]) };
-    static DISPLAY_RAND: RefCell<JavaRandom> = RefCell::new(JavaRandom::new(0x57A7E));
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,12 +141,10 @@ fn fizz(world: &mut World, x: i32, y: i32, z: i32) {
     let pitch = 2.6 + (world.rand.next_f32() - world.rand.next_f32()) * 0.8;
     world.play_sound((x as f32 + 0.5) as f64, (y as f32 + 0.5) as f64, (z as f32 + 0.5) as f64, "random.fizz", 0.5, pitch);
     for _ in 0..8 {
-        let (dx, dz) = display(|r| (r.next_f64(), r.next_f64()));
+        let (dx, dz) = (unseeded::math_random(), unseeded::math_random());
         world.spawn_particle("largesmoke", x as f64 + dx, y as f64 + 1.2, z as f64 + dz, 0.0, 0.0, 0.0);
     }
 }
-
-fn display<T>(f: impl FnOnce(&mut JavaRandom) -> T) -> T { DISPLAY_RAND.with(|r| f(&mut r.borrow_mut())) }
 
 // --- flowing ---
 

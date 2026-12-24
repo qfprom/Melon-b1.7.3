@@ -47,7 +47,7 @@ fn tile_from_record(record: &TileEntityRecord) -> TileEntity {
             TileEntity::Furnace(Furnace { slots, burn: *burn_time as i32, cook: *cook_time as i32, burn_total })
         }
         TileEntityData::Chest { items } => TileEntity::Chest(Chest { slots: fill(items) }),
-        TileEntityData::Dispenser { items } => TileEntity::Dispenser(Dispenser { slots: fill(items) }),
+        TileEntityData::Dispenser { items } => TileEntity::Dispenser(Dispenser { slots: fill(items), ..Default::default() }),
         TileEntityData::Jukebox { record } => TileEntity::Jukebox { record: *record },
         TileEntityData::Sign { lines } => TileEntity::Sign(Sign { lines: lines.clone(), editing: None, editable: false }),
         TileEntityData::MobSpawner { entity_id, delay } =>

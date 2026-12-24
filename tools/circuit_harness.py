@@ -7,9 +7,9 @@ entities, power queries and fluid currents.
 
 Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink (reduce the first failure).
 """
-import argparse, json, os, random, subprocess, sys
+import argparse, hashlib, json, os, random, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from oracle_lib import run_oracle, run_probe
+import oracle_lib as lib
 
 STONE, LEVER, BUTTON = 1, 69, 77
 
@@ -36,10 +36,33 @@ class Case:
         return "\n".join([f"case {self.name}"] + self.lines) + "\n"
 
 
+def run_oracle(text):
+    """The real jar, through DetLoader, which makes its unseeded randomness repeatable. Cached by source and input."""
+    digest = hashlib.sha256(text.encode())
+    for name in ("CircuitOracle", "DetLoader", "Det"):
+        with open(os.path.join(lib.ROOT, "tools", "oracle", "src", name + ".java"), "rb") as f:
+            digest.update(f.read())
+    cached = os.path.join(lib.CACHE, f"circuits-{digest.hexdigest()[:20]}.txt")
+    if not os.path.exists(cached):
+        lib.compile_oracles()
+        r = subprocess.run(["java", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
+                           input=text, capture_output=True, text=True, timeout=300, check=True)
+        os.makedirs(lib.CACHE, exist_ok=True)
+        lib._write_atomic(cached, r.stdout)
+    with open(cached) as f:
+        return [l for l in f.read().splitlines() if l.startswith("{")]
+
+
+def run_probe(text):
+    r = subprocess.run(["cargo", "run", "--release", "-q", "-p", "melon-core", "--example", "circuits_probe"],
+                       cwd=lib.ROOT, input=text, capture_output=True, text=True, timeout=900, check=True)
+    return [l for l in r.stdout.splitlines() if l.startswith("{")]
+
+
 def run_both(cases):
     text = "".join(c.script() for c in cases)
     try:
-        return run_oracle("CircuitOracle", text), run_probe("circuits_probe", [], text)
+        return run_oracle(text), run_probe(text)
     except subprocess.CalledProcessError as e:
         sys.exit(f"{e.cmd[0]} failed:\n{(e.stderr or '')[-3000:]}")
 

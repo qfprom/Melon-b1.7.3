@@ -8,7 +8,6 @@ use crate::entity::Entity;
 use crate::events::Event;
 use crate::java_random::JavaRandom;
 use crate::lighting::LightQueue;
-use crate::tile_entity::TileEntity;
 use crate::weather::{Bolt, Weather};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -21,7 +20,10 @@ mod provider;
 mod reactions;
 pub mod tables;
 mod ticks;
+mod tiles;
 mod trace;
+
+pub use tiles::TileEntities;
 
 pub use chunk::*;
 pub use coord_set::{chunk_key, ChunkCoordSet};
@@ -76,9 +78,8 @@ pub struct World {
     pub departed: Vec<Entity>,
     /// Lightning bolts. They tick before `entities`.
     pub bolts: Vec<Bolt>,
-    pub tile_entities: HashMap<(i32, i32, i32), TileEntity>,
-    /// Blocks pistons are moving. Ticks with the tile entities. SWARM-STUB (agent 2): keep this field.
-    pub moving_blocks: crate::block::pistons::MovingBlocks,
+    /// Includes the blocks pistons are moving.
+    pub tile_entities: TileEntities,
     pub events: Vec<Event>,
     pub weather: Weather,
     /// True on a client joined to a server: no block callbacks, no ticks, the server decides.
@@ -109,7 +110,6 @@ pub struct World {
     entity_index: HashMap<i32, usize>,
     /// Entity ID to the chunk section that lists it.
     entity_home: HashMap<i32, (i32, i32, i32)>,
-    tile_order: Vec<(i32, i32, i32)>,
 }
 
 impl Default for World {
@@ -139,12 +139,12 @@ impl World {
         let cave_sound_wait = rand.next_i32_bound(12_000);
         Self {
             chunks: ChunkMap::default(), rand, seed, dimension: 0, time: 0, spawn: (0, 64, 0),
-            entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: HashMap::new(), moving_blocks: Default::default(), events: Vec::new(),
+            entities: Vec::new(), departed: Vec::new(), bolts: Vec::new(), tile_entities: TileEntities::default(), events: Vec::new(),
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
             ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
-            entity_index: HashMap::new(), entity_home: HashMap::new(), tile_order: Vec::new(),
+            entity_index: HashMap::new(), entity_home: HashMap::new(),
         }
     }
 

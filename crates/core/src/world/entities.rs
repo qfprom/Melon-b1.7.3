@@ -1,6 +1,7 @@
 //! Entities and tile entities inside the world: adding, finding, ticking, removing.
 
 use super::{tables, World};
+use crate::block::pistons;
 use crate::entity::Entity;
 use crate::events::Event;
 use crate::physics::Aabb;
@@ -186,7 +187,6 @@ impl World {
             }
         }
         self.tick_tile_entities();
-        crate::block::pistons::tick_moving_blocks(self);
     }
 
     /// Tick one entity and file it under its new section. Without `active` it is only filed.
@@ -227,43 +227,32 @@ impl World {
     pub fn tile_entity(&self, x: i32, y: i32, z: i32) -> Option<&TileEntity> { self.tile_entities.get(&(x, y, z)) }
     pub fn tile_entity_mut(&mut self, x: i32, y: i32, z: i32) -> Option<&mut TileEntity> { self.tile_entities.get_mut(&(x, y, z)) }
 
-    pub fn set_tile_entity(&mut self, x: i32, y: i32, z: i32, tile: TileEntity) {
-        // The order list still holds a tile entity that is having its turn, so check it as well.
-        if self.tile_entities.insert((x, y, z), tile).is_none() && !self.tile_order.contains(&(x, y, z)) {
-            self.tile_order.push((x, y, z));
-        }
-    }
+    pub fn set_tile_entity(&mut self, x: i32, y: i32, z: i32, tile: TileEntity) { self.tile_entities.insert((x, y, z), tile); }
+    pub fn remove_tile_entity(&mut self, x: i32, y: i32, z: i32) -> Option<TileEntity> { self.tile_entities.remove(&(x, y, z)) }
 
-    pub fn remove_tile_entity(&mut self, x: i32, y: i32, z: i32) -> Option<TileEntity> {
-        let gone = self.tile_entities.remove(&(x, y, z));
-        if gone.is_some() { self.tile_order.retain(|&at| at != (x, y, z)); }
-        gone
-    }
-
-    /// Tick tile entities in the order they were added. Each is lifted out of the map for its turn.
-    fn tick_tile_entities(&mut self) {
-        // Code may use the public map directly, so catch up with it first.
-        if self.tile_order.len() != self.tile_entities.len() || self.tile_order.iter().any(|at| !self.tile_entities.contains_key(at)) {
-            self.tile_order.retain(|at| self.tile_entities.contains_key(at));
-            let known: std::collections::HashSet<_> = self.tile_order.iter().copied().collect();
-            let mut new: Vec<_> = self.tile_entities.keys().copied().filter(|at| !known.contains(at)).collect();
-            new.sort_unstable();
-            self.tile_order.append(&mut new);
-        }
-        for at in self.tile_order.clone() {
-            let (x, y, z) = at;
-            let Some(mut tile) = self.tile_entities.remove(&at) else { continue; };
-            let before = self.block_id(x, y, z);
-            tile.tick(self, x, y, z);
-            let after = self.block_id(x, y, z);
-            // Lighting or quenching a furnace swaps the block but keeps what is inside.
-            let furnace = |id| matches!(id, 61 | 62);
-            let same = before == after || furnace(before) && furnace(after);
-            if same && tables::has_tile_entity(after) {
-                self.tile_entities.insert(at, tile);
-            } else if !self.tile_entities.contains_key(&at) {
-                self.tile_order.retain(|&o| o != at);
+    /// Tick all tile entities, moving blocks included, in the order they were added.
+    pub fn tick_tile_entities(&mut self) {
+        if !self.tile_entities.start_pass() { return; }
+        let mut turn = 0;
+        while let Some((k, (x, y, z), moving)) = self.tile_entities.turn(turn) {
+            if self.tile_entities.is_done(k) {
+                // Removed since its last turn.
+            } else if moving {
+                pistons::tick_moving(self, k);
+            } else if let Some(mut tile) = self.tile_entities.lift(k) {
+                // Lifted out, so that swapping the block (a furnace going on or off) cannot spill what is inside.
+                let before = self.block_id(x, y, z);
+                tile.tick(self, x, y, z);
+                let after = self.block_id(x, y, z);
+                let furnace = |id| matches!(id, 61 | 62);
+                if before == after || furnace(before) && furnace(after) { self.tile_entities.put_back(k, tile); } else { self.tile_entities.finish(k); }
             }
+            if !self.tile_entities.end_turn(turn) { turn += 1; }
         }
+        for (k, (x, y, z)) in self.tile_entities.end_pass() {
+            if tables::has_tile_entity(self.block_id(x, y, z)) { self.tile_entities.place(k, (x, y, z)); }
+            self.mark_block_changed(x, y, z);
+        }
+        self.tile_entities.collect();
     }
 }

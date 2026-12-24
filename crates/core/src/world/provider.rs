@@ -1,7 +1,6 @@
 //! Where chunks come from and go to: terrain generators, saved worlds, worker threads, spawn point.
 
-use crate::block::pistons::{start_moving, MovingBlock};
-use super::{tables, Chunk, World};
+use super::{tables, tiles::java_map_order, Chunk, World};
 use crate::entity::{spawner::Habitat, Entity};
 use crate::dimension::nether::due_after_load;
 use crate::events::Event;
@@ -111,18 +110,16 @@ impl World {
 
     /// Add a chunk from a save. Its light and heights are taken as they are.
     pub fn insert_loaded(&mut self, bundle: ChunkBundle) {
-        let ChunkBundle { mut chunk, entities, tile_entities, needs_sky_light } = bundle;
+        let ChunkBundle { mut chunk, entities, mut tile_entities, needs_sky_light } = bundle;
         let at = (chunk.x, chunk.z);
         if needs_sky_light { self.light_new_chunk(&mut chunk); }
         chunk.last_save = self.time;
         chunk.sections = Default::default();
         self.chunks.insert(at, chunk);
-        for (at, tile) in tile_entities {
-            match tile {
-                TileEntity::Piston(p) => start_moving(self, MovingBlock::from_tile(at, &p)), // SWARM-STUB (agent 2): keep
-                tile => self.set_tile_entity(at.0, at.1, at.2, tile),
-            }
-        }
+        // Like Beta, drop what has lost its block.
+        tile_entities.retain(|((x, y, z), _)| tables::has_tile_entity(self.block_id(*x, *y, *z)));
+        java_map_order(&mut tile_entities);
+        for (at, tile) in tile_entities { self.tile_entities.add(at, tile, true); }
         for e in entities { self.spawn_entity(e); }
         self.events.push(Event::ChunkLoaded { cx: at.0, cz: at.1 });
         self.populate_around(at.0, at.1);
@@ -158,11 +155,7 @@ impl World {
         for id in ids {
             if self.entity(id).is_some_and(|e| !e.is_player()) { entities.extend(self.forget_entity(id)); }
         }
-        let tiles = self.tiles_in(cx, cz);
-        let mut tile_entities: Vec<_> = tiles.into_iter()
-            .filter_map(|at| self.remove_tile_entity(at.0, at.1, at.2).map(|t| (at, t))).collect();
-        // SWARM-STUB (agent 2): keep. Blocks pistons move are tile entities in a save.
-        tile_entities.extend(self.moving_blocks.take_chunk(cx, cz).iter().map(|m| (m.pos, TileEntity::Piston(m.to_tile()))));
+        let tile_entities = self.tile_entities.take_chunk(cx, cz);
         let chunk = self.chunks.remove(&(cx, cz))?;
         self.events.push(Event::ChunkUnloaded { cx, cz });
         Some(ChunkBundle { chunk, entities, tile_entities, needs_sky_light: false })
@@ -179,12 +172,6 @@ impl World {
         }
     }
 
-    fn tiles_in(&self, cx: i32, cz: i32) -> Vec<(i32, i32, i32)> {
-        let mut at: Vec<_> = self.tile_entities.keys().copied().filter(|t| t.0 >> 4 == cx && t.2 >> 4 == cz).collect();
-        at.sort_unstable();
-        at
-    }
-
     /// Living, saveable entities of a chunk, from its lowest section to its highest. Players are
     /// saved apart from chunks.
     pub fn chunk_entities(&self, cx: i32, cz: i32) -> impl Iterator<Item = &Entity> {
@@ -194,10 +181,7 @@ impl World {
 
     /// Tile entities of a chunk, blocks on the move included.
     pub fn chunk_tile_entities(&self, cx: i32, cz: i32) -> Vec<((i32, i32, i32), TileEntity)> {
-        let resting = self.tiles_in(cx, cz).into_iter().map(|at| (at, self.tile_entities[&at].clone()));
-        let moving = self.moving_blocks.iter().filter(|m| (m.pos.0 >> 4, m.pos.2 >> 4) == (cx, cz))
-            .map(|m| (m.pos, TileEntity::Piston(m.to_tile())));
-        resting.chain(moving).collect()
+        self.tile_entities.in_chunk(cx, cz).into_iter().map(|(p, t)| (p, t.clone())).collect()
     }
 
     /// Write one chunk. Returns false if that failed; the chunk then still counts as changed.

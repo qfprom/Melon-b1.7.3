@@ -187,7 +187,12 @@ impl World {
     }
 }
 
-struct Open { storage: WorldStorage, level: LevelRecord }
+struct Open {
+    storage: WorldStorage,
+    level: LevelRecord,
+    /// The world of a server: players have files of their own, and the overworld alone writes level.dat.
+    serves: bool,
+}
 
 /// An open world folder. All dimensions share it, and with it the session lock and level.dat.
 #[derive(Clone)]
@@ -198,7 +203,35 @@ impl WorldSave {
     /// name, as in Beta. The last value tells whether the world is new.
     pub fn open(saves_dir: &Path, folder: &str, name: &str, seed: i64) -> Result<(Self, bool)> {
         let (storage, level, is_new) = super::open_world(saves_dir, folder, name, seed)?;
-        Ok((Self(Arc::new(Mutex::new(Open { storage, level }))), is_new))
+        Ok((Self(Arc::new(Mutex::new(Open { storage, level, serves: false }))), is_new))
+    }
+
+    /// The same for a dedicated server.
+    pub fn open_served(saves_dir: &Path, folder: &str, name: &str, seed: i64) -> Result<(Self, bool)> {
+        let (save, is_new) = Self::open(saves_dir, folder, name, seed)?;
+        let mut open = save.lock();
+        open.serves = true;
+        fs::create_dir_all(open.storage.dir().join("players"))?;
+        drop(open);
+        Ok((save, is_new))
+    }
+
+    /// The player that a server saved under this name. His position is at his feet.
+    pub fn load_player(&self, name: &str) -> Result<Option<Entity>> {
+        let Some(tag) = self.lock().storage.load_player(name)? else { return Ok(None) };
+        let mut player = player_from_record(&PlayerRecord::from_nbt(&tag, is_known_item)?);
+        player.player_mut().name = name.into();
+        // Read as the position of the eyes, which a server does not use.
+        let (x, y, z) = (player.x, player.y, player.z);
+        player.y_offset = 0.0;
+        player.set_position(x, y, z);
+        Ok(Some(player))
+    }
+
+    pub fn save_player(&self, name: &str, player: &Entity) -> Result<()> {
+        let open = self.lock();
+        let old = open.storage.load_player(name).unwrap_or(None);
+        open.storage.save_player(name, &player_to_record(player, player.player().dimension, old.as_ref())?)
     }
 
     fn lock(&self) -> MutexGuard<'_, Open> { self.0.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -231,12 +264,17 @@ impl ChunkStore for DimensionChunks {
 
     fn save_chunk(&mut self, world: &World, cx: i32, cz: i32) -> Result<()> {
         let Some(chunk) = world.chunks.get(&(cx, cz)) else { return Ok(()) };
-        let Open { storage, level } = &mut *self.save.lock();
+        let Open { storage, level, .. } = &mut *self.save.lock();
         storage.save_chunk(self.dimension, &chunk_to_record(world, chunk), level)
     }
 
     fn save_level(&mut self, world: &World) -> Result<()> {
-        let Open { storage, level } = &mut *self.save.lock();
+        let Open { storage, level, serves } = &mut *self.save.lock();
+        if *serves {
+            if self.dimension != 0 { return Ok(()); }
+            world.write_level(level);
+            return storage.save_level(level, None);
+        }
         world.write_level(level);
         // Between two dimensions the player is in neither world. The last saved one stays then.
         let player = match (world.entities.iter().find(|e| e.is_player()), &level.player) {

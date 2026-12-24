@@ -105,6 +105,8 @@ pub struct World {
     pub maps: MapStore,
     pub generator: Option<Arc<dyn Generator>>,
     pub store: Option<Box<dyn ChunkStore>>,
+    /// Stops the saves that [`World::tick`] makes by itself.
+    pub hold_saves: bool,
     // SWARM-STUB: these two serve the client of a server.
     /// With `remote`: blocks that were changed here and not by the server, with what was there before. The
     /// connection takes them back unless the server confirms them.
@@ -158,7 +160,7 @@ impl World {
             weather: Weather::default(), remote: false, immediate_ticks: false, editing_blocks: false,
             difficulty: 2, spawn_hostile: true, spawn_peaceful: true, sky_darkening: 0, tick_seed, cave_sound_wait,
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
-            generator: None, store: None, guesses: Vec::new(), left: Vec::new(), block_hook: None, light: LightQueue::default(),
+            generator: None, store: None, hold_saves: false, guesses: Vec::new(), left: Vec::new(), block_hook: None, light: LightQueue::default(),
             ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), spawner: Default::default(), next_entity_id: 1,
             entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
         }

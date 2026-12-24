@@ -26,6 +26,6 @@ pub fn convert(event: Event) -> Option<WorldEvent> {
         // The tint follows the light level by itself, and the rest is for servers to pass on.
         Event::SkyDarkeningChanged | Event::BlockAction { .. } | Event::EntityAdded { .. } | Event::EntityRemoved { .. } => return None,
         Event::EntityStatus { .. } | Event::EntityAnimation { .. } | Event::Lightning { .. } | Event::RainChanged { .. } => return None,
-        Event::TileEntityChanged { .. } => return None,
+        Event::TileEntityChanged { .. } | Event::Exploded(_) => return None,
     })
 }

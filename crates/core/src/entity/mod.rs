@@ -124,6 +124,8 @@ impl Entity {
 
     pub fn behavior(&self) -> &'static dyn Behavior { behavior::of(&self.kind) }
     pub fn is_player(&self) -> bool { matches!(self.kind, EntityKind::Player(_)) }
+    /// The player of a connection, on a dedicated server?
+    pub fn is_served(&self) -> bool { matches!(&self.kind, EntityKind::Player(p) if p.served.is_some()) }
     pub fn is_living(&self) -> bool { self.kind.is_living() }
     /// Neither removed nor dying.
     pub fn is_alive(&self) -> bool { !self.dead && (!self.is_living() || self.living.health > 0) }
@@ -401,7 +403,8 @@ impl Entity {
         self.collided_horizontally = blocked(&moved);
         self.collided_vertically = want[1] != moved[1];
         self.on_ground = self.collided_vertically && want[1] < 0.0;
-        self.track_fall(world, moved[1]);
+        // The falls of a connection's player are what the client reports.
+        if !self.is_served() { self.track_fall(world, moved[1]); }
         if want[0] != moved[0] { self.motion_x = 0.0; }
         if want[1] != moved[1] { self.motion_y = 0.0; }
         if want[2] != moved[2] { self.motion_z = 0.0; }
@@ -436,7 +439,8 @@ impl Entity {
         self.z = (self.aabb.min_z + self.aabb.max_z) / 2.0;
     }
 
-    fn track_fall(&mut self, world: &mut World, dy: f64) {
+    /// Add a step down to the current fall, or land.
+    pub fn track_fall(&mut self, world: &mut World, dy: f64) {
         if self.on_ground {
             if self.fall_distance > 0.0 {
                 self.behavior().land(self, world, self.fall_distance);

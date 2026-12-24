@@ -33,6 +33,8 @@ pub enum Event {
     EntityStatus { id: i32, status: i8 },
     /// Arm swing and similar (packet 18).
     EntityAnimation { id: i32, animation: i8 },
+    /// Something blew up. Its sound and smoke are events of their own.
+    Exploded(crate::explosion::Explosion),
     /// Lightning struck here; the bolt is in `World::bolts`.
     Lightning { id: i32, x: f64, y: f64, z: f64 },
     /// Rain started (`true`) or stopped.

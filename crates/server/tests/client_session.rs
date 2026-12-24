@@ -246,6 +246,11 @@ fn corrections_death_and_kicks() {
     t.until("correction", 20, |s| placed(&s[a]) > before);
     assert!(t.seats[a].body.z < 12.2);
 
+    // Nothing hurts a player in the first three seconds.
+    t.seats[a].net.chat("/kill");
+    t.ticks(5);
+    assert_eq!(t.seats[a].net.health, Some(20));
+    t.ticks(60);
     t.seats[a].net.chat("/kill");
     t.until("death", 20, |s| s[a].net.health.is_some_and(|h| h <= 0));
     t.ticks(3);

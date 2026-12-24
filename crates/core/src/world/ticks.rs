@@ -184,7 +184,7 @@ impl World {
         spawner::spawn_tick(self, self.spawn_hostile, self.spawn_peaceful);
         if self.refresh_sky_darkening() { self.events.push(Event::SkyDarkeningChanged); }
         // The save still carries the time before this tick.
-        if (self.time + 1) % AUTOSAVE_PERIOD == 0 { self.save_chunks(false); }
+        if (self.time + 1) % AUTOSAVE_PERIOD == 0 && !self.hold_saves { self.save_chunks(false); }
         self.time += 1;
         self.run_scheduled_ticks(false);
         self.run_random_ticks();

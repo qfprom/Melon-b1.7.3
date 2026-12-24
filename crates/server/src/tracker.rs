@@ -1,7 +1,7 @@
 //! Tells players about the entities around them: spawn, movement, velocity, equipment and removal.
 
 use melon_core::net::entity::{angle_floor, fixed, EntityKind, EntityView, Tracking};
-use melon_core::net::wire::WireItem;
+use melon_core::net::wire::{MetaValue, WireItem};
 use melon_core::packets::Packet;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -48,6 +48,7 @@ fn equipment_packet(id: i32, slot: usize, item: Option<WireItem>) -> Packet {
 
 impl Tracked {
     fn new(view: &EntityView) -> Self {
+        let is_mob = matches!(view.kind, EntityKind::Mob(_));
         Self {
             rules: view.kind.tracking(),
             is_player: matches!(view.kind, EntityKind::Player { .. }),
@@ -55,7 +56,11 @@ impl Tracked {
             yaw: angle_floor(view.yaw),
             pitch: angle_floor(view.pitch),
             motion: view.motion,
-            seen: view.clone(),
+            seen: EntityView {
+                // Only mobs bring their values along when they appear.
+                metadata: if is_mob { view.metadata.clone() } else { vec![(0, MetaValue::Byte(0))] },
+                ..view.clone()
+            },
             checked_at: view.pos,
             age: 0,
             since_teleport: 0,
@@ -83,8 +88,8 @@ impl Tracked {
             if self.is_player || view.equipment.iter().any(Option::is_some) {
                 out.extend((0..5).map(|slot| (watcher.id, equipment_packet(view.id, slot, view.equipment[slot]))));
             }
-            if let Some(vehicle_id) = view.vehicle {
-                out.push((watcher.id, Packet::AttachEntity { entity_id: view.id, vehicle_id }));
+            if let Some((x, y, z)) = view.bed {
+                out.push((watcher.id, Packet::UseBed { entity_id: view.id, in_bed: 0, x, y: y as i8, z }));
             }
         }
     }
@@ -167,8 +172,10 @@ impl Tracker {
             let mut news_with_self = Vec::new();
             if tracked.age % tracked.rules.interval == 0 {
                 news = tracked.report_movement(view);
-                if tracked.seen.metadata != view.metadata {
-                    news_with_self.push(Packet::EntityMetadata { entity_id: view.id, metadata: view.metadata.clone() });
+                let known = &tracked.seen.metadata;
+                let metadata: Vec<_> = view.metadata.iter().filter(|value| !known.contains(value)).cloned().collect();
+                if !metadata.is_empty() {
+                    news_with_self.push(Packet::EntityMetadata { entity_id: view.id, metadata });
                     tracked.seen.metadata.clone_from(&view.metadata);
                 }
             }
@@ -179,10 +186,6 @@ impl Tracker {
                 }
             }
             tracked.seen.equipment = view.equipment;
-            if tracked.seen.vehicle != view.vehicle {
-                tracked.seen.vehicle = view.vehicle;
-                news_with_self.push(Packet::AttachEntity { entity_id: view.id, vehicle_id: view.vehicle.unwrap_or(-1) });
-            }
             if view.knocked {
                 news_with_self.push(view.velocity_packet());
             }
@@ -234,7 +237,7 @@ mod tests {
     fn view(id: i32, kind: EntityKind, x: f64) -> EntityView {
         EntityView {
             id, kind, pos: [x, 64.0, 0.0], motion: [0.0; 3], yaw: 0.0, pitch: 0.0, metadata: vec![],
-            equipment: [None; 5], vehicle: None, knocked: false,
+            equipment: [None; 5], bed: None, knocked: false,
         }
     }
 

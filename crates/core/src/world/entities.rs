@@ -19,10 +19,13 @@ pub(super) fn distance_sq(e: &Entity, x: f64, y: f64, z: f64) -> f64 {
 fn layer(y: f64) -> i32 { (y / 16.0).floor() as i32 }
 
 impl World {
-    pub(crate) fn take_entity_id(&mut self) -> i32 {
+    pub fn take_entity_id(&mut self) -> i32 {
         self.next_entity_id += 1;
         self.next_entity_id - 1
     }
+
+    /// Give out IDs from here on. The worlds of a server share one range.
+    pub fn number_entities_from(&mut self, id: i32) { self.next_entity_id = self.next_entity_id.max(id); }
 
     /// Add an entity and return its ID, or -1 if its chunk is not loaded (players always enter).
     /// An ID of 0 asks the world to pick one.
@@ -182,7 +185,9 @@ impl World {
                 if let Some(v) = self.entity_mut(v) { v.rider = None; }
                 self.entities[i].vehicle = None;
             }
-            if !self.entities[i].dead { self.tick_entity(id, true); }
+            // What a connection's player rides moves when the client says so.
+            let steered = self.entities[i].rider.and_then(|r| self.entity(r)).is_some_and(Entity::is_served);
+            if !self.entities[i].dead && !steered { self.tick_entity(id, true); }
             if self.entities[i].dead {
                 let gone = self.forget_entity(id);
                 if self.remote { self.left.extend(gone); }

@@ -1,32 +1,39 @@
-//! The server: worlds, players and the tick that drives them.
+//! The server: connections, players and the tick that drives everything.
 
 use crate::lists::NameList;
-use crate::player::{Player, EYE_HEIGHT, MAX_AIR, MAX_HEALTH};
+use crate::player::{Seat, Told, EYE_HEIGHT};
 use crate::properties::Properties;
-use crate::tracker::{Outbox, Tracker, Watcher};
-use melon_core::net::adapter::{self, items, EntityIds, Pos, ServerWorld, Signal, Tile};
+use crate::tracker::{Outbox, Watcher};
+use crate::worlds::{Worlds, NETHER};
+use melon_core::block::Screen;
+use melon_core::dimension::travel::{Teleporter, SCALE};
+use melon_core::entity::{obstacles, player as body, unseeded, using, Entity};
+use melon_core::events::Event;
+use melon_core::game::{load_near, load_square, start_workers};
+use melon_core::item::{def, ItemKind, ItemStack};
 use melon_core::net::connection::Connection;
-use melon_core::net::geom::Aabb;
-use melon_core::net::region::{compress, Region, WORLD_HEIGHT};
-use melon_core::net::wire::WireItem;
-use melon_core::packets::{BlockRecord, Packet, Side, PROTOCOL_VERSION};
+use melon_core::net::entity::{fixed, EntityView};
+use melon_core::packets::{Packet, Side, PROTOCOL_VERSION};
+use melon_core::stats;
+use melon_core::world::World;
 use melon_core::{log_error, log_info};
-use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{SocketAddr, TcpListener};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(50);
 /// Ticks that a new connection has for its login.
 const LOGIN_TICKS: u32 = 600;
-/// Chunk data packets that may wait in a connection before the server holds back.
+/// Chunk data packets that may wait in a connection before the server holds back chunks, and maps.
 const BULK_LIMIT: usize = 4;
-/// Block changes in one chunk and tick from which a whole region is sent.
-const REGION_THRESHOLD: usize = 10;
-/// Chunks around the spawn that stay loaded once they are.
-const SPAWN_CHUNKS: i32 = 8;
+const MAP_LIMIT: usize = 2;
+/// Chunks around an arriving traveller in which a portal is looked for.
+const PORTAL_SEARCH_CHUNKS: i32 = 8;
+/// How far effects and lightning are heard and seen.
+const EFFECT_RANGE: f64 = 64.0;
+const LIGHTNING_RANGE: f64 = 512.0;
 
 /// A connection before its login.
 struct Newcomer {
@@ -34,21 +41,12 @@ struct Newcomer {
     ticks: u32,
 }
 
-pub struct Dimension {
-    pub world: ServerWorld,
-    pub tracker: Tracker,
-    /// Changed blocks per chunk since the last flush.
-    changes: HashMap<(i32, i32), Vec<Pos>>,
-}
-
 pub struct Server {
     pub(crate) properties: Properties,
-    pub(crate) dir: PathBuf,
     listener: TcpListener,
     newcomers: Vec<Newcomer>,
-    pub(crate) players: Vec<Player>,
-    pub(crate) dimensions: Vec<Dimension>,
-    pub(crate) ids: EntityIds,
+    pub(crate) players: Vec<Seat>,
+    pub(crate) worlds: Worlds,
     pub(crate) ops: NameList,
     pub(crate) banned: NameList,
     pub(crate) banned_ips: NameList,
@@ -57,6 +55,7 @@ pub struct Server {
     pub(crate) ticks: u64,
     pub(crate) saving: bool,
     pub(crate) stopping: bool,
+    was_raining: bool,
     console: Option<Receiver<String>>,
 }
 
@@ -69,35 +68,19 @@ impl Server {
         let listener = TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
         let list = |name: &str| NameList::load(root.join(name));
-        let dir = root.join(properties.text("level-name"));
         let seed = properties.seed().unwrap_or_else(random_seed);
-        let failed = |e: melon_core::MelonError| io::Error::other(e.to_string());
-
-        let mut ids = EntityIds::default();
-        let mut level = adapter::load_level(&dir, seed);
-        let mut overworld = ServerWorld::open(&dir, 0, level.clone()).map_err(failed)?;
-        if level.spawn.1 < 0 {
-            level.spawn = overworld.find_spawn(&mut ids);
-            overworld.level = level.clone();
-            adapter::save_level(&dir, properties.text("level-name"), &level).map_err(failed)?;
-        }
-        let nether = ServerWorld::open(&dir, -1, level).map_err(failed)?;
-        let dimensions = [overworld, nether]
-            .map(|world| Dimension { world, tracker: Tracker::default(), changes: HashMap::new() })
-            .into_iter()
-            .collect();
+        let worlds = Worlds::open(root, &properties, seed).map_err(|e| io::Error::other(e.to_string()))?;
         Ok(Self {
             ops: list("ops.txt")?,
             banned: list("banned-players.txt")?,
             banned_ips: list("banned-ips.txt")?,
             white_list: list("white-list.txt")?,
+            was_raining: worlds.world(0).weather.is_raining(),
             properties,
-            dir,
             listener,
             newcomers: Vec::new(),
             players: Vec::new(),
-            dimensions,
-            ids,
+            worlds,
             outbox: Vec::new(),
             ticks: 0,
             saving: true,
@@ -136,7 +119,7 @@ impl Server {
 
     pub fn shut_down(&mut self) {
         for i in 0..self.players.len() {
-            self.close_window(i);
+            self.let_go(i);
             self.players[i].conn.finish(Packet::Disconnect { reason: "Server closed".into() });
         }
         self.save_all();
@@ -153,48 +136,53 @@ impl Server {
         self.players.iter_mut().for_each(|p| p.conn.pump());
     }
 
+    /// One tick in the order of the original: worlds, network, block changes, entities, console.
     pub fn tick(&mut self) {
         self.ticks += 1;
+        for index in 0..self.worlds.len() {
+            if self.ticks % 20 == 0 {
+                let time = self.worlds.world(index).time;
+                self.send_to_world(index, Packet::TimeUpdate { time });
+            }
+            self.worlds.tick(index);
+            self.settle(index, None);
+        }
+        self.tell_weather();
+        for i in 0..self.players.len() {
+            self.observe(i);
+            self.finish_delayed_dig(i);
+            self.sync_window(i, false);
+        }
+
         self.accept();
         self.pump();
         self.log_in();
-        let lines: Vec<String> = self.console.iter().flat_map(|c| c.try_iter()).collect();
-        for line in lines {
-            self.command(None, &line);
-        }
         for i in 0..self.players.len() {
-            self.players[i].moves_this_tick = 0;
             for packet in self.players[i].conn.tick() {
                 if self.players[i].leaving.is_none() {
                     self.handle(i, packet);
                 }
             }
-        }
-        self.advance_sleep();
-        for dimension in &mut self.dimensions {
-            dimension.world.tick(&mut self.ids);
-        }
-        for i in 0..self.players.len() {
-            if self.players[i].leaving.is_none() {
-                self.tick_player(i);
+            let seat = &mut self.players[i];
+            if self.ticks - seat.last_sent > 20 {
+                seat.last_sent = self.ticks;
+                seat.send(Packet::KeepAlive {});
             }
         }
-        self.deliver_signals();
+        self.worlds.flush_blocks(&mut self.players);
         self.track();
-        self.flush_blocks();
-        if self.ticks % 20 == 0 {
-            for player in &mut self.players {
-                let time = self.dimensions[player.world].world.level.time;
-                player.send(Packet::TimeUpdate { time });
-            }
+
+        let lines: Vec<String> = self.console.iter().flat_map(|c| c.try_iter()).collect();
+        for line in lines {
+            self.command(None, &line);
         }
         self.remove_leavers();
-        if self.ticks % 100 == 0 {
-            self.unload_chunks();
-        }
-        let interval = self.properties.number("save-interval").max(20) as u64;
-        if self.saving && self.ticks % interval == 0 {
-            self.save_all();
+        if self.saving {
+            let view = self.view_distance();
+            self.worlds.unload(&self.players, view);
+            if self.ticks % self.properties.number("save-interval").max(20) as u64 == 0 {
+                self.save_all();
+            }
         }
         self.pump();
     }
@@ -275,37 +263,43 @@ impl Server {
             self.kick(i, "You logged in from another location");
             self.remove_leavers();
         }
-        let mut player = Player::new(conn, name.clone(), self.ids.next());
-        let record = adapter::load_player(&self.dir, &name);
-        let is_known = record.is_some();
-        if let Some(record) = record {
-            player.world = (record.dimension == -1 && self.properties.flag("allow-nether")) as usize;
-            player.restore(record);
-        }
-        log_info!("server", "{name} [{}] logged in with entity id {}", player.conn.peer(), player.id);
-        let dimension = &mut self.dimensions[player.world];
-        if !is_known {
-            player.pos = spawn_place(&mut dimension.world, &mut self.ids);
-        }
-        lift_out_of_blocks(&mut player, &mut dimension.world, &mut self.ids);
-        let level = dimension.world.level.clone();
-        player.send(Packet::Login {
-            protocol_version: player.id,
-            username: String::new(),
-            map_seed: level.seed,
-            dimension: dimension.world.dimension,
+        let mut seat = Seat::new(conn, name.clone());
+        let saved = self.worlds.save.load_player(&name).unwrap_or_else(|e| {
+            log_error!("server", "Failed to load player data for {name}: {e}");
+            None
         });
-        let (x, y, z) = level.spawn;
-        player.send(Packet::SpawnPosition { x, y, z });
-        send_time(&mut player, &dimension.world);
+        let pvp = self.properties.flag("pvp");
+        let is_known = saved.is_some();
+        let mut e = saved.unwrap_or_else(|| body::new_player(&name));
+        body::serve(&mut e, pvp);
+        seat.id = self.worlds.with(0, |world| world.take_entity_id());
+        seat.world = self.worlds.index_of(e.player().dimension);
+        log_info!("server", "{name} [{}] logged in with entity id {}", seat.conn.peer(), seat.id);
+        let id = seat.id;
+        self.worlds.with(seat.world, |world| {
+            e.id = id;
+            e.player_mut().dimension = world.dimension;
+            if !is_known {
+                let [x, y, z] = spawn_place(world);
+                e.place_exactly(x, y, z, 0.0, 0.0);
+            }
+            enter(world, e);
+            // Nobody comes back asleep.
+            world.with_entity(id, |e, world| if e.is_sleeping() { body::wake_up(e, world, true, false) });
+        });
+        let world = self.worlds.world(seat.world);
+        seat.send(Packet::Login {
+            protocol_version: id,
+            username: String::new(),
+            map_seed: world.seed,
+            dimension: world.dimension as i8,
+        });
+        let (x, y, z) = world.spawn;
+        seat.send(Packet::SpawnPosition { x, y, z });
+        send_time(&mut seat, world);
         self.broadcast(&format!("\u{a7}e{name} joined the game."));
-        self.players.push(player);
-        let i = self.players.len() - 1;
-        self.stream_chunks(i);
-        let (pos, yaw, pitch) = (self.players[i].pos, self.players[i].yaw, self.players[i].pitch);
-        self.teleport(i, pos, yaw, pitch);
-        let player = &mut self.players[i];
-        player.resend_window(&mut self.dimensions[player.world].world);
+        self.players.push(seat);
+        self.arrive(self.players.len() - 1);
     }
 
     pub(crate) fn find_player(&self, name: &str) -> Option<usize> {
@@ -320,6 +314,20 @@ impl Server {
         }
     }
 
+    /// Before a player leaves: put away what he holds, and get him out of beds and vehicles.
+    fn let_go(&mut self, i: usize) {
+        self.act(i, |e, world| {
+            using::close_window(world, e);
+            if e.vehicle.is_some() {
+                e.mount(world, None);
+            }
+            if e.is_sleeping() {
+                body::wake_up(e, world, true, false);
+            }
+        });
+        self.save_player(i);
+    }
+
     fn remove_leavers(&mut self) {
         for player in &mut self.players {
             if player.leaving.is_none() && player.conn.is_over() {
@@ -327,11 +335,10 @@ impl Server {
             }
         }
         while let Some(i) = self.players.iter().position(|p| p.leaving.is_some()) {
-            self.close_window(i);
-            self.wake(i, false);
-            self.save_player(i);
+            self.let_go(i);
             let player = self.players.remove(i);
-            self.dimensions[player.world].tracker.remove(player.id, &mut self.outbox);
+            self.worlds.tracker(player.world).remove(player.id, &mut self.outbox);
+            self.worlds.with(player.world, |world| take_out(world, player.id));
             log_info!("server", "{} {}", player.name, player.leaving.as_deref().unwrap_or_default());
             self.broadcast(&format!("\u{a7}e{} left the game.", player.name));
         }
@@ -342,40 +349,16 @@ impl Server {
 
     fn save_player(&self, i: usize) {
         let player = &self.players[i];
-        let record = player.record(self.dimensions[player.world].world.dimension);
-        if let Err(e) = adapter::save_player(&self.dir, &player.name, &record) {
+        let Some(e) = self.entity(i) else { return };
+        if let Err(e) = self.worlds.save.save_player(&player.name, e) {
             log_error!("server", "Failed to save player data for {}: {e}", player.name);
         }
     }
 
     pub(crate) fn save_all(&mut self) {
         (0..self.players.len()).for_each(|i| self.save_player(i));
-        for dimension in &mut self.dimensions {
-            if let Err(e) = dimension.world.save() {
-                log_error!("server", "Failed to save dimension {}: {e}", dimension.world.dimension);
-            }
-        }
-        if let Err(e) = adapter::save_level(&self.dir, self.properties.text("level-name"), &self.dimensions[0].world.level) {
-            log_error!("server", "Failed to save the level: {e}");
-        }
-    }
-
-    fn unload_chunks(&mut self) {
-        for (index, dimension) in self.dimensions.iter_mut().enumerate() {
-            let mut needed: HashSet<(i32, i32)> = HashSet::new();
-            for player in self.players.iter().filter(|p| p.world == index) {
-                needed.extend(&player.chunks);
-            }
-            let (sx, _, sz) = dimension.world.level.spawn;
-            let is_spawn = |(x, z): (i32, i32)| {
-                index == 0 && (x - (sx >> 4)).abs() <= SPAWN_CHUNKS && (z - (sz >> 4)).abs() <= SPAWN_CHUNKS
-            };
-            let loaded: Vec<_> = dimension.world.world.chunks.keys().copied().collect();
-            for (x, z) in loaded.into_iter().filter(|c| !needed.contains(c) && !is_spawn(*c)) {
-                if let Err(e) = dimension.world.unload_chunk(x, z) {
-                    log_error!("server", "Failed to save chunk {x} {z}: {e}");
-                }
-            }
+        if !self.worlds.save() {
+            log_error!("server", "The worlds were not saved completely");
         }
     }
 
@@ -385,8 +368,20 @@ impl Server {
         self.players.iter_mut().for_each(|p| p.tell(message));
     }
 
+    fn send_to_world(&mut self, index: usize, packet: Packet) {
+        self.players.iter_mut().filter(|p| p.world == index).for_each(|p| p.send(packet.clone()));
+    }
+
+    fn send_around(&mut self, index: usize, at: [f64; 3], range: f64, except: Option<i32>, packet: Packet) {
+        for player in self.players.iter_mut().filter(|p| p.world == index && Some(p.id) != except) {
+            if player.distance_squared(at) < range * range {
+                player.send(packet.clone());
+            }
+        }
+    }
+
     /// Hand the collected packets to their players.
-    fn deliver(&mut self) {
+    pub(crate) fn deliver(&mut self) {
         for (id, packet) in std::mem::take(&mut self.outbox) {
             if let Some(player) = self.players.iter_mut().find(|p| p.id == id) {
                 player.send(packet);
@@ -394,504 +389,383 @@ impl Server {
         }
     }
 
-    fn deliver_signals(&mut self) {
-        for (index, dimension) in self.dimensions.iter_mut().enumerate() {
-            for signal in std::mem::take(&mut dimension.world.signals) {
-                let (at, except, packet) = match signal {
-                    Signal::Block(at) => {
-                        let list = dimension.changes.entry((at.0 >> 4, at.2 >> 4)).or_default();
-                        if !list.contains(&at) {
-                            list.push(at);
-                        }
-                        continue;
-                    }
-                    Signal::Rain(on) => {
-                        for player in self.players.iter_mut().filter(|p| p.world == index) {
-                            player.send(Packet::GameState { reason: if on { 1 } else { 2 } });
-                        }
-                        continue;
-                    }
-                    Signal::Effect { id, at, data, except } => {
-                        (at, except, Packet::SoundEffect { effect: id, x: at.0, y: at.1 as i8, z: at.2, data })
-                    }
-                    Signal::Action { at, a, b } => {
-                        (at, None, Packet::BlockAction { x: at.0, y: at.1 as i16, z: at.2, a, b })
-                    }
-                };
-                for player in self.players.iter_mut().filter(|p| p.world == index && Some(p.id) != except) {
-                    if player.distance_squared([at.0 as f64, at.1 as f64, at.2 as f64]) < 64.0 * 64.0 {
-                        player.send(packet.clone());
+    fn tell_weather(&mut self) {
+        let raining = self.worlds.world(0).weather.is_raining();
+        if std::mem::replace(&mut self.was_raining, raining) != raining {
+            let packet = Packet::GameState { reason: if raining { 1 } else { 2 } };
+            self.players.iter_mut().for_each(|p| p.send(packet.clone()));
+        }
+    }
+
+    /// Turn what happened in a world into packets. `by` is the player whose action it was.
+    pub(crate) fn settle(&mut self, index: usize, by: Option<usize>) {
+        let actor = by.map(|i| self.players[i].id);
+        let near = |x: i32, y: i32, z: i32| [x as f64, y as f64, z as f64];
+        for event in self.worlds.with(index, World::drain_events) {
+            match event {
+                Event::BlockChanged { x, y, z } if (0..128).contains(&y) => self.worlds.block_changed(index, (x, y, z)),
+                Event::Aux { except, kind, x, y, z, data } => {
+                    let except = match kind {
+                        // Whoever breaks a block has seen it already, but clients leave putting out a fire to us.
+                        2001 => except.or(actor),
+                        1004 if except == actor => None,
+                        _ => except,
+                    };
+                    let packet = Packet::SoundEffect { effect: kind, x, y: y as i8, z, data };
+                    self.send_around(index, near(x, y, z), EFFECT_RANGE, except, packet);
+                }
+                Event::BlockAction { x, y, z, a, b } => {
+                    let packet = Packet::BlockAction { x, y: y as i16, z, a: a as u8, b: b as u8 };
+                    self.send_around(index, near(x, y, z), EFFECT_RANGE, None, packet);
+                }
+                Event::Exploded(blast) => {
+                    let center = [blast.x as i32, blast.y as i32, blast.z as i32];
+                    let offset = |p: &melon_core::BlockPos| ((p.x - center[0]) as i8, (p.y - center[1]) as i8, (p.z - center[2]) as i8);
+                    let packet = Packet::Explosion {
+                        x: blast.x,
+                        y: blast.y,
+                        z: blast.z,
+                        radius: blast.size,
+                        destroyed: blast.cells.iter().map(offset).collect(),
+                    };
+                    self.send_around(index, [blast.x, blast.y, blast.z], EFFECT_RANGE, None, packet);
+                }
+                Event::Lightning { id, x, y, z } => {
+                    let packet = Packet::Lightning { entity_id: id, kind: 1, x: fixed(x), y: fixed(y), z: fixed(z) };
+                    self.send_around(index, [x, y, z], LIGHTNING_RANGE, None, packet);
+                }
+                Event::EntityStatus { id, status } => {
+                    let packet = Packet::EntityStatus { entity_id: id, status };
+                    self.worlds.tracker(index).send_with_self(id, packet, &mut self.outbox);
+                }
+                Event::EntityAnimation { id, animation } => {
+                    let packet = Packet::Animation { entity_id: id, animation };
+                    self.worlds.tracker(index).send(id, packet, &mut self.outbox);
+                }
+                Event::PickedUp { id, by, .. } => {
+                    let packet = Packet::CollectItem { item_entity_id: id, collector_id: by };
+                    self.worlds.tracker(index).send(id, packet, &mut self.outbox);
+                }
+                Event::Chat { text } => {
+                    let Some(player) = by.map(|i| &mut self.players[i]) else { continue };
+                    match text.as_str() {
+                        "tile.bed.notValid" => player.send(Packet::GameState { reason: 0 }),
+                        "tile.bed.occupied" => player.tell("This bed is occupied"),
+                        "tile.bed.noSleep" => player.tell("You can only sleep at night"),
+                        other => player.tell(other),
                     }
                 }
+                // Clients make sounds, particles and light themselves.
+                _ => {}
             }
         }
+        self.deliver();
     }
 
     fn track(&mut self) {
         let limit = self.view_distance() * 16 - 16;
-        for (index, dimension) in self.dimensions.iter_mut().enumerate() {
-            let here = || self.players.iter().filter(|p| p.world == index && p.leaving.is_none());
-            let mut views: Vec<_> = dimension.world.entities.iter().filter(|e| !e.dead).map(|e| e.view.clone()).collect();
-            views.extend(here().filter(|p| !p.is_dead()).map(Player::view));
-            let watchers: Vec<_> = here().map(|p| Watcher { id: p.id, pos: p.pos }).collect();
-            dimension.tracker.update(&views, &watchers, limit, &mut self.outbox);
-            dimension.world.entities.iter_mut().for_each(|e| e.view.knocked = false);
+        for index in 0..self.worlds.len() {
+            let views: Vec<_> = self.worlds.world(index).entities.iter().filter(|e| !e.dead).filter_map(EntityView::of).collect();
+            let watchers: Vec<_> = self
+                .players
+                .iter()
+                .filter(|p| p.world == index && p.leaving.is_none())
+                .map(|p| Watcher { id: p.id, pos: p.at })
+                .collect();
+            self.worlds.tracker(index).update(&views, &watchers, limit, &mut self.outbox);
+            self.worlds.with(index, |world| world.entities.iter_mut().for_each(|e| e.velocity_changed = false));
         }
-        self.players.iter_mut().for_each(|p| p.knocked = false);
         self.deliver();
     }
 
     // Chunks
 
-    fn view_distance(&self) -> i32 {
+    pub(crate) fn view_distance(&self) -> i32 {
         self.properties.number("view-distance").clamp(3, 15) as i32
     }
 
-    /// Announce chunks that came into view, drop those that left it and send waiting data.
-    fn stream_chunks(&mut self, i: usize) {
+    /// Announce chunks that came into view and drop those that left it, once the player moved eight blocks.
+    pub(crate) fn update_view(&mut self, i: usize) {
         let distance = self.view_distance();
         let player = &mut self.players[i];
-        let world = &mut self.dimensions[player.world].world;
-        let center = (player.pos[0].floor() as i32 >> 4, player.pos[2].floor() as i32 >> 4);
-        if player.chunk_center != Some(center) {
-            player.chunk_center = Some(center);
-            let in_view = |c: &(i32, i32)| (c.0 - center.0).abs() <= distance && (c.1 - center.1).abs() <= distance;
-            for (chunk_x, chunk_z) in player.chunks.extract_if(|c| !in_view(c)) {
-                player.conn.send(Packet::PreChunk { chunk_x, chunk_z, load: false });
-            }
-            player.chunk_queue.retain(in_view);
-            for (dx, dz) in spiral(distance) {
-                let chunk = (center.0 + dx, center.1 + dz);
-                if player.chunks.insert(chunk) {
-                    player.conn.send(Packet::PreChunk { chunk_x: chunk.0, chunk_z: chunk.1, load: true });
-                    player.chunk_queue.push_back(chunk);
-                }
-            }
-            let far = |c: &(i32, i32)| (c.0 - center.0).pow(2) + (c.1 - center.1).pow(2);
-            player.chunk_queue.make_contiguous().sort_by_key(far);
+        let moved = |from: [f64; 3]| (from[0] - player.at[0]).powi(2) + (from[2] - player.at[2]).powi(2) >= 64.0;
+        if !player.viewed_from.is_none_or(moved) {
+            return;
         }
-        // One chunk per movement packet, as long as the connection keeps up.
-        for _ in 0..player.moves_this_tick.max(1) {
-            if player.conn.bulk_waiting() >= BULK_LIMIT {
-                break;
+        player.viewed_from = Some(player.at);
+        let center = player.chunk();
+        let in_view = |c: &(i32, i32)| (c.0 - center.0).abs() <= distance && (c.1 - center.1).abs() <= distance;
+        for (chunk_x, chunk_z) in player.chunks.extract_if(|c| !in_view(c)) {
+            player.conn.send(Packet::PreChunk { chunk_x, chunk_z, load: false });
+        }
+        player.chunk_queue.retain(in_view);
+        for (dx, dz) in spiral(distance) {
+            let chunk = (center.0 + dx, center.1 + dz);
+            if player.chunks.insert(chunk) {
+                player.conn.send(Packet::PreChunk { chunk_x: chunk.0, chunk_z: chunk.1, load: true });
+                player.chunk_queue.push_back(chunk);
             }
-            let Some((cx, cz)) = player.chunk_queue.pop_front() else { break };
-            world.load_chunk(cx, cz, &mut self.ids);
-            player.send(region_packet(world, Region::chunk(cx, cz)));
-            tile_packets(world, &Region::chunk(cx, cz)).into_iter().for_each(|p| player.send(p));
+        }
+        let far = |c: &(i32, i32)| (c.0 - center.0).pow(2) + (c.1 - center.1).pow(2);
+        player.chunk_queue.make_contiguous().sort_by_key(far);
+    }
+
+    /// Send the data of one waiting chunk, as long as the connection keeps up.
+    pub(crate) fn send_chunk(&mut self, i: usize) {
+        let player = &mut self.players[i];
+        if player.conn.bulk_waiting() >= BULK_LIMIT {
+            return;
+        }
+        let Some(chunk) = player.chunk_queue.pop_front() else { return };
+        for packet in self.worlds.chunk_packets(player.world, chunk) {
+            player.conn.send(packet);
         }
     }
 
-    fn flush_blocks(&mut self) {
-        for (index, dimension) in self.dimensions.iter_mut().enumerate() {
-            let world = &dimension.world;
-            for ((cx, cz), list) in dimension.changes.drain() {
-                let mut packets = Vec::new();
-                if let [at] = list[..] {
-                    packets.push(block_packet(world, at));
-                    packets.extend(tile_packet(world, at));
-                } else if list.len() >= REGION_THRESHOLD {
-                    let bounds = |part: fn(&Pos) -> i32| {
-                        let all = list.iter().map(part);
-                        (all.clone().min().unwrap_or(0), all.max().unwrap_or(0))
-                    };
-                    let (x, y, z) = (bounds(|p| p.0), bounds(|p| p.1), bounds(|p| p.2));
-                    // Half bytes force even heights.
-                    let (low, high) = (y.0 & !1, (y.1 | 1) + 1);
-                    let region = Region {
-                        x: x.0, y: low, z: z.0, size_x: x.1 - x.0 + 1, size_y: high - low, size_z: z.1 - z.0 + 1,
-                    };
-                    packets.push(region_packet(world, region));
-                    packets.extend(tile_packets(world, &region));
-                } else {
-                    let record = |at: &Pos| {
-                        let (block, meta) = world.block(*at);
-                        BlockRecord::new(at.0, at.1, at.2, block, meta)
-                    };
-                    let records = list.iter().map(record).collect();
-                    packets.push(Packet::MultiBlockChange { chunk_x: cx, chunk_z: cz, records });
-                    packets.extend(list.iter().filter_map(|at| tile_packet(world, *at)));
+    /// The next piece of every map that the player carries.
+    pub(crate) fn send_maps(&mut self, i: usize) {
+        let player = &mut self.players[i];
+        let id = player.id;
+        let conn = &mut player.conn;
+        self.worlds.with(player.world, |world| {
+            let Some(e) = world.entity(id) else { return };
+            let is_map = |s: &&ItemStack| def(s.id).is_some_and(|d| d.kind == ItemKind::Map);
+            let maps: Vec<_> = e.player().inventory.slots.iter().flatten().filter(is_map).copied().collect();
+            for stack in maps {
+                if conn.bulk_waiting() > MAP_LIMIT {
+                    break;
                 }
-                for player in self.players.iter_mut().filter(|p| p.world == index) {
-                    if player.chunks.contains(&(cx, cz)) && !player.chunk_queue.contains(&(cx, cz)) {
-                        packets.iter().for_each(|p| player.send(p.clone()));
-                    }
+                if let Some(data) = world.maps.maps.get_mut(&stack.damage).and_then(|map| map.next_packet(id)) {
+                    conn.send(Packet::MapData { item_id: stack.id, map_id: stack.damage, data });
                 }
             }
-        }
+        });
     }
 
     // Players
 
-    fn tick_player(&mut self, i: usize) {
-        self.stream_chunks(i);
-        self.finish_delayed_dig(i);
-        if !self.players[i].is_dead() {
-            self.environment(i);
-            self.pick_up(i);
-            self.check_window(i);
-        }
-        let peaceful = !self.properties.flag("spawn-monsters");
-        let player = &mut self.players[i];
-        player.hurt_ticks = (player.hurt_ticks - 1).max(0);
-        if peaceful && !player.is_dead() && player.health < MAX_HEALTH && self.ticks % 240 == 0 {
-            player.health += 1;
-        }
-        if player.sent_health != Some(player.health) {
-            player.sent_health = Some(player.health);
-            player.send(Packet::UpdateHealth { health: player.health });
-        }
-        player.sync_window(&mut self.dimensions[player.world].world);
-        if self.ticks - player.last_sent > 20 {
-            player.last_sent = self.ticks;
-            player.send(Packet::KeepAlive {});
-        }
-        if self.players[i].touches_portal {
-            self.use_portal(i);
-        }
-    }
-
-    /// Damage and effects of the blocks around a player.
-    // SWARM-STUB: `Entity` base tick of the physics owner covers this for every entity.
-    fn environment(&mut self, i: usize) {
-        let player = &mut self.players[i];
-        let world = &self.dimensions[player.world].world;
-        let body = player.body();
-        let inner = body.grown(-0.001);
-        let eye = player.eyes().map(|v| v.floor() as i32);
-        let eye_block = world.block((eye[0], eye[1], eye[2])).0;
-        let mut damage = Vec::new();
-        if player.pos[1] < -64.0 {
-            damage.push(4);
-        }
-        let in_water = world.any_block(&inner, |id| matches!(id, 8 | 9));
-        if in_water {
-            player.fall_distance = 0.0;
-            player.fire = 0;
-        }
-        if world.any_block(&body.grown(-0.1), |id| matches!(id, 10 | 11)) {
-            damage.push(4);
-            player.fire = 600;
-        } else if world.any_block(&inner, |id| id == 51) {
-            damage.push(1);
-            if !in_water {
-                player.fire = 300;
-            }
-        }
-        if player.fire > 0 {
-            if player.fire % 20 == 0 {
-                damage.push(1);
-            }
-            player.fire -= 1;
-        }
-        if matches!(eye_block, 8 | 9) {
-            player.air -= 1;
-            if player.air == -20 {
-                player.air = 0;
-                damage.push(2);
-            }
-        } else {
-            player.air = MAX_AIR;
-        }
-        if player.sleeping.is_none() && melon_core::block::is_opaque_cube(eye_block) {
-            damage.push(1);
-        }
-        if world.any_block(&body.grown(0.001), |id| id == 81) {
-            damage.push(1);
-        }
-        player.touches_portal = world.any_block(&inner, |id| id == 90);
-        if !player.touches_portal {
-            player.portal_time = (player.portal_time - 0.05).max(0.0);
-            player.portal_cooldown = (player.portal_cooldown - 1).max(0);
-        }
-        for amount in damage {
-            self.hurt(i, amount, None);
-        }
-    }
-
-    /// Deal damage in half hearts. `from` is the attacker's position.
-    pub(crate) fn hurt(&mut self, i: usize, amount: i32, from: Option<[f64; 3]>) {
-        if self.players[i].is_dead() || amount <= 0 {
-            return;
-        }
-        if self.players[i].sleeping.is_some() {
-            self.wake(i, false);
-        }
-        let player = &mut self.players[i];
-        let is_new = player.hurt_ticks <= 10;
-        // Within half a second only the damage above the last hit counts.
-        let real = if is_new { amount } else { amount - player.last_damage };
-        if real <= 0 {
-            return;
-        }
-        player.last_damage = amount;
-        if is_new {
-            player.hurt_ticks = 20;
-        }
-        let scaled = real * (25 - player.armor_value()) + player.armor_carry;
-        player.wear_armor(real);
-        player.armor_carry = scaled % 25;
-        player.health = (player.health as i32 - scaled / 25).max(0) as i16;
-        if is_new {
-            if let Some(from) = from {
-                let (dx, dz) = (from[0] - player.pos[0], from[2] - player.pos[2]);
-                let length = dx.hypot(dz).max(0.01);
-                let m = player.motion;
-                player.motion = [m[0] / 2.0 - dx / length * 0.4, (m[1] / 2.0 + 0.4).min(0.4), m[2] / 2.0 - dz / length * 0.4];
-            }
-            player.knocked = true;
-            let id = player.id;
-            self.dimensions[player.world].tracker.send_with_self(id, Packet::EntityStatus { entity_id: id, status: 2 }, &mut self.outbox);
-        }
-        if self.players[i].is_dead() {
-            self.die(i);
-        }
-    }
-
-    fn die(&mut self, i: usize) {
-        self.close_window(i);
-        let id = self.players[i].id;
-        let status = Packet::EntityStatus { entity_id: id, status: 3 };
-        self.dimensions[self.players[i].world].tracker.send_with_self(id, status, &mut self.outbox);
-        for slot in 0..self.players[i].inventory.len() {
-            if let Some(item) = self.players[i].inventory[slot].take() {
-                self.throw(i, item, true);
-            }
-        }
-    }
-
-    /// Throw a stack from the player's hands: ahead, or around the player when `scatter` is set.
-    pub(crate) fn throw(&mut self, i: usize, item: WireItem, scatter: bool) {
+    /// The player's entity, also for the moment between his death and his next life.
+    pub(crate) fn entity(&self, i: usize) -> Option<&Entity> {
         let player = &self.players[i];
-        let world = &mut self.dimensions[player.world].world;
-        let mut random = || world.random.next_f32() as f64;
-        let turn = std::f64::consts::TAU;
-        let motion = if scatter {
-            let (speed, angle) = (random() * 0.5, random() * turn);
-            [-angle.sin() * speed, 0.2, angle.cos() * speed]
-        } else {
-            let (yaw, pitch) = ((player.yaw as f64).to_radians(), (player.pitch as f64).to_radians());
-            let (angle, speed) = (random() * turn, random() * 0.02);
-            [
-                -yaw.sin() * pitch.cos() * 0.3 + angle.cos() * speed,
-                -pitch.sin() * 0.3 + 0.1 + (random() - random()) * 0.1,
-                yaw.cos() * pitch.cos() * 0.3 + angle.sin() * speed,
-            ]
-        };
-        let [x, y, z] = player.pos;
-        world.spawn_item([x, y + EYE_HEIGHT - 0.3, z], motion, item, 40, &mut self.ids);
+        self.worlds.world(player.world).entity_or_departed(player.id)
     }
 
-    fn pick_up(&mut self, i: usize) {
-        let player = &mut self.players[i];
-        let dimension = &mut self.dimensions[player.world];
-        let mut reach = player.body();
-        for axis in [0, 2] {
-            reach.min[axis] -= 1.0;
-            reach.max[axis] += 1.0;
+    pub(crate) fn is_dead(&self, i: usize) -> bool {
+        self.entity(i).is_none_or(|e| e.living.health <= 0)
+    }
+
+    /// Do something with a player's entity, and tell everyone what came of it.
+    pub(crate) fn act<R>(&mut self, i: usize, f: impl FnOnce(&mut Entity, &mut World) -> R) -> Option<R> {
+        let id = self.players[i].id;
+        self.act_in_world(i, |world| world.with_entity(id, f))
+    }
+
+    pub(crate) fn act_in_world<R>(&mut self, i: usize, f: impl FnOnce(&mut World) -> R) -> R {
+        let index = self.players[i].world;
+        let out = self.worlds.with(index, f);
+        self.settle(index, Some(i));
+        self.observe(i);
+        out
+    }
+
+    /// Notice what became of a player: vehicles, beds and windows entered and left.
+    pub(crate) fn observe(&mut self, i: usize) {
+        let Some(e) = self.entity(i) else { return };
+        let (id, vehicle, bed) = (e.id, e.vehicle, e.player().bed.filter(|_| e.is_sleeping()));
+        let (pos, yaw, pitch) = ([e.x, e.y, e.z], e.yaw, e.pitch);
+        let seat = &mut self.players[i];
+        let index = seat.world;
+        seat.at = pos;
+        if seat.told.vehicle != vehicle {
+            seat.told.vehicle = vehicle;
+            seat.send(Packet::AttachEntity { entity_id: id, vehicle_id: vehicle.unwrap_or(-1) });
+            self.teleport(i, pos, yaw, pitch);
         }
-        for entity in &mut dimension.world.entities {
-            let Some(item) = entity.item.as_mut().filter(|item| item.pickup_delay == 0) else { continue };
-            let [x, y, z] = entity.view.pos;
-            if entity.dead || !Aabb::standing(x, y - 0.125, z, 0.25, 0.25).intersects(&reach) {
-                continue;
+        let old_bed = std::mem::replace(&mut self.players[i].told.bed, bed);
+        match (old_bed, bed) {
+            (None, Some((x, y, z))) => {
+                let packet = Packet::UseBed { entity_id: id, in_bed: 0, x, y: y as i8, z };
+                self.worlds.tracker(index).send(id, packet.clone(), &mut self.outbox);
+                self.teleport(i, pos, yaw, pitch);
+                self.players[i].send(packet);
             }
-            let left = player.take_in(item.stack);
-            if left < item.stack.count {
-                item.stack.count = left;
-                let packet = Packet::CollectItem { item_entity_id: entity.view.id, collector_id: player.id };
-                dimension.tracker.send(entity.view.id, packet, &mut self.outbox);
-                entity.dead = left == 0;
+            (Some(_), None) => {
+                let packet = Packet::Animation { entity_id: id, animation: 3 };
+                self.worlds.tracker(index).send_with_self(id, packet, &mut self.outbox);
+                self.deliver();
+                self.teleport(i, pos, yaw, pitch);
             }
+            _ => {}
+        }
+        self.follow_window(i, false);
+    }
+
+    pub(crate) fn follow_window(&mut self, i: usize, by_client: bool) {
+        let seat = &mut self.players[i];
+        self.worlds.with(seat.world, |world| {
+            // Nearly always there is nothing to do.
+            let at = world.entity(seat.id).map(|e| e.player().window.as_ref().map(|w| w.at));
+            if at.is_some_and(|at| !matches!(at, Some(at) if (at == Screen::Inventory) == (seat.window == 0))) {
+                world.with_entity(seat.id, |e, world| seat.follow_window(e, world, by_client));
+            }
+        });
+    }
+
+    pub(crate) fn sync_window(&mut self, i: usize, quietly: bool) {
+        let seat = &mut self.players[i];
+        self.worlds.with(seat.world, |world| world.with_entity(seat.id, |e, world| seat.sync_window(e, world, quietly)));
+    }
+
+    /// What follows every tick that a player's own packets caused.
+    pub(crate) fn after_move(&mut self, i: usize) {
+        self.send_maps(i);
+        self.send_chunk(i);
+        let (index, id) = (self.players[i].world, self.players[i].id);
+        let news = self.worlds.with(index, |world| {
+            let e = world.entity_mut(id)?;
+            let wants_travel = std::mem::take(&mut e.player_mut().wants_travel);
+            Some((e.living.health, wants_travel, e.player_mut().stats.take()))
+        });
+        let Some((health, wants_travel, counted)) = news else { return };
+        let seat = &mut self.players[i];
+        for (statistic, mut amount) in counted.into_iter().filter(|(id, _)| !stats::is_counted_by_client(*id)) {
+            while amount > 0 {
+                let part = amount.min(100);
+                seat.send(Packet::Statistic { statistic, amount: part as i8 });
+                amount -= part;
+            }
+        }
+        if wants_travel {
+            self.travel(i);
+        }
+        let seat = &mut self.players[i];
+        if seat.told.health != Some(health) {
+            seat.told.health = Some(health);
+            seat.send(Packet::UpdateHealth { health: health as i16 });
         }
     }
 
     /// Put the player somewhere and wait until the client confirms it.
     pub(crate) fn teleport(&mut self, i: usize, pos: [f64; 3], yaw: f32, pitch: f32) {
-        let player = &mut self.players[i];
-        player.pos = pos;
-        (player.yaw, player.pitch) = (yaw, pitch);
-        player.teleport = Some(pos);
-        player.floating_ticks = 0;
+        let seat = &mut self.players[i];
         let [x, y, z] = pos;
-        // To the client the fields of eyes and feet are swapped.
-        player.send(Packet::PlayerPositionLook { x, y: y + EYE_HEIGHT, stance: y, z, yaw, pitch, on_ground: false });
-    }
-
-    /// Bring a dead player back, to the bed when there is one.
-    pub(crate) fn respawn(&mut self, i: usize) {
-        self.change_dimension(i, 0);
-        let world = &mut self.dimensions[0].world;
-        let player = &mut self.players[i];
-        let mut place = None;
-        if let Some(bed) = player.bed {
-            world.load_chunk(bed.0 >> 4, bed.2 >> 4, &mut self.ids);
-            place = world.bed_exit(bed).map(|(x, y, z)| [x as f64 + 0.5, y as f64 + 0.1, z as f64 + 0.5]);
-            if place.is_none() {
-                player.bed = None;
-                player.send(Packet::GameState { reason: 0 });
+        seat.at = pos;
+        seat.teleport = Some(pos);
+        self.worlds.with(seat.world, |world| {
+            if let Some(e) = world.entity_mut(seat.id) {
+                e.place_exactly(x, y, z, yaw, pitch);
             }
-        }
-        player.pos = place.unwrap_or_else(|| spawn_place(world, &mut self.ids));
-        player.health = MAX_HEALTH;
-        player.sent_health = None;
-        (player.air, player.fire, player.fall_distance) = (MAX_AIR, 0, 0.0);
-        (player.motion, player.hurt_ticks) = ([0.0; 3], 0);
-        lift_out_of_blocks(player, world, &mut self.ids);
-        self.arrive(i);
+            world.tick_entity(seat.id, false);
+        });
+        // To the client the fields of eyes and feet are swapped.
+        seat.send(Packet::PlayerPositionLook { x, y: y + EYE_HEIGHT, stance: y, z, yaw, pitch, on_ground: false });
     }
 
-    /// Take the player out of the current dimension and tell the client which one comes next.
-    fn change_dimension(&mut self, i: usize, to: usize) {
-        self.close_window(i);
-        self.wake(i, false);
+    /// Take the player away from everyone in the current world, and its chunks away from him.
+    fn depart(&mut self, i: usize) {
         let player = &mut self.players[i];
-        self.dimensions[player.world].tracker.remove(player.id, &mut self.outbox);
+        self.worlds.tracker(player.world).remove(player.id, &mut self.outbox);
         for (chunk_x, chunk_z) in player.chunks.drain() {
             player.conn.send(Packet::PreChunk { chunk_x, chunk_z, load: false });
         }
         player.chunk_queue.clear();
-        player.chunk_center = None;
+        player.viewed_from = None;
         player.digging = None;
-        player.world = to;
-        player.send(Packet::Respawn { dimension: self.dimensions[to].world.dimension });
-    }
-
-    /// Everything a client needs after `change_dimension` once the position is set.
-    fn arrive(&mut self, i: usize) {
+        player.refused = None;
+        player.told = Told::default();
         self.deliver();
-        self.stream_chunks(i);
-        let (pos, yaw, pitch) = (self.players[i].pos, self.players[i].yaw, self.players[i].pitch);
-        self.teleport(i, pos, yaw, pitch);
-        let player = &mut self.players[i];
-        let world = &mut self.dimensions[player.world].world;
-        send_time(player, world);
-        player.resend_window(world);
-        player.sent_health = None;
     }
 
-    fn use_portal(&mut self, i: usize) {
-        if !self.properties.flag("allow-nether") {
-            return;
-        }
-        let player = &mut self.players[i];
-        if player.portal_cooldown > 0 {
-            player.portal_cooldown = 10;
-            return;
-        }
-        player.portal_time += 0.0125;
-        if player.portal_time < 1.0 {
-            return;
-        }
-        (player.portal_time, player.portal_cooldown) = (0.0, 10);
-        let to = 1 - player.world;
-        // One block in the nether is eight in the overworld.
-        let scale = if to == 1 { 0.125 } else { 8.0 };
-        let (x, z) = (player.pos[0] * scale, player.pos[2] * scale);
-        self.change_dimension(i, to);
-        self.players[i].pos = self.dimensions[to].world.portal_exit(x, z, &mut self.ids);
+    /// Everything that a client needs in a world that its player has just entered.
+    fn arrive(&mut self, i: usize) {
+        let Some((pos, yaw, pitch)) = self.entity(i).map(|e| ([e.x, e.y, e.z], e.yaw, e.pitch)) else { return };
+        self.players[i].at = pos;
+        self.update_view(i);
+        self.teleport(i, pos, yaw, pitch);
+        let index = self.players[i].world;
+        self.follow_window(i, false);
+        let seat = &mut self.players[i];
+        self.worlds.with(index, |world| world.with_entity(seat.id, |e, world| seat.send_window(e, world)));
+        self.settle(index, None);
+    }
+
+    /// Bring a dead player back, to the bed when there is one.
+    pub(crate) fn respawn(&mut self, i: usize) {
+        let pvp = self.properties.flag("pvp");
+        self.depart(i);
+        let seat = &mut self.players[i];
+        let id = seat.id;
+        let Some(mut old) = self.worlds.with(seat.world, |world| take_out(world, id)) else { return };
+        seat.world = 0;
+        old.player_mut().dimension = 0;
+        self.worlds.with(0, |world| {
+            if let Some((x, _, z)) = old.player().spawn {
+                load_near(world, x, z, 3);
+            }
+            let mut e = body::respawn(world, &old);
+            if e.player().spawn.is_none() {
+                let [x, y, z] = spawn_place(world);
+                e.place(x, y, z, 0.0, 0.0);
+            }
+            e.yaw = 0.0;
+            body::serve(&mut e, pvp);
+            enter(world, e);
+        });
+        // A bed that is gone is told before the new world.
+        self.settle(0, Some(i));
+        self.players[i].send(Packet::Respawn { dimension: 0 });
+        send_time(&mut self.players[i], self.worlds.world(0));
         self.arrive(i);
     }
 
-    // Beds
-
-    fn advance_sleep(&mut self) {
-        for i in 0..self.players.len() {
-            let Some(bed) = self.players[i].sleeping else { continue };
-            self.players[i].sleep_ticks = (self.players[i].sleep_ticks + 1).min(100);
-            let world = &self.dimensions[self.players[i].world].world;
-            if world.block(bed).0 != 26 {
-                self.wake(i, false);
-            } else if world.is_day() {
-                self.wake(i, true);
-            }
-        }
-        let asleep = |p: &Player| p.sleeping.is_some() && p.sleep_ticks >= 100;
-        if self.players.is_empty() || !self.players.iter().all(asleep) {
+    /// Through a portal, to the nearest one on the other side.
+    fn travel(&mut self, i: usize) {
+        if self.worlds.len() <= NETHER {
             return;
         }
-        let world = &mut self.dimensions[0].world;
-        let morning = world.level.time + 24000;
-        world.level.time = morning - morning % 24000;
-        world.stop_weather();
-        (0..self.players.len()).for_each(|i| self.wake(i, true));
+        self.act(i, |e, world| using::close_window(world, e));
+        self.depart(i);
+        let seat = &mut self.players[i];
+        let id = seat.id;
+        let Some(mut e) = self.worlds.with(seat.world, |world| take_out(world, id)) else { return };
+        let scale = if seat.world == NETHER { SCALE } else { 1.0 / SCALE };
+        seat.world = NETHER - seat.world;
+        let at = [e.x * scale, e.y, e.z * scale];
+        let dimension = self.worlds.with(seat.world, |world| {
+            let center = (at[0].floor() as i32 >> 4, at[2].floor() as i32 >> 4);
+            let mut workers = start_workers(world);
+            load_square(world, &mut workers, center, PORTAL_SEARCH_CHUNKS, |_| {});
+            let feet = Teleporter::new(unseeded::new_seed()).arrive(&mut world.reactor(), at).unwrap_or(at);
+            e.player_mut().dimension = world.dimension;
+            e.place_exactly(feet[0], feet[1], feet[2], e.yaw, 0.0);
+            (e.motion_x, e.motion_y, e.motion_z) = (0.0, 0.0, 0.0);
+            world.spawn_entity(e);
+            world.dimension
+        });
+        seat.send(Packet::Respawn { dimension: dimension as i8 });
+        send_time(seat, self.worlds.world(seat.world));
+        self.arrive(i);
     }
+}
 
-    /// Get a player out of bed. `remember` makes the bed the spawn point.
-    pub(crate) fn wake(&mut self, i: usize, remember: bool) {
-        let Some(bed) = self.players[i].sleeping.take() else { return };
-        let player = &mut self.players[i];
-        let dimension = &mut self.dimensions[player.world];
-        player.sleep_ticks = 0;
-        if remember {
-            player.bed = Some(bed);
-        }
-        let (block, meta) = dimension.world.block(bed);
-        if block == 26 {
-            // Bit 4 marks a used bed.
-            dimension.world.set_block(bed, block, meta & !4);
-        }
-        let (x, y, z) = dimension.world.bed_exit(bed).unwrap_or((bed.0, bed.1 + 1, bed.2));
-        let (id, yaw, pitch) = (player.id, player.yaw, player.pitch);
-        dimension.tracker.send_with_self(id, Packet::Animation { entity_id: id, animation: 3 }, &mut self.outbox);
-        self.deliver();
-        self.teleport(i, [x as f64 + 0.5, y as f64 + 0.1, z as f64 + 0.5], yaw, pitch);
-    }
+/// Take a player out of a world, wherever his body is.
+fn take_out(world: &mut World, id: i32) -> Option<Entity> {
+    world.remove_entity(id);
+    let e = world.forget_entity(id);
+    let left = world.departed.iter().position(|e| e.id == id).map(|i| world.departed.remove(i));
+    let mut e = e.or(left)?;
+    e.dead = false;
+    Some(e)
+}
 
-    pub(crate) fn go_to_bed(&mut self, i: usize, head: Pos) {
-        let player = &self.players[i];
-        let dimension = &mut self.dimensions[player.world];
-        if dimension.world.dimension != 0 {
-            self.explode_bed(i, head);
-            return;
-        }
-        let taken = self.players.iter().any(|p| p.world == player.world && p.sleeping == Some(head));
-        let far = [(head.0, 0, 3.0), (head.1, 1, 2.0), (head.2, 2, 3.0)]
-            .iter()
-            .any(|&(at, axis, reach)| (player.pos[axis] - at as f64).abs() > reach);
-        if taken {
-            self.players[i].tell("This bed is occupied");
-        } else if dimension.world.is_day() {
-            self.players[i].tell("You can only sleep at night");
-        } else if !far && player.sleeping.is_none() {
-            let (block, meta) = dimension.world.block(head);
-            dimension.world.set_block(head, block, meta | 4);
-            let along = [(0.5, 0.9), (0.1, 0.5), (0.5, 0.1), (0.9, 0.5)][(meta & 3) as usize];
-            let player = &mut self.players[i];
-            player.pos = [head.0 as f64 + along.0, head.1 as f64 + 0.9375, head.2 as f64 + along.1];
-            player.motion = [0.0; 3];
-            player.sleeping = Some(head);
-            player.sleep_ticks = 0;
-            let (id, pos, yaw, pitch) = (player.id, player.pos, player.yaw, player.pitch);
-            let packet = Packet::UseBed { entity_id: id, in_bed: 0, x: head.0, y: head.1 as i8, z: head.2 };
-            dimension.tracker.send(id, packet.clone(), &mut self.outbox);
-            self.teleport(i, pos, yaw, pitch);
-            self.players[i].send(packet);
-        }
+/// Bring a player into a world, lifted out of whatever is in the way.
+fn enter(world: &mut World, mut e: Entity) {
+    world.load_chunk(e.x.floor() as i32 >> 4, e.z.floor() as i32 >> 4);
+    while e.y < 128.0 && !obstacles(world, &e, &e.aabb).is_empty() {
+        let (x, y, z) = (e.x, e.y + 1.0, e.z);
+        e.set_position(x, y, z);
     }
-
-    /// A bed in a dimension without mornings.
-    // SWARM-STUB: the explosion owner supplies destroyed blocks, fire and exact damage.
-    fn explode_bed(&mut self, i: usize, head: Pos) {
-        let index = self.players[i].world;
-        let world = &mut self.dimensions[index].world;
-        let (dx, dz) = adapter::bed_step(world.block(head).1);
-        world.set_block(head, 0, 0);
-        world.set_block((head.0 - dx, head.1, head.2 - dz), 0, 0);
-        let center = [head.0 as f64 + 0.5, head.1 as f64 + 0.5, head.2 as f64 + 0.5];
-        for other in 0..self.players.len() {
-            let distance = self.players[other].distance_squared(center).sqrt() / 10.0;
-            if self.players[other].world != index {
-                continue;
-            }
-            if distance <= 1.0 {
-                let force = 1.0 - distance;
-                self.hurt(other, ((force * force + force) / 2.0 * 8.0 * 10.0 + 1.0) as i32, Some(center));
-            }
-            let [x, y, z] = center;
-            self.players[other].send(Packet::Explosion { x, y, z, radius: 5.0, destroyed: Vec::new() });
-        }
-    }
+    world.spawn_entity(e);
 }
 
 fn random_seed() -> i64 {
@@ -907,63 +781,23 @@ fn spiral(distance: i32) -> Vec<(i32, i32)> {
 }
 
 /// A place within ten blocks of the world spawn.
-fn spawn_place(world: &mut ServerWorld, ids: &mut EntityIds) -> [f64; 3] {
-    let (mut x, _, mut z) = world.level.spawn;
-    x += world.random.next_i32_bound(20) - 10;
-    z += world.random.next_i32_bound(20) - 10;
-    world.load_chunk(x >> 4, z >> 4, ids);
-    [x as f64 + 0.5, world.surface(x, z) as f64, z as f64 + 0.5]
-}
-
-fn lift_out_of_blocks(player: &mut Player, world: &mut ServerWorld, ids: &mut EntityIds) {
-    world.load_chunk(player.pos[0].floor() as i32 >> 4, player.pos[2].floor() as i32 >> 4, ids);
-    while player.pos[1] < WORLD_HEIGHT as f64 && !world.collision_boxes(&player.body()).is_empty() {
-        player.pos[1] += 1.0;
+fn spawn_place(world: &mut World) -> [f64; 3] {
+    let (x, y, z) = world.spawn;
+    if !world.has_sky() {
+        return [x as f64 + 0.5, y as f64, z as f64 + 0.5];
     }
+    let x = x + world.rand.next_i32_bound(20) - 10;
+    world.load_chunk(x >> 4, z >> 4);
+    // The original asks for the height before it moves along z.
+    let y = world.rain_height(x, z);
+    let z = z + world.rand.next_i32_bound(20) - 10;
+    world.load_chunk(x >> 4, z >> 4);
+    [x as f64 + 0.5, y as f64, z as f64 + 0.5]
 }
 
-fn send_time(player: &mut Player, world: &ServerWorld) {
-    player.send(Packet::TimeUpdate { time: world.level.time });
-    if world.level.raining {
-        player.send(Packet::GameState { reason: 1 });
+fn send_time(seat: &mut Seat, world: &World) {
+    seat.send(Packet::TimeUpdate { time: world.time });
+    if world.weather.is_raining() {
+        seat.send(Packet::GameState { reason: 1 });
     }
-}
-
-pub(crate) fn block_packet(world: &ServerWorld, at: Pos) -> Packet {
-    let (block_type, block_metadata) = world.block(at);
-    Packet::BlockChange { x: at.0, y: at.1 as u8, z: at.2, block_type, block_metadata }
-}
-
-fn region_packet(world: &ServerWorld, region: Region) -> Packet {
-    Packet::MapChunk {
-        x: region.x,
-        y: region.y as i16,
-        z: region.z,
-        x_size_minus1: (region.size_x - 1) as u8,
-        y_size_minus1: (region.size_y - 1) as u8,
-        z_size_minus1: (region.size_z - 1) as u8,
-        compressed_data: compress(&world.region_payload(&region)),
-    }
-}
-
-/// Only signs have content that every client sees.
-fn tile_packet(world: &ServerWorld, at: Pos) -> Option<Packet> {
-    match world.tiles.get(&at) {
-        Some(Tile::Sign(lines)) => Some(Packet::UpdateSign { x: at.0, y: at.1 as i16, z: at.2, lines: lines.clone() }),
-        _ => None,
-    }
-}
-
-fn tile_packets(world: &ServerWorld, region: &Region) -> Vec<Packet> {
-    let inside = |at: &Pos| {
-        (region.x..region.x + region.size_x).contains(&at.0)
-            && (region.y..region.y + region.size_y).contains(&at.1)
-            && (region.z..region.z + region.size_z).contains(&at.2)
-    };
-    world.tiles.keys().filter(|at| inside(at)).filter_map(|at| tile_packet(world, *at)).collect()
-}
-
-/// Whether the ID can be handed out by a command.
-pub(crate) fn is_item(id: i32) -> bool {
-    items::exists(id)
 }

@@ -298,7 +298,7 @@ fn ticks(seed: i32, count: i32, length: i32) {
     t.put("ticks", "immediate"); t.state(); t.chunks(-3..=3, -3..=3); t.end();
 }
 
-fn player(id: i32, x: f64, y: f64, z: f64) -> Entity { Entity { id, x, y, z, kind: EntityKind::Player, ..Entity::default() } }
+fn player(id: i32, x: f64, y: f64, z: f64) -> Entity { Entity { id, x, y, z, kind: EntityKind::Player(Default::default()), ..Entity::default() } }
 
 fn play(seed: i32, dim: i32, length: i32) {
     let mut t = Test::new(seed, dim, 0);

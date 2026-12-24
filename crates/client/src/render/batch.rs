@@ -299,22 +299,17 @@ impl Renderer {
 
     fn create(window: Option<Arc<winit::window::Window>>, width: u32, height: u32) -> Self {
         let size = (width.max(1), height.max(1));
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = window.map(|w| instance.create_surface(w).expect("window surface"));
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: surface.as_ref(),
-            force_fallback_adapter: false,
+            ..Default::default()
         }))
         .expect("graphics adapter");
         let radial_fog = adapter.get_info().vendor == 0x10de;
         let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("melon"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
-            },
-            None,
+            &wgpu::DeviceDescriptor { label: Some("melon"), ..Default::default() },
         ))
         .expect("graphics device");
 
@@ -358,8 +353,8 @@ impl Renderer {
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("draw"),
-            bind_group_layouts: &[&uniform_layout, &texture_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&uniform_layout), Some(&texture_layout)],
+            immediate_size: 0,
         });
         let window = surface.map(|surface| {
             let caps = surface.get_capabilities(&adapter);
@@ -372,6 +367,7 @@ impl Renderer {
                 present_mode: wgpu::PresentMode::AutoNoVsync,
                 desired_maximum_frame_latency: 2,
                 alpha_mode: caps.alpha_modes[0],
+                color_space: Default::default(),
                 view_formats: vec![],
             };
             surface.configure(&device, &config);
@@ -521,14 +517,14 @@ impl Renderer {
 
     fn write_texture(&self, id: usize, x: u32, y: u32, img: &Image) {
         self.queue.write_texture(
-            wgpu::ImageCopyTexture {
+            wgpu::TexelCopyTextureInfo {
                 texture: &self.textures[id].texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d { x, y, z: 0 },
                 aspect: wgpu::TextureAspect::All,
             },
             &img.rgba,
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(img.width * 4), rows_per_image: None },
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(img.width * 4), rows_per_image: None },
             extent(img.width, img.height),
         );
     }
@@ -757,6 +753,7 @@ impl Renderer {
                 label: Some("frame"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.target.color_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
@@ -793,13 +790,17 @@ impl Renderer {
             }
         }
 
+        use wgpu::CurrentSurfaceTexture as Next;
         let frame = self.window.as_ref().and_then(|w| match w.surface.get_current_texture() {
-            Ok(f) => Some(f),
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+            Next::Success(f) | Next::Suboptimal(f) => Some(f),
+            Next::Lost | Next::Outdated => {
                 w.surface.configure(&self.device, &w.config);
-                w.surface.get_current_texture().ok()
+                match w.surface.get_current_texture() {
+                    Next::Success(f) | Next::Suboptimal(f) => Some(f),
+                    _ => None,
+                }
             }
-            Err(_) => None,
+            _ => None,
         });
         if let (Some(w), Some(f)) = (&self.window, &frame) {
             let view = f.texture.create_view(&Default::default());
@@ -807,6 +808,7 @@ impl Renderer {
                 label: Some("present"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                 })],
@@ -818,7 +820,7 @@ impl Renderer {
         }
         self.queue.submit([encoder.finish()]);
         if let Some(f) = frame {
-            f.present();
+            self.queue.present(f);
         }
         self.commands.clear();
     }
@@ -836,16 +838,16 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
             self.target.color.as_image_copy(),
-            wgpu::ImageCopyBuffer {
+            wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
-                layout: wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(h) },
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(h) },
             },
             extent(w, h),
         );
         self.queue.submit([encoder.finish()]);
         buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map readback"));
-        self.device.poll(wgpu::Maintain::Wait);
-        let mapped = buffer.slice(..).get_mapped_range();
+        self.device.poll(wgpu::PollType::wait_indefinitely()).expect("wait for readback");
+        let mapped = buffer.slice(..).get_mapped_range().expect("readback range");
         let mut rgba = Vec::with_capacity((w * h * 4) as usize);
         for row in mapped.chunks_exact(stride as usize) {
             rgba.extend_from_slice(&row[..(w * 4) as usize]);
@@ -1015,17 +1017,17 @@ fn draw_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: entry,
+            entry_point: Some(entry),
             compilation_options: Default::default(),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: stride as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes,
-            }],
+            })],
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: "fs",
+            entry_point: Some("fs"),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: COLOR_FORMAT,
@@ -1039,8 +1041,12 @@ fn draw_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: key.depth_write,
-            depth_compare: if key.depth_test { wgpu::CompareFunction::LessEqual } else { wgpu::CompareFunction::Always },
+            depth_write_enabled: Some(key.depth_write),
+            depth_compare: Some(if key.depth_test {
+                wgpu::CompareFunction::LessEqual
+            } else {
+                wgpu::CompareFunction::Always
+            }),
             stencil: Default::default(),
             bias: if key.offset {
                 wgpu::DepthBiasState { constant: -3, slope_scale: -3.0, clamp: 0.0 }
@@ -1049,7 +1055,8 @@ fn draw_pipeline(
             },
         }),
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }
 
@@ -1064,27 +1071,28 @@ fn blit_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("present"),
-        bind_group_layouts: &[texture_layout],
-        push_constant_ranges: &[],
+        bind_group_layouts: &[Some(texture_layout)],
+        immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("present"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: "vs",
+            entry_point: Some("vs"),
             compilation_options: Default::default(),
             buffers: &[],
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: "fs",
+            entry_point: Some("fs"),
             compilation_options: Default::default(),
             targets: &[Some(format.into())],
         }),
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
-        multiview: None,
+        multiview_mask: None,
+        cache: None,
     })
 }

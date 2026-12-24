@@ -1,3 +1,5 @@
+// SWARM-STUB: replaced by render/ when the app agent switches over; pinned to the old wgpu until then.
+use wgpu_old as wgpu;
 use crate::assets::RuntimeAssets;
 use crate::mesher::{self, Vertex};
 use melon_core::game::Game;

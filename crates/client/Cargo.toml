@@ -8,7 +8,9 @@ authors.workspace = true
 [dependencies]
 melon-core = { workspace = true }
 minifb = "0.27"
-wgpu = "0.20"
+wgpu = "30.0.2"
+# SWARM-STUB: only the old gpu.rs uses this; it goes away together with that file
+wgpu_old = { package = "wgpu", version = "0.20" }
 winit = "0.29"
 pollster = "0.3"
 bytemuck = { version = "1", features = ["derive"] }

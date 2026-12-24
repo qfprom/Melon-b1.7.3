@@ -235,8 +235,8 @@ public class ObjectsOracle {
             case "moveto" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).a(a[0], a[1], a[2], (float) a[3], (float) a[4], (int) a[5]); }
             case "motion" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).a(a[0], a[1], a[2]); }
             case "health" -> ((ls) refs.get(Integer.parseInt(p[1]))).Y = Integer.parseInt(p[2]);
-            case "use" -> refs.get(Integer.parseInt(p[1])).a((gs) refs.get(Integer.parseInt(p[2])));
-            case "touch" -> refs.get(Integer.parseInt(p[1])).b((gs) refs.get(Integer.parseInt(p[2])));
+            case "use" -> { sn at = refs.get(Integer.parseInt(p[1])); if (w.b.contains(at)) at.a((gs) refs.get(Integer.parseInt(p[2]))); }  // nobody can reach what has left the world
+            case "touch" -> { sn at = refs.get(Integer.parseInt(p[1])); if (w.b.contains(at)) at.b((gs) refs.get(Integer.parseInt(p[2]))); }
             case "push" -> { double[] a = nums(p, 2); refs.get(Integer.parseInt(p[1])).d(a[0], a[1], a[2]); }
             case "reel" -> System.out.println("{\"case\":\"" + name + "\",\"reel\":" + ((lx) refs.get(Integer.parseInt(p[1]))).k() + "}");
             case "painting" -> {

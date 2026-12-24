@@ -1,0 +1,221 @@
+//! One TCP connection: packet queues, pacing, timeout and overflow, without threads.
+
+use super::codec::StreamDecoder;
+use crate::packets::{Packet, Side};
+use std::collections::VecDeque;
+use std::fmt;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+
+/// Ticks without any received packet before the game gives up.
+pub const TIMEOUT_TICKS: u32 = 1200;
+/// Estimated bytes in the send queue before the game gives up.
+pub const OVERFLOW_BYTES: usize = 1 << 20;
+/// Packets handled per tick at most.
+pub const PACKETS_PER_TICK: usize = 100;
+
+/// Why a connection ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CloseReason {
+    /// We closed it.
+    Closed,
+    EndOfStream,
+    Timeout,
+    Overflow,
+    Error(String),
+}
+
+impl CloseReason {
+    /// Language key that the game shows for this reason.
+    pub fn key(&self) -> &'static str {
+        match self {
+            CloseReason::Closed => "disconnect.closed",
+            CloseReason::EndOfStream => "disconnect.endOfStream",
+            CloseReason::Timeout => "disconnect.timeout",
+            CloseReason::Overflow => "disconnect.overflow",
+            CloseReason::Error(_) => "disconnect.genericReason",
+        }
+    }
+}
+
+impl fmt::Display for CloseReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CloseReason::Error(e) => write!(f, "{}: {e}", self.key()),
+            _ => f.write_str(self.key()),
+        }
+    }
+}
+
+pub struct Connection {
+    stream: TcpStream,
+    peer: SocketAddr,
+    decoder: StreamDecoder,
+    inbox: VecDeque<Packet>,
+    /// Both queues carry the order of the `send` calls.
+    urgent: VecDeque<(u64, Packet)>,
+    bulk: VecDeque<(u64, Packet)>,
+    next_order: u64,
+    queued_bytes: usize,
+    outgoing: Vec<u8>,
+    sent: usize,
+    silent_ticks: u32,
+    finishing: bool,
+    closed: Option<CloseReason>,
+}
+
+impl Connection {
+    /// `side` is our own end.
+    pub fn new(stream: TcpStream, side: Side) -> io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        stream.set_nodelay(true)?;
+        Ok(Self {
+            peer: stream.peer_addr()?,
+            stream,
+            decoder: StreamDecoder::new(side),
+            inbox: VecDeque::new(),
+            urgent: VecDeque::new(),
+            bulk: VecDeque::new(),
+            queued_bytes: 0,
+            next_order: 0,
+            outgoing: Vec::new(),
+            sent: 0,
+            silent_ticks: 0,
+            finishing: false,
+            closed: None,
+        })
+    }
+
+    pub fn peer(&self) -> SocketAddr {
+        self.peer
+    }
+
+    pub fn closed(&self) -> Option<&CloseReason> {
+        self.closed.as_ref()
+    }
+
+    /// Bulk packets that wait in the queue. The server stops sending chunks at 4.
+    pub fn bulk_waiting(&self) -> usize {
+        self.bulk.len()
+    }
+
+    pub fn send(&mut self, packet: Packet) {
+        if self.finishing || self.closed.is_some() {
+            return;
+        }
+        self.queued_bytes += packet.estimated_size() + 1;
+        let queue = if packet.is_chunk_data() { &mut self.bulk } else { &mut self.urgent };
+        queue.push_back((self.next_order, packet));
+        self.next_order += 1;
+    }
+
+    /// Send a last packet, flush everything and close.
+    pub fn finish(&mut self, last: Packet) {
+        self.send(last);
+        self.finishing = true;
+        self.pump();
+    }
+
+    pub fn close(&mut self, reason: CloseReason) {
+        if self.closed.is_none() {
+            self.closed = Some(reason);
+            let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// Move bytes both ways as far as the socket allows. Safe to call often.
+    pub fn pump(&mut self) {
+        if self.closed.is_some() {
+            return;
+        }
+        if let Err(reason) = self.receive().and_then(|_| self.transmit()) {
+            self.close(reason);
+        }
+    }
+
+    fn receive(&mut self) -> Result<(), CloseReason> {
+        let mut chunk = [0u8; 16384];
+        // Leave data in the socket while the inbox is far behind, so that a flood cannot fill the memory.
+        while self.inbox.len() < PACKETS_PER_TICK * 10 {
+            let ended = match self.stream.read(&mut chunk) {
+                Ok(0) => true,
+                Ok(n) => {
+                    self.decoder.feed(&chunk[..n]);
+                    false
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+                Err(e) => return Err(CloseReason::Error(e.to_string())),
+            };
+            while let Some(packet) = self.decoder.next_packet().map_err(|e| CloseReason::Error(e.to_string()))? {
+                self.inbox.push_back(packet);
+            }
+            if ended {
+                return Err(CloseReason::EndOfStream);
+            }
+        }
+        Ok(())
+    }
+
+    fn transmit(&mut self) -> Result<(), CloseReason> {
+        loop {
+            if self.sent == self.outgoing.len() {
+                self.outgoing.clear();
+                self.sent = 0;
+                if !self.fill()? {
+                    if self.finishing {
+                        self.close(CloseReason::Closed);
+                    }
+                    return Ok(());
+                }
+            }
+            match self.stream.write(&self.outgoing[self.sent..]) {
+                Ok(0) => return Err(CloseReason::EndOfStream),
+                Ok(n) => self.sent += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+                Err(e) => return Err(CloseReason::Error(e.to_string())),
+            }
+        }
+    }
+
+    /// Urgent packets overtake bulk data, one of each per round. Bulk data never overtakes an urgent packet: a chunk
+    /// must not arrive before the packet that announces it.
+    fn fill(&mut self) -> Result<bool, CloseReason> {
+        while self.outgoing.len() < 32768 {
+            let urgent = self.urgent.pop_front();
+            let limit = self.urgent.front().map_or(u64::MAX, |(order, _)| *order);
+            let bulk = if self.bulk.front().is_some_and(|(order, _)| *order < limit) { self.bulk.pop_front() } else { None };
+            if urgent.is_none() && bulk.is_none() {
+                break;
+            }
+            for (_, packet) in urgent.into_iter().chain(bulk) {
+                self.queued_bytes -= packet.estimated_size() + 1;
+                packet.encode(&mut self.outgoing).map_err(|e| CloseReason::Error(e.to_string()))?;
+            }
+        }
+        Ok(!self.outgoing.is_empty())
+    }
+
+    /// Once per game tick, after `pump`: up to 100 received packets, plus the overflow and timeout checks.
+    pub fn tick(&mut self) -> Vec<Packet> {
+        if self.queued_bytes > OVERFLOW_BYTES {
+            self.close(CloseReason::Overflow);
+        }
+        if self.inbox.is_empty() {
+            self.silent_ticks += 1;
+            if self.silent_ticks > TIMEOUT_TICKS {
+                self.close(CloseReason::Timeout);
+            }
+        } else {
+            self.silent_ticks = 0;
+        }
+        let n = self.inbox.len().min(PACKETS_PER_TICK);
+        self.inbox.drain(..n).collect()
+    }
+
+    /// No more packets will come out of `tick`.
+    pub fn is_over(&self) -> bool {
+        self.closed.is_some() && self.inbox.is_empty()
+    }
+}

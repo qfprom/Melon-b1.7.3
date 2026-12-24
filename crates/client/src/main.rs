@@ -54,7 +54,7 @@ fn spawn_chunk_worker(seed: i64) -> (mpsc::Sender<(i32,i32)>, mpsc::Receiver<Chu
 
 fn run_net_smoke(addr: &str) -> melon_core::Result<()> {
     use std::net::TcpStream;
-    use melon_core::packets::Packet;
+    use melon_core::packets::Packet; // SWARM-STUB: melon_core::net::client replaces this hand-written session
     let mut s = TcpStream::connect(addr)?;
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     s.set_write_timeout(Some(Duration::from_secs(5)))?;
@@ -72,7 +72,7 @@ fn run_net_smoke(addr: &str) -> melon_core::Result<()> {
                 got_pos = true;
                 Packet::PlayerPositionLook { x, y, stance: y+1.62, z, yaw, pitch, on_ground }.write_to(&mut s)?;
             }
-            Packet::KeepAlive => { Packet::KeepAlive.write_to(&mut s)?; }
+            Packet::KeepAlive {} => { Packet::KeepAlive {}.write_to(&mut s)?; }
             Packet::BlockChange { .. } => { block_changes += 1; }
             Packet::Disconnect { reason } => { println!("NET_SMOKE disconnect={}", reason); break; }
             _ => {}
@@ -81,11 +81,11 @@ fn run_net_smoke(addr: &str) -> melon_core::Result<()> {
     }
     // test dig/place
     Packet::PlayerDigging { status: 2, x: 8, y: 64, z: 8, face: 1 }.write_to(&mut s)?;
-    Packet::PlayerBlockPlacement { x: 8, y: 63, z: 8, direction: 1, item_id: 3, amount: 1, damage: 0 }.write_to(&mut s)?;
+    Packet::PlayerBlockPlacement { x: 8, y: 63, z: 8, direction: 1, item: Some(melon_core::net::wire::WireItem::new(3, 1, 0)) }.write_to(&mut s)?;
     for _ in 0..200 {
         match Packet::read_from(&mut s) {
             Ok(Packet::BlockChange { .. }) => { block_changes += 1; if block_changes >= 2 { break; } }
-            Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut s); }
+            Ok(Packet::KeepAlive {}) => { let _ = Packet::KeepAlive {}.write_to(&mut s); }
             Ok(Packet::Disconnect { .. }) => break,
             Ok(_) => {}
             Err(_) => {}
@@ -123,7 +123,7 @@ enum Mode { Menu, Playing, Paused }
 
 fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
     use std::net::TcpStream;
-    use melon_core::packets::Packet;
+    use melon_core::packets::Packet; // SWARM-STUB: melon_core::net::client replaces this hand-written session
     let mut stream = TcpStream::connect(addr)?;
     stream.set_read_timeout(Some(Duration::from_millis(10)))?;
     stream.set_write_timeout(Some(Duration::from_secs(2)))?;
@@ -193,8 +193,8 @@ fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
                     if state == ElementState::Pressed {
                         let (hit, prev) = raycast(&game.world, game.player.x, game.player.y, game.player.z, game.player.yaw, game.player.pitch, 5.0);
                         match button {
-                            MouseButton::Left => { if let Some((hx,hy,hz)) = hit { let _ = Packet::PlayerDigging { status: 2, x: hx, y: hy as i8, z: hz, face: 1 }.write_to(&mut stream); let _ = game.break_block(hx,hy,hz); gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } }
-                            MouseButton::Right => { if let Some((px,py,pz)) = prev { let _ = Packet::PlayerBlockPlacement { x: px, y: py as i8, z: pz, direction: 1, item_id: 3, amount: 1, damage: 0 }.write_to(&mut stream); let _ = game.place_block(px,py,pz,3); gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16))); } }
+                            MouseButton::Left => { if let Some((hx,hy,hz)) = hit { let _ = Packet::PlayerDigging { status: 2, x: hx, y: hy as u8, z: hz, face: 1 }.write_to(&mut stream); let _ = game.break_block(hx,hy,hz); gpu.meshes.remove(&(hx.div_euclid(16), hz.div_euclid(16))); } }
+                            MouseButton::Right => { if let Some((px,py,pz)) = prev { let _ = Packet::PlayerBlockPlacement { x: px, y: py as u8, z: pz, direction: 1, item: Some(melon_core::net::wire::WireItem::new(3, 1, 0)) }.write_to(&mut stream); let _ = game.place_block(px,py,pz,3); gpu.meshes.remove(&(px.div_euclid(16), pz.div_euclid(16))); } }
                             _ => {}
                         }
                     }
@@ -226,7 +226,7 @@ fn run_windowed_net(addr: &str) -> melon_core::Result<()> {
                             gpu.meshes.remove(&(x.div_euclid(16), z.div_euclid(16)));
                         }
                         Ok(Packet::TimeUpdate { time }) => { game.world_time = time; }
-                        Ok(Packet::KeepAlive) => { let _ = Packet::KeepAlive.write_to(&mut stream); }
+                        Ok(Packet::KeepAlive {}) => { let _ = Packet::KeepAlive {}.write_to(&mut stream); }
                         Ok(Packet::Disconnect { .. }) => { elwt.exit(); }
                         Ok(_) => {}
                         Err(_) => break,

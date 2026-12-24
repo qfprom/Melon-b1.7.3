@@ -6,17 +6,31 @@ use melon_core::game::{unsaved_terrain, Game};
 use melon_core::input::{Action, Button, MoveKey};
 use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
+use melon_core::stats::Stats;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
+use std::path::{Path, PathBuf};
 
-struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64 }
+struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom, difficulty: Option<u8>, hands: bool }
+
+/// Where `saved` worlds go.
+fn saves() -> PathBuf { std::env::var_os("MELON_SAVES").expect("MELON_SAVES").into() }
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let goal = to.join(path.file_name().unwrap());
+        if path.is_dir() { copy(&path, &goal) } else { std::fs::copy(&path, goal).unwrap(); }
+    }
+}
 
 fn main() {
     let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
     let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
-    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap() };
+    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(), item_rand: JavaRandom::new(0), difficulty: None, hands: false };
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -40,8 +54,9 @@ impl Hash {
     fn text(&mut self, s: &str) { for c in s.bytes() { self.i(c as i32); } }
 }
 
-fn reset(world: &mut World, seed: i64, count: i64) {
+fn reset(world: &mut World, seed: i64, count: i64, hands: bool) {
     let s = seed.wrapping_mul(31).wrapping_add(count);
+    if hands { (world.rand, world.tick_seed) = (JavaRandom::new(s), s as i32); }
     unseeded::reset(s);
     seed_block_rand(s);
     let dispensers: Vec<_> = world.tile_entities.iter().filter(|(_, t)| matches!(t, TileEntity::Dispenser(_))).map(|(at, _)| at).collect();
@@ -52,7 +67,7 @@ impl Probe {
     fn run(&mut self, p: &[&str], line: &str) {
         if p[0] == "case" {
             println!("{line}");
-            (self.seed, self.count) = (p[2].parse().unwrap(), 0);
+            (self.seed, self.count, self.hands) = (p[2].parse().unwrap(), 0, p.len() > 3);
             unseeded::reset(self.seed);
             seed_block_rand(self.seed);
             let source = unsaved_terrain();
@@ -71,13 +86,37 @@ impl Probe {
             self.game = Some(game);
             return self.dump(true);
         }
-        let (seed, count) = (self.seed, self.count);
+        if p[0] == "saved" {
+            println!("{line}");
+            (self.seed, self.count, self.snapshots, self.stats) = (p[2].parse().unwrap(), 0, 0, Stats::new());
+            (self.item_rand, self.difficulty) = (JavaRandom::new(self.seed ^ 0x17E3), None);
+            unseeded::reset(self.seed);
+            seed_block_rand(self.seed);
+            set_fancy_leaves(false);
+            return self.enter();
+        }
+        if p[0] == "open" {
+            unseeded::reset(self.seed.wrapping_mul(31).wrapping_add(self.count));
+            return self.enter();
+        }
+        let (seed, count, hands) = (self.seed, self.count, self.hands);
         let game = self.game.as_mut().expect("case comes first");
         // All unseeded randomness starts anew before each change, as before each tick.
-        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "respawn") { reset(&mut game.world, seed, count); }
+        if matches!(p[0], "click" | "close" | "block" | "fill" | "summon" | "hurt" | "respawn") { reset(&mut game.world, seed, count, hands); }
         let (x, y, z) = game.player().map_or((0, 0, 0), |e| (e.x.floor() as i32, e.aabb.min_y.floor() as i32, e.z.floor() as i32));
         let id = game.player_id;
         match p[0] {
+            "quit" => {
+                reset(&mut game.world, seed, count, hands);
+                assert!(game.save(), "not saved");
+                // Beta has one of each for as long as the program runs.
+                (self.stats, self.item_rand) = (std::mem::take(&mut game.stats), game.world.item_rand.clone());
+                self.difficulty = Some(game.world.difficulty);
+                self.game = None;
+                copy(&saves().join("w"), &saves().join(format!("snap{}", self.snapshots)));
+                self.snapshots += 1;
+                println!("quit");
+            }
             "tick" => for _ in 0..i(p[1]) { self.tick(); },
             "press" => game.act(match p[1] { "l" => Action::Press(Button::Left), "r" => Action::Press(Button::Right), _ => Action::PickBlock }),
             "hold" => *(if p[1] == "l" { &mut game.input.left_held } else { &mut game.input.right_held }) = p[2] == "1",
@@ -118,6 +157,7 @@ impl Probe {
             }
             "difficulty" => game.world.difficulty = i(p[1]) as u8,
             "health" => if let Some(e) = game.player_mut() { e.living.health = i(p[1]); },
+            "hurt" => { with_entity(&mut game.world, id, |e, w| e.hurt(w, None, i(p[1]))); }
             "respawn" => {
                 game.respawn();
                 if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(seed)); }
@@ -127,14 +167,28 @@ impl Probe {
         }
     }
 
+    /// Open the saved world as the title screen does, or make it.
+    fn enter(&mut self) {
+        let mut game = Game::open(&saves(), "w", "w", self.seed).expect("the world opens");
+        game.load_radius = 0;
+        (game.stats, game.world.item_rand) = (std::mem::take(&mut self.stats), self.item_rand.clone());
+        set_fancy_leaves(true);
+        // An option of the player, not of the world.
+        if let Some(d) = self.difficulty { game.world.difficulty = d; }
+        if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
+        println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
+        self.game = Some(game);
+        self.dump(true);
+    }
+
     fn tick(&mut self) {
         self.count += 1;
         let game = self.game.as_mut().unwrap();
-        reset(&mut game.world, self.seed, self.count);
+        reset(&mut game.world, self.seed, self.count, self.hands);
         game.tick();
         game.world.drain_events();
         let (missed, at) = game.world.missed_reads();
-        if missed > 0 { eprintln!("tick {}: {missed} reads outside loaded chunks, the last in chunk {at:?}", self.count); }
+        if missed > 0 && !self.hands { eprintln!("tick {}: {missed} reads outside loaded chunks, the last in chunk {at:?}", self.count); }
         self.dump(self.count % 20 == 0 || (self.from..=self.to).contains(&self.count));
     }
 
@@ -142,6 +196,11 @@ impl Probe {
         let detail = (self.from..=self.to).contains(&self.count);
         let game = self.game.as_ref().unwrap();
         let w = &game.world;
+        if self.hands {
+            println!("t {}", self.count);
+            player(game);
+            return near(game, detail);
+        }
         let mut s = format!("t {} time {} rand {:x} cells {} cave {} dark {}", self.count, w.time, w.rand.seed_state(), w.tick_seed, w.cave_sound_wait, w.sky_darkening);
         let sky = &w.weather;
         write!(s, " weather {} {} {} {}", sky.raining as i32, sky.rain_time, sky.thundering as i32, sky.thunder_time).unwrap();
@@ -186,6 +245,31 @@ impl Probe {
     }
 }
 
+/// Things, blocks and stores around the player.
+fn near(game: &Game, detail: bool) {
+    let w = &game.world;
+    let Some(me) = w.entity_or_departed(game.player_id) else { return };
+    let (x, y, z) = (me.x.floor() as i32, me.y.floor() as i32, me.z.floor() as i32);
+    let show = |lines: &[String], prefix: &str| {
+        let mut h = Hash::new();
+        for l in lines { h.text(l); if detail { println!("  {prefix}{l}"); } }
+        format!("{} {:x}", lines.len(), h.0)
+    };
+    let close = |e: &&Entity| (e.x - x as f64).abs() <= 8.0 && (e.y - y as f64).abs() <= 8.0 && (e.z - z as f64).abs() <= 8.0;
+    let things = show(&w.entities.iter().filter(close).map(entity).collect::<Vec<_>>(), "");
+    let mut blocks = Hash::new();
+    for bx in x - 5..=x + 5 { for by in y - 4..=y + 4 { for bz in z - 5..=z + 5 {
+        let (id, meta) = (w.block_id(bx, by, bz), w.block_meta(bx, by, bz));
+        blocks.i(id as i32 * 16 + meta as i32);
+        if detail && id != 0 { println!("  block {} {} {} {id} {meta}", bx - x, by - y, bz - z); }
+    } } }
+    let mut tiles: Vec<_> = w.tile_entities.iter()
+        .filter(|((tx, ty, tz), t)| !matches!(t, TileEntity::Piston(_)) && (tx - x).abs() <= 5 && (ty - y).abs() <= 4 && (tz - z).abs() <= 5)
+        .map(|(at, t)| tile(at, t)).collect();
+    tiles.sort();
+    println!("  near {things} blocks {:x} tiles {}", blocks.0, show(&tiles, "tile "));
+}
+
 fn entity(e: &Entity) -> String {
     let name = if e.is_player() { "Player" } else { e.kind.save_name().unwrap_or("null") };
     let mut s = format!("e {name} at");
@@ -221,7 +305,7 @@ fn player(game: &Game) {
         Some(w) if w.at == Screen::Inventory => " window own".into(),
         Some(w) => format!(" window open {}", w.slots.slot_count()),
     };
-    write!(s, " swing {} {} dig {:x} {:x}", p.swinging as i32, p.swing_ticks, p.digging.progress.to_bits(), p.digging.prev_progress.to_bits()).unwrap();
+    write!(s, " swing {} {} dips {} dig {:x} {:x}", p.swinging as i32, p.swing_ticks, p.hand_dips, p.digging.progress.to_bits(), p.digging.prev_progress.to_bits()).unwrap();
     write!(s, " bed {} {} score {} stats", p.sleeping as i32, p.sleep_timer, p.score).unwrap();
     for (id, n) in game.stats.iter() { if !(1000..=1003).contains(&id) { write!(s, " {id}:{n}").unwrap(); } }
     println!("{s}");

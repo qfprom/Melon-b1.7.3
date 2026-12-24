@@ -14,6 +14,11 @@ use std::collections::{HashMap, HashSet};
 
 type Pos = (i32, i32, i32);
 
+/// Never the key of a record: fills a cell of the map that is spoken for.
+const NOBODY: u32 = u32::MAX;
+
+fn chunk_of(p: &Pos) -> (i32, i32) { (p.0 >> 4, p.2 >> 4) }
+
 #[derive(Debug, Clone)]
 struct Record {
     pos: Pos,
@@ -26,6 +31,8 @@ struct Record {
 pub struct TileEntities {
     records: HashMap<u32, Record>,
     at: HashMap<Pos, u32>,
+    /// The cells in `at`, by chunk.
+    chunks: HashMap<(i32, i32), CellMap>,
     order: Vec<u32>,
     late: Vec<u32>,
     ticking: bool,
@@ -34,6 +41,15 @@ pub struct TileEntities {
 
 impl TileEntities {
     // --- the map ---
+
+    fn map(&mut self, p: Pos, k: u32) {
+        self.at.insert(p, k);
+        self.chunks.entry(chunk_of(&p)).or_default().put(p);
+    }
+    fn unmap(&mut self, p: &Pos) -> Option<u32> {
+        if let Some(c) = self.chunks.get_mut(&chunk_of(p)) { c.cells.retain(|q| q != p); }
+        self.at.remove(p)
+    }
 
     fn key(&self, p: &Pos) -> Option<u32> {
         self.at.get(p).copied().filter(|k| self.records.get(k).is_some_and(|r| !r.done))
@@ -76,7 +92,7 @@ impl TileEntities {
         self.records.insert(k, Record { pos: p, tile: Some(tile), done: false });
         if self.ticking { return self.late.push(k); }
         self.order.push(k);
-        if here { self.at.insert(p, k); }
+        if here { self.map(p, k); }
     }
 
     pub fn remove(&mut self, p: &Pos) -> Option<TileEntity> {
@@ -87,7 +103,7 @@ impl TileEntities {
             if self.ticking { return tile; }
             self.order.retain(|o| *o != k);
         }
-        if let Some(k) = self.at.remove(p) { self.finish(k); }
+        if let Some(k) = self.unmap(p) { self.finish(k); }
         self.collect();
         tile
     }
@@ -98,25 +114,34 @@ impl TileEntities {
 
     /// Tile entities of a chunk, in the order Beta's chunk lists them.
     pub fn in_chunk(&self, cx: i32, cz: i32) -> Vec<(Pos, &TileEntity)> {
-        let mut keys: Vec<u32> = self.at.iter().filter(|(p, _)| p.0 >> 4 == cx && p.2 >> 4 == cz).map(|(_, k)| *k).collect();
-        keys.sort_unstable();
-        let mut out: Vec<_> = keys.iter().filter_map(|k| self.records.get(k)).filter(|r| !r.done)
-            .filter_map(|r| Some((r.pos, r.tile.as_ref()?))).collect();
-        java_map_order(&mut out);
+        let Some(c) = self.chunks.get(&(cx, cz)) else { return Vec::new() };
+        c.listed().into_iter().filter_map(|p| Some((p, self.get(&p)?))).collect()
+    }
+
+    /// Take out everything in a chunk that is being unloaded. What is left behind holds its place in the
+    /// ticking list until its next turn, and like anything removed then takes along what its cell holds:
+    /// Beta forgets the tile entities of a chunk that comes back before the next pass.
+    pub fn take_chunk(&mut self, cx: i32, cz: i32) -> Vec<(Pos, TileEntity)> {
+        let cells: Vec<Pos> = self.chunks.remove(&(cx, cz)).map_or(Vec::new(), |c| c.listed());
+        let mut out = Vec::new();
+        for p in cells {
+            let Some(r) = self.at.remove(&p).and_then(|k| self.records.get_mut(&k)) else { continue };
+            if !std::mem::replace(&mut r.done, true) { out.extend(r.tile.take().map(|t| (p, t))); }
+        }
         out
     }
 
-    /// Take out everything in a chunk that is being unloaded.
-    pub fn take_chunk(&mut self, cx: i32, cz: i32) -> Vec<(Pos, TileEntity)> {
-        let out = self.in_chunk(cx, cz).into_iter().map(|(p, t)| (p, t.clone())).collect();
-        let inside = |p: &Pos| p.0 >> 4 == cx && p.2 >> 4 == cz;
-        self.at.retain(|p, _| !inside(p));
-        self.records.retain(|_, r| !inside(&r.pos));
-        let Self { order, late, records, .. } = self;
-        order.retain(|k| records.contains_key(k));
-        late.retain(|k| records.contains_key(k));
-        out
+    /// Add the tile entities of a chunk that was just loaded.
+    pub fn put_chunk(&mut self, cx: i32, cz: i32, tiles: Vec<(Pos, TileEntity)>) {
+        let mut listed = CellMap::default();
+        tiles.iter().for_each(|(p, _)| listed.put(*p));
+        let mut tiles: HashMap<Pos, TileEntity> = tiles.into_iter().collect();
+        for p in listed.listed() { if let Some(t) = tiles.remove(&p) { self.add(p, t, true); } }
+        self.chunks.insert((cx, cz), listed);
     }
+
+    /// Was the tile entity of this cell taken away during the pass that is running?
+    pub fn just_taken(&self, p: &Pos) -> bool { self.ticking && !self.contains_key(p) }
 
     // --- ticking, driven by `World::tick_tile_entities` ---
 
@@ -136,7 +161,7 @@ impl TileEntities {
         if !self.is_done(k) { return false; }
         self.order.remove(turn);
         if let Some(p) = self.records.get(&k).map(|r| r.pos) {
-            if let Some(there) = self.at.remove(&p) { self.finish(there); }
+            if let Some(there) = self.unmap(&p) { self.finish(there); }
         }
         true
     }
@@ -145,23 +170,31 @@ impl TileEntities {
         self.ticking = false;
         let new: Vec<_> = std::mem::take(&mut self.late).into_iter()
             .filter_map(|k| self.records.get(&k).filter(|r| !r.done).map(|r| (k, r.pos))).collect();
-        self.order.extend(new.iter().map(|n| n.0));
+        for (k, _) in &new { if !self.order.contains(k) { self.order.push(*k); } }
         new
     }
-    pub(super) fn place(&mut self, k: u32, p: Pos) { self.at.insert(p, k); }
+    pub(super) fn place(&mut self, k: u32, p: Pos) { self.map(p, k); }
 
     pub(super) fn lift(&mut self, k: u32) -> Option<TileEntity> { self.records.get_mut(&k)?.tile.take() }
-    /// Put a lifted tile entity back. If its block was swapped meanwhile, this undoes the removal and drops
-    /// the fresh one the new block made.
+    /// Put a lifted tile entity back.
     pub(super) fn put_back(&mut self, k: u32, tile: TileEntity) {
+        if let Some(r) = self.records.get_mut(&k) { r.tile = Some(tile); }
+    }
+    /// Put a furnace back that swapped its own block to go on or off. That undoes its removal and drops the
+    /// fresh one the new block made. It keeps its turn, but until the pass is over its cell looks empty, so
+    /// a piston can push the block away. It then goes on in the cell all the same.
+    pub(super) fn put_back_swapped(&mut self, k: u32, tile: TileEntity) {
         let Some(r) = self.records.get_mut(&k) else { return };
-        let (p, was_removed) = (r.pos, std::mem::replace(&mut r.done, false));
-        r.tile = Some(tile);
-        if was_removed {
-            let Self { late, records, .. } = self;
-            late.retain(|l| records.get(l).is_some_and(|r| r.pos != p) || { records.remove(l); false });
-        }
-        self.at.insert(p, k);
+        (r.tile, r.done) = (Some(tile), false);
+        let p = r.pos;
+        let Self { late, records, .. } = self;
+        late.retain(|l| {
+            let fresh = records.get(l).is_some_and(|r| r.pos == p && matches!(r.tile, Some(TileEntity::Furnace(_))));
+            if fresh { records.remove(l); }
+            !fresh
+        });
+        self.late.push(k);
+        self.map(p, NOBODY);
     }
 
     // --- records, for pistons, which hold on to one while the world changes ---
@@ -184,14 +217,32 @@ impl TileEntities {
     }
 }
 
-/// Sort cells the way a Java 8 or later `HashMap` with Beta's cell hash lists them. `cells` come in insertion order.
-/// Beta adds the tile entities of a loaded chunk to the ticking list in this order.
-pub(super) fn java_map_order<T>(cells: &mut [(Pos, T)]) {
-    let mut buckets = 16u32;
-    while cells.len() as u32 > buckets / 4 * 3 { buckets *= 2; }
-    cells.sort_by_key(|((x, y, z), _)| {
-        // Beta's chunks know their cells by the place inside the chunk.
-        let h = (x & 15).wrapping_mul(8_976_890).wrapping_add(y.wrapping_mul(981_131)).wrapping_add(z & 15) as u32;
-        (h ^ h >> 16) & (buckets - 1)
-    });
+/// The cells of one chunk's map, listed the way Beta's `HashMap` lists them on Java 8 or later. Beta saves tile
+/// entities in this order, and adds those of a loaded chunk to the ticking list in it.
+#[derive(Debug, Clone)]
+struct CellMap {
+    /// In the order they were put in. Putting one in again keeps its place.
+    cells: Vec<Pos>,
+    /// Doubles when three quarters are used, and never shrinks.
+    buckets: u32,
+}
+
+impl Default for CellMap { fn default() -> Self { Self { cells: Vec::new(), buckets: 16 } } }
+
+impl CellMap {
+    fn put(&mut self, p: Pos) {
+        if self.cells.contains(&p) { return; }
+        self.cells.push(p);
+        if self.cells.len() as u32 > self.buckets / 4 * 3 { self.buckets *= 2; }
+    }
+
+    fn listed(&self) -> Vec<Pos> {
+        let mut out = self.cells.clone();
+        out.sort_by_key(|(x, y, z)| {
+            let (x, z) = (x & 15, z & 15);
+            let h = x.wrapping_mul(8_976_890).wrapping_add(y.wrapping_mul(981_131)).wrapping_add(z) as u32;
+            (h ^ h >> 16) & (self.buckets - 1)
+        });
+        out
+    }
 }

@@ -397,7 +397,9 @@ impl Remote {
                 let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
                 world.play_sound(e.x, e.y - f64::from(e.y_offset), e.z, "random.pop", 0.2, pitch);
                 world.events.push(Event::PickedUp {
-                    id: e.id, by, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch], kind: e.kind,
+                    // Only a server counts what was picked up.
+                    id: e.id, by, count: 0, at: [e.x, e.y, e.z], motion: [e.motion_x, e.motion_y, e.motion_z], turn: [e.yaw, e.pitch],
+                    kind: Box::new(e.kind),
                 });
             }
             Packet::SoundEffect { effect, x, y, z, data } => world.play_aux(effect, x, y.into(), z, data),

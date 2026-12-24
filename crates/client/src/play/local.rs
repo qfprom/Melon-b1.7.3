@@ -9,6 +9,7 @@ use crate::input::MoveInput;
 use crate::options::Options;
 use crate::plug::*;
 use melon_core::entity::{player, using, Entity};
+use melon_core::events::Event;
 use melon_core::game::{Game, Stage};
 use melon_core::item::{ItemStack, MapData, MapMarker as Marker};
 use melon_core::save;
@@ -16,6 +17,7 @@ use melon_core::stats;
 use melon_core::world::World;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 
 const SIMULATING: &str = "Simulating world for a bit";
 /// Chunks loaded before play starts, in each direction.
@@ -26,13 +28,17 @@ const LEAVING: &str = "Leaving the Nether";
 const RESPAWNING: &str = "Respawning";
 
 /// Puts the core's stages on the loading screen. The second title takes over when the land of the first is ready
-/// and another wait begins.
-fn on_screen<'a>(titles: [&'a str; 2], show: Show<'a>) -> impl FnMut(Stage, Option<f32>) + 'a {
+/// and another wait begins. `last` is where the events of a world go that the player leaves, `ears` where he is.
+fn on_screen<'a>(titles: [&'a str; 2], last: &'a LastEvents, ears: [f64; 3], show: Show<'a>) -> impl FnMut(Stage, Option<f32>) + 'a {
     let mut ready = false;
     let mut title = titles[0];
     move |stage, done| {
         if std::mem::replace(&mut ready, stage == Stage::Simulating) {
             title = titles[1];
+        }
+        if stage == Stage::SavingChunks {
+            let events = last.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default();
+            show(Wait::Leaving { events: events.into_iter().filter_map(convert).collect(), ears });
         }
         let text = match stage {
             Stage::SavingChunks => "Saving chunks",
@@ -40,12 +46,16 @@ fn on_screen<'a>(titles: [&'a str; 2], show: Show<'a>) -> impl FnMut(Stage, Opti
             Stage::Simulating => SIMULATING,
         };
         let percent = done.map_or(-1, |d| (d * 100.0).round() as i32);
-        show(&Progress { title: title.into(), stage: text.into(), percent, joining: None });
+        show(Wait::Screen(&Progress { title: title.into(), stage: text.into(), percent, joining: None }));
     }
 }
 
+/// Events of a world that is being left.
+type LastEvents = Arc<Mutex<Vec<Event>>>;
+
 pub struct Local {
     game: Game,
+    last: LastEvents,
     hands: Hands,
     dimension: i32,
     closed: bool,
@@ -61,14 +71,25 @@ impl Local {
             hands.count(stat, amount);
         }
         game.steered = true;
+        let last = LastEvents::default();
+        let keep = last.clone();
+        game.on_leave = Some(Box::new(move |events| {
+            if let Ok(mut last) = keep.lock() {
+                last.extend(events);
+            }
+        }));
         // Loading news is of no use before the first frame.
         game.world.events.clear();
         let dimension = game.world.dimension;
-        Self { game, hands, dimension, closed: false }
+        Self { game, last, hands, dimension, closed: false }
     }
 
     fn id(&self) -> i32 {
         self.game.player_id
+    }
+
+    fn ears(&self) -> [f64; 3] {
+        self.e().map_or([0.0; 3], |e| [e.x, e.y, e.z])
     }
 
     fn e(&self) -> Option<&Entity> {
@@ -122,7 +143,8 @@ impl Session for Local {
         let charge = self.e().map_or(0.0, |e| e.player().portal.charge);
         self.hands.records.borrow_mut().swap(&mut self.game.stats);
         let title = if self.dimension == NETHER { LEAVING } else { "Entering the Nether" };
-        self.game.tick_watched(&mut on_screen([title; 2], show));
+        let (last, ears) = (self.last.clone(), self.ears());
+        self.game.tick_watched(&mut on_screen([title; 2], &last, ears, show));
         self.hands.records.borrow_mut().swap(&mut self.game.stats);
         let unlocked = std::mem::take(&mut self.game.unlocked);
         self.hands.out.extend(unlocked.iter().map(|a| WorldEvent::Achievement(records::number(a))));
@@ -214,7 +236,8 @@ impl Session for Local {
     fn respawn(&mut self, show: Show) {
         // Nobody respawns in the Nether, so that takes a journey first.
         let first = if self.dimension == NETHER { LEAVING } else { RESPAWNING };
-        self.game.respawn_watched(&mut on_screen([first, RESPAWNING], show));
+        let (last, ears) = (self.last.clone(), self.ears());
+        self.game.respawn_watched(&mut on_screen([first, RESPAWNING], &last, ears, show));
         self.check_dimension();
     }
     fn chat(&mut self, _text: &str) {}
@@ -222,7 +245,8 @@ impl Session for Local {
     /// What an open window holds outside the inventory is lost, as in Beta.
     fn close(&mut self, show: Show) -> bool {
         if !std::mem::replace(&mut self.closed, true) {
-            let is_saved = self.game.save_watched(&mut on_screen([""; 2], show));
+            let (last, ears) = (self.last.clone(), self.ears());
+            let is_saved = self.game.save_watched(&mut on_screen([""; 2], &last, ears, show));
             self.hands.records.borrow_mut().save();
             return is_saved;
         }

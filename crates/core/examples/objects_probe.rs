@@ -1,10 +1,11 @@
 //! Our side of tools/test_objects_parity.py. Same commands and output as tools/oracle/src/ObjectsOracle.java.
 use melon_core::entity::objects::{self, trig};
-use melon_core::entity::{mobs, new_player, Attacker, unseeded, Entity, EntityKind};
+use melon_core::entity::{mobs, player, using, new_player, Attacker, unseeded, Entity, EntityKind};
 use melon_core::events::Event;
 use melon_core::item::ItemStack;
 use melon_core::math_helper;
 use melon_core::java_random::JavaRandom;
+use melon_core::tile_entity::TileEntity;
 use melon_core::world::{Chunk, World};
 use melon_core::Vec3d;
 use std::io::{BufRead, Write};
@@ -12,7 +13,7 @@ use std::io::{BufRead, Write};
 fn d(v: f64) -> String { format!("\"{:x}\"", if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() }) }
 fn f(v: f32) -> String { format!("\"f{:x}\"", if v.is_nan() { 0x7fc0_0000 } else { v.to_bits() }) }
 
-struct Bench { name: String, world: World, refs: Vec<i32>, before: Vec<(Vec<u8>, Vec<u8>)>, out: String, list: bool }
+struct Bench { name: String, world: World, refs: Vec<i32>, before: Vec<(Vec<u8>, Vec<u8>)>, out: String, list: bool, me: i32, turn: i64 }
 
 impl Bench {
     fn index(&self, id: Option<i32>) -> i32 {
@@ -81,9 +82,14 @@ impl Bench {
                     for c in name.chars() { mix(c as i64); }
                     for v in [x, y, z, vx, vy, vz] { mix(if v.is_nan() { 0x7ff8_0000_0000_0000 } else { v.to_bits() as i64 }); }
                 }
+                Event::Aux { except, kind, x, y, z, data } => sounds.push(format!("[\"aux\",{},{kind},{x},{y},{z},{data}]", except.is_some())),
+                Event::Record { name, x, y, z } => sounds.push(format!("[\"record\",\"{}\",{x},{y},{z}]", name.unwrap_or("null"))),
+                Event::Chat { text } => sounds.push(format!("[\"chat\",\"{text}\"]")),
+                Event::PickedUp { id, by, count, .. } if by == self.me => sounds.push(format!("[\"picked up\",{},{count}]", self.index(Some(id)))),
                 _ => {}
             }
         }
+        let me = self.player_state();
         let now = self.snapshot();
         let mut blocks = Vec::new();
         for (i, (new, old)) in now.iter().zip(&self.before).enumerate() {
@@ -95,9 +101,86 @@ impl Bench {
         }
         self.before = now;
         self.out += &format!(
-            "{{\"case\":\"{}\",\"tick\":{tick},\"ents\":[{}],\"sounds\":[{}],\"particles\":[{particles},\"{hash:x}\"{text}],\"blocks\":[{}]}}\n",
+            "{{\"case\":\"{}\",\"tick\":{tick},\"ents\":[{}],\"sounds\":[{}],\"particles\":[{particles},\"{hash:x}\"{text}],\"blocks\":[{}],\"me\":{me}}}\n",
             self.name, ents.join(","), sounds.join(","), blocks.join(",")
         );
+    }
+
+    /// What only the player who uses things has. Twin of `state` in tools/oracle/src/UsingOracle.java.
+    fn player_state(&mut self) -> String {
+        let me = self.me;
+        let w = &mut self.world;
+        let mut stores: Vec<String> = Vec::new();
+        for ((x, y, z), t) in w.tile_entities.iter() {
+            if let Some(s) = t.storage() { stores.push(format!("\"{x} {y} {z}{}\"", contents((0..s.len()).map(|n| s.get(n))))); }
+            if let TileEntity::Jukebox { record } = t { stores.push(format!("\"{x} {y} {z} record {record}\"")); }
+        }
+        for e in &w.entities {
+            let EntityKind::Minecart(c) = &e.kind else { continue };
+            if c.cart_type != objects::CHEST_CART { continue; }
+            let n = self.refs.iter().position(|r| *r == e.id).map_or(-1, |i| i as i32);
+            stores.push(format!("\"cart {n}{}\"", contents(c.cargo.iter().copied())));
+        }
+        stores.sort();
+        let randoms = (w.rand.seed_state(), w.item_rand.seed_state());
+        let Some(e) = w.entities.iter_mut().chain(&mut w.departed).find(|e| e.id == me) else { return "null".into() };
+        let mut stats = std::collections::BTreeMap::new();
+        for (id, n) in e.player_mut().stats.take() { *stats.entry(id).or_insert(0) += n; }
+        let p = e.player();
+        let show = |s: &Option<ItemStack>| s.as_ref().map_or("0".into(), |s| format!("\"{}x{}:{}\"", s.id, s.count, s.damage));
+        let slots: Vec<String> = p.inventory.slots.iter().chain(&p.inventory.armor).map(show).collect();
+        let screen = match (&p.window, p.editing_sign) {
+            (Some(w), _) => format!("window {}", w.slots.slot_count()),
+            (_, Some((x, y, z))) => format!("sign {x} {y} {z}"),
+            _ => "none".into(),
+        };
+        let stats: Vec<String> = stats.iter().map(|(id, n)| format!("\"{id}\":{n}")).collect();
+        format!(
+            "{{\"slots\":[{}],\"cursor\":{},\"held\":{},\"swing\":[{},{}],\"screen\":\"{screen}\",\"stats\":{{{}}},\"stores\":[{}],\
+             \"world_random\":\"{:x}\",\"item_random\":\"{:x}\",\"own_random\":\"{:x}\",\"health\":{}}}",
+            slots.join(","), show(&p.inventory.held), p.inventory.selected, p.swinging, p.swing_ticks, stats.join(","), stores.join(", "),
+            randoms.0, randoms.1, e.rand.seed_state(), e.living.health
+        )
+    }
+
+    /// Unseeded randomness starts anew before each block set, click and tick of these scenes. See `turn` in UsingOracle.java.
+    fn next_turn(&mut self) {
+        unseeded::reset(self.turn);
+        self.turn += 1;
+    }
+
+    /// Commands for that player.
+    fn use_things(&mut self, p: &[&str]) {
+        let int = |i: usize| p[i].parse::<i32>().unwrap();
+        let me = self.me;
+        if !self.world.entity(me).is_some_and(|e| e.is_alive()) { return; }
+        self.next_turn();
+        let w = &mut self.world;
+        let Some(e) = w.entity_mut(me) else { return };
+        let q = e.player_mut();
+        let busy = q.window.is_some() || q.editing_sign.is_some();
+        let stack = |id: usize, n: i32, damage: usize| Some(ItemStack::new(int(id) as i16, n as i8, int(damage) as i16));
+        match p[0] {
+            "give" => q.inventory.slots[int(1) as usize] = stack(2, int(3), 4),
+            "wear" => q.inventory.armor[int(1) as usize] = stack(2, 1, 3),
+            "select" => q.inventory.selected = int(1) as usize,
+            "look" => (e.yaw, e.pitch) = (p[1].parse().unwrap(), p[2].parse().unwrap()),
+            "click" if !busy => {
+                let target = player::aim(w.entity(me).unwrap(), w, 1.0);
+                if p[1] == "r" { return using::right_click(w, me, target); }
+                w.with_entity(me, |e, w| player::left_click(e, w, &mut Default::default(), target));
+            }
+            "drop" if !busy => { w.with_entity(me, player::throw_held_item); }
+            "slot" => if q.window.as_ref().is_some_and(|w| int(1) < w.slots.slot_count() as i32) {
+                w.with_entity(me, |e, w| using::click_window(w, e, int(1), int(2) as u8, p[3] == "1"));
+            },
+            "close" if busy => {
+                q.editing_sign = None;
+                w.with_entity(me, |e, w| using::close_window(w, e));
+            }
+            "click" | "drop" | "close" => {}
+            c => panic!("unknown command {c}"),
+        }
     }
 
     fn add(&mut self, e: Entity) { let id = self.world.spawn_entity(e); self.refs.push(id); }
@@ -124,8 +207,9 @@ impl Bench {
                 if let EntityKind::Minecart(c) = &mut e.kind { (c.fuel, c.push_x, c.push_z) = (extra[1] as i32, extra[2], extra[3]); }
                 e
             }
-            "player" => {
-                let mut e = new_player("p");
+            kind @ ("player" | "me") => {
+                let mut e = new_player("Tester");
+                e.player_mut().local = kind == "me";
                 e.set_position(x, y, z);
                 (e.prev_x, e.prev_y, e.prev_z) = (x, y, z);
                 e
@@ -141,6 +225,7 @@ impl Bench {
         (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch);
         e.rand = JavaRandom::new(a[8] as i64);
         self.add(e);
+        if p[0] == "me" { self.me = *self.refs.last().unwrap(); }
     }
 
     fn put(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) {
@@ -165,7 +250,8 @@ impl Bench {
                 self.world = World::with_seed(seed);
                 for x in -8..8 { for z in -8..8 { self.world.put_chunk(Chunk::new(x, z)); } }
                 self.world.rand = JavaRandom::new(seed);
-                self.refs.clear();
+                self.world.item_rand = JavaRandom::new(seed);
+                (self.refs, self.me, self.turn) = (vec![], -1, seed);
                 self.list = false;
                 unseeded::reset(seed);
             }
@@ -175,6 +261,7 @@ impl Bench {
                 } } }
             }
             "b" => self.put(int(1), int(2), int(3), int(4) as u8, int(5) as u8),
+            "set" => { self.next_turn(); self.world.set_block_notify(int(1), int(2), int(3), int(4) as u8, int(5) as u8); }
             "ready" => {
                 for x in -2..2 { for z in -2..2 { self.world.get_or_create_chunk(x, z).init_sky_light(); } }
                 self.world.drain_events();
@@ -212,7 +299,10 @@ impl Bench {
                 });
             }
             "motion" => objects::motion_from_server(self.world.entity_mut(self.refs[int(1) as usize]).unwrap(), num(2), num(3), num(4)),
-            "health" => self.world.entity_mut(self.refs[int(1) as usize]).unwrap().living.health = int(2),
+            "health" => {
+                let (id, w) = (self.refs[int(1) as usize], &mut self.world);
+                w.entities.iter_mut().chain(&mut w.departed).filter(|e| e.id == id).for_each(|e| e.living.health = int(2));
+            }
             "push" => { self.world.with_entity(self.refs[int(1) as usize], |e, _| e.behavior().add_velocity(e, num(2), num(3), num(4))); }
             "touch" | "use" => {
                 let (id, player) = (self.refs[int(1) as usize], self.refs[int(2) as usize]);
@@ -238,16 +328,20 @@ impl Bench {
                 self.refs.push(self.world.bolts.last().unwrap().id);
             }
             "boom" => { melon_core::explosion::explode(&mut self.world, None, num(1), num(2), num(3), num(4) as f32, num(5) != 0.0); }
-            "run" => for t in 0..int(1) { self.world.update_entities(); self.report(t); },
+            "run" => for t in 0..int(1) { if self.me >= 0 { self.next_turn(); } self.world.update_entities(); self.report(t); },
             "report" => self.report(-1),
             "peek" => {
                 let seed = unseeded::new_random().seed_state() ^ 0x5DEECE66D;
                 self.out += &format!("{{\"case\":\"{}\",\"seed\":{seed}}}\n", self.name);
             }
             "particles" => self.list = true,
-            c => panic!("unknown command {c}"),
+            _ => self.use_things(p),
         }
     }
+}
+
+fn contents(slots: impl Iterator<Item = Option<ItemStack>>) -> String {
+    slots.enumerate().filter_map(|(n, s)| s.map(|s| format!(" {n}={}x{}", s.id, s.count))).collect()
 }
 
 fn main() {
@@ -263,7 +357,7 @@ fn main() {
         print!("{out}");
         return;
     }
-    let mut bench = Bench { name: String::new(), world: World::new(), refs: vec![], before: vec![], out: String::new(), list: false };
+    let mut bench = Bench { name: String::new(), world: World::new(), refs: vec![], before: vec![], out: String::new(), list: false, me: -1, turn: 0 };
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let p: Vec<&str> = line.split_whitespace().collect();
         if !p.is_empty() { bench.run(&p); }

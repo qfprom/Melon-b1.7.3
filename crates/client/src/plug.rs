@@ -238,7 +238,13 @@ pub struct Progress {
 }
 
 /// Puts a loading screen up at once, for work that keeps the game waiting.
-pub type Show<'a> = &'a mut dyn FnMut(&Progress);
+pub type Show<'a> = &'a mut dyn FnMut(Wait);
+
+pub enum Wait<'a> {
+    /// The player is about to leave this world. `events` are the last ones that he hears of it, at `ears`.
+    Leaving { events: Vec<WorldEvent>, ears: [f64; 3] },
+    Screen(&'a Progress),
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Joining {

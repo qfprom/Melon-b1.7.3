@@ -427,16 +427,35 @@ impl App {
         let mut session = self.session.take()?;
         let options = self.options.clone();
         // The session must survive a panic, because the world is saved after it.
-        let result = catch_unwind(AssertUnwindSafe(|| call(session.as_mut(), &options, &mut |p| self.show_progress(p))));
+        let result = catch_unwind(AssertUnwindSafe(|| call(session.as_mut(), &options, &mut |wait| self.during_wait(wait))));
         self.session = Some(session);
         Some(result.unwrap_or_else(|panic| resume_unwind(panic)))
     }
 
-    /// A new stage shows at once, its progress only so often.
-    fn show_progress(&mut self, progress: &Progress) {
+    /// The record stops and the last sounds start before the first loading screen shows.
+    fn during_wait(&mut self, wait: Wait) {
         if self.crashed {
             return;
         }
+        let (events, ears) = match wait {
+            Wait::Screen(progress) => return self.show_progress(progress),
+            Wait::Leaving { events, ears } => (events, ears),
+        };
+        for event in events {
+            match event {
+                WorldEvent::Sound { name, x, y, z, volume, pitch } => {
+                    self.parts.audio.play_in_world(&name, [x, y, z], volume, pitch, ears)
+                }
+                WorldEvent::Translated(key) => self.parts.gui.chat_translated(&key),
+                WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
+                _ => {}
+            }
+        }
+        self.parts.audio.play_record(None, [0.0; 3], 0.0);
+    }
+
+    /// A new stage shows at once, its progress only so often.
+    fn show_progress(&mut self, progress: &Progress) {
         const PERIOD_MS: i64 = 20;
         let now = (self.clock)().wall_ms;
         let is_new = progress.percent < 0;

@@ -199,7 +199,10 @@ impl World {
         self.store = Some(store);
         match done {
             Ok(()) => {
-                if let Some(c) = self.chunks.get_mut(&(cx, cz)) { (c.modified, c.last_save) = (false, self.time); }
+                if let Some(c) = self.chunks.get_mut(&(cx, cz)) {
+                    (c.modified, c.last_save) = (false, self.time);
+                    c.had_entities = c.sections.iter().any(|s| !s.is_empty());
+                }
                 true
             }
             Err(e) => { crate::log_warn!("world", "chunk {cx},{cz} was not saved: {e}"); false }
@@ -218,9 +221,8 @@ impl World {
         }
         self.save_maps();
         let mut wanted: Vec<_> = self.chunks.iter().filter(|(_, c)| {
-            let alive = c.sections.iter().any(|s| !s.is_empty());
             let wait = if all { 1 } else { ENTITY_SAVE_PERIOD };
-            c.modified || alive && self.time >= c.last_save + wait
+            c.modified || c.had_entities && self.time >= c.last_save + wait
         }).map(|(&at, c)| (c.order, at)).collect();
         wanted.sort_unstable();
         if !all { wanted.truncate(CHUNKS_PER_AUTOSAVE); }

@@ -57,6 +57,9 @@ pub struct Chunk {
     pub modified: bool,
     /// World time of the last save.
     pub last_save: i64,
+    /// An entity has been here since the last save, whether or not it still is. Without this the save would
+    /// keep what has left or died, and it would come back on the next load.
+    pub had_entities: bool,
     /// Number in the order chunks were loaded, which is the order Beta saves them in.
     pub order: u32,
     /// IDs of the entities inside, per 16-block layer, in the order they came in.
@@ -84,7 +87,7 @@ impl Chunk {
         let nibbles = NibbleArray::new(CHUNK_BLOCK_COUNT);
         Self {
             x, z, blocks, data: nibbles.clone(), sky_light: nibbles.clone(), block_light: nibbles,
-            height_map: [0; 256], lowest_height: 0, populated: false, modified: false, last_save: 0, order: 0,
+            height_map: [0; 256], lowest_height: 0, populated: false, modified: false, last_save: 0, had_entities: false, order: 0,
             sections: Default::default(),
             kept: Default::default(),
         }

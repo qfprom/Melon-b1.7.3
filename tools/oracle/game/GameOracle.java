@@ -225,6 +225,11 @@ public class GameOracle {
         for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
         for (Map.Entry<Integer, Object> e : totals.entrySet()) if (e.getKey() < 1000 || e.getKey() > 1003) s.append(' ').append(e.getKey()).append(':').append(e.getValue());
         out.println(s);
+        // What the camera looks out of. It stays with a body that has left the world.
+        ls eyes = mc.i == null ? p : mc.i;
+        s = new StringBuilder("  eyes");
+        doubles(s, eyes.aM, eyes.aN, eyes.aO, eyes.aJ, eyes.aK, eyes.aL); floats(s, eyes.aS, eyes.aT, eyes.aU, eyes.aV);
+        out.println(s.append(" fallen ").append(eyes.ad));
     }
 
     static void near(boolean detail) throws Exception {

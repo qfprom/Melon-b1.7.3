@@ -93,6 +93,7 @@ impl Local {
         self.e().map_or([0.0; 3], |e| [e.x, e.y, e.z])
     }
 
+    /// The player, also for the time between his death and his next life.
     fn e(&self) -> Option<&Entity> {
         self.game.player()
     }

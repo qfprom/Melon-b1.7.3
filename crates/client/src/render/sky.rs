@@ -94,8 +94,10 @@ impl Sky {
         let glow = State { alpha_ref: NO_ALPHA_TEST, fog: false, ..backdrop };
         if let Some(color) = env.sunrise() {
             let flip = if env.sun_angle() > 0.5 { 180.0 } else { 0.0 };
-            let turn = Mat::identity().rotate(90.0, 1.0, 0.0, 0.0).rotate(flip, 0.0, 0.0, 1.0);
-            c.triangles("", &sunrise_fan(color, anaglyph), &turn.0, &State { blend: Blend::Alpha, ..glow });
+            let (projection, view) = c.camera();
+            c.set_camera(&projection, &Mat(view).rotate(90.0, 1.0, 0.0, 0.0).rotate(flip, 0.0, 0.0, 1.0).0);
+            c.triangles("", &sunrise_fan(color, anaglyph), &IDENTITY, &State { blend: Blend::Alpha, ..glow });
+            c.set_camera(&projection, &view);
         }
 
         let clear = 1.0 - env.rain;

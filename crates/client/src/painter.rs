@@ -8,6 +8,7 @@ use crate::options::Options;
 use crate::play::source::{Climates, Source};
 use crate::plug::{self, EntityModels, Frame, GuiLayer, Image, PickedUp, Pick, Session, Sight, Span, WorldEvent, WorldFrame};
 use crate::render::camera::{Frustum, Viewer};
+use crate::render::mat::mul;
 use crate::render::scene::{Scene, SceneOptions, Stage, Target, View};
 use crate::render::source::Sound;
 use crate::render::texture_pack::TexturePacks;
@@ -135,7 +136,7 @@ impl Painter {
             let frustum = Frustum::new(&projection, &look);
             let sees = |b: [f64; 6]| frustum.sees(std::array::from_fn(|i| b[i] - eye[i % 3]));
             let sight = Sight { camera: eye, sees: &sees, world: &source, blocks: &blocks };
-            let mut c = Canvas::new();
+            let mut c = Canvas::under(look);
             models.draw(stage, w, options, &sight, &mut c);
             if stage == Stage::Entities {
                 for p in &pickups {
@@ -165,7 +166,7 @@ impl Painter {
             surface.set_camera(&projection, &view);
             layer.render(surface, models.normalizes(), |r, figure| {
                 let Some(w) = &frame.world else { return };
-                let mut c = Canvas::in_space(figure.matrix, figure.lights);
+                let mut c = Canvas::in_space(mul(&view, &figure.matrix), figure.lights);
                 models.figure(figure, w, frame.options, &Source { world: w.session.world(), climates }, &mut c);
                 c.present(r, false);
             });

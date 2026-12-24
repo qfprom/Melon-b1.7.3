@@ -30,16 +30,26 @@ struct VertexOut {
     @location(2) eye: vec3<f32>,
 };
 
+// From OpenGL's clip space to wgpu's. The depth range -w..w becomes 0..w. And the picture is drawn upside down, because
+// OpenGL counts its rows from below: an edge that runs exactly through the middle of a row of pixels goes to the other
+// side then. Present.wgsl and `Renderer::read_image` turn the picture back.
+fn placed(c: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(c.x, -c.y, (c.z + c.w) * 0.5, c.w);
+}
+
+// Column by column with one rounding each, as the driver does it for the fixed-function pipeline.
+fn transform(m: mat4x4<f32>, p: vec3<f32>) -> vec4<f32> {
+    return fma(vec4<f32>(p.z), m[2], fma(vec4<f32>(p.y), m[1], p.x * m[0])) + m[3];
+}
+
 @vertex
 fn vs(v: VertexIn) -> VertexOut {
     var out: VertexOut;
-    let p = vec4<f32>(v.pos, 1.0);
-    let c = draw.mvp * p;
-    // OpenGL depth range (-w..w) to wgpu's (0..w)
-    out.clip = vec4<f32>(c.xy, (c.z + c.w) * 0.5, c.w);
+    let c = transform(draw.mvp, v.pos);
+    out.clip = placed(c);
     out.uv = v.uv + draw.misc.yz;
     out.color = v.color * draw.color;
-    let eye = (draw.model_view * p).xyz;
+    let eye = transform(draw.model_view, v.pos).xyz;
     out.eye = vec3<f32>(0.0, 0.0, select(abs(eye.z), length(eye), draw.fog.w > 0.5));
     return out;
 }
@@ -53,7 +63,7 @@ struct ClipIn {
 @vertex
 fn vs_clip(v: ClipIn) -> VertexOut {
     var out: VertexOut;
-    out.clip = vec4<f32>(v.pos.xy, (v.pos.z + v.pos.w) * 0.5, v.pos.w);
+    out.clip = placed(v.pos);
     out.uv = vec2<f32>(0.0);
     out.color = v.color;
     out.eye = vec3<f32>(0.0);

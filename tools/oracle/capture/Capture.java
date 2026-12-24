@@ -229,6 +229,12 @@ public class Capture {
 
     /** Brings the picture to rest without moving the world: the view's own ticks, light, and every chunk mesh. */
     static int settle(int ticks) throws Exception {
+        // Ours loads the land around the player at once. The game does it as its frames come to need it, and more or
+        // fewer frames would put other animals on the land.
+        if (mc.h != null) {
+            int cx = (int) mc.h.aM >> 4, cz = (int) mc.h.aO >> 4, r = Math.max(8, (Math.min(64 << 3 - mc.z.e, 400) / 16 + 1) / 2 + 1);
+            for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) { mc.f.a(x * 16, 64, z * 16); light(); }
+        }
         light();
         for (int n = 0; n < ticks; n++) {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, mc.p.b("/terrain.png"));

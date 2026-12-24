@@ -1,4 +1,8 @@
-//! Small OpenGL-style matrix helpers.
+//! OpenGL's matrix functions, rounded the way the graphics driver rounds them.
+//!
+//! Where two surfaces touch, or a texel ends in the middle of a pixel, the last bit of a coordinate decides what one
+//! sees. So the order of the operations below matters: it is the one of the driver this was measured on
+//! (tools/test_gl_transform_parity.py), and matrices have to be built in the order in which Beta calls OpenGL.
 //!
 //! Matrices are column-major (`m[column][row]`), the same layout WGSL and `glLoadMatrix` use.
 //! `mul(a, b)` applies `b` first, so a GL call sequence `translate; rotate; scale` is
@@ -17,7 +21,7 @@ pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut out = [[0.0f32; 4]; 4];
     for (c, column) in out.iter_mut().enumerate() {
         for (r, cell) in column.iter_mut().enumerate() {
-            *cell = (0..4).map(|k| a[k][r] * b[c][k]).sum();
+            *cell = (a[0][r] * b[c][0] + a[1][r] * b[c][1]) + (a[2][r] * b[c][2] + a[3][r] * b[c][3]);
         }
     }
     out
@@ -26,9 +30,29 @@ pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
 pub fn apply(m: &Mat4, v: [f32; 4]) -> [f32; 4] {
     let mut out = [0.0f32; 4];
     for (r, cell) in out.iter_mut().enumerate() {
-        *cell = (0..4).map(|c| m[c][r] * v[c]).sum();
+        *cell = m[3][r].mul_add(v[3], m[2][r].mul_add(v[2], m[1][r].mul_add(v[1], m[0][r] * v[0])));
     }
     out
+}
+
+/// The driver's sine: the distance to the nearest multiple of pi, in three steps, and then Taylor's series.
+fn sin(x: f32) -> f32 {
+    const PI_PARTS: [f32; 3] = [3.140_625, 9.670_257_6e-4, 6.277_114_2e-7];
+    const SERIES: [f32; 5] = [-1.0 / 6.0, 1.0 / 120.0, -1.0 / 5040.0, 1.0 / 362_880.0, -1.0 / 39_916_800.0];
+    let half_turns = (x * std::f32::consts::FRAC_1_PI + 0.5).floor();
+    let y = PI_PARTS.iter().fold(x, |y, part| y - half_turns * part);
+    let square = y * y;
+    let sum = SERIES.iter().rev().copied().reduce(|sum, k| sum * square + k).unwrap_or(0.0);
+    let s = y + y * (square * sum);
+    if half_turns % 2.0 == 0.0 { s } else { -s }
+}
+
+fn sin_cos(degrees: f32) -> (f32, f32) {
+    if degrees == 0.0 {
+        return (0.0, 1.0);
+    }
+    let angle = degrees * (std::f32::consts::PI / 180.0);
+    (sin(angle), sin(angle.abs() + std::f32::consts::FRAC_PI_2))
 }
 
 /// A matrix with chainable GL-style post-multiplying operations.
@@ -67,7 +91,14 @@ impl Mat {
             return self;
         }
         let (x, y, z) = (x / len, y / len, z / len);
-        let (s, c) = degrees.to_radians().sin_cos();
+        let (s, c) = sin_cos(degrees);
+        if let Some(axis) = [x, y, z].iter().position(|v| v.abs() == 1.0) {
+            let s = s * [x, y, z][axis];
+            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+            let mut m = IDENTITY;
+            (m[a][a], m[a][b], m[b][a], m[b][b]) = (c, s, -s, c);
+            return self.then(&m);
+        }
         let t = 1.0 - c;
         self.then(&[
             [t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0.0],
@@ -80,13 +111,14 @@ impl Mat {
 
 /// `gluPerspective`: vertical field of view in degrees, OpenGL clip space (z from -w to w).
 pub fn perspective(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
-    let f = 1.0 / (fov_y.to_radians() * 0.5).tan();
-    let d = near - far;
+    let half = f64::from(fov_y / 2.0 * std::f32::consts::PI / 180.0);
+    let f = half.cos() as f32 / half.sin() as f32;
+    let d = far - near;
     [
         [f / aspect, 0.0, 0.0, 0.0],
         [0.0, f, 0.0, 0.0],
-        [0.0, 0.0, (far + near) / d, -1.0],
-        [0.0, 0.0, 2.0 * far * near / d, 0.0],
+        [0.0, 0.0, -(far + near) / d, -1.0],
+        [0.0, 0.0, -2.0 * near * far / d, 0.0],
     ]
 }
 

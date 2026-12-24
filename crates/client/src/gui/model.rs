@@ -177,7 +177,8 @@ pub enum Action {
     RefreshPacks,
     SelectPack(usize),
     OpenPackFolder,
-    Connect { host: String, port: u16 },
+    /// The port is what was typed, so it can be out of range.
+    Connect { host: String, port: i32 },
     /// Pump the connection while a waiting screen is open.
     NetTick,
     KeepAlive,

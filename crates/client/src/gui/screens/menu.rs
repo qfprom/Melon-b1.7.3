@@ -98,7 +98,7 @@ pub struct Multiplayer {
 }
 
 /// Splits `host`, `host:port` or `[v6]:port`. A bad port falls back to the default.
-fn parse_address(text: &str) -> (String, u16) {
+fn parse_address(text: &str) -> (String, i32) {
     let bracketed = text.strip_prefix('[').and_then(|t| t.split_once(']'));
     let parts: Vec<&str> = match bracketed {
         Some((host, rest)) => std::iter::once(host).chain(java_trim(rest).strip_prefix(':')).collect(),

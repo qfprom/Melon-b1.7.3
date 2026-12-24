@@ -193,7 +193,7 @@ class Gen:
             else:
                 p["grid"] = self.slots(n, r.random(), INERT)
         if screen == "inventory":
-            p["worn"] = "+".join("%d_%d_1_%d" % (i, k, r.randint(0, 40)) for i, k in ((0, 301), (1, 304), (2, 311), (3, r.choice([86, 298]))) if r.random() < .5)
+            p["worn"] = "+".join("%d_%d_1_%d" % (i, k, r.randint(0, 3 if k == 86 else 40)) for i, k in ((0, 301), (1, 304), (2, 311), (3, r.choice([86, 298]))) if r.random() < .5)
         if screen in ("chest", "furnace", "dispenser"):
             rows = r.choice([3, 6])
             p.update(rows=rows, title=esc(r.choice(["Chest", "Large chest"])), box=self.slots({"chest": rows * 9, "furnace": 3, "dispenser": 9}[screen], r.random()))

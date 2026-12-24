@@ -266,7 +266,12 @@ impl ScrollList {
             Drag::Ready => self.press(cx, rows, mx, my),
             Drag::Moving(from, factor) => {
                 self.scroll -= (my as f32 - from) * factor;
-                Drag::Moving(my as f32, factor)
+                // Beta keeps this state in the y value itself: above the window it lets go, at -1 it re-arms.
+                match my {
+                    -1 => Drag::Ready,
+                    ..=-2 => Drag::Ignore,
+                    _ => Drag::Moving(my as f32, factor),
+                }
             }
             Drag::Ignore => Drag::Ignore,
         };

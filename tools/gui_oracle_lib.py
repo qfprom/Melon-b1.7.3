@@ -61,7 +61,7 @@ def build():
 
 def run(cases_path, out_path):
     out = build()
-    cmd = ["java", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true", "-Dmelon.lwjgl=" + LWJGL, "-cp", out + os.pathsep + PATCHED,
+    cmd = ["java", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true", "-Duser.timezone=UTC", "-Dmelon.lwjgl=" + LWJGL, "-cp", out + os.pathsep + PATCHED,
            "GuiOracle", cases_path, os.path.join(LOCAL, "mc"), out_path]
     subprocess.run(cmd, check=True, timeout=900)
 

@@ -123,7 +123,7 @@ public class GuiOracle {
         public void a(String s) { log("chat:" + enc(s)); }
         public void a(vr s, int n) { }
         public void a(ls e, float a, double b, double c) { }
-        public boolean W() { return true; }
+        public boolean W() { return Y > 0; }
         public void a(iz s) { }
     }
     public static class ControllerStub extends os {

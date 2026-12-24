@@ -338,6 +338,8 @@ pub struct GuiFrame<'a> {
     pub partial: f32,
     /// Pointer in GUI units.
     pub mouse: (i32, i32),
+    /// The left button is down now. Presses come with the ticks, but lists look at the button as they draw.
+    pub pressed: bool,
     /// F1 hides the HUD. An open screen is still drawn.
     pub hide_hud: bool,
     pub in_world: bool,

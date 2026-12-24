@@ -292,10 +292,16 @@ impl<C: Canvas> Scene<C> {
         r.set_fog( air.fog(env.dimension, far, false));
 
         let mesh = options.mesh();
+        if !self.wait_for_chunks {
+            self.chunks.look(eye, &frustum, far);
+        }
         if side != Some(Eye::Red) {
             self.chunks.update(r, w, &self.maps, viewer.pos, far, mesh, self.wait_for_chunks);
         }
-        self.chunks.draw(r, 0, eye, &frustum, &world_state());
+        if self.wait_for_chunks {
+            self.chunks.look(eye, &frustum, far);
+        }
+        self.chunks.draw(r, 0, eye, &world_state());
 
         extra(Stage::Entities, r);
         r.set_camera(&proj, &look);
@@ -315,9 +321,9 @@ impl<C: Canvas> Scene<C> {
         let water = State { cull: false, ..blended(Blend::Alpha) };
         if options.fancy {
             // depth first, so that only the nearest water surface shows
-            self.chunks.draw(r, 1, eye, &frustum, &State { color_write: false, ..water });
+            self.chunks.draw(r, 1, eye, &State { color_write: false, ..water });
         }
-        self.chunks.draw(r, 1, eye, &frustum, &water);
+        self.chunks.draw(r, 1, eye, &water);
         if !submerged {
             draw_marks(r);
         }

@@ -20,7 +20,7 @@ NOTHING = np.zeros((0, 9), dtype="<f4")
 # Script lines that get an answer.
 ANSWERED = ("frame", "tick", "texture", "upload")
 # Scenes per run, to bound memory.
-BATCH = 60
+BATCH = 20
 
 NAMES = ["smoke", "largesmoke", "bubble", "note", "portal", "explode", "flame", "lava", "footstep", "splash", "reddust", "snowballpoof",
          "slime", "snowshovel", "heart"]
@@ -143,6 +143,18 @@ def cases(seed, rounds):
         # finished terrain keeps its tints when the option changes; only what is built anew follows it
         for on in (1 - i % 2, i % 2):
             c.do("anaglyph", on).do("set", *c.block(), *c.r.choice([(2, 0), (18, 0), (31, 1)])).do("tick").frame()
+        # a section that left the view stays for up to 16 looks and decides which region is drawn first
+        c = case("turning", i)
+        c.scene(distance=3 if i % 3 else 2, bx=0, bz=0)
+        yaw, at = c.r.uniform(-180, 180), c.at
+        for step in range(24):
+            turned = yaw + c.r.choice([0, 7, 25, 90])
+            there = [at[0] + c.r.uniform(-2, 2), at[1], at[2] + c.r.uniform(-2, 2)]
+            c.do("view", "pos=" + ",".join(map(repr, at + there)), f"p.sn.aU={yaw}", f"p.sn.aS={turned}")
+            if step % 9 == 4:
+                c.do("set", *c.block(), *c.r.choice([(0, 0), (1, 0), (9, 0)]))
+            c.frame()
+            yaw, at = turned, there
         c = case("uploads", i)
         c.scene(ana=1 - i % 2)
         for name in ("terrain.png", "gui/items.png", "font/default.png", "misc/water.png", "environment/clouds.png"):
@@ -161,35 +173,30 @@ def split_state(state):
     return head, kind, [float(v) for v in values if v != "flat"] + ([-1.0] if "flat" in values else [])
 
 
-def on_screen(v, projection):
-    """Drops triangles that lie wholly behind one side of the view and so cannot touch a pixel.
-
-    Beta looks at whether a visible section left the view only every 16th frame and until then keeps submitting it.
-    """
-    p = np.array(projection, dtype=np.float64).reshape(4, 4)
-    x, y, _, w = (np.c_[v[:, :3], np.ones(len(v))] @ p).T
-    keep = np.ones(len(v) // 3, dtype=bool)
-    for side in (x + w, w - x, y + w, w - y):
-        keep &= (side.reshape(-1, 3) >= 0).any(axis=1)
-    return v[np.repeat(keep, 3)]
+def errors(beta, ours):
+    """How far each vertex is off, 1 being the most allowed."""
+    far = POSITION * (1 + np.abs(beta[:, :3]).max(axis=1, keepdims=True))
+    off = np.abs(beta - ours) / np.concatenate([np.repeat(far, 3, 1), np.full((len(beta), 2), TEXTURE), np.full((len(beta), 4), COLOR)], axis=1)
+    return np.nan_to_num(off.max(axis=1), nan=np.inf)
 
 
 def read_frames(answers, path):
     """Attaches the vertex arrays to the frames and joins neighbouring draws with equal state."""
-    data, at = np.fromfile(path, dtype="<f4"), 0
+    with open(path, "rb") as f:
+        f.seek(-4, os.SEEK_END)
+        if f.read() != b"done":
+            raise SystemExit(f"{path}: damaged on its way through the disk, run again")
+    data, at = np.fromfile(path, dtype="<f4")[:-1], 0
     for a in answers:
         if "draws" not in a:
             continue
-        joined, clears = [], 0
+        joined = []
         for state, size in a["draws"]:
             if state == "clear":
                 joined.append((state, []))
-                clears += 1
                 continue
             v = data[at:at + size].reshape(-1, 9)
             at += size
-            if state.startswith("triangles tex=terrain.png"):
-                v = on_screen(v, a["projection"][clears // 2 * 16:][:16])
             if joined and joined[-1][0] == state:
                 joined[-1][1].append(v)
             else:
@@ -216,10 +223,8 @@ def compare_frame(beta, ours):
             continue
         if len(bv) != len(ov):
             return f"draw {i} ({bh}): Beta {len(bv)} vertices, ours {len(ov)}"
-        far = POSITION * (1 + np.abs(bv[:, :3]).max(axis=1, keepdims=True))
-        off = np.abs(bv - ov) / np.concatenate([np.repeat(far, 3, 1), np.full((len(bv), 2), TEXTURE), np.full((len(bv), 4), COLOR)], axis=1)
-        worst = off.max(axis=1)
-        if (worst > 1).any() or np.isnan(worst).any():
+        worst = errors(bv, ov)
+        if (worst > 1).any():
             n = int(np.argmax(worst > 1))
             return f"draw {i} ({bh}): {int((worst > 1).sum())}/{len(bv)} vertices differ, first {n}:\n         Beta {bv[n].tolist()}\n         ours {ov[n].tolist()}"
     if len(beta["draws"]) != len(ours["draws"]):

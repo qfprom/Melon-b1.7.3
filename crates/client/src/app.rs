@@ -391,7 +391,7 @@ impl App {
         let debug = self.show_debug.then_some(DebugInfo { lines: &lines, fps: &fps, frame_times: &frames, tick_times: &ticks, next });
         let loading = self.loader.as_ref().map(|(_, p)| p.clone());
         let frame = GuiFrame {
-            partial, mouse: size.to_gui(pointer.0, pointer.1), hide_hud, in_world: self.session.is_some(),
+            partial, mouse: size.to_gui(pointer.0, pointer.1), pressed: self.input.is_button_down(0), hide_hud, in_world: self.session.is_some(),
             debug, dig_progress, loading: loading.as_ref(),
         };
         self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));

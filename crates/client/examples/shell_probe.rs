@@ -29,6 +29,7 @@ fn main() {
         "sounds" => sounds(lines),
         "mus" => mus(lines),
         "gain" => gain(lines),
+        "decode" => decode_files(&script),
         "blocks" => block_sounds(),
         "key_names" => key_names(),
         _ => panic!("unknown part {part}"),
@@ -213,6 +214,27 @@ fn mus<'a>(lines: impl Iterator<Item = Vec<&'a str>>) {
         let mut data = unhex(w[1]);
         decode::unscramble(&mut data, w[0]);
         println!("{{\"data\":\"{}\"}}", hex(&data));
+    }
+}
+
+/// `SOUND_FILE<TAB>RAW_FILE`: decodes the sound and measures how far it is from the raw samples.
+fn decode_files(script: &str) {
+    for line in script.lines() {
+        let (sound, raw) = line.split_once('\t').expect("two paths");
+        let ours = match decode::load(sound.as_ref()) {
+            Ok(s) => s,
+            Err(e) => {
+                println!("{{\"error\":{:?}}}", e.to_string());
+                continue;
+            }
+        };
+        let raw = std::fs::read(raw).expect("raw samples");
+        let theirs: Vec<i16> = raw.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let worst = ours.data.iter().zip(&theirs).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap_or(0);
+        println!(
+            "{{\"rate\":{},\"channels\":{},\"samples\":{},\"expected\":{},\"worst\":{worst}}}",
+            ours.rate, ours.channels, ours.data.len(), theirs.len()
+        );
     }
 }
 

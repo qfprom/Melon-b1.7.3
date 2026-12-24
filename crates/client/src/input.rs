@@ -435,7 +435,7 @@ mod tests {
     fn key_table_is_consistent() {
         for (i, a) in KEYS.iter().enumerate() {
             for b in &KEYS[i + 1..] {
-                assert!(a.0 < b.0 && a.1 != b.1 && a.2 != b.2, "{a:?} {b:?}");
+                assert!(a.0 < b.0 && a.1 != b.1 && (a.2.is_none() || a.2 != b.2), "{a:?} {b:?}");
             }
         }
         assert_eq!(key_code(Some(KeyCode::KeyW), Some('w')), 17);

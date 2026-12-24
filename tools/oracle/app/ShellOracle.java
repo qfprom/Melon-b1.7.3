@@ -363,6 +363,28 @@ public class ShellOracle {
         }
     }
 
+    /** `SOUND_FILE<TAB>RAW_FILE`: decodes a file with the jar's codecs into raw little-endian samples. */
+    static void decode(BufferedReader in) throws Exception {
+        paulscode.sound.SoundSystemConfig.setCodec("ogg", paulscode.sound.codecs.CodecJOrbis.class);
+        for (String line; (line = in.readLine()) != null; ) {
+            String[] w = line.split("\t");
+            paulscode.sound.ICodec codec = w[0].endsWith(".mus") ? new io()
+                : w[0].endsWith(".wav") ? new paulscode.sound.codecs.CodecWav() : new paulscode.sound.codecs.CodecJOrbis();
+            codec.initialize(new File(w[0]).toURI().toURL());
+            // Records are streamed by the game and too long for readAll's size limit.
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            int nulls = 0;
+            while (!codec.endOfStream()) {
+                paulscode.sound.SoundBuffer piece = codec.read();
+                if (piece == null || piece.audioData == null) { nulls++; continue; }
+                data.write(piece.audioData);
+            }
+            javax.sound.sampled.AudioFormat f = codec.getAudioFormat();
+            Files.write(Path.of(w[1]), data.toByteArray());
+            System.out.println("{\"rate\":" + (int) f.getSampleRate() + ",\"channels\":" + f.getChannels() + ",\"nulls\":" + nulls + "}");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         switch (args[0]) {
@@ -374,6 +396,7 @@ public class ShellOracle {
             case "sounds": sounds(in); break;
             case "mus": mus(in); break;
             case "gain": gain(in); break;
+            case "decode": decode(in); break;
             default: throw new IllegalArgumentException(args[0]);
         }
         System.out.flush();

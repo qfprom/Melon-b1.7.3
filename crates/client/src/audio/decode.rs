@@ -1,6 +1,7 @@
 //! Reading ogg, wav and Beta's scrambled `.mus` files from the user's resources folder.
 
 use lewton::inside_ogg::OggStreamReader;
+use lewton::samples::InterleavedSamples;
 use std::fs;
 use std::io::{self, Cursor};
 use std::path::Path;
@@ -30,9 +31,62 @@ pub fn unscramble(data: &mut [u8], file_name: &str) {
     }
 }
 
+/// How many bytes Beta's codec asks its input for at a time.
+const READ_SIZE: i64 = 65_536;
+
+/// How much of an ogg file Beta plays: the bytes, and the length per channel if that is not the whole file.
+///
+/// Its codec reads more input after every page. At the end of the file Java answers -1, and the codec
+/// adds that to the number of bytes it holds. The last page is then a byte short, which counts as the
+/// end of the sound. So most sounds lose their last page.
+fn played_part(bytes: &[u8]) -> (usize, Option<usize>) {
+    // End, granule position and "last page" flag of the page at `at`, if one starts there.
+    let page = |at: usize| {
+        let head = bytes.get(at..at + 27).filter(|h| h.starts_with(b"OggS"))?;
+        let sizes = bytes.get(at + 27..at + 27 + head[26] as usize)?;
+        let end = at + 27 + sizes.len() + sizes.iter().map(|s| *s as usize).sum::<usize>();
+        let packets = sizes.iter().filter(|s| **s < 255).count();
+        Some((end, i64::from_le_bytes(head[6..14].try_into().ok()?), head[5] & 4 != 0, packets))
+    };
+    let total = bytes.len() as i64;
+    let (mut held, mut unread) = (total.min(READ_SIZE), (total - READ_SIZE).max(0));
+    let (mut at, mut header_packets) = (0, 0);
+    while header_packets < 3 {
+        let Some((end, .., packets)) = page(at) else { return (bytes.len(), None) };
+        if end as i64 > held {
+            if unread == 0 {
+                return (bytes.len(), None);
+            }
+            let n = unread.min(READ_SIZE);
+            (held, unread) = (held + n, unread - n);
+            continue;
+        }
+        (at, header_packets) = (end, header_packets + packets);
+    }
+    let mut length = 0;
+    while let Some((end, granule, last, _)) = page(at) {
+        if end as i64 > held || granule == 0 {
+            break;
+        }
+        at = end;
+        if last {
+            return (at, None);
+        }
+        // -1 marks a page on which no packet ends.
+        length = granule.max(length);
+        let n = if unread > 0 { unread.min(READ_SIZE) } else { -1 };
+        (held, unread) = (held + n, unread - n.max(0));
+    }
+    (at, Some(length as usize))
+}
+
 /// Decodes a file piece by piece.
 pub enum Decoder {
-    Ogg(Box<OggStreamReader<Cursor<Vec<u8>>>>),
+    Ogg {
+        reader: Box<OggStreamReader<Cursor<Vec<u8>>>>,
+        /// Interleaved samples still to hand out.
+        left: usize,
+    },
     /// Everything at once, handed out as a single piece.
     Whole(Option<Sample>),
 }
@@ -47,13 +101,17 @@ impl Decoder {
             "ogg" => {}
             _ => return Err(invalid(format!("no decoder for .{extension} files"))),
         }
-        Ok(Decoder::Ogg(Box::new(OggStreamReader::new(Cursor::new(bytes)).map_err(invalid)?)))
+        let (kept, length) = played_part(&bytes);
+        bytes.truncate(kept);
+        let reader = Box::new(OggStreamReader::new(Cursor::new(bytes)).map_err(invalid)?);
+        let left = length.map_or(usize::MAX, |l| l * reader.ident_hdr.audio_channels as usize);
+        Ok(Decoder::Ogg { reader, left })
     }
 
     /// (channels, sample rate)
     pub fn format(&self) -> (usize, u32) {
         match self {
-            Decoder::Ogg(r) => (r.ident_hdr.audio_channels as usize, r.ident_hdr.audio_sample_rate),
+            Decoder::Ogg { reader: r, .. } => (r.ident_hdr.audio_channels as usize, r.ident_hdr.audio_sample_rate),
             Decoder::Whole(s) => s.as_ref().map_or((1, 44100), |s| (s.channels, s.rate)),
         }
     }
@@ -61,7 +119,14 @@ impl Decoder {
     /// Next piece of interleaved samples, or `None` at the end. A damaged tail ends the sound.
     pub fn next(&mut self) -> Option<Vec<i16>> {
         match self {
-            Decoder::Ogg(r) => r.read_dec_packet_itl().ok().flatten(),
+            Decoder::Ogg { reader, left } => {
+                let mut piece: InterleavedSamples<f32> = reader.read_dec_packet_generic().ok().flatten()?;
+                // The decoder hands out the flat end of a long window early, past the cut.
+                piece.samples.truncate(*left);
+                *left -= piece.samples.len();
+                // Beta scales by 32767 and rounds towards zero.
+                Some(piece.samples.into_iter().map(|v| (v * 32767.0) as i16).collect())
+            }
             Decoder::Whole(s) => s.take().map(|s| s.data),
         }
     }

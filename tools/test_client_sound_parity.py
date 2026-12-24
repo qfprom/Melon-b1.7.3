@@ -1,7 +1,8 @@
 """Sounds: what the real SoundManager and RenderGlobal ask the sound library to do, with the same seeds,
 files and calls; plus .mus files, distance gain, pitch limits and the sounds of every block."""
-import random
-from client_oracle import Report, compile_oracles, run_jar, run_ours
+import os, random, tempfile
+from pathlib import Path
+from client_oracle import OUT, Report, compile_oracles, run_jar, run_ours
 from oracle_lib import run_oracle
 
 FILES = [f"newsound/step/{m}{i}.ogg" for m in ["grass", "stone", "wood", "gravel", "sand", "cloth"] for i in range(1, 5)] \
@@ -71,4 +72,20 @@ jar = [json.loads(l) for l in run_oracle("BlockSoundsOracle")]
 jar = [{**r, "volume": bits(r["volume"]), "pitch": bits(r["pitch"])} for r in jar]
 ours = {r["id"]: r for r in run_ours("blocks")}
 report.compare("block sounds", jar, [ours.get(r["id"]) for r in jar], lambda i: f"block {jar[i]['id']}")
+
+# Every short sound of the user's own resources folder, two records and a piece of music. Decoded copies stay
+# in the ignored output folder and are removed again.
+root = Path(os.environ.get("MELON_BETA_RESOURCES") or Path(os.environ["APPDATA"]) / "PrismLauncher/instances/b1.7.3/minecraft/resources")
+files = [f for d in ("sound", "newsound") for f in sorted((root / d).rglob("*.ogg"))]
+files += [f for f in (root / "streaming/13.mus", root / "streaming/cat.mus", root / "music/calm1.ogg") if f.exists()]
+if not files:
+    print(f"SKIPPED decoded files: no sounds in {root}")
+else:
+    with tempfile.TemporaryDirectory(dir=OUT) as raw:
+        text = "".join(f"{f}\t{Path(raw) / str(i)}\n" for i, f in enumerate(files))
+        jar, ours = run_jar("ShellOracle", "decode", script=text), run_ours("decode", script=text)
+    # Two decoders round some samples differently; one step of 65536 is the most allowed.
+    jar = [{"rate": j["rate"], "channels": j["channels"], "samples": o.get("expected"), "close": True} for j, o in zip(jar, ours)]
+    ours = [{**{k: o.get(k) for k in ("rate", "channels", "samples")}, "close": o.get("worst", 99) <= 1} for o in ours]
+    report.compare("decoded files", jar, ours, lambda i: str(files[i].relative_to(root)))
 report.finish()

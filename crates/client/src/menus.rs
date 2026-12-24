@@ -262,7 +262,7 @@ impl plug::Gui for Menus {
             Some(plug::Screen::Sleeping) => gui.open(Sleep::default()),
             Some(plug::Screen::Inventory) => gui.open(Container::new(ContainerKind::Inventory, "")),
             Some(plug::Screen::Chat) => gui.open(Chat::default()),
-            Some(plug::Screen::Disconnected { title, reason }) => gui.open(Disconnected::new(&title, &reason, &[])),
+            Some(plug::Screen::Disconnected { title, reason }) => gui.open(Disconnected::because(&title, &reason)),
             Some(plug::Screen::Container { kind, title }) => gui.open(Container::new(kind, &title)),
             Some(plug::Screen::Sign { lines, wall, meta }) => gui.open(EditSign::new(lines, wall, meta)),
             Some(plug::Screen::Connecting) => gui.open(Connecting::default()),
@@ -286,7 +286,7 @@ impl plug::Gui for Menus {
             name: shown_name.into(),
             pauses_game: screen.pauses_game(),
             passes_input: name == "inventory",
-            key_repeat: matches!(name, "chat" | "sleep" | "sign" | "create" | "rename" | "multiplayer"),
+            key_repeat: screen.key_repeat(),
         })
     }
 

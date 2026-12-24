@@ -107,6 +107,9 @@ impl Screen for Chat {
     fn name(&self) -> &'static str {
         "chat"
     }
+    fn key_repeat(&self) -> bool {
+        true
+    }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons
     }
@@ -141,6 +144,9 @@ pub struct Sleep {
 impl Screen for Sleep {
     fn name(&self) -> &'static str {
         "sleep"
+    }
+    fn key_repeat(&self) -> bool {
+        true
     }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons
@@ -264,6 +270,9 @@ fn model_box(c: &mut Canvas, corner: [f32; 3], size: [f32; 3], uv: [f32; 2]) {
 impl Screen for EditSign {
     fn name(&self) -> &'static str {
         "sign"
+    }
+    fn key_repeat(&self) -> bool {
+        true
     }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons

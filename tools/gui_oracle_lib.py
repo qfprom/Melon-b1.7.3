@@ -44,6 +44,13 @@ def build():
                         renames[b"java/util/Date"] = b"OracleDate"
                     if name == "vx.class":
                         renames[b"wz"] = b"OracleWz"
+                    if name == "da.class":
+                        renames[b"java/awt/Toolkit"] = b"OracleToolkit"
+                        renames[b"()Ljava/awt/Toolkit;"] = b"()LOracleToolkit;"
+                    if name == "fj.class":
+                        renames[b"java/util/Random"] = b"OracleRandom"
+                    if name == "nb.class":
+                        renames.update({b"java/net/Socket": b"OracleSocket", b"java/net/InetAddress": b"OracleInet", b"java/net/URL": b"OracleUrl"})
                     data = patch_class(data, renames)
                 dst.writestr(name, data)
     out = os.path.join(LOCAL, "classes")

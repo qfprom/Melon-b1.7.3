@@ -4,6 +4,7 @@
 //! [`Action`]s it gets back. Nothing here touches the game itself.
 
 pub mod canvas;
+pub mod clipboard;
 pub mod data;
 pub mod font;
 pub mod graph;
@@ -225,6 +226,10 @@ pub trait Screen {
     fn pauses_game(&self) -> bool {
         true
     }
+    /// Whether a held key keeps typing.
+    fn key_repeat(&self) -> bool {
+        false
+    }
     /// Whether the HUD shows the full chat history.
     fn shows_chat(&self) -> bool {
         false
@@ -261,6 +266,8 @@ pub struct Gui {
     pub view: View,
     pub hud: Hud,
     pub toast: Toast,
+    /// Where pasted text comes from. `None` pastes what the view holds.
+    pub clipboard: Option<fn() -> Option<String>>,
     window: (i32, i32),
     scaled: Scaled,
     /// Bottom to top; the last one is showing.
@@ -281,6 +288,7 @@ impl Gui {
             view,
             hud: Hud::default(),
             toast: Toast::default(),
+            clipboard: Some(clipboard::read),
             window: (width, height),
             screens: Vec::new(),
             now,
@@ -300,6 +308,14 @@ impl Gui {
     }
     pub fn pauses_game(&self) -> bool {
         self.screen().is_some_and(|s| s.pauses_game())
+    }
+    /// Whether the host should pass on repeats of a held key.
+    pub fn key_repeat(&self) -> bool {
+        self.screen().is_some_and(|s| s.key_repeat())
+    }
+    /// Restarts the random numbers behind world seeds and splashes.
+    pub fn reseed(&mut self, seed: i64) {
+        self.random = JavaRandom::new(seed);
     }
     /// Actions since the last call.
     pub fn take_actions(&mut self) -> Vec<Action> {
@@ -462,6 +478,9 @@ impl Gui {
     }
     /// Key press or repeat: the character it types (0 for none) and its LWJGL code.
     pub fn key(&mut self, ch: char, code: i32) {
+        if let (widgets::PASTE, Some(read)) = (ch, self.clipboard) {
+            self.view.clipboard = read().unwrap_or_default();
+        }
         self.dispatch(|s, cx| s.key(cx, ch, code));
     }
     pub fn set_shift(&mut self, down: bool) {

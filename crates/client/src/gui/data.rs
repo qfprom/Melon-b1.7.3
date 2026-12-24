@@ -34,10 +34,11 @@ pub struct Achievement {
 }
 
 fn pick<T: Copy>(list: &[T], damage: i32) -> T {
-    if list.len() == 1 {
-        list[0]
-    } else {
-        list[(damage & 15) as usize]
+    match list.len() {
+        1 => list[0],
+        // The last entry is for any damage past 15.
+        17 if !(0..16).contains(&damage) => list[16],
+        _ => list[(damage & 15) as usize],
     }
 }
 
@@ -56,6 +57,10 @@ impl Item {
 
 impl Block {
     pub fn face_textures(&self, damage: i32) -> [i32; 6] {
+        // Beta tests for plain white before it drops the high bits, and lands on an unused tile here.
+        if self.id == 35 && damage != 0 && damage & 15 == 0 {
+            return [226; 6];
+        }
         pick(self.faces, damage).map(|t| t + opaque_shift(self.id))
     }
     pub fn color(&self, damage: i32) -> u32 {

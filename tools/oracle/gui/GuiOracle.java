@@ -50,8 +50,10 @@ public class GuiOracle {
         }
         throw new RuntimeException(n);
     }
-    /** Set while the Escape key is handled: that closes a world menu for real. */
-    static boolean escape;
+    /** The window owns the mouse, as in the game. */
+    static boolean grabbed;
+    /** A case about joining a server: the real connection code runs over {@link OracleSocket}. */
+    static boolean joining;
     static final Class<?> I = int.class, Z = boolean.class;
 
     static String dec(String s) { return java.net.URLDecoder.decode(s, StandardCharsets.UTF_8); }
@@ -60,7 +62,11 @@ public class GuiOracle {
     static float flt(String k, float d) { return p.containsKey(k) ? Float.parseFloat(p.get(k)) : d; }
 
     static void log(String s) { GL11.log.add(s); }
-    static String enc(String s) { return java.net.URLEncoder.encode(s, StandardCharsets.UTF_8); }
+    static String enc(String s) {
+        // URLEncoder sometimes loses half a surrogate pair at the end, so those become question marks first.
+        int[] points = s.codePoints().map(c -> c >= 0xD800 && c <= 0xDFFF ? '?' : c).toArray();
+        return java.net.URLEncoder.encode(new String(points, 0, points.length), StandardCharsets.UTF_8);
+    }
 
     static final String[][] SCREENS = { { "fu", "title" }, { "rq", "worlds" }, { "fj", "create" }, { "jk", "rename" }, { "qt", "confirm" }, { "lq", "multiplayer" },
         { "vx", "connecting" }, { "gg", "downloading" }, { "ex", "disconnected" }, { "co", "options" }, { "nj", "video" }, { "up", "controls" }, { "ft", "packs" },
@@ -79,22 +85,31 @@ public class GuiOracle {
         public nl c() { return saves; }
         public boolean l() { return multiplayer; }
         public void a(da d) {
-            // Starting a world from a menu closes the menu before the world exists; that title flash is not compared.
-            if (d == null && f == null && !escape && (r instanceof rq || r instanceof fj)) return;
             if (r != null) r.h();
             if (d == null && f == null) d = new fu();
             else if (d == null && h.Y <= 0) d = new ch();
             screen = r = d;
-            if (d == null) { log("close"); return; }
+            if (d == null) {
+                if (!grabbed) log("close");
+                g();
+                return;
+            }
             if (d instanceof fu) set(d, fu.class, "j", str("splash", ""));
             if (d instanceof rq) dates((rq) d);
             log("open:" + name(d));
+            h();
             init(d);
         }
-        public void a(fd w) { f = w; if (w == null) log("leave"); }
+        public void a(fd w) { f = w; if (w == null && !joining) log("leave"); }
         public void a(String folder, String title, long seed) { log("play:" + enc(folder) + ":" + enc(title) + ":" + (GuiOracle.p.containsKey("seedless") ? "?" : seed)); f = alloc(WorldStub.class); }
-        public void g() { }
-        public void h() { }
+        public void g() {
+            // Without a world this opens a second title over the first one, and for a dead player a second death
+            // screen: both look the same as what is there.
+            if (grabbed || f == null || h.Y <= 0) return;
+            grabbed = true;
+            a((da) null);
+        }
+        public void h() { grabbed = false; }
         public void f() { log("quit"); }
         public boolean b(String s) { return false; }
         public String o() { return str("dbg1", ""); }
@@ -126,6 +141,7 @@ public class GuiOracle {
         public void a(vr s, int n) { }
         public void a(ls e, float a, double b, double c) { }
         public boolean W() { return Y > 0; }
+        public void b(double x, double y, double z, float yaw, float pitch) { }
         public void a(iz s) { }
     }
     public static class ControllerStub extends os {
@@ -155,7 +171,7 @@ public class GuiOracle {
     }
     public static class MarkRenderer extends bw {
         public void a(sn e, double x, double y, double z, float yaw, float partial) {
-            GL11.mark(((ls) e).H, e.aS, e.aT, ((sn) e).bE, (float) x, (float) y, (float) z);
+            GL11.markLit(((ls) e).H, e.aS, e.aT, ((sn) e).bE, (float) x, (float) y, (float) z, yaw, partial, th.a.i);
         }
         public void b(sn e, double x, double y, double z, float yaw, float partial) { }
     }
@@ -234,7 +250,10 @@ public class GuiOracle {
         mc.B = alloc(SoundStub.class);
         mc.K = str("fps_text", "");
         mc.n = num("applet", 0) == 1;
-        mc.k = num("nosession", 0) == 1 ? null : alloc(gr.class);
+        mc.k = num("nosession", 0) == 1 ? null : new gr("Player", "-");
+        OracleToolkit.put(p.containsKey("clip") ? str("clip", "") : null);
+        OracleWz.waiting = null;
+        grabbed = false;
         set(null, net.minecraft.client.Minecraft.class, "a", net.minecraft.client.Minecraft.class, mc);
         set(null, net.minecraft.client.Minecraft.class, "H", (long) num("demo", 0));
         PlayerStub h = alloc(PlayerStub.class);
@@ -248,6 +267,7 @@ public class GuiOracle {
         h.by = num("hurt", 0);
         h.bz = num("air", 300);
         h.bf = 1.62f;
+        set(h, sn.class, "aW", alloc(eq.class));
         h.aM = Double.parseDouble(p.getOrDefault("x", "0"));
         h.aN = Double.parseDouble(p.getOrDefault("y", "0"));
         h.aO = Double.parseDouble(p.getOrDefault("z", "0"));
@@ -311,7 +331,7 @@ public class GuiOracle {
         d.a = (i) list.get(num("pack", 0));
         mc.D = d;
         org.lwjgl.input.Mouse.down = false;
-        Keyboard.shift = false;
+        Keyboard.shift = Keyboard.repeat = false;
     }
     public static class CjStub extends cj {
         CjStub() { super(null, null, null); }
@@ -380,6 +400,7 @@ public class GuiOracle {
                 }
                 return v;
             }
+            case "join": return new vx(mc, str("host", "localhost"), 25565);
             case "downloading": return new gg(alloc(NetStub.class));
             case "disconnected": return p.containsKey("arg") ? new ex(str("k1", ""), str("k2", ""), str("arg", "")) : new ex(str("k1", ""), str("k2", ""), (Object[]) null);
             case "options": return new co(parent, mc.z);
@@ -446,6 +467,13 @@ public class GuiOracle {
         GL11.reset();
     }
 
+    /** Runs game code that prints the stack traces it expects. */
+    static void quietly(Runnable r) {
+        PrintStream err = System.err;
+        System.setErr(OracleSys.err);
+        try { r.run(); } finally { System.setErr(err); }
+    }
+
     static void run(String line, DataOutputStream w) throws Exception {
         String[] part = line.split("\\|", -1);
         p = new HashMap<>();
@@ -453,6 +481,7 @@ public class GuiOracle {
         String kind = part[1];
         GL11.reset();
         GL11.log.clear();
+        joining = kind.equals("join");
         setup();
         if (kind.equals("hud") && num("chatopen", 0) == 1) mc.r = new gc();
         mk loading = null;
@@ -464,10 +493,13 @@ public class GuiOracle {
             init(screen);
             GL11.log.clear();
         }
+        boolean alone = screen == null;
+        int repeat = 0;
         for (String ev : part[3].split(";")) {
+            if (!alone && repeat != (Keyboard.repeat ? 1 : 0)) log("repeat:" + (repeat ^= 1));
             if (ev.isEmpty()) continue;
             String[] a = ev.split(":");
-            if (screen == null && "DMRKX".contains(a[0]) && !kind.equals("hud") && !kind.equals("toast")) continue;
+            if (screen == null && "DMRKXVG".contains(a[0]) && !kind.equals("hud") && !kind.equals("toast")) continue;
             switch (a[0]) {
                 case "D": {
                     if (a.length > 4) OracleSys.millis = Long.parseLong(a[4]);
@@ -496,7 +528,22 @@ public class GuiOracle {
                 case "R": call(screen, "b", new Class<?>[] { I, I, I }, Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3])); break;
                 case "B": org.lwjgl.input.Mouse.down = a[1].equals("1"); break;
                 case "S": Keyboard.shift = a[1].equals("1"); break;
-                case "K": escape = a[2].equals("1"); call(screen, "a", new Class<?>[] { char.class, I }, (char) Integer.parseInt(a[1]), Integer.parseInt(a[2])); escape = false; break;
+                // Through the event queue, with window positions from the top left.
+                case "V": {
+                    org.lwjgl.input.Mouse.eventX = Integer.parseInt(a[1]);
+                    org.lwjgl.input.Mouse.eventY = mc.e - 1 - Integer.parseInt(a[2]);
+                    org.lwjgl.input.Mouse.eventButton = Integer.parseInt(a[3]);
+                    org.lwjgl.input.Mouse.eventDown = a[4].equals("1");
+                    if (a[3].equals("0")) org.lwjgl.input.Mouse.down = a[4].equals("1");
+                    screen.f();
+                    break;
+                }
+                case "G": Keyboard.eventChar = (char) Integer.parseInt(a[1]); Keyboard.eventKey = Integer.parseInt(a[2]); screen.g(); break;
+                // The connection thread runs; the server sends; the server hangs up.
+                case "W": { wz t = OracleWz.waiting; OracleWz.waiting = null; if (t != null) quietly(() -> t.run()); break; }
+                case "P": quietly(() -> OracleSocket.last.send(HexFormat.of().parseHex(a[1]), false)); break;
+                case "E": quietly(() -> OracleSocket.last.send(new byte[0], true)); break;
+                case "K": call(screen, "a", new Class<?>[] { char.class, I }, (char) Integer.parseInt(a[1]), Integer.parseInt(a[2])); break;
                 case "T": for (int i = 0; i < Integer.parseInt(a[1]); i++) if (screen != null) screen.a(); else mc.v.a(); break;
                 case "C": mc.v.a(a.length > 1 ? dec(a[1]) : ""); break;
                 case "J": mc.v.b(dec(a[1])); break;
@@ -506,6 +553,7 @@ public class GuiOracle {
                 default: throw new RuntimeException(ev);
             }
         }
+        if (!alone && repeat != (Keyboard.repeat ? 1 : 0)) log("repeat:" + (repeat ^= 1));
         w.writeByte('E');
         StringBuilder sb = new StringBuilder();
         for (String s : GL11.log) sb.append(s).append(' ');
@@ -566,7 +614,9 @@ public class GuiOracle {
                 one.writeTo(w);
             }
             System.err.println("oracle errors: " + bad);
-            if (bad > 0) System.exit(1);
+            // Connection threads linger for a few seconds.
+            w.close();
+            System.exit(bad > 0 ? 1 : 0);
         }
     }
 }

@@ -177,8 +177,8 @@ impl Server {
             self.worlds.tick(index);
             self.settle(index, None);
         }
-        // Together with the chunks that the worlds have just saved. A server that gets killed must not have written
-        // a chest without the items that someone took out of it.
+        // Together with the chunks that the worlds have just saved, so that chests and pockets on the disk stay close:
+        // a server that gets killed keeps what is there.
         if self.saving && self.worlds.world(0).time % AUTOSAVE_PERIOD == 0 {
             (0..self.players.len()).for_each(|i| self.save_player(i));
         }

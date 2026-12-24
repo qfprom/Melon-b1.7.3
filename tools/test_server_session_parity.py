@@ -32,7 +32,7 @@ def compare_entities(seen, saved):
         if near:
             left.remove(near[0])
         else:
-            lost.append([name, *place])
+            lost.append([name, *place, "left in the save:", *(e[1] for e in left if e[0] == name)])
     return lost
 
 

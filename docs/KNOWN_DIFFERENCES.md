@@ -24,7 +24,7 @@
 ## dedicated server (rules without an oracle)
 - Harness: `python tools/test_server_session_parity.py` plays with the jar's own client classes. No server jar is at hand, so what a server decides is checked only through what that client sees. The rules themselves come from knowledge of the original.
 - Own choice: someone who comes into range of a player who already sneaks or burns is told so. As far as we know the original sends nothing, and the player looks normal until his state changes.
-- Own choice: players are saved every 40 ticks together with the chunks, so that a killed server neither loses nor doubles items. As far as we know the original saves them only with the full save.
+- Own choice: players are saved every 40 ticks together with the chunks. After a kill, chests and pockets are at most a few seconds apart; the autosave writes only some of the changed chunks each time, so an item can still be lost or doubled. As far as we know the original saves them only with the full save.
 - Own choice: a rider who steers further than ten blocks in one packet is kicked, like someone who walks that far. As far as we know the original has no limit.
 - Own choice: a player whose packet makes the program fail is kicked with "Internal server error" and the server goes on.
 - Only the rider is told which vehicle he is in, as far as we know the original. For others he follows the vehicle by his own position.

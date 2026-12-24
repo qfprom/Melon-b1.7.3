@@ -321,13 +321,11 @@ fn redstone_fire_charges_and_items() {
     t.walk(b, -0.5, 10.0);
     t.walk(b, -0.5, 20.8);
     t.until("pick-up", 60, |s| s[b].count(264) == 7);
-    for seat in &t.seats {
-        let id = t.seats[b].net.entity_id;
-        let taken = |e: &ClientEvent| {
-            matches!(e, ClientEvent::Effect(Packet::CollectItem { item_entity_id, collector_id }) if (*item_entity_id, *collector_id) == (item, id))
-        };
-        assert!(seat.saw(taken) && seat.net.entity(item).is_none());
-    }
+    let id = t.seats[b].net.entity_id;
+    let taken = |e: &ClientEvent| {
+        matches!(e, ClientEvent::Collected { item: taken, by } if (taken.id, *by) == (item, id))
+    };
+    t.until("both see it", 20, |s| s.iter().all(|seat| seat.saw(taken) && seat.net.entity(item).is_none()));
 
     // A piston out and in again. Its action comes before the blocks that it moves.
     t.walk(b, -0.5, 22.5);
@@ -338,6 +336,7 @@ fn redstone_fire_charges_and_items() {
     t.seats[b].net.use_on_block((27, 64, 12), 1);
     t.until("piston in", 40, |s| both(s, (28, 66, 12), 1) && both(s, (28, 65, 12), 0));
     let moves = |p: &Packet| matches!(p, Packet::BlockAction { x: 28, y: 64, z: 12, .. });
+    t.ticks(5);
     assert_eq!((effects(&t.seats[a], moves), effects(&t.seats[b], moves)), (2, 2));
 
     // Put out a fire, and burn in one.

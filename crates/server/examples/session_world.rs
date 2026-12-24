@@ -149,7 +149,8 @@ pub fn zoo(dir: &Path) {
     ];
     for (i, kind) in animals.into_iter().enumerate() {
         let x = -14 + 4 * i as i32;
-        pen(&mut world, x, -7, FENCE, 1);
+        // A slime jumps onto a low fence, and clients see where it was some ticks ago.
+        pen(&mut world, x, -7, FENCE, if matches!(kind, EntityKind::Slime(_)) { 2 } else { 1 });
         // Slimes roll their size.
         let mut rolls = std::iter::repeat_with(|| new_mob(kind.clone()));
         let mut e = rolls.find(|e| !matches!(&e.kind, EntityKind::Slime(s) if s.size != 2)).expect("a roll");

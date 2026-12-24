@@ -27,7 +27,6 @@ pub mod furnace;
 pub mod tools;
 pub mod lighting;
 pub mod fluids;
-pub mod mobs;
 pub mod redstone;
 pub mod weather;
 pub mod nether;

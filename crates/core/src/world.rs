@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
 mod chunk;
+pub mod coord_set; // SWARM-STUB: agent 2
 
 pub use chunk::*;
 

@@ -1,9 +1,11 @@
-﻿/// Java-compatible java.util.Random (LCG) for Beta parity.
+/// Java-compatible java.util.Random (LCG) for Beta parity.
 /// Algorithm reference: java.util.Random (public spec).
 #[derive(Debug, Clone)]
 pub struct JavaRandom {
     seed: i64,
     pub calls: u64,
+    /// Second value of the last gaussian pair, handed out by the next call.
+    spare_gaussian: Option<f64>,
 }
 
 const MULTIPLIER: i64 = 0x5DEECE66D;
@@ -12,13 +14,14 @@ const MASK: i64 = (1i64 << 48) - 1;
 
 impl JavaRandom {
     pub fn new(seed: i64) -> Self {
-        let mut r = Self { seed: 0, calls: 0 };
+        let mut r = Self { seed: 0, calls: 0, spare_gaussian: None };
         r.set_seed(seed);
         r
     }
 
     pub fn set_seed(&mut self, seed: i64) {
         self.seed = (seed ^ MULTIPLIER) & MASK;
+        self.spare_gaussian = None;
     }
 
     fn next(&mut self, bits: i32) -> i32 {
@@ -40,14 +43,14 @@ impl JavaRandom {
         loop {
             let bits = self.next(31);
             let val = bits % bound;
-            if bits - val + (bound - 1) >= 0 {
+            if bits.wrapping_sub(val).wrapping_add(bound - 1) >= 0 {
                 return val;
             }
         }
     }
 
     pub fn next_long(&mut self) -> i64 {
-        ((self.next_i32() as i64) << 32) + (self.next_i32() as i64)
+        ((self.next_i32() as i64) << 32).wrapping_add(self.next_i32() as i64)
     }
 
     pub fn next_bool(&mut self) -> bool {
@@ -62,6 +65,21 @@ impl JavaRandom {
         let top = (self.next(26) as i64) << 27;
         let bottom = self.next(27) as i64;
         ((top + bottom) as f64) / ((1u64 << 53) as f64)
+    }
+
+    /// Normal distribution, made two at a time by the polar method.
+    pub fn next_gaussian(&mut self) -> f64 {
+        if let Some(g) = self.spare_gaussian.take() { return g; }
+        loop {
+            let a = 2.0 * self.next_f64() - 1.0;
+            let b = 2.0 * self.next_f64() - 1.0;
+            let s = a * a + b * b;
+            if s < 1.0 && s != 0.0 {
+                let scale = (-2.0 * s.ln() / s).sqrt();
+                self.spare_gaussian = Some(b * scale);
+                return a * scale;
+            }
+        }
     }
 
     /// Returns current internal seed state (for debugging/parity checks).

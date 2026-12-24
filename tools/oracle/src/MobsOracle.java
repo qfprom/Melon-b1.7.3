@@ -55,6 +55,7 @@ public class MobsOracle {
                 while (world.j()) { }
                 world.k();
                 world.u.clear(); world.a(new Ears());
+                world.a(new br(0, 64, 0));
                 long s = Long.parseLong(p[1]);
                 Det.reset(s);
                 world.r = new Random(s + 1);
@@ -95,7 +96,7 @@ public class MobsOracle {
             case "spawner" -> { cy t = (cy) world.b(i(p[1]), i(p[2]), i(p[3])); t.a(p[4]); t.a = i(p[5]); }
             case "save" -> { nu n = new nu(); boolean r = ent(p[1]).c(n); out.println("save " + r + " " + nbt(n)); }
             case "reload" -> { nu n = new nu(); ent(p[1]).c(n); sn e = jc.a(n, world); world.b(e); }
-            case "biomes" -> { StringBuilder s = new StringBuilder("biomes"); for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) s.append(' ').append(world.a().a(new yy(x, z)).n.replace(' ', '_')); out.println(s); }
+            case "biomes" -> { StringBuilder s = new StringBuilder("biomes"); for (int x = -12; x <= 12; x++) for (int z = -12; z <= 12; z++) s.append(' ').append(world.a().a(new yy(x, z)).n.replace(' ', '_')); out.println(s); }
             default -> throw new IllegalArgumentException(p[0]);
         }
     }
@@ -228,7 +229,7 @@ public class MobsOracle {
     static class Ears implements pm {
         public void a(int x, int y, int z) { }
         public void b(int a, int b, int c, int d, int e, int f) { }
-        public void a(String n, double x, double y, double z, float v, float p) { events.add("S " + n + " " + hx(x) + " " + hx(y) + " " + hx(z) + " " + hx(v) + " " + hx(p)); }
+        public void a(String n, double x, double y, double z, float v, float p) { if (n != null) events.add("S " + n + " " + hx(x) + " " + hx(y) + " " + hx(z) + " " + hx(v) + " " + hx(p)); }
         public void a(String n, double x, double y, double z, double a, double b, double c) { events.add("P " + n + " " + hx(x) + " " + hx(y) + " " + hx(z) + " " + hx(a) + " " + hx(b) + " " + hx(c)); }
         public void a(sn e) { }
         public void b(sn e) { }

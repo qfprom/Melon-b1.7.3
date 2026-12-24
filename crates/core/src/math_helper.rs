@@ -25,3 +25,18 @@ pub fn cos(v: f32) -> f32 {
     let idx = ((v * 10430.378f32 + 16384.0f32) as i32) as u32 & 65535;
     table()[idx as usize]
 }
+
+// SWARM-STUB: agent 5 owns this file. Rounding and roots the entity code needs.
+/// Largest integer not above `v`.
+#[inline]
+pub fn floor(v: f64) -> i32 { let i = v as i32; if v < i as f64 { i.wrapping_sub(1) } else { i } }
+/// Square root narrowed to a float.
+#[inline]
+pub fn sqrt(v: f64) -> f32 { v.sqrt() as f32 }
+/// Wrap an angle in degrees into [-180, 180).
+#[inline]
+pub fn wrap_degrees(mut a: f32) -> f32 {
+    while a < -180.0 { a += 360.0; }
+    while a >= 180.0 { a -= 360.0; }
+    a
+}

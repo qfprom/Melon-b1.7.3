@@ -1,5 +1,6 @@
 //! Rust side of tools/test_game_parity.py: plays the scripts of tools/game_cases.py in a real [`Game`] and prints
-//! the state after every tick. Twin of tools/oracle/game/GameOracle.java.
+//! the state after every tick. Twin of tools/oracle/game/GameOracle.java. crates/client/examples/live_probe.rs uses
+//! the same code to change and print a game that the client runs.
 use melon_core::block::{set_fancy_leaves, glue::seed_block_rand, Screen};
 use melon_core::entity::{mobs, unseeded, using, with_entity, Entity, EntityKind};
 use melon_core::game::{unsaved_terrain, Game};
@@ -13,7 +14,14 @@ use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
 use std::path::{Path, PathBuf};
 
-struct Probe { game: Option<Game>, seed: i64, count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom, difficulty: Option<u8>, hands: bool, death_screen: bool }
+pub struct Probe {
+    pub game: Option<Game>, pub seed: i64, pub count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom,
+    difficulty: Option<u8>, pub hands: bool,
+    /// Dead since before the last tick, which is when the screen for respawning opens.
+    death_screen: bool,
+    /// Do not print a new game before the client is in it.
+    pub quiet: bool,
+}
 
 /// Where `saved` worlds go.
 fn saves() -> PathBuf { std::env::var_os("MELON_SAVES").expect("MELON_SAVES").into() }
@@ -28,9 +36,7 @@ fn copy(from: &Path, to: &Path) {
 }
 
 fn main() {
-    let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
-    let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
-    let mut p = Probe { game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(), item_rand: JavaRandom::new(0), difficulty: None, hands: false, death_screen: false };
+    let mut p = Probe::new();
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -45,7 +51,7 @@ fn stack(s: Option<ItemStack>) -> String { s.map_or("-".into(), |s| format!("{},
 fn item(p: &[&str]) -> Option<ItemStack> { Some(ItemStack::new(i(p[0]) as i16, i(p[1]) as i8, i(p[2]) as i16)) }
 
 /// The client makes other unseeded things before the player, so his generator is set by hand on both sides.
-fn seed_of_player(seed: i64) -> i64 { seed + 77 }
+pub fn seed_of_player(seed: i64) -> i64 { seed + 77 }
 
 /// The player, also when he is dead and gone.
 fn me(game: &mut Game) -> Option<&mut Entity> {
@@ -60,7 +66,7 @@ impl Hash {
     fn text(&mut self, s: &str) { for c in s.bytes() { self.i(c as i32); } }
 }
 
-fn reset(world: &mut World, seed: i64, count: i64, hands: bool) {
+pub fn reset(world: &mut World, seed: i64, count: i64, hands: bool) {
     let s = seed.wrapping_mul(31).wrapping_add(count);
     if hands { (world.rand, world.tick_seed) = (JavaRandom::new(s), s as i32); }
     unseeded::reset(s);
@@ -70,7 +76,17 @@ fn reset(world: &mut World, seed: i64, count: i64, hands: bool) {
 }
 
 impl Probe {
-    fn run(&mut self, p: &[&str], line: &str) {
+    pub fn new() -> Self {
+        let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
+        let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
+        Self {
+            game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(),
+            item_rand: JavaRandom::new(0), difficulty: None, hands: false, death_screen: false, quiet: false,
+        }
+    }
+
+    /// One line of a script.
+    pub fn run(&mut self, p: &[&str], line: &str) {
         if p[0] == "case" {
             println!("{line}");
             (self.seed, self.count, self.hands) = (p[2].parse().unwrap(), 0, p.contains(&"hands"));
@@ -91,7 +107,8 @@ impl Probe {
             if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
             println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
             self.game = Some(game);
-            return self.dump(true);
+            if !self.quiet { self.dump(true); }
+            return;
         }
         if p[0] == "saved" {
             println!("{line}");
@@ -255,10 +272,13 @@ impl Probe {
         game.world.drain_events();
         let (missed, at) = game.world.missed_reads();
         if missed > 0 && !self.hands { eprintln!("tick {}: {missed} reads outside loaded chunks, the last in chunk {at:?}", self.count); }
-        self.dump(self.count % 20 == 0 || (self.from..=self.to).contains(&self.count));
+        self.dump_tick();
     }
 
-    fn dump(&self, land: bool) {
+    /// The state after a tick, with the land when it is due.
+    pub fn dump_tick(&self) { self.dump(self.count % 20 == 0 || (self.from..=self.to).contains(&self.count)); }
+
+    pub fn dump(&self, land: bool) {
         let detail = (self.from..=self.to).contains(&self.count);
         let game = self.game.as_ref().unwrap();
         let w = &game.world;
@@ -289,6 +309,10 @@ impl Probe {
     fn land(&self, detail: bool) {
         let w = &self.game.as_ref().unwrap().world;
         let mut all: Vec<_> = w.chunks.values().collect();
+        if detail {
+            all.sort_by_key(|c| c.order);
+            println!("  loaded{}", all.iter().map(|c| format!(" {},{}", c.x, c.z)).collect::<String>());
+        }
         all.sort_by_key(|c| (c.x, c.z));
         let mut h = [(); 5].map(|_| Hash::new());
         for c in all {
@@ -411,4 +435,8 @@ fn player(game: &Game, detail: bool) {
         println!("{s}");
         if detail { for (z, row) in m.pixels.chunks(128).enumerate() { println!("  row {z} {}", row.iter().map(|b| format!("{b:02x}")).collect::<String>()); } }
     }
+    s = "  eyes".into();
+    for v in [e.x, e.y, e.z, e.prev_x, e.prev_y, e.prev_z] { write!(s, " {:x}", v.to_bits()).unwrap(); }
+    for v in [e.yaw, e.pitch, e.prev_yaw, e.prev_pitch] { write!(s, " {:x}", v.to_bits()).unwrap(); }
+    println!("{s} fallen {}", e.living.death_time);
 }

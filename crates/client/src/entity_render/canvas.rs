@@ -1,7 +1,7 @@
 //! Matrix stack, draw state and vertex lighting for entity drawing.
 
 use crate::render::batch::{Batch, Blend, Renderer, State, Vertex};
-use crate::render::mat::{apply, Mat, IDENTITY};
+use crate::render::mat::{apply, Mat, Mat4, IDENTITY};
 
 /// Fixed directions of Beta's two entity lights, before normalising.
 const LIGHTS: [[f32; 3]; 2] = [[0.2, 1.0, -0.7], [-0.2, 1.0, 0.7]];
@@ -20,12 +20,12 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// Draw state for [`Renderer::draw_vertices`]. The renderer has no depth-equal test yet, so tints over a model use
-    /// the normal test and also cover the holes that alpha testing left in hats and armour.
+    /// Draw state for [`Renderer::draw_vertices`].
     pub fn state(&self, fog: bool) -> State {
         State {
             blend: self.batch.blend,
             depth_test: self.batch.depth_test,
+            depth_equal: self.depth_equal,
             depth_write: self.batch.depth_write,
             cull: self.cull,
             alpha_ref: if self.alpha_test { 0.1 } else { -1.0 },
@@ -79,6 +79,8 @@ impl Default for Paint {
 
 pub struct Canvas {
     pub paint: Paint,
+    /// Normals keep length 1 under any scaling. Beta switches this on with the first slime it draws, and never off.
+    pub normalize: bool,
     m: Mat,
     stack: Vec<Mat>,
     lights: [[f32; 3]; 2],
@@ -108,7 +110,12 @@ pub fn packed_normal(n: [f32; 3]) -> [f32; 3] {
 
 impl Canvas {
     pub fn new() -> Self {
-        Self { paint: Paint::default(), m: Mat::identity(), stack: Vec::new(), lights: LIGHTS.map(normalized), layers: Vec::new(), lines: Vec::new() }
+        Self { paint: Paint::default(), normalize: false, m: Mat::identity(), stack: Vec::new(), lights: LIGHTS.map(normalized), layers: Vec::new(), lines: Vec::new() }
+    }
+
+    /// Starts in another space, with the directions to both lights in it.
+    pub fn in_space(matrix: Mat4, lights: [[f32; 3]; 2]) -> Self {
+        Self { m: Mat(matrix), lights: lights.map(normalized), ..Self::new() }
     }
 
     /// Fixes the lights in the current coordinate space. The default is world space; first-person drawing calls this
@@ -171,7 +178,10 @@ impl Canvas {
             // GL scales by the third row of the inverse, which is exact only for uniform scaling.
             k /= it[2].iter().map(|v| (v / det).powi(2)).sum::<f32>().sqrt();
         }
-        let eye: [f32; 3] = std::array::from_fn(|r| (it[0][r] * n[0] + it[1][r] * n[1] + it[2][r] * n[2]) * k);
+        let mut eye: [f32; 3] = std::array::from_fn(|r| (it[0][r] * n[0] + it[1][r] * n[1] + it[2][r] * n[2]) * k);
+        if self.normalize {
+            eye = normalized(eye);
+        }
         let light = AMBIENT + DIFFUSE * self.lights.iter().map(|l| (l[0] * eye[0] + l[1] * eye[1] + l[2] * eye[2]).max(0.0)).sum::<f32>();
         let ch = |i: usize| (color[i].clamp(0.0, 1.0) * light).min(1.0);
         [ch(0), ch(1), ch(2), color[3].clamp(0.0, 1.0)]

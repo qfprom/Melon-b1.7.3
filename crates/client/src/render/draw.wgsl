@@ -23,7 +23,8 @@ struct VertexIn {
 };
 
 struct VertexOut {
-    @builtin(position) clip: vec4<f32>,
+    // invariant: tints drawn with the depth-equal test must hit the same depths as the model below them
+    @invariant @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) eye: vec3<f32>,
@@ -38,7 +39,8 @@ fn vs(v: VertexIn) -> VertexOut {
     out.clip = vec4<f32>(c.xy, (c.z + c.w) * 0.5, c.w);
     out.uv = v.uv + draw.misc.yz;
     out.color = v.color * draw.color;
-    out.eye = (draw.model_view * p).xyz;
+    let eye = (draw.model_view * p).xyz;
+    out.eye = vec3<f32>(0.0, 0.0, select(abs(eye.z), length(eye), draw.fog.w > 0.5));
     return out;
 }
 
@@ -66,7 +68,7 @@ fn fs(in: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     if (draw.fog.x > 0.5) {
-        let dist = select(abs(in.eye.z), length(in.eye), draw.fog.w > 0.5);
+        let dist = in.eye.z;
         var f: f32;
         if (draw.fog.x < 1.5) {
             f = (draw.fog.z - dist) / (draw.fog.z - draw.fog.y);

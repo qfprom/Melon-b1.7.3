@@ -141,8 +141,8 @@ fn basic_lighting_sets_sky_and_torch_light() {
     let mut w = melon_core::world::World::new();
     for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
         let mut c = melon_core::world::Chunk::new(x, z);
-        c.generate_flat().unwrap();
-        c.recalc_basic_lighting().unwrap();
+        for x in 0..16 { for z in 0..16 { c.set_block_id(x, 4, z, 1).unwrap(); } }
+        c.init_sky_light();
         w.put_chunk(c);
     }
     w.set_block_raw(5, 5, 5, 50, 0);

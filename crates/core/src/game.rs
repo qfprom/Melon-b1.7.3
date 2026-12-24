@@ -2,7 +2,7 @@
 //! player and runs everything in Beta's order. What blocks, items and creatures do lives with them.
 
 use crate::dimension::travel::{destination, respawn_dimension, Teleporter, SEARCH as PORTAL_SEARCH};
-use crate::dimension::{Dimension, NetherGenerator};
+use crate::dimension::{nether, Dimension, NetherGenerator};
 use crate::entity::{player, unseeded, Entity};
 use crate::events::Event;
 use crate::input::{self, Input};
@@ -58,6 +58,9 @@ pub struct Game {
     pub ticks: u64,
     /// What the player does. The next tick takes the events; held buttons stay until changed.
     pub input: Input,
+    // SWARM-STUB: for the client, whose shell has its own order of input.
+    /// The owner calls the player's actions itself, and `input` is not used.
+    pub steered: bool,
     /// Totals for the statistics screen, over all worlds. Whoever owns the file loads and saves them.
     pub stats: stats::Stats,
     /// Achievements reached since this list was last emptied.
@@ -69,7 +72,7 @@ pub struct Game {
     left_behind: HashMap<Dimension, World>,
     workers: Option<ChunkWorkers>,
     /// Called as the player leaves a dimension, with what happened there and was not picked up yet.
-    pub on_leave: Option<Box<dyn FnMut(Vec<Event>)>>,
+    pub on_leave: Option<Box<dyn FnMut(Vec<Event>) + Send>>,
 }
 
 /// The dimension a player has just left, and whether all of it is in the save.
@@ -79,25 +82,34 @@ impl Game {
     /// A new, unsaved overworld for this seed, with the player standing at its spawn point.
     pub fn new(seed: i64) -> Self { Self::with_source(seed, unsaved_terrain()) }
 
-    pub fn with_source(seed: i64, source: Source) -> Self {
+    pub fn with_source(seed: i64, source: Source) -> Self { Self::create(seed, source, &mut |_| {}) }
+
+    fn create(seed: i64, source: Source, progress: &mut dyn FnMut(f32)) -> Self {
         let (generator, store) = source(seed, Dimension::Overworld);
         let mut world = World::with_generator(seed, generator);
         world.seed_from_clock();
         world.store = store;
-        let mut game = Self::start(world, source);
+        let mut game = Self::start_watched(world, source, progress);
         game.world.item_rand = unseeded::new_random();
         game
     }
 
     /// Start playing in a new, still empty world.
-    pub fn start(mut world: World, source: Source) -> Self {
+    pub fn start(world: World, source: Source) -> Self { Self::start_watched(world, source, &mut |_| {}) }
+
+    fn start_watched(mut world: World, source: Source, progress: &mut dyn FnMut(f32)) -> Self {
         world.find_spawn();
-        Self::enter_new(world, source, spawn_player, stats::CREATE_WORLD)
+        Self::enter_new(world, source, spawn_player, stats::CREATE_WORLD, progress)
     }
 
     /// Open a saved world, or start one there. `seed` counts only for a new one; `name` replaces the
     /// stored name, as in Beta.
     pub fn open(saves_dir: &Path, folder: &str, name: &str, seed: i64) -> Result<Self> {
+        Self::open_watched(saves_dir, folder, name, seed, &mut |_| {})
+    }
+
+    /// The same, telling how much of the land is ready, 0 to 1.
+    pub fn open_watched(saves_dir: &Path, folder: &str, name: &str, seed: i64, progress: &mut dyn FnMut(f32)) -> Result<Self> {
         let (save, is_new) = WorldSave::open(saves_dir, folder, name, seed)?;
         let level = save.level();
         let player = save.player()?;
@@ -105,7 +117,7 @@ impl Game {
         let unsaved = unsaved_terrain();
         let source: Source = Arc::new(move |seed, dimension| (unsaved(seed, dimension).0, Some(save.chunks(dimension))));
         if is_new {
-            let mut game = Self::with_source(level.seed, source);
+            let mut game = Self::create(level.seed, source, progress);
             game.save();
             return Ok(game);
         }
@@ -123,18 +135,18 @@ impl Game {
                 player::wake_up(&mut player, world, true, false);
             }
             player
-        }, stats::LOAD_WORLD);
+        }, stats::LOAD_WORLD, progress);
         game.world.item_rand = unseeded::new_random();
         Ok(game)
     }
 
     /// Show a world for the first time: load the land around its spawn point, then bring in the player.
-    fn enter_new(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity, how: stats::StatId) -> Self {
+    fn enter_new(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity, how: stats::StatId, progress: &mut dyn FnMut(f32)) -> Self {
         world.refresh_sky_darkening();
         if let Some(store) = &world.store { world.maps.last_id = store.last_map(); }
         let mut workers = start_workers(&world);
         let centre = (world.spawn.0 >> 4, world.spawn.2 >> 4);
-        load_square(&mut world, &mut workers, centre, ENTRY_RADIUS, |_| {});
+        load_square(&mut world, &mut workers, centre, ENTRY_RADIUS, progress);
         let mut game = Self::from_world(world, source, player);
         for id in [how, stats::START_GAME] { game.stats.add(id, 1); }
         game
@@ -149,7 +161,7 @@ impl Game {
         let workers = start_workers(&world);
         Self {
             world, player_id, load_radius: MIN_LOAD_RADIUS, ticks: 0,
-            input: Input::default(), stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::after_screen(),
+            input: Input::default(), steered: false, stats: stats::Stats::new(), unlocked: Vec::new(), clicks: player::Clicks::after_screen(),
             source, left_behind: HashMap::new(), workers, on_leave: None,
         }
     }
@@ -158,7 +170,8 @@ impl Game {
     /// their owner by it.
     pub fn name_player(&mut self, name: &str) { if let Some(p) = self.player_mut() { p.player_mut().name = name.into(); } }
 
-    pub fn player(&self) -> Option<&Entity> { self.world.entity(self.player_id) }
+    /// The player, also as the body that leaves the world a second after death: the game goes on seeing through it.
+    pub fn player(&self) -> Option<&Entity> { self.world.entity_or_departed(self.player_id) }
     pub fn player_mut(&mut self) -> Option<&mut Entity> { self.world.entity_mut(self.player_id) }
 
     pub fn player_chunk(&self) -> (i32, i32) {
@@ -187,15 +200,17 @@ impl Game {
     /// A tick that tells `watch` how far it is when the player changes the dimension in it.
     pub fn tick_watched(&mut self, watch: Watch) {
         self.ticks += 1;
-        input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input);
+        if !self.steered { input::run(&mut self.world, self.player_id, &mut self.clicks, &mut self.input); }
         self.stream_chunks();
         if self.world.weather.flash > 0 { self.world.weather.flash -= 1; }
+        let difficulty = self.world.difficulty;
         if let Some(turn) = self.world.update_entities() { self.travel_in_turn(turn, watch); }
         let world = &mut self.world;
         if !world.remote {
-            (world.spawn_hostile, world.spawn_peaceful) = (world.difficulty > 0, true);
+            (world.spawn_hostile, world.spawn_peaceful) = (difficulty > 0, true);
             world.tick();
         }
+        world.difficulty = difficulty;
         if let Some((x, y, z)) = world.entity_or_departed(self.player_id).map(|p| (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)) {
             world.display_ticks(x, y, z);
         }
@@ -230,6 +245,8 @@ impl Game {
         if let Some(p) = self.player_mut() { p.player_mut().wants_travel = false; }
         let Some(mut left) = self.pass_portal(watch) else { return; };
         let id = self.player_id;
+        // Beta hands a world the difficulty at the start of a tick, so until the next one it is peaceful here.
+        self.world.difficulty = 0;
         self.world.with_entity(id, player::finish_tick);
         left.world.file_departed_player(id, &mut self.world);
         if let Some(player) = self.player().cloned() {
@@ -453,8 +470,8 @@ pub fn spawn_player(world: &mut World) -> Entity {
 /// generators, and the random each one ends with is put in place when the chunk enters the world.
 pub struct Nether {
     seed: i64,
-    /// The one that populates.
-    live: Mutex<NetherGenerator>,
+    /// The random that populating carries on with.
+    live: Mutex<JavaRandom>,
     spare: Mutex<Vec<NetherGenerator>>,
     /// Random left behind by chunks made but not entered yet.
     after: Mutex<HashMap<(i32, i32), JavaRandom>>,
@@ -465,7 +482,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_el
 
 impl Nether {
     pub fn new(seed: i64) -> Self {
-        Self { seed, live: Mutex::new(NetherGenerator::new(seed)), spare: Mutex::default(), after: Mutex::default() }
+        Self { seed, live: Mutex::new(NetherGenerator::new(seed).rand().clone()), spare: Mutex::default(), after: Mutex::default() }
     }
 }
 
@@ -480,10 +497,13 @@ impl Generator for Nether {
     }
 
     fn entered(&self, cx: i32, cz: i32) {
-        if let Some(rand) = lock(&self.after).remove(&(cx, cz)) { *lock(&self.live).rand() = rand; }
+        if let Some(rand) = lock(&self.after).remove(&(cx, cz)) { *lock(&self.live) = rand; }
     }
 
-    fn populate(&self, world: &mut World, cx: i32, cz: i32) { lock(&self.live).populate(world, cx, cz); }
+    /// Locked for one draw at a time: a feature may load chunks, which enter and populate in turn.
+    fn populate(&self, world: &mut World, cx: i32, cz: i32) {
+        nether::populate(world, &mut |bound| lock(&self.live).next_i32_bound(bound), cx, cz);
+    }
 
     fn lights_new_chunks(&self) -> bool { false }
 
@@ -760,16 +780,40 @@ mod tests {
         workers.next(true);
     }
 
+    /// Nether land with lava on the last column of every chunk, and places for fire beside it.
+    struct LavaEdge(Nether);
+    impl Generator for LavaEdge {
+        fn generate(&self, cx: i32, cz: i32) -> Chunk {
+            self.0.generate(cx, cz);
+            let blocks = (0..crate::world::CHUNK_BLOCK_COUNT).map(|i| match (i >> 11, i & 1) { (15, _) => 11, (_, 0) => 87, _ => 0 }).collect();
+            Chunk::from_blocks(cx, cz, blocks)
+        }
+        fn entered(&self, cx: i32, cz: i32) { self.0.entered(cx, cz); }
+        fn populate(&self, world: &mut World, cx: i32, cz: i32) { self.0.populate(world, cx, cz); }
+        fn climate(&self, x: i32, z: i32) -> Climate { self.0.climate(x, z) }
+    }
+
+    #[test]
+    fn a_nether_feature_can_load_the_next_chunk() {
+        let mut world = World::with_generator(5, Arc::new(LavaEdge(Nether::new(5))));
+        world.dimension = Dimension::Nether.id();
+        for cz in 0..40 {
+            for cx in 0..2 { world.load_chunk(cx, cz); }
+        }
+        // Fire was set beside the lava, which then looked for water across the border.
+        assert!((0..40).any(|cz| world.has_chunk(2, cz)));
+    }
+
     #[test]
     fn dying_in_the_nether_leads_home() {
         let mut game = Game::with_source(5, flat());
         let (mut stages, mut shares) = (Vec::new(), Vec::new());
-        let left = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let left = Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = left.clone();
-        game.on_leave = Some(Box::new(move |events| seen.borrow_mut().extend(events)));
+        game.on_leave = Some(Box::new(move |events| seen.lock().unwrap().extend(events)));
         game.world.events.push(Event::BlockChanged { x: 1, y: 2, z: 3 });
         game.travel_watched(&mut |stage, done| match done { None => stages.push(stage), Some(done) => shares.push(done) });
-        assert_eq!(left.borrow().last(), Some(&Event::BlockChanged { x: 1, y: 2, z: 3 }));
+        assert_eq!(left.lock().unwrap().last(), Some(&Event::BlockChanged { x: 1, y: 2, z: 3 }));
         assert_eq!(stages, [Stage::SavingChunks, Stage::BuildingTerrain, Stage::Simulating]);
         assert_eq!((shares.len(), shares[0], shares[3], shares[288]), (289, 0.0, 0.01, 0.99));
         assert_eq!(game.world.rules(), Dimension::Nether);

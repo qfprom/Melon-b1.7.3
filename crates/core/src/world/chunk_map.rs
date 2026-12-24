@@ -96,6 +96,8 @@ impl ChunkMap {
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Chunk> { self.list.iter_mut().map(|c| { c.tick_layers = None; c }) }
     pub fn iter(&self) -> Iter<'_> { Iter { index: self.index.iter(), list: &self.list } }
 
+    pub fn clear(&mut self) { *self = Self::default(); }
+
     /// Take everything out.
     pub fn drain(&mut self) -> impl Iterator<Item = (At, Chunk)> {
         let Self { list, mut index, .. } = std::mem::take(self);

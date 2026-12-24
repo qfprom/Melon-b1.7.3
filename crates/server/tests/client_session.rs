@@ -1,0 +1,281 @@
+//! The headless client against the server, in lockstep on one thread. Only 127.0.0.1, and every wait has a limit.
+
+use melon_core::net::adapter::ClientWorld;
+use melon_core::net::client::{Body, ClientEvent, NetClient};
+use melon_core::net::entity::EntityKind;
+use melon_core::net::window::{WindowKind, OUTSIDE};
+use melon_core::net::wire::WireItem;
+use melon_core::packets::Packet;
+use melon_core::world::World;
+use melon_server::Server;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
+
+#[allow(dead_code)]
+#[path = "../examples/session_world.rs"]
+mod session_world;
+
+struct Seat {
+    net: NetClient,
+    world: World,
+    body: Body,
+    log: Vec<ClientEvent>,
+}
+
+impl Seat {
+    fn saw(&self, test: impl Fn(&ClientEvent) -> bool) -> bool {
+        self.log.iter().any(test)
+    }
+
+    fn count(&self, id: i16) -> i32 {
+        self.net.inventory().iter().flatten().filter(|i| i.id == id).map(|i| i.count as i32).sum()
+    }
+
+    fn block(&self, x: i32, y: i32, z: i32) -> u8 {
+        ClientWorld::block(&self.world, x, y, z).0
+    }
+
+    fn heard(&self, text: &str) -> bool {
+        self.saw(|e| matches!(e, ClientEvent::Chat(line) if line.contains(text)))
+    }
+}
+
+struct Table {
+    dir: PathBuf,
+    server: Server,
+    console: mpsc::Sender<String>,
+    seats: Vec<Seat>,
+}
+
+impl Table {
+    fn new(name: &str, properties: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("melon_client_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = format!("server-ip=127.0.0.1\nserver-port=0\nonline-mode=false\nview-distance=3\nspawn-protection=0\n{properties}");
+        std::fs::write(dir.join("server.properties"), text).unwrap();
+        session_world::make(&dir.join("world"));
+        let mut server = Server::start(&dir).unwrap();
+        let (console, lines) = mpsc::channel();
+        server.listen_to(lines);
+        Self { dir, server, console, seats: Vec::new() }
+    }
+
+    /// Returns the seat number.
+    fn join(&mut self, name: &str) -> usize {
+        let net = NetClient::connect(self.server.address().unwrap(), name).unwrap();
+        self.seats.push(Seat { net, world: World::new(), body: Body::standing(0.0, 64.0, 0.0), log: Vec::new() });
+        self.seats.len() - 1
+    }
+
+    fn tick(&mut self) {
+        self.server.tick();
+        std::thread::sleep(Duration::from_millis(1));
+        for seat in &mut self.seats {
+            let news = seat.net.tick(&mut seat.world, &mut seat.body);
+            seat.log.extend(news);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+        self.server.pump();
+    }
+
+    fn ticks(&mut self, n: usize) {
+        (0..n).for_each(|_| self.tick());
+    }
+
+    #[track_caller]
+    fn until(&mut self, what: &str, limit: usize, test: impl Fn(&[Seat]) -> bool) -> usize {
+        for n in 0..limit {
+            if test(&self.seats) {
+                return n;
+            }
+            self.tick();
+        }
+        panic!("{what}: not after {limit} ticks");
+    }
+
+    #[track_caller]
+    fn enter(&mut self, name: &str) -> usize {
+        let i = self.join(name);
+        self.until("position", 200, |s| s[i].net.is_playing());
+        self.until("chunks", 200, |s| s[i].block(8, 63, 8) == 3);
+        i
+    }
+
+    /// Slide along the flat ground in steps of a walking player.
+    fn walk(&mut self, i: usize, x: f64, z: f64) {
+        for _ in 0..400 {
+            let body = &mut self.seats[i].body;
+            let (dx, dz) = (x - body.x, z - body.z);
+            let far = dx.hypot(dz);
+            if far < 1e-9 {
+                break;
+            }
+            let part = (0.2 / far).min(1.0);
+            body.x += dx * part;
+            body.z += dz * part;
+            body.on_ground = true;
+            self.tick();
+        }
+    }
+}
+
+impl Drop for Table {
+    fn drop(&mut self) {
+        self.server.shut_down();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn two_players_share_a_world() {
+    let mut t = Table::new("share", "");
+    let a = t.enter("alice");
+    let b = t.enter("bob");
+    assert_eq!((t.seats[a].body.x, t.seats[a].body.feet.round()), (8.5, 64.0));
+    assert_eq!((t.seats[a].count(4), t.seats[b].count(276)), (64, 1));
+    assert_eq!(t.seats[a].net.health, Some(20));
+
+    // Seeing each other move.
+    let id = t.seats[a].net.entity_id;
+    t.until("spawn", 20, |s| s[b].net.entity(id).is_some());
+    t.walk(a, 11.0, 10.0);
+    t.seats[a].body.sneaking = true;
+    t.ticks(10);
+    let seen = t.seats[b].net.entity(id).unwrap();
+    assert!(matches!(&seen.kind, EntityKind::Player { name } if name == "alice"));
+    assert!((seen.pos[0] - 11.0).abs() < 0.1 && (seen.pos[2] - 10.0).abs() < 0.1, "{:?}", seen.pos);
+    assert!(seen.flag(1));
+    t.seats[a].body.sneaking = false;
+    assert_eq!(t.seats[a].log.iter().filter(|e| matches!(e, ClientEvent::Placed { .. })).count(), 1, "no corrections");
+
+    t.seats[a].net.chat("hi");
+    t.until("chat", 20, |s| s[b].heard("<alice> hi"));
+
+    // A dug block stays away, a refused one comes back.
+    let seat = &mut t.seats[a];
+    assert!(!seat.net.start_digging(&mut seat.world, (11, 63, 10), 1, 0.07));
+    let mut broke = false;
+    for _ in 0..40 {
+        let seat = &mut t.seats[a];
+        broke |= seat.net.keep_digging(&mut seat.world, (11, 63, 10), 1, 0.07);
+        t.tick();
+    }
+    assert!(broke);
+    t.ticks(90);
+    assert_eq!((t.seats[a].block(11, 63, 10), t.seats[b].block(11, 63, 10)), (0, 0));
+    let seat = &mut t.seats[a];
+    seat.net.predict(&mut seat.world, (9, 63, 9), 0, 0);
+    assert_eq!(seat.block(9, 63, 9), 0);
+    t.ticks(82);
+    assert_eq!(t.seats[a].block(9, 63, 9), 3, "an unconfirmed change reverts");
+
+    // Placing.
+    t.seats[a].net.use_on_block((9, 63, 8), 1);
+    t.until("placed block", 20, |s| s[a].block(9, 64, 8) == 4 && s[b].block(9, 64, 8) == 4 && s[a].count(4) == 63);
+
+    t.seats[b].net.disconnect();
+    t.until("leaving", 40, |s| s[a].heard("bob left the game."));
+    assert!(t.seats[a].net.entity(t.seats[b].net.entity_id).is_none());
+}
+
+#[test]
+fn windows_and_refused_clicks() {
+    let mut t = Table::new("windows", "");
+    let a = t.enter("alice");
+    t.walk(a, 8.5, 10.0);
+    t.seats[a].net.use_on_block((8, 64, 12), 2);
+    t.until("chest", 20, |s| s[a].net.has_open_window() && s[a].net.window().slots[0].is_some());
+    let net = &mut t.seats[a].net;
+    assert_eq!(net.window().kind, WindowKind::Chest(3));
+    net.click(0, 1, false);
+    net.click(5, 0, false);
+    net.click(1, 0, true);
+    net.click(0, 0, false);
+    net.click(OUTSIDE, 1, false);
+    net.click(6, 0, false);
+    let expected = net.window();
+    t.ticks(10);
+    let net = &mut t.seats[a].net;
+    assert_eq!(net.window(), expected, "the server agrees");
+    assert_eq!(net.window().slots[5], Some(WireItem::new(17, 4, 0)));
+    assert_eq!(net.window().slots[6], Some(WireItem::new(17, 3, 0)));
+
+    // A wrong idea of the inventory: the server refuses the click and sends the truth.
+    let truth = net.held_item();
+    net.set_held_item(Some(WireItem::new(57, 64, 0)));
+    net.click(54, 0, false);
+    t.ticks(10);
+    let net = &mut t.seats[a].net;
+    assert_eq!((net.held_item(), net.window().cursor), (None, truth), "the click itself still counts");
+    net.click(54, 0, false);
+    t.ticks(10);
+    assert_eq!((t.seats[a].net.held_item(), t.seats[a].net.window().cursor), (truth, None));
+
+    // Planks from a log in the own window.
+    let net = &mut t.seats[a].net;
+    net.click(5, 0, true);
+    net.close_window();
+    let log = (9..45).find(|&i| net.window().slots[i].is_some_and(|s| s.id == 17)).unwrap() as i16;
+    net.click(log, 0, false);
+    net.click(1, 0, false);
+    net.click(0, 0, true);
+    t.ticks(10);
+    assert_eq!(t.seats[a].count(5), 4);
+    t.seats[a].net.close_window();
+    t.ticks(5);
+    // Everything survives a new login.
+    let before = *t.seats[a].net.inventory();
+    t.seats[a].net.disconnect();
+    t.ticks(5);
+    let again = t.enter("alice");
+    t.ticks(5);
+    assert_eq!(*t.seats[again].net.inventory(), before);
+}
+
+#[test]
+fn corrections_death_and_kicks() {
+    let mut t = Table::new("death", "");
+    let a = t.enter("alice");
+    // Into the chest.
+    t.walk(a, 8.5, 10.5);
+    let placed = |s: &Seat| s.log.iter().filter(|e| matches!(e, ClientEvent::Placed { .. })).count();
+    let before = placed(&t.seats[a]);
+    t.seats[a].body.z = 12.5;
+    t.until("correction", 20, |s| placed(&s[a]) > before);
+    assert!(t.seats[a].body.z < 12.2);
+
+    t.seats[a].net.chat("/kill");
+    t.until("death", 20, |s| s[a].net.health.is_some_and(|h| h <= 0));
+    t.ticks(3);
+    t.seats[a].net.respawn();
+    t.until("respawn", 60, |s| s[a].saw(|e| matches!(e, ClientEvent::Respawned { world_changed: false, .. })));
+    t.until("health", 60, |s| s[a].net.health == Some(20));
+    assert_eq!(t.seats[a].count(4), 0);
+
+    t.console.send("kick alice".into()).unwrap();
+    t.until("kick", 40, |s| s[a].saw(|e| matches!(e, ClientEvent::Disconnected { kicked: true, .. })));
+    assert!(t.seats[a].net.is_over());
+    assert_eq!(t.seats[a].net.tick(&mut World::new(), &mut Body::standing(0.0, 0.0, 0.0)), vec![]);
+}
+
+#[test]
+fn a_server_that_asks_for_authentication_is_refused() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut net = NetClient::connect(listener.local_addr().unwrap(), "alice").unwrap();
+    let (mut stream, _) = listener.accept().unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert!(matches!(Packet::read_from(&mut stream), Ok(Packet::Handshake { .. })));
+    Packet::Handshake { username_or_hash: "2e66f1dc032ab5f0".into() }.write_to(&mut stream).unwrap();
+    let (mut world, mut body) = (World::new(), Body::standing(0.0, 0.0, 0.0));
+    let mut news = Vec::new();
+    for _ in 0..200 {
+        news.extend(net.tick(&mut world, &mut body));
+        std::thread::sleep(Duration::from_millis(5));
+        if net.is_over() {
+            break;
+        }
+    }
+    assert!(matches!(&news[..], [ClientEvent::Disconnected { reason, kicked: false }] if reason.contains("authentication")));
+}

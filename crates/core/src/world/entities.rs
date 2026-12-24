@@ -7,6 +7,7 @@ use crate::entity::{Entity, EntityKind, PlayerData};
 use crate::events::Event;
 use crate::physics::Aabb;
 use crate::tile_entity::TileEntity;
+use crate::unwind::finally;
 
 /// Entities stand still unless chunks this many blocks around them are loaded.
 const ACTIVE_MARGIN: i32 = 32;
@@ -35,7 +36,7 @@ impl World {
     /// An ID of 0 asks the world to pick one.
     pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
         let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
-        if !e.is_player() && !self.has_chunk(cx, cz) { return -1; }
+        if !e.is_player() && !self.counts_as_loaded(cx, cz) { return -1; }
         if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
         // A player brings his chunk with him. What lives there is in the list before he is.
@@ -47,6 +48,19 @@ impl World {
         self.entities.push(e);
         self.events.push(Event::EntityAdded { id });
         id
+    }
+
+    /// Put an entity of a server back that left by itself or with its chunk. It goes on at once, while a new one
+    /// in a missing chunk sits out its first tick.
+    pub fn bring_back(&mut self, e: Entity) {
+        let home = ((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32);
+        let id = self.spawn_entity(e);
+        self.entity_home.entry(id).or_insert(home);
+    }
+
+    /// Will this entity do something in the next [`World::update_entities`]? A new one in a missing chunk will not.
+    pub fn has_turn(&self, id: i32) -> bool {
+        self.entity_home.contains_key(&id) && self.entity(id).is_some_and(|e| !e.dead)
     }
 
     fn index_of(&self, id: i32) -> Option<usize> {
@@ -95,7 +109,7 @@ impl World {
     }
 
     /// Take an entity out at once.
-    pub(crate) fn forget_entity(&mut self, id: i32) -> Option<Entity> {
+    pub fn forget_entity(&mut self, id: i32) -> Option<Entity> {
         self.leave_section(id);
         let e = self.entities.remove(self.index_of(id)?);
         self.entity_index.remove(&id);
@@ -130,10 +144,12 @@ impl World {
         let seats = (stand_in.rider, stand_in.vehicle);
         let mut e = std::mem::replace(&mut self.entities[i], stand_in);
         self.lifted += 1;
-        let out = f(&mut e, self);
-        self.lifted -= 1;
-        self.follow_stand_in(&mut e, seats);
-        if let Some(i) = self.index_of(id) { self.entities[i] = e; }
+        // The player must not get lost when the game fails, because the world is saved after that.
+        let out = finally(&mut (&mut *self, &mut e), |(world, e)| f(e, world), |(world, e)| {
+            world.lifted -= 1;
+            world.follow_stand_in(e, seats);
+            if let Some(i) = world.index_of(id) { std::mem::swap(&mut world.entities[i], *e); }
+        });
         while self.lifted == 0 && !self.afterwards.is_empty() { self.afterwards.remove(0)(self); }
         Some(out)
     }
@@ -237,7 +253,8 @@ impl World {
             if !self.entities[i].dead { self.tick_entity(id, true); }
             if matches!(&self.entities[i].kind, EntityKind::Player(p) if p.wants_travel) { return Some(i); }
             if self.entities[i].dead {
-                self.forget_entity(id);
+                let gone = self.forget_entity(id);
+                if self.remote { self.left.extend(gone); }
                 for (at, e) in self.entities.iter().enumerate().skip(i) { self.entity_index.insert(e.id, at); }
             } else {
                 i += 1;
@@ -288,7 +305,7 @@ impl World {
         const M: i32 = ACTIVE_MARGIN;
         if active && !self.area_loaded(x - M, 0, z - M, x + M, 128, z + M) { return; }
         let before = (e.x, e.y, e.z, e.yaw, e.pitch);
-        if let Some(e) = self.entity_mut(id) { (e.prev_yaw, e.prev_pitch) = (e.yaw, e.pitch); }
+        if let Some(e) = self.entity_mut(id) { (e.prev_yaw, e.prev_pitch, e.drawn_from) = (e.yaw, e.pitch, [e.x, e.y, e.z]); }
         if active && self.entity_home.contains_key(&id) {
             self.with_entity(id, |e, world| if e.vehicle.is_some() { e.tick_ridden(world) } else { e.tick(world) });
         }
@@ -304,6 +321,7 @@ impl World {
         if self.entity_home.get(&id) != Some(&now) {
             self.leave_section(id);
             self.enter_section(id, now.0, now.1, now.2);
+            if self.remote { self.entity_home.entry(id).or_insert(now); }
         }
         let Some(rider) = rider.filter(|_| active && self.entity_home.contains_key(&id)) else { return; };
         if self.entity(rider).is_some_and(|r| !r.dead && r.vehicle == Some(id)) {

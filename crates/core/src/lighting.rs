@@ -157,7 +157,7 @@ impl World {
             for z in lo[2]..=hi[2] {
                 // Light needs the chunks one block around the column. Mostly that is only its own.
                 let inside = |v: i32| (1..15).contains(&(v & 15));
-                let ready = if inside(x) && inside(z) { self.has_chunk(x >> 4, z >> 4) } else { self.area_loaded(x - 1, 0, z - 1, x + 1, 1, z + 1) };
+                let ready = self.has_chunk(x >> 4, z >> 4) && (inside(x) && inside(z) || self.area_loaded(x - 1, 0, z - 1, x + 1, 1, z + 1));
                 if !ready { continue; }
                 self.light.done.1 += (y1 - y0 + 1).max(0) as u64;
                 self.relight_column(kind, x, z, y0, y1, [hi[0], y1, hi[2]]);

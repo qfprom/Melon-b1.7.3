@@ -7,7 +7,7 @@ use melon_client::gui::Resources;
 use melon_client::host::{self, Deadline};
 use melon_client::menus::Menus;
 use melon_client::options::OptionsFile;
-use melon_client::painter::Painter;
+use melon_client::painter::{show_splash, Painter};
 use melon_client::play::{records::Records, Worlds};
 use melon_client::plug::StartRequest;
 use melon_client::render::Renderer;
@@ -130,9 +130,10 @@ fn run(args: Args) -> Result<i32, String> {
         ignore_focus: scripted,
         dir: dir.clone(),
     };
-    let audio = SoundManager::new(Box::new(Engine::new(args.no_audio)), Seeds::from_time(), &options);
     let username = config.username.clone();
-    let parts = |surface: Renderer| -> Result<Parts, String> {
+    let parts = |mut surface: Renderer, size: (i32, i32)| -> Result<Parts, String> {
+        show_splash(&mut surface, &options, size);
+        let audio = SoundManager::new(Box::new(Engine::new(args.no_audio)), Seeds::from_time(), &options);
         let mut resources = Resources::load(&surface).ok_or("the Beta 1.7.3 jar was not found, or has no font")?;
         Rc::make_mut(&mut resources.font).set_anaglyph(options.anaglyph);
         let guid_map = surface.resource("achievement/map.txt").unwrap_or_default();
@@ -160,13 +161,14 @@ fn run(args: Args) -> Result<i32, String> {
 
     let in_time = if args.offscreen {
         let surface = Renderer::new_offscreen(size.0 as u32, size.1 as u32);
-        let mut app = App::new(config, parts(surface)?, Box::new(Now::read));
+        let mut app = App::new(config, parts(surface, size)?, Box::new(Now::read));
         prepare(&mut app)?;
         host::run_offscreen(&mut app, deadline)
     } else {
         let (events, window) = host::create_window(size, args.fullscreen)?;
         let surface = Renderer::new_windowed(window.clone());
-        let mut app = App::new(config, parts(surface)?, Box::new(Now::read));
+        let inner = window.inner_size();
+        let mut app = App::new(config, parts(surface, (inner.width as i32, inner.height as i32))?, Box::new(Now::read));
         prepare(&mut app)?;
         host::run_window(&mut app, events, window, deadline)?
     };

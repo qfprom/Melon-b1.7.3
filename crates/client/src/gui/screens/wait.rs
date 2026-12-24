@@ -111,6 +111,20 @@ impl Screen for Disconnected {
     }
 }
 
+/// Mojang's logo, for as long as the game starts.
+pub fn splash(s: Scaled) -> Layer {
+    const LOGO: &str = "/title/mojang.png";
+    const SIDE: i32 = 256;
+    let mut c = Canvas::new();
+    let corner = |x: f64, y: f64, u: f32, v: f32| ([x as f32, y as f32, 0.0], [u, v]);
+    let [w, h] = s.visible;
+    // The first texel of the picture is the background.
+    c.quad(LOGO, [corner(0.0, h, 0.0, 0.0), corner(w, h, 0.0, 0.0), corner(w, 0.0, 0.0, 0.0), corner(0.0, 0.0, 0.0, 0.0)], WHITE);
+    let (x, y, side) = (f64::from((s.w - SIDE) / 2), f64::from((s.h - SIDE) / 2), f64::from(SIDE));
+    c.quad(LOGO, [corner(x, y + side, 0.0, 1.0), corner(x + side, y + side, 1.0, 1.0), corner(x + side, y, 1.0, 0.0), corner(x, y, 0.0, 0.0)], WHITE);
+    c.layer
+}
+
 /// Dirt, two lines of text and an optional progress bar.
 pub fn loading(font: &Font, s: Scaled, title: &str, text: &str, progress: i32) -> Layer {
     let mut c = Canvas::new();

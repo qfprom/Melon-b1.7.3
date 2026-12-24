@@ -3,7 +3,7 @@
 use crate::entity_render::world_blocks::WorldBlocks;
 use crate::entity_render::Canvas;
 use crate::figures::bed_direction;
-use crate::gui::{gui_camera, Pack};
+use crate::gui::{gui_camera, screens::splash, Pack, Scaled};
 use crate::options::Options;
 use crate::play::source::{Climates, Source};
 use crate::plug::{self, EntityModels, Frame, GuiLayer, Image, PickedUp, Pick, Session, Sight, Span, WorldEvent, WorldFrame};
@@ -172,6 +172,17 @@ impl Painter {
             });
         }
     }
+}
+
+/// Show the logo while everything else loads.
+pub fn show_splash(surface: &mut Renderer, options: &Options, (width, height): (i32, i32)) {
+    let size = Scaled::new(options.gui_scale, width, height);
+    let (projection, view) = size.camera();
+    surface.begin_frame(BLACK);
+    surface.begin_gui();
+    surface.set_camera(&projection, &view);
+    splash(size).render(surface, |_, _| {});
+    surface.end_frame();
 }
 
 impl plug::Renderer for Painter {

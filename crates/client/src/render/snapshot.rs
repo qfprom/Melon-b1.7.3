@@ -2,6 +2,7 @@
 
 use super::block_info::{self as info, Neighbours};
 use super::block_mesh::BlockView;
+use std::hash::{DefaultHasher, Hasher};
 
 const HEIGHT: i32 = 128;
 const OUTSIDE: Cell = Cell { id: 0, meta: 0, sky: 0, block: 0 };
@@ -25,6 +26,7 @@ pub struct ColumnColor {
 pub struct Snapshot {
     min: [i32; 3],
     size: [i32; 3],
+    /// Column by column.
     cells: Vec<Cell>,
     colors: Vec<ColumnColor>,
     color_min: [i32; 2],
@@ -47,19 +49,32 @@ impl Snapshot {
         sky_dimming: u8,
         brightness: [f32; 16],
         mut cell: impl FnMut(i32, i32, i32) -> Cell,
+        color: impl FnMut(i32, i32) -> ColumnColor,
+    ) -> Self {
+        let column = |x, z, y0, out: &mut [Cell]| (y0..).zip(out).for_each(|(y, c)| *c = cell(x, y, z));
+        Self::from_columns(min, size, sky_dimming, brightness, column, color)
+    }
+
+    /// Like `new`, for blocks that come in columns: `column(x, z, y0, out)` fills `out` from height `y0` up.
+    pub fn from_columns(
+        min: [i32; 3],
+        size: [i32; 3],
+        sky_dimming: u8,
+        brightness: [f32; 16],
+        mut column: impl FnMut(i32, i32, i32, &mut [Cell]),
         mut color: impl FnMut(i32, i32) -> ColumnColor,
     ) -> Self {
         let color_min = [min[0], min[2]];
         let color_size = [size[0] + COLOR_MARGIN, size[2] + COLOR_MARGIN];
         let min = min.map(|v| v - BLOCK_MARGIN);
         let size = size.map(|v| v + 2 * BLOCK_MARGIN);
-        let mut cells = Vec::with_capacity((size[0] * size[1] * size[2]) as usize);
-        for y in min[1]..min[1] + size[1] {
-            for z in min[2]..min[2] + size[2] {
-                for x in min[0]..min[0] + size[0] {
-                    cells.push(if (0..HEIGHT).contains(&y) { cell(x, y, z) } else { OUTSIDE });
-                }
-            }
+        let mut cells = vec![OUTSIDE; (size[0] * size[1] * size[2]) as usize];
+        // The part of each column that lies in the world.
+        let (y0, y1) = (min[1].clamp(0, HEIGHT), (min[1] + size[1]).clamp(0, HEIGHT));
+        let part = (y0 - min[1]) as usize..(y1 - min[1]) as usize;
+        for (i, out) in cells.chunks_exact_mut(size[1] as usize).enumerate() {
+            let i = i as i32;
+            column(min[0] + i / size[2], min[2] + i % size[2], y0, &mut out[part.clone()]);
         }
         let tinted = cells.iter().any(|c| matches!(c.id, 2 | 18 | 31));
         let mut colors = Vec::new();
@@ -71,6 +86,27 @@ impl Snapshot {
             }
         }
         Self { min, size, cells, colors, color_min, color_size, sky_dimming, brightness }
+    }
+
+    /// Fingerprint of all that decides how these blocks look. Still and flowing liquid look alike: a lake that
+    /// settles changes blocks for minutes and looks the same all the time.
+    pub fn look(&self) -> u64 {
+        let mut hash = DefaultHasher::new();
+        let mut words = [0u32; 256];
+        for cells in self.cells.chunks(words.len()) {
+            for (word, c) in words.iter_mut().zip(cells) {
+                let id = if matches!(c.id, 8 | 10) { c.id + 1 } else { c.id };
+                *word = u32::from_le_bytes([id, c.meta, c.sky, c.block]);
+            }
+            hash.write(bytemuck::cast_slice(&words[..cells.len()]));
+        }
+        for c in &self.colors {
+            hash.write(&c.grass);
+            hash.write(&c.foliage);
+        }
+        hash.write_u8(self.sky_dimming);
+        hash.write(bytemuck::cast_slice(&self.brightness));
+        hash.finish()
     }
 
     /// Nothing to draw.
@@ -87,7 +123,7 @@ impl Snapshot {
         if (0..3).any(|i| p[i] < 0 || p[i] >= self.size[i]) {
             return OUTSIDE;
         }
-        self.cells[((p[1] * self.size[2] + p[2]) * self.size[0] + p[0]) as usize]
+        self.cells[((p[0] * self.size[2] + p[2]) * self.size[1] + p[1]) as usize]
     }
 
     fn color(&self, x: i32, z: i32) -> ColumnColor {

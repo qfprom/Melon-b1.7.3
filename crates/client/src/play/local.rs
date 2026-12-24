@@ -315,6 +315,19 @@ impl Session for Local {
             chunk.modified = true;
         }
     }
+    fn number_map(&mut self, stack: &mut ItemStack, slot: usize) {
+        let before = *stack;
+        self.game.world.number_map(stack);
+        if stack.damage == before.damage {
+            return;
+        }
+        if let Some(e) = self.game.player_mut() {
+            // The stack of the inventory is the one that is drawn, unless it was replaced a moment ago.
+            if let Some(own) = e.player_mut().inventory.slots[slot].as_mut().filter(|s| **s == before) {
+                own.damage = stack.damage;
+            }
+        }
+    }
     fn map(&self, stack: &ItemStack) -> Option<(MapView, &[u8])> {
         self.game.world.maps.maps.get(&stack.damage).map(|m| map_view(stack.damage, m))
     }

@@ -60,6 +60,9 @@ def as_events(script):
             out += ["point button 1", "mouse 0 1", "mouse 0 0", "tick 1"]
         elif w[0] == "tap":
             out += tap(w[1])
+        elif w[0] == "write":
+            # Down to the line, the letters, and up again.
+            out += tap(208) * int(w[1]) + [e for c in w[2] for e in (f"key 30 1 {c}", "key 30 0")] + tap(200) * int(w[1])
         elif w[0] == "type":
             out += [e for c in w[1] for e in (f"key 30 1 {c}", f"key 30 0")]  # Only the character counts.
         else:
@@ -83,7 +86,12 @@ def sees_same(a, b):
     names = 4 if a[1] in ("entities", "hand", "overlays", "figure") and len(a) > 18 else 2
     if len(a) != len(b) or a[:names] != b[:names]:
         return False
+    # With F3 on, a number floats over each mob: how many entities the program had made before. Beta counts
+    # particles as well, so only its place and the number of its digits are compared.
+    is_number = a[1] == "entities" and a[2].startswith("font/default.png|770,771")
     for k, (x, y) in enumerate(zip(map(int, a[names:]), map(int, b[names:]))):
+        if is_number and 6 <= k < 10:
+            continue
         limit = PLACE + abs(x) * 2e-5 if names == 2 or k < 6 else TEXTURE if k < 10 else COLOR
         if abs(x - y) > limit:
             return False

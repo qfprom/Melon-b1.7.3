@@ -475,6 +475,7 @@ public class GameOracle {
         /** Drops around the viewer, for the sound they make. They are entities, but nobody else counts them. */
         void rain() throws Exception {
             Object ids = get(sn.class, null, "a");
+            if (get(px.class, this, "J") == null) set(px.class, this, "J", new Random(0)); // Seeded again in each tick.
             Method rain = px.class.getDeclaredMethod("c");
             rain.setAccessible(true);
             Det.apart(() -> rain.invoke(this));

@@ -116,6 +116,9 @@ impl Screen for Multiplayer {
     fn name(&self) -> &'static str {
         "multiplayer"
     }
+    fn key_repeat(&self) -> bool {
+        true
+    }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons
     }

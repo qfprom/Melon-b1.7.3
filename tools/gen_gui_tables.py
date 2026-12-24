@@ -3,9 +3,20 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gui_oracle_lib as lib
 
-def short(values):
-    """One entry when every damage value agrees, else all sixteen."""
-    return values[:1] if len(set(values)) == 1 else values
+# Damage values past 15 that GuiTables samples after 0..15.
+BEYOND = [16, 17, 31, 255, 1000]
+
+def short(values, missing=None):
+    """One entry when every damage value agrees, else sixteen, and a seventeenth where larger damage does not repeat them.
+    `missing` marks values that crash Beta."""
+    base, beyond = values[:16], values[16:]
+    if all(v in (base[0], missing) for v in values):
+        return base[:1]
+    if all(v in (base[d & 15], missing) for d, v in zip(BEYOND, beyond)):
+        return base
+    if len(set(beyond)) != 1:
+        raise SystemExit("no simple rule for large damage: %s" % values)
+    return base + beyond[:1]
 
 def main():
     path = os.path.join(lib.LOCAL, "tables.txt")
@@ -16,12 +27,18 @@ def main():
         kv = dict(x.split("=", 1) for x in f[2:] if "=" in x)
         if f[0] == "item":
             icons, colors, names = kv["icons"].split(","), kv["colors"].split(","), kv["names"].split(",")
-            names = [n if n != "?" else "" for n in names]
+            crashed = "?"
+            # Dye past 15 goes on to other icons, but its name crashes Beta, so nobody has it.
             items.append("    Item { id: %s, max_damage: %s, base: \"%s\", icons: &[%s], colors: &[%s], names: &[%s] }," % (
-                f[1], kv["max"], kv["base"], ", ".join(short(icons)), ", ".join("0x%06x" % int(c) for c in short(colors)), ", ".join('"%s"' % n for n in short(names))))
+                f[1], kv["max"], kv["base"], ", ".join(short(icons[:16] if f[1] == "351" else icons, "-1")), ", ".join("0x%06x" % int(c) for c in short(colors)), ", ".join('"%s"' % n for n in short(names, crashed))))
         elif f[0] == "block":
             faces = kv["faces"].split(",")
-            rows = short([tuple(faces[i * 6:i * 6 + 6]) for i in range(16)])
+            if f[1] == "35":
+                # Multiples of 16 have a face of their own, in data.rs.
+                assert set(faces[16 * 6:17 * 6]) == {"226"}, faces
+                faces[16 * 6:17 * 6] = faces[:6]
+            # Only plain cubes are drawn with the damage of the stack.
+            rows = short([tuple(faces[i * 6:i * 6 + 6]) for i in range(16 + len(BEYOND) if kv["render"] == "0" else 16)])
             tint = short(["0x%06x" % int(c) for c in kv["colors"].split(",")])
             blocks.append("    Block { id: %s, render: %s, bounds: [%s], plain: [%s], faces: &[%s], colors: &[%s] }," % (
                 f[1], kv["render"], ", ".join(repr(float(x)) for x in kv["box"].split(",")), ", ".join(kv["plain"].split(",")), ", ".join("[%s]" % ", ".join(r) for r in rows), ", ".join(tint)))

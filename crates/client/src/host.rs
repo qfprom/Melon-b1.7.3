@@ -8,6 +8,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{DeviceEvent, ElementState, Event, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop, EventLoopWindowTarget};
 use winit::keyboard::{Key, PhysicalKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowBuilder};
 
 const TITLE: &str = "Minecraft Minecraft Beta 1.7.3";
@@ -108,7 +109,8 @@ fn window_event(app: &mut App, event: WindowEvent, target: &EventLoopWindowTarge
                 Key::Character(text) => text.chars().next(),
                 _ => None,
             };
-            let ch = event.text.as_ref().and_then(|t| t.chars().next()).unwrap_or('\0');
+            // SWARM-STUB: with Ctrl held this gives the control character, as LWJGL does; text fields paste on Ctrl+V.
+            let ch = event.text_with_all_modifiers().and_then(|t| t.chars().next()).unwrap_or('\0');
             let down = event.state == ElementState::Pressed;
             let repeat = app.allows_key_repeat();
             app.input.push_key(KeyEvent { code: key_code(physical, layout), down, ch }, repeat);

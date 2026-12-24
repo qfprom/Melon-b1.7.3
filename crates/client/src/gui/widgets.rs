@@ -107,9 +107,21 @@ pub struct TextField {
     pub focused: bool,
 }
 
-/// Drops the last character.
+/// The character Ctrl+V types.
+pub const PASTE: char = '\u{16}';
+/// A paste stops at this length, whatever the field allows.
+const PASTE_END: usize = 32;
+
+/// Length as Java counts it.
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// Drops the last UTF-16 unit. Half of a pair stays behind as U+FFFD, which draws nothing, like Java's.
 pub fn backspace(text: &mut String) {
-    text.pop();
+    if text.pop().is_some_and(|c| c.len_utf16() == 2) {
+        text.push(char::REPLACEMENT_CHARACTER);
+    }
 }
 
 impl TextField {
@@ -126,14 +138,15 @@ impl TextField {
         if !self.focused {
             return;
         }
-        let len = self.text.chars().count();
-        if ch == '\u{16}' {
-            self.text.extend(cx.view.clipboard.chars().take(32usize.saturating_sub(len)));
+        if ch == PASTE {
+            let room = PASTE_END.saturating_sub(units(&self.text));
+            let pasted: Vec<u16> = cx.view.clipboard.encode_utf16().take(room).collect();
+            self.text.push_str(&String::from_utf16_lossy(&pasted));
         }
         if code == 14 {
             backspace(&mut self.text);
         }
-        if cx.res.font.allows(ch) && (self.max == 0 || self.text.chars().count() < self.max) {
+        if cx.res.font.allows(ch) && (self.max == 0 || units(&self.text) < self.max) {
             self.text.push(ch);
         }
     }

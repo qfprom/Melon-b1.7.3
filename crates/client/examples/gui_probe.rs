@@ -1,11 +1,21 @@
 //! Replays GUI cases and compares every quad, texture coordinate, colour and action with the oracle's recording.
 //! `gui_probe check <cases> <oracle.bin>` or `gui_probe png <cases> <out dir>`. See tools/test_gui_parity.py.
 
+use melon_client::play::records::Records;
+use melon_client::play::remote::RemoteLoader;
+use melon_client::plug::{Joining, LoadStep, Loader};
 use melon_client::{gui, render};
+use melon_core::crafting::craft;
+use melon_core::item::ItemStack;
 use gui::screens::*;
 use gui::*;
 use render::{Blend, Renderer};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::io::Write;
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 type Params = HashMap<String, String>;
 
@@ -33,7 +43,9 @@ fn encode(s: &str) -> String {
             b if b.is_ascii_alphanumeric() => (b as char).to_string(),
             b => format!("%{b:02X}"),
         })
-        .collect()
+        .collect::<String>()
+        // Java writes half a surrogate pair as a question mark.
+        .replace("%EF%BF%BD", "%3F")
 }
 
 fn num<T: std::str::FromStr>(p: &Params, k: &str, default: T) -> T {
@@ -102,8 +114,12 @@ fn view(p: &Params, kind: &str) -> View {
     let worn = stacks(p, "worn", 4);
     let mut slots = match kind {
         "inventory" | "workbench" => {
-            let mut s = stacks(p, "result", 1);
-            s.extend(stacks(p, "grid", if kind == "inventory" { 4 } else { 9 }));
+            let width = if kind == "inventory" { 2 } else { 3 };
+            let grid = stacks(p, "grid", width * width);
+            let cells: Vec<_> = grid.iter().map(|s| s.map(|s| ItemStack::new(s.id as i16, s.count as i8, s.damage as i16))).collect();
+            let result = craft(&cells, width).map(|s| Stack::new(s.id.into(), s.count.into(), s.damage.into()));
+            let mut s = vec![result];
+            s.extend(grid);
             if kind == "inventory" {
                 s.extend(worn.iter().rev());
             }
@@ -173,7 +189,7 @@ fn view(p: &Params, kind: &str) -> View {
             free_memory: num(p, "mfree", 1 << 28),
         },
         utc_offset: 0,
-        clipboard: String::new(),
+        clipboard: text(p, "clip"),
     }
 }
 
@@ -195,7 +211,7 @@ fn open(g: &mut Gui, p: &Params, kind: &str) {
         "rename" => g.push(RenameWorld::new(&text(p, "folder"))),
         "confirm" => g.push(Confirm::new([text(p, "l1"), text(p, "l2")], [text(p, "b1"), text(p, "b2")], num(p, "n", 0))),
         "multiplayer" => g.push(Multiplayer::default()),
-        "connecting" => g.push(Connecting::default()),
+        "connecting" | "join" => g.push(Connecting::default()),
         "downloading" => g.push(DownloadingTerrain::default()),
         "disconnected" => {
             let arg = p.get("arg").map(|a| decode(a));
@@ -224,15 +240,15 @@ fn open(g: &mut Gui, p: &Params, kind: &str) {
     }
 }
 
-fn token(a: &Action, p: &Params, kind: &str, g: &Gui) -> Option<String> {
+fn token(a: &Action, kind: &str, g: &Gui) -> Option<String> {
     Some(match a {
+        Action::NetTick | Action::KeepAlive | Action::CancelConnect if kind == "join" => return None,
         Action::Opened(n) => format!("open:{n}"),
         Action::Closed => "close".into(),
         Action::Sound(s) => format!("sound:{s}"),
         Action::VolumeChanged => "volume".into(),
         Action::RebuildChunks => "rebuild".into(),
         Action::PlayWorld { folder, title, seed } => {
-            let seed = if p.contains_key("seedless") { "?".into() } else { seed.to_string() };
             format!("play:{}:{}:{seed}", encode(folder), encode(title))
         }
         Action::DeleteWorld { folder } => format!("delete:{}", encode(folder)),
@@ -273,7 +289,11 @@ fn items(layer: &Layer) -> Vec<Item> {
     let mut views = layer.entities.iter().peekable();
     let mark = |e: &EntityView| {
         let mut v: Vec<f32> = e.matrix.iter().flatten().copied().collect();
-        v.extend([e.body_yaw, e.yaw, e.pitch, 1.0, 0.0, 0.0, 0.0]);
+        // Full brightness at the origin, whole tick, seen from behind the camera's south.
+        v.extend([e.body_yaw, e.yaw, e.pitch, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 180.0]);
+        v.extend(e.lights.iter().flatten());
+        // White, lit by both lights in the vertex colour, normals rescaled, depth, alpha test and culling on.
+        v.extend([1.0; 12]);
         Item::Mark { v }
     };
     for (i, d) in layer.draws.iter().enumerate() {
@@ -384,6 +404,9 @@ fn options_text(o: &Options) -> String {
     s
 }
 
+/// Both sides draw their random numbers from here.
+const ORACLE_SEED: i64 = 42;
+
 enum Output<'a> {
     Check(Reader<'a>),
     Png(&'a str),
@@ -437,6 +460,64 @@ impl Run<'_> {
     }
 }
 
+/// The server side of a case about joining, and the client's real loader on the other end.
+struct Join {
+    server: Option<TcpStream>,
+    loader: Option<RemoteLoader>,
+}
+
+/// Wall clock the loader gets to notice something on a loopback socket.
+const SETTLE: Duration = Duration::from_millis(200);
+
+impl Join {
+    fn dial(&mut self, p: &Params) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let records = Rc::new(RefCell::new(Records::in_memory()));
+        let host = decode(p.get("host").map_or("localhost", |h| h));
+        match p.get("net").map_or("ok", |n| n) {
+            "ok" => {
+                self.loader = Some(RemoteLoader::start("127.0.0.1", port, "Player", records));
+                self.server = Some(listener.accept().unwrap().0);
+            }
+            "refused" => {
+                drop(listener);
+                self.loader = Some(RemoteLoader::start("127.0.0.1", port, "Player", records));
+            }
+            "unknown" => self.loader = Some(RemoteLoader::start(&host, port, "Player", records)),
+            other => panic!("cannot arrange {other}"),
+        }
+    }
+
+    /// Lets the loader run for some game ticks and shows what it says, as the client does.
+    fn follow(&mut self, g: &mut Gui, ticks: u32) {
+        let mut end = Instant::now() + SETTLE + Duration::from_millis(50) * ticks;
+        let give_up = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < end {
+            let Some(loader) = &mut self.loader else { return };
+            match loader.poll() {
+                LoadStep::Working(progress) => match progress.joining {
+                    // The dialling thread always gets to its end.
+                    Some(Joining::Connecting) if Instant::now() < give_up => end = Instant::now() + SETTLE,
+                    Some(Joining::LoggingIn(message)) => g.view.connection = Some(message),
+                    Some(Joining::Downloading) if g.screen().is_some_and(|s| s.name() == "connecting") => g.open(DownloadingTerrain::default()),
+                    _ => {}
+                },
+                LoadStep::Failed { title, reason } => {
+                    self.loader = None;
+                    g.open(Disconnected::because(&title, &reason));
+                }
+                LoadStep::Ready(_) => {
+                    self.loader = None;
+                    g.view.in_world = true;
+                    g.close();
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
 fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output) -> (String, Vec<String>, usize) {
     let part: Vec<&str> = line.split('|').collect();
     let p: Params = part[2].split(',').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect();
@@ -451,14 +532,27 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
         r.resize(pw as u32, ph as u32);
     }
     let mut g = Gui::new(res_now, v, pw, ph, num(&p, "t", 0));
+    // Never the clipboard of the computer this runs on.
+    g.clipboard = None;
     open(&mut g, &p, kind);
     let mut log = Vec::new();
     g.take_actions();
     let alone = matches!(kind, "hud" | "toast" | "loading");
+    let mut join = Join { server: None, loader: None };
+    let mut repeat = false;
+    let mut grabbed = false;
+    let note_repeat = |g: &Gui, repeat: &mut bool, log: &mut Vec<String>| {
+        if !alone && g.key_repeat() != *repeat {
+            *repeat = !*repeat;
+            log.push(format!("repeat:{}", *repeat as i32));
+        }
+    };
     for ev in part[3].split(';').filter(|e| !e.is_empty()) {
+        note_repeat(&g, &mut repeat, &mut log);
         let a: Vec<&str> = ev.split(':').collect();
+        g.reseed(ORACLE_SEED);
         let n = |i: usize| a[i].parse::<i32>().unwrap();
-        if g.screen().is_none() && !alone && "DMRKX".contains(a[0]) {
+        if g.screen().is_none() && !alone && "DMRKXVG".contains(a[0]) {
             continue;
         }
         match a[0] {
@@ -493,8 +587,24 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
             "R" => g.release(n(1), n(2), n(3)),
             "B" => g.set_mouse_down(0, a[1] == "1"),
             "S" => g.set_shift(a[1] == "1"),
-            "K" => g.key(char::from_u32(n(1) as u32).unwrap(), n(2)),
-            "T" => (0..n(1)).for_each(|_| g.tick()),
+            "V" if a[4] == "1" => g.mouse_down(n(1), n(2), n(3)),
+            "V" => g.mouse_up(n(1), n(2), n(3)),
+            "W" => {
+                if g.screen().is_some_and(|s| s.name() == "connecting") {
+                    join.dial(&p);
+                    join.follow(&mut g, 0);
+                }
+            }
+            "P" => {
+                let bytes: Vec<u8> = (0..a[1].len() / 2).map(|i| u8::from_str_radix(&a[1][i * 2..i * 2 + 2], 16).unwrap()).collect();
+                join.server.as_mut().unwrap().write_all(&bytes).unwrap();
+            }
+            "E" => join.server.as_mut().unwrap().shutdown(Shutdown::Write).unwrap(),
+            "K" | "G" => g.key(char::from_u32(n(1) as u32).unwrap(), n(2)),
+            "T" => {
+                (0..n(1)).for_each(|_| g.tick());
+                join.follow(&mut g, n(1) as u32);
+            }
             "C" => {
                 let t = decode(a.get(1).copied().unwrap_or(""));
                 g.hud.add_chat(&g.res, &t);
@@ -512,10 +622,29 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
             "X" => g.close(),
             _ => panic!("{ev}"),
         }
-        for act in g.take_actions() {
-            log.extend(token(&act, &p, kind, &g));
+        loop {
+            let actions = g.take_actions();
+            if actions.is_empty() {
+                break;
+            }
+            for act in actions {
+                match act {
+                    Action::Opened(_) => grabbed = false,
+                    // Taking the mouse closes whatever is open, as `App::capture_mouse` does.
+                    Action::Closed if g.screen().is_some() => {
+                        if !std::mem::replace(&mut grabbed, true) {
+                            g.close();
+                        }
+                        continue;
+                    }
+                    Action::CancelConnect => join.loader = None,
+                    _ => {}
+                }
+                log.extend(token(&act, kind, &g));
+            }
         }
     }
+    note_repeat(&g, &mut repeat, &mut log);
     if let Output::Check(beta) = &mut run.out {
         assert_eq!(beta.u8(), b'E', "case {}: oracle has more frames", run.id);
         let theirs = beta.utf();

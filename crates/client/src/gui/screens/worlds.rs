@@ -53,13 +53,15 @@ pub struct SelectWorld {
 }
 
 impl SelectWorld {
+    /// The list closes before the world exists, so the title opens for a moment and then goes too.
     fn play(&mut self, cx: &mut Cx, index: i32) {
+        cx.nav(Nav::Close);
         if !self.started {
             self.started = true;
             let folder = cx.view.worlds[index as usize].folder.clone();
             cx.act(Action::PlayWorld { folder, title: title_of(cx, index), seed: 0 });
+            cx.nav(Nav::Close);
         }
-        cx.nav(Nav::Close);
     }
     fn selected(&self) -> i32 {
         self.list.as_ref().map_or(-1, |l| l.1.selected)
@@ -159,6 +161,9 @@ impl Screen for CreateWorld {
     fn name(&self) -> &'static str {
         "create"
     }
+    fn key_repeat(&self) -> bool {
+        true
+    }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons
     }
@@ -178,8 +183,10 @@ impl Screen for CreateWorld {
             return cx.nav(Nav::Back);
         }
         let Some([name, seed]) = &self.fields else { return };
+        // As in the world list: the title shows for a moment.
+        cx.nav(Nav::Close);
         if std::mem::replace(&mut self.started, true) {
-            return cx.nav(Nav::Close);
+            return;
         }
         let typed = match seed.text.parse::<i64>() {
             Ok(n) => n,
@@ -244,6 +251,9 @@ impl RenameWorld {
 impl Screen for RenameWorld {
     fn name(&self) -> &'static str {
         "rename"
+    }
+    fn key_repeat(&self) -> bool {
+        true
     }
     fn buttons(&mut self) -> &mut Buttons {
         &mut self.buttons

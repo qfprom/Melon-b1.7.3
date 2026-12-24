@@ -79,6 +79,8 @@ pub fn solid_box(world: &World, x: i32, y: i32, z: i32) -> Option<Aabb> {
     })
 }
 
+pub use crate::math_helper::atan2;
+
 /// Angle in degrees of the vector (`along`, `up`), as the flying objects compute it.
 pub fn degrees(y: f64, x: f64) -> f32 { (atan2(y, x) * 180.0 / std::f32::consts::PI as f64) as f32 }
 
@@ -87,58 +89,4 @@ pub fn unwrap_angle(now: f32, mut prev: f32) -> f32 {
     while now - prev < -180.0 { prev -= 360.0; }
     while now - prev >= 180.0 { prev += 360.0; }
     prev
-}
-
-fn atan(x: f64) -> f64 {
-    // Argument reduction to |x| < 7/16 around 0, 0.5, 1, 1.5 and infinity, then an odd polynomial
-    // (the FreeBSD msun coefficients, which is what java.lang.StrictMath specifies).
-    const HI: [f64; 4] = [4.636_476_090_008_060_9e-1, 7.853_981_633_974_482_8e-1, 9.827_937_232_473_290_5e-1, 1.570_796_326_794_896_6];
-    const LO: [f64; 4] = [2.269_877_745_296_168_7e-17, 3.061_616_997_868_383e-17, 1.390_331_103_123_099_8e-17, 6.123_233_995_736_766e-17];
-    const C: [f64; 11] = [
-        3.333_333_333_333_293e-1, -1.999_999_999_987_648_3e-1, 1.428_571_427_250_346_6e-1, -1.111_111_040_546_235_6e-1,
-        9.090_887_133_436_507e-2, -7.691_876_205_044_83e-2, 6.661_073_137_387_531e-2, -5.833_570_133_790_573_5e-2,
-        4.976_877_994_615_932_4e-2, -3.653_157_274_421_691_6e-2, 1.628_582_011_536_578_2e-2,
-    ];
-    let a = x.abs();
-    if a.is_nan() { return x; }
-    if a >= 2f64.powi(66) { return (HI[3] + LO[3]).copysign(x); }
-    let (r, part) = if a < 0.4375 {
-        if a < 2f64.powi(-29) { return x; }
-        (x, None)
-    } else if a < 0.6875 {
-        ((2.0 * a - 1.0) / (2.0 + a), Some(0))
-    } else if a < 1.1875 {
-        ((a - 1.0) / (a + 1.0), Some(1))
-    } else if a < 2.4375 {
-        ((a - 1.5) / (1.0 + 1.5 * a), Some(2))
-    } else {
-        (-1.0 / a, Some(3))
-    };
-    let z = r * r;
-    let w = z * z;
-    let odd = z * (C[0] + w * (C[2] + w * (C[4] + w * (C[6] + w * (C[8] + w * C[10])))));
-    let even = w * (C[1] + w * (C[3] + w * (C[5] + w * (C[7] + w * C[9]))));
-    match part {
-        None => r - r * (odd + even),
-        Some(i) => (HI[i] - ((r * (odd + even) - LO[i]) - r)).copysign(x),
-    }
-}
-
-/// `java.lang.Math.atan2`. The platform's own function can differ in the last bit.
-pub fn atan2(y: f64, x: f64) -> f64 {
-    use std::f64::consts::PI;
-    const PI_LO: f64 = 1.224_646_799_147_353_2e-16;
-    if x.is_nan() || y.is_nan() { return f64::NAN; }
-    if x == 1.0 { return atan(y); }
-    let left = x.is_sign_negative();
-    if y == 0.0 { return if left { PI.copysign(y) } else { y }; }
-    if x == 0.0 { return (PI / 2.0).copysign(y); }
-    if x.is_infinite() || y.is_infinite() { return y.atan2(x); }
-    let exponent = |v: f64| (v.to_bits() >> 52 & 0x7ff) as i32;
-    let k = exponent(y) - exponent(x);
-    let mut z = if k > 60 { PI / 2.0 + 0.5 * PI_LO } else if left && k < -60 { 0.0 } else { atan((y / x).abs()) };
-    if left {
-        z = if y > 0.0 { PI - (z - PI_LO) } else { (z - PI_LO) - PI };
-        z
-    } else if y < 0.0 { -z } else { z }
 }

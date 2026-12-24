@@ -94,8 +94,8 @@ impl NaturalSpawner {
     }
 }
 
-/// The world's own spawning round, once per tick.
-pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) {
+/// The world's own spawning round, once per tick. Returns what [`NaturalSpawner::run`] does.
+pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) -> i32 {
     let mut spawner = std::mem::take(&mut world.spawner);
     let terrain = world.generator.clone();
     let dimension = world.dimension;
@@ -104,8 +104,9 @@ pub fn spawn_tick(world: &mut World, hostile: bool, peaceful: bool) {
         1 => Habitat::Sky,
         _ => terrain.as_ref().map_or(Habitat::Common, |t| t.habitat(cx, cz)),
     };
-    spawner.run(world, hostile, peaceful, &habitat);
+    let count = spawner.run(world, hostile, peaceful, &habitat);
     world.spawner = spawner;
+    count
 }
 
 /// Everyone sleeps: may a monster appear beside a bed? True if one woke a player.

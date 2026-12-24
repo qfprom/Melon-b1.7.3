@@ -242,7 +242,8 @@ public class GameOracle {
             if (detail && id != 0) out.println("  block " + (x - X) + " " + (y - Y) + " " + (z - Z) + " " + id + " " + meta);
         }
         List<String> tiles = new ArrayList<>();
-        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
+        // A furnace that lights leaves a blank twin in the world's list, which nobody can reach.
+        for (Object o : mc.f.c) { ow t = (ow) o; if (!(t instanceof uk) && mc.f.b(t.e, t.f, t.g) == t && Math.abs(t.e - X) <= 5 && Math.abs(t.f - Y) <= 4 && Math.abs(t.g - Z) <= 5) tiles.add(tile(t)); }
         Collections.sort(tiles);
         Hash stores = new Hash();
         for (String l : tiles) { stores.text(l); if (detail) out.println("  tile " + l); }

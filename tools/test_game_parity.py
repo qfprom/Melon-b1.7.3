@@ -70,8 +70,8 @@ def explain(script, tick, saves=(".", ".")):
 def other_worlds(script, more):
     """The script itself, then the same in `more` other worlds."""
     head, body = script.split("\n", 1)
-    _, name, seed = head.split()
-    return [script] + [f"case {name}+{n} {int(seed) + 1000003 * n}\n{body}" for n in range(1, more + 1)]
+    _, name, seed, *flags = head.split()
+    return [script] + [f"{' '.join(['case', f'{name}+{n}', str(int(seed) + 1000003 * n), *flags])}\n{body}" for n in range(1, more + 1)]
 
 
 def main(name="game"):

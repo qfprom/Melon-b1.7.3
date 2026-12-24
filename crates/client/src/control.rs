@@ -1,0 +1,290 @@
+//! `--control <port>`: drive the client from a script over a line protocol on 127.0.0.1.
+//!
+//! One command per line, one reply line per command. Replies start with `ok` or `error`, except
+//! `state`, which returns one JSON object. Commands that take time reply when they are done.
+//!
+//! ```text
+//! state                      describe the client as JSON
+//! keys W+SPACE 20            hold keys for 20 ticks (default 1), then release them
+//! type hello                 type text
+//! turn 90 0                  turn right by 90 degrees; the second number is down
+//! look 0 45                  set yaw and pitch
+//! click 640 300 [left]       move the pointer to window pixels and click
+//! click left [20]            click where the pointer is, or hold for 20 ticks
+//! wait 20                    let 20 ticks pass
+//! wait_world                 wait until loading ends
+//! start <folder> [seed]      load or create a single player world
+//! connect <host> [port]      join a server
+//! screenshot <path>          save the next frame as PNG
+//! command /give 1 64         send chat or a command
+//! quit
+//! ```
+
+use crate::app::App;
+use crate::input::{key_by_name, KeyEvent};
+use crate::plug::StartRequest;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+const DEFAULT_PORT: u16 = 25565;
+const LONGEST_LINE: u64 = 4096;
+
+pub struct Request {
+    line: String,
+    reply: Sender<String>,
+}
+
+/// A command that finishes on a later tick.
+struct Job {
+    reply: Sender<String>,
+    kind: JobKind,
+}
+
+enum JobKind {
+    Release { keys: Vec<i32>, button: Option<i32>, at: i32 },
+    Wait { until: i32 },
+    WaitWorld,
+}
+
+/// Runs commands on the game thread.
+#[derive(Default)]
+pub struct Driver {
+    requests: Option<Receiver<Request>>,
+    jobs: Vec<Job>,
+    screenshots: Vec<Sender<String>>,
+}
+
+impl Driver {
+    /// Listen on 127.0.0.1 only. Port 0 picks a free one. Returns the port in use.
+    pub fn listen(&mut self, port: u16) -> io::Result<u16> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        let port = listener.local_addr()?.port();
+        let (tx, rx) = mpsc::channel();
+        self.requests = Some(rx);
+        thread::Builder::new().name("control".into()).spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let tx = tx.clone();
+                let _ = thread::Builder::new().name("control client".into()).spawn(move || serve(stream, tx));
+            }
+        })?;
+        Ok(port)
+    }
+
+    pub(crate) fn run(&mut self, app: &mut App) {
+        for job in std::mem::take(&mut self.jobs) {
+            if let Some(job) = advance(job, app) {
+                self.jobs.push(job);
+            }
+        }
+        while let Some(request) = self.requests.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.execute(request, app);
+        }
+    }
+
+    pub(crate) fn screenshot_done(&mut self, result: Result<(), String>) {
+        if self.screenshots.is_empty() {
+            return;
+        }
+        let _ = self.screenshots.remove(0).send(match result {
+            Ok(()) => "ok".into(),
+            Err(e) => format!("error {e}"),
+        });
+    }
+
+    fn execute(&mut self, request: Request, app: &mut App) {
+        let Request { line, reply } = request;
+        let (word, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+        let rest = rest.trim();
+        let answer = match word {
+            "state" => Ok(app.state_json()),
+            "keys" => return self.finish_later(reply, press_keys(rest, app)),
+            "click" => return self.finish_later(reply, press_button(rest, app)),
+            "wait" => {
+                let job = parse(rest, "ticks").map(|n: i32| JobKind::Wait { until: app.ticks_run().saturating_add(n) });
+                return self.finish_later(reply, job);
+            }
+            "wait_world" => return self.finish_later(reply, Ok(JobKind::WaitWorld)),
+            "screenshot" if !rest.is_empty() => {
+                self.screenshots.push(reply);
+                return app.request_screenshot(rest.into());
+            }
+            "type" => {
+                for ch in rest.chars() {
+                    app.input.push_key(KeyEvent { code: 0, down: true, ch }, true);
+                }
+                Ok("ok".into())
+            }
+            "turn" => two_numbers(rest).and_then(|(yaw, pitch)| turn(app, yaw, pitch)),
+            "look" => two_numbers(rest).and_then(|(yaw, pitch)| {
+                let now = app.session().ok_or("no world")?.player().angles;
+                turn(app, yaw - now.yaw, pitch - now.pitch)
+            }),
+            "start" => start_local(rest, app),
+            "connect" => connect(rest, app),
+            "command" => match app.session() {
+                Some(s) => {
+                    s.chat(rest);
+                    Ok("ok".into())
+                }
+                None => Err("no world".into()),
+            },
+            "quit" => {
+                app.quit();
+                Ok("ok".into())
+            }
+            _ => Err(format!("unknown command {word}")),
+        };
+        let _ = reply.send(answer.unwrap_or_else(|e: String| format!("error {e}")));
+    }
+
+    fn finish_later(&mut self, reply: Sender<String>, job: Result<JobKind, String>) {
+        match job {
+            Ok(kind) => self.jobs.push(Job { reply, kind }),
+            Err(e) => {
+                let _ = reply.send(format!("error {e}"));
+            }
+        }
+    }
+}
+
+/// Returns the job again when it is not finished.
+fn advance(job: Job, app: &mut App) -> Option<Job> {
+    let done = match &job.kind {
+        JobKind::Release { at, .. } => app.ticks_run() >= *at,
+        JobKind::Wait { until } => app.ticks_run() >= *until,
+        JobKind::WaitWorld => !app.is_loading(),
+    };
+    if !done {
+        return Some(job);
+    }
+    let mut answer = "ok";
+    match job.kind {
+        JobKind::Release { keys, button, .. } => {
+            for code in keys {
+                app.input.push_key(KeyEvent { code, down: false, ch: '\0' }, false);
+            }
+            if let Some(button) = button {
+                app.input.push_button(button, false);
+            }
+        }
+        JobKind::WaitWorld if !app.in_world() => answer = "error no world was loaded",
+        _ => {}
+    }
+    let _ = job.reply.send(answer.into());
+    None
+}
+
+fn parse<T: std::str::FromStr>(text: &str, what: &str) -> Result<T, String> {
+    text.parse().map_err(|_| format!("bad {what}: {text:?}"))
+}
+
+fn two_numbers(text: &str) -> Result<(f32, f32), String> {
+    let (a, b) = text.split_once(' ').ok_or("two numbers are needed")?;
+    Ok((parse(a, "number")?, parse(b.trim(), "number")?))
+}
+
+fn press_keys(text: &str, app: &mut App) -> Result<JobKind, String> {
+    let (names, ticks) = text.split_once(' ').unwrap_or((text, "1"));
+    let ticks: i32 = parse(ticks.trim(), "ticks")?;
+    let mut keys = Vec::new();
+    for name in names.split('+') {
+        keys.push(key_by_name(name).ok_or_else(|| format!("unknown key {name:?}"))?);
+    }
+    for &code in &keys {
+        // Letters and digits also type their character, so text fields react to them.
+        let ch = crate::input::key_name(code).filter(|n| n.len() == 1).and_then(|n| n.chars().next());
+        app.input.push_key(KeyEvent { code, down: true, ch: ch.map_or('\0', |c| c.to_ascii_lowercase()) }, false);
+    }
+    Ok(JobKind::Release { keys, button: None, at: app.ticks_run().saturating_add(ticks.max(1)) })
+}
+
+fn press_button(text: &str, app: &mut App) -> Result<JobKind, String> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let named = |word: &str| match word {
+        "left" => Ok(0),
+        "right" => Ok(1),
+        "middle" => Ok(2),
+        _ => Err(format!("bad button: {word:?}")),
+    };
+    let (button, ticks) = match words[..] {
+        [x, y, ref rest @ ..] if x.parse::<i32>().is_ok() => {
+            app.input.move_pointer(parse(x, "x")?, parse(y, "y")?);
+            (named(rest.first().unwrap_or(&"left"))?, 1)
+        }
+        [button] => (named(button)?, 1),
+        [button, ticks] => (named(button)?, parse(ticks, "ticks")?),
+        _ => return Err("click x y [button], or click button [ticks]".into()),
+    };
+    app.input.push_button(button, true);
+    Ok(JobKind::Release { keys: Vec::new(), button: Some(button), at: app.ticks_run().saturating_add(ticks.max(1)) })
+}
+
+fn turn(app: &mut App, yaw: f32, pitch: f32) -> Result<String, String> {
+    // Sessions take mouse units: 0.15 degrees each, with positive pitch looking up.
+    app.session().ok_or("no world")?.turn((yaw as f64 / 0.15) as f32, (-pitch as f64 / 0.15) as f32);
+    Ok("ok".into())
+}
+
+fn start_local(text: &str, app: &mut App) -> Result<String, String> {
+    let (folder, seed) = text.split_once(' ').unwrap_or((text, "0"));
+    // The folder is created below the saves directory and must stay there.
+    if folder.is_empty() || folder.contains(['/', '\\', ':']) || folder.starts_with('.') {
+        return Err(format!("bad folder name {folder:?}"));
+    }
+    app.start(StartRequest::Local { folder: folder.into(), name: folder.into(), seed: parse(seed.trim(), "seed")? });
+    Ok("ok".into())
+}
+
+fn connect(text: &str, app: &mut App) -> Result<String, String> {
+    let (host, port) = text.split_once([' ', ':']).unwrap_or((text, ""));
+    if host.is_empty() {
+        return Err("a host is needed".into());
+    }
+    let port = if port.is_empty() { DEFAULT_PORT } else { parse(port.trim(), "port")? };
+    app.start(StartRequest::Remote { host: host.into(), port });
+    Ok("ok".into())
+}
+
+fn serve(stream: TcpStream, requests: Sender<Request>) {
+    let Ok(mut out) = stream.try_clone() else { return };
+    let mut reader = BufReader::new(stream);
+    loop {
+        let mut line = String::new();
+        match io::Read::take(&mut reader, LONGEST_LINE).read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        // A web page can make a browser post to a local port. Never run anything from HTTP.
+        if line.contains("HTTP/") {
+            return;
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (tx, rx) = mpsc::channel();
+        if requests.send(Request { line, reply: tx }).is_err() {
+            return;
+        }
+        // The game thread drops the sender when it shuts down.
+        let answer = rx.recv().unwrap_or_else(|_| "error the client has closed".into());
+        if writeln!(out, "{answer}").is_err() {
+            return;
+        }
+    }
+}
+
+pub fn json_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}

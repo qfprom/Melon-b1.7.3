@@ -35,6 +35,9 @@ public class Capture {
         set(Minecraft.class, null, "af", home);
         mc = new Game();
         mc.k = new gr("Player", "");
+        // The first window and the achievement map each make a picture of items, which takes a random number. Not during a scene.
+        Class.forName("id");
+        Class.forName("dv");
         // Our title screen draws its splash number from this seed.
         ((Random) get(fu.class, null, "a")).setSeed(CaptureRt.START ^ 0x5DEECE66L);
         mc.a();

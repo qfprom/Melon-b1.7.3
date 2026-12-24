@@ -54,7 +54,12 @@ def meta(rng, block):
 
 
 def fixed():
-    return []
+    """Smallest forms of what the random cases found."""
+    out = []
+    # Without a sky, blocks set by ID alone move the height map and the light above it; others do not.
+    c = Case("nether_heights", (-9, 60, -9, 9, 77, 9)).add("nether").add("init", 1, 64, -1, 13, 0).add("full")
+    out.append(c.add("set", 2, 64, -1, 46, 0).add("tick", 8))
+    return out
 
 
 def fuzz(rng, name):

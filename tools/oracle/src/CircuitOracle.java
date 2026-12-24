@@ -356,7 +356,7 @@ public class CircuitOracle {
         Map<Long, lm> old = new HashMap<>(land.map);
         land.map.clear();
         land.wide = true;
-        for (int x = -9; x < 11; x++) for (int z = -9; z < 11; z++) {
+        for (int x = -10; x < 11; x++) for (int z = -10; z < 11; z++) {
             if (x >= -4 && x < 8 && z >= -4 && z < 8) continue;
             // empty and bright, and there because random ticks reach nine chunks out
             lm c = new lm(w, new byte[32768], x, z);

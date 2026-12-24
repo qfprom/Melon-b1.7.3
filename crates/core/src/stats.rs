@@ -211,6 +211,9 @@ impl Stats {
 
     pub fn get(&self, id: StatId) -> i32 { self.totals.get(&id).copied().unwrap_or(0) }
 
+    /// Everything counted so far, by number.
+    pub fn iter(&self) -> impl Iterator<Item = (StatId, i32)> + '_ { self.totals.iter().map(|(&id, &n)| (id, n)) }
+
     pub fn has(&self, id: StatId) -> bool { self.totals.contains_key(&id) }
 
     pub fn can_unlock(&self, achievement: &Achievement) -> bool { achievement.parent.is_none_or(|p| self.has(p)) }

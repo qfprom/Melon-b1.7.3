@@ -280,7 +280,13 @@ impl<C: Canvas> Scene<C> {
         let air = self.air(view);
         let eye = viewer.eye(partial);
         let far = options.render_distance;
-        let proj = mul(&picture, &projection(viewer.fov(partial, air.fluid), r.size(), far));
+        let size = r.size();
+        let project = |fov: f32| mul(&picture, &projection(fov, size, far));
+        let fov = viewer.fov(partial, air.fluid);
+        let hand_proj = project(fov);
+        #[cfg(feature = "extras")]
+        let fov = crate::extras::world_fov(fov);
+        let proj = project(fov);
         let look = mul(&head, &viewer.view(w, partial, self.ticks, options.bobbing, options.third_person));
         let frustum = Frustum::new(&proj, &look);
         r.set_camera(&proj, &look);
@@ -333,9 +339,9 @@ impl<C: Canvas> Scene<C> {
         r.set_fog( Fog::Off);
         r.clear_depth();
         if !options.third_person && !viewer.sleeping {
-            r.set_camera(&proj, &mul(&head, &viewer.hand_view(partial, options.bobbing)));
+            r.set_camera(&hand_proj, &mul(&head, &viewer.hand_view(partial, options.bobbing)));
             extra(Stage::Hand, r);
-            r.set_camera(&proj, &head);
+            r.set_camera(&hand_proj, &head);
             extra(Stage::Overlays, r);
         }
     }

@@ -8,7 +8,8 @@ const SHEET: &str = "/gui/gui.png";
 
 #[derive(Clone, Debug)]
 pub struct Slider {
-    pub opt: Opt,
+    /// `None` for the sliders of `extras`, which go by their button ID.
+    pub opt: Option<Opt>,
     pub value: f32,
     pub dragging: bool,
 }
@@ -35,7 +36,7 @@ impl Button {
     }
     pub fn option(cx: &Cx, opt: Opt, x: i32, y: i32) -> Self {
         let o = &cx.view.options;
-        let slider = opt.is_slider().then(|| Slider { opt, value: o.slider(opt), dragging: false });
+        let slider = opt.is_slider().then(|| Slider { opt: Some(opt), value: o.slider(opt), dragging: false });
         Self { slider, ..Self::sized(opt as i32, x, y, 150, &o.label(&cx.res.lang, opt)) }
     }
 
@@ -46,8 +47,13 @@ impl Button {
     fn slide(&mut self, cx: &mut Cx, mx: i32) {
         let Some(s) = &mut self.slider else { return };
         s.value = ((mx - (self.x + 4)) as f32 / (self.w - 8) as f32).clamp(0.0, 1.0);
-        cx.set_slider(s.opt, s.value);
-        self.label = cx.view.options.label(&cx.res.lang, s.opt);
+        #[cfg(feature = "extras")]
+        if s.opt.is_none() {
+            self.label = crate::extras::slide(self.id, s.value);
+        }
+        let Some(opt) = s.opt else { return };
+        cx.set_slider(opt, s.value);
+        self.label = cx.view.options.label(&cx.res.lang, opt);
     }
 
     pub fn draw(&mut self, cx: &mut Cx, c: &mut Canvas, mx: i32, my: i32) {

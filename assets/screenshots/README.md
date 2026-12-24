@@ -11,9 +11,10 @@ typed into the seed field. A position is x, y (feet), z, then yaw and pitch.
 |---|---|---|
 | `hero.jpg` | A valley between cliffs, morning | 1772835215 (`Glacier`), 16.5 81 42.5, 270, 5 |
 | `waterfall.jpg` | A bay with a cave and two waterfalls | -1623774494 (`gargamel`), 56.5 81 96.5, 135, 3 |
-| `sunset.jpg` | Sunset over a lagoon. In Beta the sun goes down in the south | -823821473 (`valley`), 175.5 66 -161.5, 38, -3 |
-| `snow.jpg` | A snowy taiga | -1039736194 (`norway`), -28.5 94 -214.5, 240, 3 |
+| `sunset.jpg` | Sunset over a lake. In Beta the sun goes down in the south | -823821473 (`valley`), 87.5 73 8.5, 5, -2 |
+| `snow.jpg` | A snowy taiga | -1039736194 (`norway`), -28.5 96 -214.5, 240, 3 |
 | `forest.jpg` | Old trees on a ridge | 2020898750 (`Claude`), -217.5 100 98.5, 270, 3 |
+| `beach.jpg` | A sandy shore with small islands | -823821473 (`valley`), 40.5 68 57.5, 350, 3 |
 | `night.jpg` | Zombies and a spider in front of a house. House, field, torches and mobs were put into the world for the picture | 1772835215 (`Glacier`), 39.2 66 44.2, 262, -5 |
 | `mob.jpg` | A tame wolf, with sheep and a saddled pig behind it. House and animals were put there for the picture | 1772835215 (`Glacier`), 41.7 66 43.9, 250, 16 |
 | `cave.jpg` | Lava and redstone ore below the valley. The torches were added | 1772835215 (`Glacier`), 50.5 11 -97.5, 180, 3 |

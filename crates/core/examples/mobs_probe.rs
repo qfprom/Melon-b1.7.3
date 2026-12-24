@@ -10,6 +10,7 @@ use melon_core::java_random::JavaRandom;
 use melon_core::lighting::{block_emission, opacity};
 use melon_core::math_helper;
 use melon_core::nbt::NbtTag;
+use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write as _;
@@ -24,7 +25,6 @@ struct Probe {
     ticks: i64,
     radius: i32,
     spawner: NaturalSpawner,
-    blocks: Vec<((i32, i32, i32), MobSpawner)>,
     biomes: Vec<Habitat>,
 }
 
@@ -53,7 +53,6 @@ impl Probe {
                 writeln!(self.out, "{line}").unwrap();
                 self.known.clear();
                 (self.quiet, self.ticks) = (false, 0);
-                self.blocks.clear();
             }
             "world" => self.new_world(p),
             "fill" => {
@@ -160,7 +159,10 @@ impl Probe {
                 self.flush();
             }
             "clear" => self.world.entities.retain(|e| e.is_player()),
-            "spawner" => self.blocks.push(((int(p[1]), int(p[2]), int(p[3])), MobSpawner { mob: p[4].into(), delay: int(p[5]), ..Default::default() })),
+            "spawner" => {
+                let block = MobSpawner { mob: p[4].into(), delay: int(p[5]), ..Default::default() };
+                self.world.set_tile_entity(int(p[1]), int(p[2]), int(p[3]), TileEntity::MobSpawner(block));
+            }
             "save" => {
                 let mut tags = BTreeMap::new();
                 write_extra(self.world.entity(self.ent_ref(p[1])).unwrap(), &mut tags);
@@ -275,7 +277,6 @@ impl Probe {
     fn tick(&mut self) {
         self.darken();
         self.world.update_entities();
-        for ((x, y, z), b) in &mut self.blocks { b.tick(&mut self.world, *x, *y, *z); }
         self.world.time += 1;
         self.ticks += 1;
         self.dump(false);

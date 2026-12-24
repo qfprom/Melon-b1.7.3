@@ -473,7 +473,7 @@ impl Generator for Overworld {
 }
 
 /// One populated chunk with its light, made in a small throwaway world.
-// SWARM-STUB: for the old server and client, which send chunks without owning a real world.
+/// For the worldgen harness and the old server.
 pub fn finished_chunk(seed: i64, cx: i32, cz: i32) -> Chunk {
     let mut world = World::with_generator(seed, Arc::new(Overworld::new(seed)));
     // Lava springs draw from the world's random, which Beta seeds from the clock. A fixed one lets

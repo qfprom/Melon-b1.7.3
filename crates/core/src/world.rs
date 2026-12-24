@@ -77,7 +77,6 @@ pub struct World {
     /// Spawn point in block coordinates.
     pub spawn: (i32, i32, i32),
     pub entities: Vec<Entity>,
-    // SWARM-STUB: added by agent 5 for agent 2 to take over.
     /// Players who died and vanished but have not respawned: Beta still finds them as the closest player.
     /// Also whoever left while something they shot is still around: they still get the blame.
     pub departed: Vec<Entity>,

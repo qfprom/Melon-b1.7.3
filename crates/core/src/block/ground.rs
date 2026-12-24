@@ -22,6 +22,7 @@ impl Behavior for Grass {
             let dz = w.rand.next_i32_bound(3) - 1;
             let to = p.offset(dx, dy, dz);
             let over = to.up();
+            w.reach(to.x, to.z);
             if w.id_at(to) == DIRT && w.light_value(over.x, over.y, over.z) >= 4 && info(w.id_at(over)).opacity <= 2 {
                 w.put_id(to, GRASS);
             }
@@ -38,7 +39,7 @@ fn water_near(w: &World, p: BlockPos) -> bool {
 impl Behavior for Farmland {
     fn update_tick(&self, w: &mut World, p: BlockPos, _: u8) {
         if w.rand.next_i32_bound(5) != 0 { return; }
-        if water_near(w, p) || glue::rains_at(w, p.up()) {
+        if w.look(|w| water_near(w, p)) || glue::rains_at(w, p.up()) {
             w.put_meta(p, 7);
             return;
         }

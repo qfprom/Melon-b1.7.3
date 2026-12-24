@@ -50,7 +50,7 @@ pub fn detonate(world: &mut World, exploder: Option<&Entity>, x: f64, y: f64, z:
     if fire {
         for p in cells.iter().rev() {
             let bare = world.block_id(p.x, p.y, p.z) == 0 && carries_fire(world.block_id(p.x, p.y - 1, p.z));
-            if bare && fire_rand.next_i32_bound(3) == 0 { world.set_block_notify(p.x, p.y, p.z, FIRE, 0); }
+            if bare && fire_rand.next_i32_bound(3) == 0 { world.set_block_id_notify(p.x, p.y, p.z, FIRE); }
         }
     }
     Explosion { x, y, z, size, cells }
@@ -129,7 +129,7 @@ pub fn break_blocks(world: &mut World, blast: &Explosion, particles: bool) {
         // Only three in ten drops survive.
         let meta = world.block_meta(p.x, p.y, p.z);
         crate::block::drop_items(world, p.x, p.y, p.z, id, meta, 0.3);
-        world.set_block_notify(p.x, p.y, p.z, 0, 0);
+        world.set_block_id_notify(p.x, p.y, p.z, 0);
         crate::block::on_exploded(world, p.x, p.y, p.z, id);
     }
 }

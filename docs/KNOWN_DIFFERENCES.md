@@ -3,7 +3,8 @@
 Every way in which Melon knowingly differs from Beta 1.7.3, and everything that could not be checked.
 
 First read on 2026-12-24 at client-int `56d0d68`, core-int `ffa88d3` and server-int `ae6148e`. What core-int `122dd14` has
-fixed was moved to the last section; other open entries were not all read again.
+fixed was moved to the last section, and so was what `swarm/gaps` `3043296` has fixed. Of the latter, core-int `122dd14` lacks
+`f7d849e`, `a63d3f6`, `cc65bcd`, `d79deb6`, `85e26f4` and `aca9121`.
 
 - One line per entry: what differs, where, why. Paths without a folder are below `crates/core/src/`.
 - **Read** means found by comparing source code and never seen in a running game. **Ledger** means the entry comes from
@@ -48,6 +49,7 @@ Finished save files have the same layout as Beta's. These risks are the same too
 ### Drawing and text
 - The TNT flash is blended additively. Beta uses the alpha of the frame buffer, which has none, so the picture is the same (`crates/client/src/entity_render/`).
 - Half a surrogate pair in a text field becomes U+FFFD. Both draw nothing (`crates/client/src/gui/widgets.rs`).
+- "Advanced OpenGL" is kept, saved and rebuilds the chunks as in Beta, but does no occlusion queries, so it should cost only speed (`crates/client/src/render/scene.rs`). In Beta a query hides a chunk section whose box, 6 blocks larger on each side, has no visible pixel. With answers that are up to date the picture stays the same. Beta's answers come late, so sections can appear late there. A box around the camera shows no front side, so Beta can also hide a near section that is not among the 16 nearest; a small simulation puts that at 0.05 to 0.5 % of positions, and nobody has seen it in a game. The F3 count of hidden sections stays 0. **Read** in `n.java`.
 
 ### Our own additions
 - Everything behind the cargo feature `extras`, which is off by default, for now the FOV slider. See `docs/EXTRAS.md` on client-int.
@@ -67,6 +69,7 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 ### Beta differs from itself
 - Fog on large surfaces: Beta asks for the distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the one card measured, the distance is taken at the corners of a polygon. `render/draw.wgsl` does that on every card.
 - Randomness seeded by the clock. The harnesses give both sides the same seed (`world.rs`, `entity/unseeded.rs`).
+- Which sound gives up its channel when many start in one burst depends on when the thread of Paul's sound library wakes up. With both sides settled after each sound, all 250 crowds agree (`crates/client/src/audio/engine.rs`, `64d83b3`).
 - Lava that retreats while a chunk is populated reads such a random, so two Beta runs of one seed can differ (`worldgen.rs`).
 - Features across chunk borders depend on the order in which chunks load. Given the same order, both make the same land (`world/provider.rs`).
 - The collision box of a piston that another piston moves is whatever was last set on the shared block, by drawing too. We reproduce what game rules set, not what drawing sets (`block/pistons.rs`).
@@ -74,21 +77,11 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 
 ## 3. Open
 
-### Multiplayer client
-- Statuses 6, 7 and 8 of wolves do nothing: no hearts, smoke or shaking (`entity/living.rs`, `on_status`). **Ledger**, seen in the code. No branch.
-- The rain test has no climate on a joined client, so rain counts as falling everywhere (`crates/client/src/play/remote.rs`). **Ledger.** No branch.
-- A connection has no 30 second read timeout, only the limit of 1200 ticks (`net/connection.rs`). **Ledger.** No branch.
+Short because every partial row of the ledger at `315d17c` is fixed or deliberate by now, not because all is proven equal. Section 4
+says what nobody has tested.
 
 ### World and blocks
-- `finished_chunk` always loads 3x3 chunks, so borders differ from a real session. The code marks it as a stub for the old server and client (`game.rs`).
-
-### Client
-- Which sounds play when more start than there are channels (`crates/client/src/audio/engine.rs`). `swarm/app` `64d83b3` reports all 250 states equal, not merged.
-- Skeletons and zombie pigmen are drawn with empty hands: no mob overrides `held_item` (`entity/mobs/hostile.rs`). **Ledger**, seen in the code. No branch.
-- The player figure in the inventory takes the light of the world. Beta draws it at full brightness (`crates/client/src/figures.rs`, `figure`). **Ledger.** No branch.
-- "Advanced OpenGL" is stored and shown but does nothing: no occlusion queries (`crates/client/src/render/scene.rs`). It should cost only speed. **Ledger.** No branch.
-- `stats_<user>.dat` is not read. Only `stats_<user>_unsent.dat` is (`crates/client/src/play/records.rs`, `save/stats.rs`, `load_synced`). **Ledger.** No branch.
-- The view of the dead body after 21 ticks is missing (`crates/client/src/app.rs`). **Ledger.** No branch.
+- `finished_chunk` always loads 3x3 chunks, so borders differ from a real session. On client-int only tests and the old server (`net/adapter.rs`) still use it; server-int no longer has the latter (`game.rs`).
 
 ## 4. Never tested
 
@@ -96,7 +89,7 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 - **Pixels.** Scenes, screens and models are compared as recorded draw calls, not as pictures. `tools/visual_parity.py` compares pictures of the real client, drawn off screen, with ours. No commit records a clean run, and nobody has compared the two windows side by side.
 - **Audio by ear.** Mixes are compared with Beta's OpenAL as numbers, with made-up noise. Nobody has listened to both games.
 - **Joined play against an original server.** There is none here. Beta's client on our server and our client on our server are the only pairs.
-- **Block rules with `World.remote` set.** At core-int `ffa88d3` only `objects_probe` sets it on a real world. This is why nobody saw that redstone ran its own rules on a joined client (fixed in `2907293`).
+- **Block rules with `World.remote` set.** At core-int `ffa88d3` only `objects_probe` sets it on a real world. This is why nobody saw that redstone ran its own rules on a joined client (fixed in `2907293`). `swarm/gaps` adds cases for mobs (`cc65bcd`) and rain (`d79deb6`).
 - **Loading order of the live client.** `game_probe` sets `load_radius` to 0.
 - **Sounds and drawing in whole games.** `test_game_parity.py` leaves them out. Only the live client harness above compares sounds.
 - **A real connect timeout, and a reset in the middle of a session.** The GUI harness compares the screen, not the network.
@@ -104,6 +97,9 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 
 Allowances in harnesses that compare numbers: block mesh 2e-6 for positions and 1e-6 for textures, scenes 3e-5 and 2e-6
 (2e-6 for colours), audio mixes 4e-5.
+
+The hand harness (`tools/test_client_tick_parity.py`) leaves out the damage of the tool on screen. It also treats an equal
+stack put into the same slot as the same object, because our stacks are values. Beta tells them apart.
 
 ## 5. Fixed, removed from this list
 
@@ -146,3 +142,13 @@ Allowances in harnesses that compare numbers: block mesh 2e-6 for positions and 
 | Rules that read a chunk which is not loaded did not make it first; the whole-game harness now fails on such a read (`World::missed_reads`) | `1c9e425` |
 | A journey through a portal happened after the tick, not in the player's turn | `0e51af3`, `bd4639e` |
 | The Nether could freeze when a feature reached into land not made yet | `74a3892` |
+| The view and the sounds of a dead player fell back to 0, 0, 0 after 21 ticks | `1479f93` |
+| Skeletons and zombie pigmen were drawn with empty hands | `f7d849e` |
+| The figure in the inventory took the light of the world | `a63d3f6` |
+| The bare "Monster" class was not drawn; Beta draws it as a person | `a63d3f6` |
+| Statuses 6, 7 and 8 of wolves did nothing | `cc65bcd` |
+| Rain on a joined client had no climate | `d79deb6` |
+| A connection had no 30 second read timeout | `85e26f4` |
+| A tick handled 100 waiting packets, Beta 101 | `85e26f4` |
+| `stats_<user>.dat` was not read | `aca9121` |
+| The item in hand dipped one tick early for an equal item, and not for the same tool with other damage | `d2b0397` |

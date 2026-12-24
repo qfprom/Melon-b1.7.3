@@ -348,8 +348,12 @@ fn trail_cape(e: &mut Entity) {
 }
 
 /// Java's `Math.round`.
-fn round(v: f64) -> i32 { (v + 0.5).floor() as i32 }
-fn round_cm(square: f64) -> i32 { ((sqrt_d(square) * 100.0) + 0.5).floor() as i32 }
+fn round(v: f64) -> i32 {
+    // Adding a half first would round the number just below a half up.
+    let whole = v.floor();
+    whole as i32 + (v - whole >= 0.5) as i32
+}
+fn round_cm(square: f64) -> i32 { round((sqrt_d(square) * 100.0) as f64) }
 
 fn count_travel(e: &mut Entity, world: &World, from: Vec3) {
     if e.vehicle.is_some() { return; }
@@ -809,6 +813,11 @@ pub fn respawn(world: &mut World, old: &Entity) -> Entity {
 mod tests {
     use super::*;
     use crate::world::Chunk;
+
+    #[test]
+    fn rounds_like_java() {
+        assert_eq!([0.49999999999999994, 0.49999997f32 as f64, 0.5, 1.5, 2.4999999, -0.5, -0.6, 7.0].map(round), [0, 0, 1, 2, 2, 0, -1, 7]);
+    }
 
     fn stone_floor() -> World {
         let mut world = World::new();

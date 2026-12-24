@@ -49,7 +49,7 @@ pub fn any_block(world: &World, b: &Aabb, test: impl Fn(u8, u8, i32) -> bool) ->
 
 pub fn any_liquid(world: &World, b: &Aabb) -> bool {
     // Beta reaches one cell further on the negative side of each axis.
-    let low = |v: f64| if v < 0.0 { v - 1.0 } else { v };
+    let low = |v: f64| if v < 0.0 { v.floor() - 1.0 } else { v };
     let b = Aabb::new(low(b.min_x), low(b.min_y), low(b.min_z), b.max_x, b.max_y, b.max_z);
     any_block(world, &b, |id, _, _| is_liquid(id))
 }

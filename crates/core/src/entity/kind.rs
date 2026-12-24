@@ -25,6 +25,8 @@ pub enum EntityKind {
     Minecart(Box<MinecartData>),
     Boat(BoatData),
     Lightning(LightningData),
+    /// A living thing with only the rules all of them share. Beta registers it but never spawns it.
+    Mob,
     // Mobs (entity/mobs)
     Creeper(CreeperData),
     Skeleton,
@@ -204,7 +206,7 @@ impl EntityKind {
 
     pub fn is_mob(&self) -> bool {
         use EntityKind::*;
-        matches!(self, Creeper(_) | Skeleton | Spider | Giant | Zombie | Slime(_) | Ghast(_) | PigZombie(_)
+        matches!(self, Mob | Creeper(_) | Skeleton | Spider | Giant | Zombie | Slime(_) | Ghast(_) | PigZombie(_)
             | Pig(_) | Sheep(_) | Cow | Chicken(_) | Squid(_) | Wolf(_))
     }
 
@@ -226,7 +228,7 @@ impl EntityKind {
             Item(_) => (1, "Item"), Painting(_) => (9, "Painting"), Arrow(_) => (10, "Arrow"),
             Snowball(_) => (11, "Snowball"), PrimedTnt(_) => (20, "PrimedTnt"), FallingSand(_) => (21, "FallingSand"),
             Minecart(_) => (40, "Minecart"), Boat(_) => (41, "Boat"),
-            Creeper(_) => (50, "Creeper"), Skeleton => (51, "Skeleton"), Spider => (52, "Spider"), Giant => (53, "Giant"),
+            Mob => (48, "Mob"), Creeper(_) => (50, "Creeper"), Skeleton => (51, "Skeleton"), Spider => (52, "Spider"), Giant => (53, "Giant"),
             Zombie => (54, "Zombie"), Slime(_) => (55, "Slime"), Ghast(_) => (56, "Ghast"), PigZombie(_) => (57, "PigZombie"),
             Pig(_) => (90, "Pig"), Sheep(_) => (91, "Sheep"), Cow => (92, "Cow"), Chicken(_) => (93, "Chicken"),
             Squid(_) => (94, "Squid"), Wolf(_) => (95, "Wolf"),
@@ -248,6 +250,7 @@ impl EntityKind {
             "Ghast" => Ghast(Default::default()), "PigZombie" => PigZombie(Default::default()), "Pig" => Pig(Default::default()),
             "Sheep" => Sheep(Default::default()), "Cow" => Cow, "Chicken" => Chicken(Default::default()),
             "Squid" => Squid(Default::default()), "Wolf" => Wolf(Default::default()),
+            "Mob" => Mob,
             _ => return Option::None,
         })
     }

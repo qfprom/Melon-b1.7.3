@@ -16,6 +16,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, LazyLock};
 
 mod chunk;
+mod chunk_map;
 mod coord_set;
 pub mod effects;
 mod entities;
@@ -28,13 +29,14 @@ mod trace;
 pub use tiles::TileEntities;
 
 pub use chunk::*;
+pub use chunk_map::ChunkMap;
 pub use coord_set::{chunk_key, ChunkCoordSet};
 use entities::distance_sq;
 pub use provider::*;
 pub use ticks::{ScheduledTick, TickQueue};
 pub use trace::{clip_box, RayHit};
 
-/// Multiply-mix hasher for chunk coordinates. Block access goes through this map all the time.
+/// Multiply-mix hasher for coordinates and other small numbers the game counts out itself.
 #[derive(Default, Clone, Copy)]
 pub struct CoordHasher(u64);
 
@@ -45,10 +47,10 @@ impl Hasher for CoordHasher {
         self.0 = (self.0.rotate_left(29) ^ v as u32 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     }
     fn write_u8(&mut self, v: u8) { self.write_i32(v as i32); }
+    fn write_u32(&mut self, v: u32) { self.write_i32(v as i32); }
 }
 
 pub type CoordBuild = BuildHasherDefault<CoordHasher>;
-pub type ChunkMap = HashMap<(i32, i32), Chunk, CoordBuild>;
 
 /// A callback the world makes to the block in a cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,9 +123,9 @@ pub struct World {
     lifted: u32,
     afterwards: Vec<Afterwards>,
     /// Entity ID to position in `entities`. Only a hint: checked on use.
-    entity_index: HashMap<i32, usize>,
+    entity_index: HashMap<i32, usize, CoordBuild>,
     /// Entity ID to the chunk section that lists it.
-    entity_home: HashMap<i32, (i32, i32, i32)>,
+    entity_home: HashMap<i32, (i32, i32, i32), CoordBuild>,
     /// Where shared reads found no chunk although Beta would have made one. See [`World::reach`].
     missed: Cell<(u32, (i32, i32))>,
     first_missed: Cell<Option<(i32, i32)>>,
@@ -162,7 +164,7 @@ impl World {
             item_rand: JavaRandom::new(seed ^ 0x17E3), maps: MapStore::default(),
             generator: None, store: None, block_hook: None, light: LightQueue::default(),
             ticks: TickQueue::default(), tick_area: ChunkCoordSet::new(), next_entity_id: 1, next_chunk: 0, lifted: 0, afterwards: Vec::new(),
-            entity_index: HashMap::new(), entity_home: HashMap::new(), missed: Cell::default(), first_missed: Cell::default(),
+            entity_index: HashMap::default(), entity_home: HashMap::default(), missed: Cell::default(), first_missed: Cell::default(),
         }
     }
 
@@ -324,9 +326,10 @@ impl World {
         if !in_bounds(x, y, z) { return false; }
         let height = self.height(x, z);
         let (key, lx, lz) = split(x, z);
-        let Some(c) = self.chunks.get_mut(&key) else { return false; };
+        let Some(c) = self.chunks.edit(&key) else { return false; };
         let i = cell(lx, y as usize, lz);
         let old = std::mem::replace(&mut c.blocks[i], id);
+        c.note_block(y as usize, id);
         c.modified = true;
         if old != 0 && tell_old { self.call_block(BlockCall::Removed, x, y, z, old); }
         self.set_meta_raw(x, y, z, meta);
@@ -375,7 +378,7 @@ impl World {
         if !in_bounds(x, y, z) { return false; }
         self.reach(x, z);
         let (key, lx, lz) = split(x, z);
-        let Some(c) = self.chunks.get_mut(&key) else { return false; };
+        let Some(c) = self.chunks.edit(&key) else { return false; };
         c.data.set(lx, y as usize, lz, meta);
         c.modified = true;
         true
@@ -412,6 +415,9 @@ impl World {
         let (key, lx, lz) = split(x, z);
         self.chunks.get(&key).map_or(0, |c| c.sky_light.at(cell(lx, y.clamp(0, 127) as usize, lz)))
     }
+
+    /// Is this column part of the world Beta lets anyone touch?
+    pub(crate) fn in_columns(&self, x: i32, z: i32) -> bool { in_bounds(x, 0, z) }
 
     pub fn block_light(&self, x: i32, y: i32, z: i32) -> u8 {
         if !in_bounds(x, 0, z) { return 0; }
@@ -475,7 +481,8 @@ impl World {
     // --- names used by older code; new code uses the methods above ---
 
     pub fn get_or_create_chunk(&mut self, cx: i32, cz: i32) -> &mut Chunk {
-        self.chunks.entry((cx, cz)).or_insert_with(|| Chunk::new(cx, cz))
+        if !self.has_chunk(cx, cz) { self.chunks.insert((cx, cz), Chunk::new(cx, cz)); }
+        self.chunks.get_mut(&(cx, cz)).expect("just made")
     }
     pub fn get_light(&self, x: i32, y: i32, z: i32) -> u8 { self.sky_light(x, y, z).max(self.block_light(x, y, z)) }
     pub fn get_block(&self, x: i32, y: i32, z: i32) -> Option<u8> { self.is_loaded(x, y, z).then(|| self.block_id(x, y, z)) }

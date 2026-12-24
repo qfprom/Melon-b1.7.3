@@ -82,6 +82,9 @@ impl ChunkRecord {
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> { nbt::to_bytes(&self.to_nbt()) }
+
+    /// The chunk as a region file holds it: compressed NBT.
+    pub fn pack(&self) -> Result<Vec<u8>> { nbt::deflate(&self.to_bytes()?) }
 }
 
 impl LoadedChunk {

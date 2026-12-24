@@ -44,7 +44,8 @@ struct Job {
 }
 
 enum JobKind {
-    Release { keys: Vec<i32>, button: Option<i32>, at: i32 },
+    /// Not before a picture showed it, because lists look at the mouse only then.
+    Release { keys: Vec<i32>, button: Option<i32>, at: i32, shown: bool },
     Wait { until: i32 },
     WaitWorld,
 }
@@ -81,6 +82,15 @@ impl Driver {
         }
         while let Some(request) = self.requests.as_ref().and_then(|r| r.try_recv().ok()) {
             self.execute(request, app);
+        }
+    }
+
+    /// A picture was drawn.
+    pub(crate) fn frame_done(&mut self) {
+        for job in &mut self.jobs {
+            if let JobKind::Release { shown, .. } = &mut job.kind {
+                *shown = true;
+            }
         }
     }
 
@@ -154,7 +164,7 @@ impl Driver {
 /// Returns the job again when it is not finished.
 fn advance(job: Job, app: &mut App) -> Option<Job> {
     let done = match &job.kind {
-        JobKind::Release { at, .. } => app.ticks_run() >= *at,
+        JobKind::Release { at, shown, button, .. } => app.ticks_run() >= *at && (*shown || button.is_none()),
         JobKind::Wait { until } => app.ticks_run() >= *until,
         JobKind::WaitWorld => !app.is_loading(),
     };
@@ -199,7 +209,7 @@ fn press_keys(text: &str, app: &mut App) -> Result<JobKind, String> {
         let ch = crate::input::key_name(code).filter(|n| n.len() == 1).and_then(|n| n.chars().next());
         app.input.push_key(KeyEvent { code, down: true, ch: ch.map_or('\0', |c| c.to_ascii_lowercase()) }, false);
     }
-    Ok(JobKind::Release { keys, button: None, at: app.ticks_run().saturating_add(ticks.max(1)) })
+    Ok(JobKind::Release { keys, button: None, at: app.ticks_run().saturating_add(ticks.max(1)), shown: false })
 }
 
 fn press_button(text: &str, app: &mut App) -> Result<JobKind, String> {
@@ -220,7 +230,7 @@ fn press_button(text: &str, app: &mut App) -> Result<JobKind, String> {
         _ => return Err("click x y [button], or click button [ticks]".into()),
     };
     app.input.push_button(button, true);
-    Ok(JobKind::Release { keys: Vec::new(), button: Some(button), at: app.ticks_run().saturating_add(ticks.max(1)) })
+    Ok(JobKind::Release { keys: Vec::new(), button: Some(button), at: app.ticks_run().saturating_add(ticks.max(1)), shown: false })
 }
 
 fn turn(app: &mut App, yaw: f32, pitch: f32) -> Result<String, String> {

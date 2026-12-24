@@ -5,7 +5,7 @@ The target is 1:1 parity with the real Beta 1.7.3 Java client. The agent verifie
 
 ## You are allowed and expected to
 
-- Launch the real game: `Start-Process "C:\Users\liqui\AppData\Local\Programs\PrismLauncher\prismlauncher.exe" -ArgumentList "-l","b1.7.3"`.
+- Launch the real game: `Start-Process "$env:LOCALAPPDATA\Programs\PrismLauncher\prismlauncher.exe" -ArgumentList "-l","b1.7.3"`.
   The game window is the `javaw` process titled `*b1.7.3*`. If Prism hangs on an auto-update, kill `prismlauncher` and retry once.
 - Launch our client: `target/debug/melon-client.exe` (build first). Always with a deadline, and kill it afterwards.
 - Capture either window: `powershell -File tools/grab.ps1 -ProcName <javaw|melon-client> -TitleLike <*b1.7.3*|*Melon*> -Out <png> -DeadlineSec 45 [-Start <exe>]`.

@@ -1,20 +1,17 @@
 ﻿use melon_core::nbt;
 use melon_core::region::RegionFile;
 use melon_core::save::LoadedChunk;
+use std::io::Write;
 use std::path::PathBuf;
 
-fn real_save() -> PathBuf {
-    PathBuf::from(r"C:\Users\liqui\AppData\Roaming\PrismLauncher\instances\b1.7.3\minecraft\saves\New World")
-}
-
+/// Reads a world folder that Beta itself wrote: `MELON_BETA_WORLD`. Without it there is nothing to test.
 #[test]
-#[ignore]
 fn load_real_beta_world_save() {
-    let base = real_save();
-    if !base.exists() {
-        eprintln!("SKIP: real save not found at {}", base.display());
+    let Some(base) = std::env::var_os("MELON_BETA_WORLD").map(PathBuf::from) else {
+        // Written straight to the stream, because the test runner hides what a passing test prints.
+        let _ = writeln!(std::io::stderr(), "SKIPPED load_real_beta_world_save: MELON_BETA_WORLD names no world folder");
         return;
-    }
+    };
     // level.dat
     let level_bytes = std::fs::read(base.join("level.dat")).expect("read level.dat");
     let level = nbt::read_gzip(&level_bytes).expect("parse level.dat gzip nbt");

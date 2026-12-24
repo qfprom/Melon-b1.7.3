@@ -1,0 +1,34 @@
+name: Parity difference
+description: Melon does something other than Beta 1.7.3 does
+labels: [parity]
+body:
+  - type: markdown
+    attributes:
+      value: The target is the real Beta 1.7.3, its bugs included. Check `docs/KNOWN_DIFFERENCES.md` first.
+  - type: textarea
+    id: beta
+    attributes:
+      label: What Beta 1.7.3 does
+      description: How do you know? The running game, the wiki, a video, memory. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: melon
+    attributes:
+      label: What Melon does
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it
+      description: Steps from a new world. Give the seed and the coordinates when the place matters.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Melon version
+      description: The release, or the commit you built (`git rev-parse --short HEAD`). Say so if you built with `--features extras`.
+    validations:
+      required: true

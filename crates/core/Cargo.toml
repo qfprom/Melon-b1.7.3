@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
+description = "Game rules, worlds, saves and network protocol of Minecraft Beta 1.7.3, without a window or graphics"
 
 [dependencies]
 flate2 = { workspace = true }

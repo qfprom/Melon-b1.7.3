@@ -82,12 +82,13 @@ impl Times {
     }
     fn line(&self, name: &str) {
         let (mut v, mut c) = (self.0.clone(), self.1.clone());
+        let worst = (0..c.len()).max_by_key(|&i| c[i]).unwrap_or(0);
         v.sort_unstable();
         c.sort_unstable();
         if v.is_empty() { return; }
         let ms = |n: u64| n as f64 / 1e6;
         let at = |q: f64| ms(v[((v.len() - 1) as f64 * q) as usize]);
-        println!("  {name:<12} n={:<6} median={:.3}ms p99={:.3}ms worst={:.3}ms mean={:.3}ms Mcycles median={:.2} p99={:.2} worst={:.2} mean={:.2}",
+        println!("  {name:<12} n={:<6} median={:.3}ms p99={:.3}ms worst={:.3}ms mean={:.3}ms Mcycles median={:.2} p99={:.2} worst={:.2} (no. {worst}) mean={:.2}",
             v.len(), at(0.5), at(0.99), at(1.0), ms(v.iter().sum::<u64>() / v.len() as u64),
             ms(c[(c.len() - 1) / 2]), ms(c[((c.len() - 1) as f64 * 0.99) as usize]), ms(c[c.len() - 1]), ms(c.iter().sum::<u64>() / c.len() as u64));
     }

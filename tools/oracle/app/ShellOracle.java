@@ -314,7 +314,10 @@ public class ShellOracle {
                     world.listener = listener;
                     break;
                 }
-                case "file": client.a(w[1], new File("/r/" + w[1])); break;
+                case "file":
+                    // The reader of the folder reports files that cannot be added and goes on, see cz.a.
+                    try { client.a(w[1], new File("/r/" + w[1])); } catch (Exception e) { }
+                    break;
                 case "volumes": client.z.a = f[1]; client.z.b = f[2]; sound.a(); break;
                 case "music": for (int i = Integer.parseInt(w[1]); i > 0; i--) sound.c(); break;
                 case "finish": Recorder.playing.remove(w[1]); break;

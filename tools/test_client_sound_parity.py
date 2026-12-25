@@ -9,7 +9,8 @@ FILES = [f"newsound/step/{m}{i}.ogg" for m in ["grass", "stone", "wood", "gravel
     + [f"newsound/random/{n}.ogg" for n in ["click", "bow", "fizz", "door_open", "door_close", "glass1", "glass2", "glass3", "explode"]] \
     + ["sound/step/grass5.ogg", "Sound/mob/pig1.ogg", "newsound/mob/pig2.ogg", "newsound/ambient/cave/cave12.ogg",
        "newsound/a/b/c10.wav", "newsound/two.dots.ogg", "sound3/step/grass9.ogg", "streaming/13.mus", "streaming/cat.mus",
-       "streaming/where are we now1.mus", "music/calm1.ogg", "music/calm2.ogg", "newmusic/hal1.ogg", "NewMusic/piano1.ogg", "other/x1.ogg"]
+       "streaming/where are we now1.mus", "music/calm1.ogg", "music/calm2.ogg", "newmusic/hal1.ogg", "NewMusic/piano1.ogg", "other/x1.ogg",
+       "music/1.ogg", "music/.DS_Store", "newsound/7.ogg", "newsound/step/3.ogg", "streaming/.DS_Store"]
 NAMES = ["step.grass", "step.stone", "step.sand", "random.click", "random.glass", "random.explode", "mob.pig", "ambient.cave.cave",
          "a.b.c", "two", "missing.sound", "step.grass1"]
 

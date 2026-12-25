@@ -13,10 +13,10 @@ sys.path.insert(0, os.path.dirname(__file__))
 import oracle_lib as lib
 
 STONE, LEVER, BUTTON = 1, 69, 77
-# A popped rail, a piston and a furnace waking each other without end, and a chest, furnace or dispenser that lost
-# its tile entity because its chunk came back within a tick. See docs/KNOWN_DIFFERENCES.md.
+# A popped rail, a piston and a furnace waking each other without end, and a chest, furnace, dispenser or jukebox that lost
+# its tile entity because its chunk came back within a tick, and then found none or that of the block put there. See docs/KNOWN_DIFFERENCES.md.
 BETA_CRASHES = ("NullPointerException < pc.a < vo.<init>", "StackOverflowError",
-                *(f"NullPointerException < {store}.b < lm.a" for store in ("e", "tc", "xq")))
+                *(f"{e} < {store} < lm.a" for e in ("NullPointerException", "ClassCastException") for store in ("e.b", "tc.b", "xq.b", "fo.b_ < fo.b")))
 
 
 class Case:

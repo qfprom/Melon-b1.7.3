@@ -27,7 +27,7 @@ impl Behavior for Bed {
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) {
         let meta = w.meta_at(p);
-        if w.id_at(bed_partner(p, meta)) == id { return; }
+        if w.look(|w| w.id_at(bed_partner(p, meta))) == id { return; }
         w.clear(p);
         if meta & BED_HEAD == 0 && !w.remote { drop_items(w, p.x, p.y, p.z, id, meta, 1.0); }
     }

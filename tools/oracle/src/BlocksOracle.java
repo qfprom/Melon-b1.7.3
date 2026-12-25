@@ -38,12 +38,19 @@ public class BlocksOracle {
         final Map<Long, lm> loaded = new HashMap<>();
         fd world;
         lm outside, blank;
+        /** With `grow` a chunk outside is made when it is asked for, as in play. In the order made. */
+        Map<Long, lm> made;
+        String order = "";
         static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
         static boolean inside(int x, int z) { return x >= -R && x < R && z >= -R && z < R; }
         /** On a joined client every chunk counts as loaded: its own provider, `uv`, always says yes. */
-        public boolean a(int x, int z) { return world.B || inside(x, z); }
+        public boolean a(int x, int z) { return world.B || inside(x, z) || made != null && made.containsKey(key(x, z)); }
         public lm b(int x, int z) {
             if (!inside(x, z) && world.B) return blank != null ? blank : (blank = new li(world, new byte[32768], 0, 0)); // what `uv` answers
+            if (!inside(x, z) && made != null) return made.computeIfAbsent(key(x, z), k -> {
+                order += " " + x + "," + z;
+                return new lm(world, new byte[32768], x, z);
+            });
             if (!inside(x, z)) {
                 if (outside == null) outside = new lm(world, new byte[32768], 1 << 20, 1 << 20);
                 return outside;
@@ -197,8 +204,10 @@ public class BlocksOracle {
 
     /** Everything that changed since the last call: blocks, random state, new entities, effects. */
     static String delta() throws Exception {
+        String made = world.provider.order; // before light looks around
         settle();
-        StringBuilder s = new StringBuilder();
+        world.provider.order = "";
+        StringBuilder s = new StringBuilder(made.isEmpty() ? "" : ";made" + made);
         for (int cx = -R; cx < R; cx++) for (int cz = -R; cz < R; cz++) {
             long k = Chunks.key(cx, cz);
             lm c = world.provider.b(cx, cz);
@@ -220,6 +229,7 @@ public class BlocksOracle {
         for (Object o : world.e) s.append(";bolt");
         world.b.clear();
         world.e.clear();
+        for (lm c : world.provider.loaded.values()) for (List<?> inChunk : c.m) inChunk.clear(); // or plates still feel them
         s.append(listener.out);
         listener.out.setLength(0);
         return s.toString();
@@ -321,6 +331,7 @@ public class BlocksOracle {
             case "base": delta(); return "ok";
             case "light": light(); delta(); return "ok";
             case "seed": world.r = rand = new OpenRandom(Long.parseLong(p[1])); return "ok";
+            case "grow": world.provider.made = new HashMap<>(); return "ok";
             case "motion": showMotion = a[1] != 0; return "ok";
             case "rain": world.h(a[1]); return "ok";
             case "hold": held = a[1]; return "ok";

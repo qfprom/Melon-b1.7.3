@@ -31,6 +31,7 @@ import java.util.*;
  *   touch X Y Z N          entity N is inside the block
  *   tick N                 run N world ticks
  *   power                  report the power queries for the whole box
+ *   lazy                   from now on a chunk that was unloaded comes back from its save by itself when something looks into it, as in play
  *   nether                 use the Nether's rules (no sky, water boils away, lava flows further); before any block
  *   storm                  rain and thunder at full strength, and one mild climate everywhere
  *   boxes                  report the collision box and the bounds of every cell a piston is moving something through
@@ -50,6 +51,8 @@ public class CircuitOracle {
     /** The chunk everything lies around. */
     static int ox, oz;
     static Map<Long, nu> away = new HashMap<>();
+    /** Do chunks come back by themselves? Not while a report looks at the blocks. */
+    static boolean lazy, looking;
     static Map<Integer, sn> ents = new TreeMap<>();
     static PrintStream out;
 
@@ -106,6 +109,7 @@ public class CircuitOracle {
         }
         public lm b(int x, int z) {
             long k = key(x, z);
+            if (lazy && !looking && away.containsKey(k)) load(x, z);
             if (wide && !map.containsKey(k) || away.containsKey(k)) {
                 if (outside == null) outside = new li(world, new byte[32768], 0, 0);
                 return outside;
@@ -138,7 +142,7 @@ public class CircuitOracle {
         void drop(sn e, boolean body) {
             if (!body) this.e(e);
             b.remove(e);
-            this.c(e.bG, e.bI).b(e);
+            if (!away.containsKey(Chunks.key(e.bG, e.bI))) this.c(e.bG, e.bI).b(e);
         }
         public void d(int x, int y, int z, int a, int b) {
             event("act " + x + " " + y + " " + z + " " + a + " " + b);
@@ -219,6 +223,7 @@ public class CircuitOracle {
         ox = oz = 0;
         full = false;
         away.clear();
+        lazy = false;
         w = new OWorld();
         w.q = 2;
         w.g = new SRand(0).nextInt();
@@ -265,6 +270,7 @@ public class CircuitOracle {
     }
 
     static void report() {
+        looking = true;
         int[] now = scan();
         StringBuilder s = new StringBuilder("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"d\":[");
         int i = 0;
@@ -300,6 +306,7 @@ public class CircuitOracle {
                 light = light * 31 + w.a(eb.a, x, y, z) * 16 + w.a(eb.b, x, y, z);
             s.append(",\"l\":\"").append(Long.toHexString(light)).append(' ').append(w.g).append(' ').append(w.b.size()).append('"');
         }
+        looking = false;
         out.println(s.append('}'));
         log.clear();
     }
@@ -427,7 +434,7 @@ public class CircuitOracle {
             if (p[0].isEmpty() || crashed) continue;
             try {
                 run(p);
-            } catch (NullPointerException | StackOverflowError | ArrayIndexOutOfBoundsException e) {
+            } catch (NullPointerException | StackOverflowError | ArrayIndexOutOfBoundsException | ClassCastException e) {
                 // the real game would have crashed here: say so and skip the rest of the case
                 crashed = true;
                 out.println("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"crash\":\"" + why(e) + "\"}");
@@ -496,6 +503,7 @@ public class CircuitOracle {
             case "display": w.q(a[1], a[2], a[3]); break;
             case "unload": unload(a[1], a[2]); break;
             case "load": load(a[1], a[2]); break;
+            case "lazy": lazy = true; break;
             case "full": light(); break;
             case "remote": w.B = true; break;
             case "btick": if (b != null) b.a(w, a[1], a[2], a[3], w.r); break;

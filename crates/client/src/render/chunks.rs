@@ -562,12 +562,12 @@ mod tests {
     use crate::render::batch::{Fog, Vertex};
     use crate::render::canvas::Channels;
     use crate::render::environment::Dimension;
-    use crate::render::source::Climate;
-    use std::time::{Duration, Instant};
     use crate::render::jar::Image;
     use crate::render::mat::{perspective, Mat4};
     use crate::render::snapshot::{brightness_table, Cell as Block};
+    use crate::render::source::Climate;
     use crate::render::source::fake::Cells;
+    use std::time::{Duration, Instant};
 
     /// Draws nothing.
     struct Blank;

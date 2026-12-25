@@ -9,20 +9,34 @@ use melon_core::item::ItemStack;
 use melon_core::lighting::LightKind;
 use melon_core::physics::Aabb;
 use melon_core::tile_entity::TileEntity;
-use melon_core::world::{Chunk, World};
+use melon_core::world::{Chunk, Climate, Generator, World};
 use melon_core::{BlockPos, Vec3d};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
+use std::sync::Arc;
 
 /// Chunks -R..R exist.
 const R: i32 = 3;
+
+/// Empty land without light all around, noting the order in which it is made.
+#[derive(Default)]
+struct Blank(std::sync::Mutex<String>);
+
+impl Generator for Blank {
+    fn generate(&self, cx: i32, cz: i32) -> Chunk { Chunk::new(cx, cz) }
+    fn populate(&self, _: &mut World, _: i32, _: i32) {}
+    fn climate(&self, _: i32, _: i32) -> Climate { Climate::default() }
+    fn lights_new_chunks(&self) -> bool { false }
+    fn entered(&self, cx: i32, cz: i32) { *self.0.lock().unwrap() += &format!(" {cx},{cz}"); }
+}
 
 struct Bench {
     w: World,
     seen: HashMap<(i32, i32), (Vec<u8>, Vec<u8>)>,
     show_motion: bool,
     held: i16,
+    made: Arc<Blank>,
 }
 
 impl Bench {
@@ -30,7 +44,7 @@ impl Bench {
         let mut w = World::with_seed(0);
         w.rand = JavaRandom::new(seed);
         for x in -R..R { for z in -R..R { w.put_chunk(Chunk::new(x, z)); } }
-        Self { w, seen: HashMap::new(), show_motion: false, held: 0 }
+        Self { w, seen: HashMap::new(), show_motion: false, held: 0, made: Default::default() }
     }
 
     fn raw(&mut self, x: i32, y: i32, z: i32, id: u8, meta: u8) {
@@ -59,8 +73,10 @@ impl Bench {
     fn settle(&mut self) { self.w.finish_lighting(); }
 
     fn delta(&mut self) -> String {
+        let made = std::mem::take(&mut *self.made.0.lock().unwrap()); // before light looks around
         self.settle();
-        let mut s = String::new();
+        self.made.0.lock().unwrap().clear();
+        let mut s = if made.is_empty() { made } else { format!(";made{made}") };
         for cx in -R..R { for cz in -R..R {
             let c = &self.w.chunks[&(cx, cz)];
             let old = self.seen.get(&(cx, cz));
@@ -173,6 +189,11 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
         "base" => { b.delta(); }
         "light" => { b.light(); b.delta(); }
         "seed" => b.w.rand = JavaRandom::new(a(1)),
+        "grow" => {
+            b.w.generator = Some(b.made.clone());
+            let outside: Vec<_> = b.w.chunks.keys().copied().filter(|(x, z)| !(-R..R).contains(x) || !(-R..R).contains(z)).collect();
+            for at in outside { b.w.chunks.remove(&at); }
+        }
         "motion" => b.show_motion = a(1) != 0,
         "rain" => {
             // Rain asks the climate, so the world gets the terrain the oracle's world has: seed 0.
@@ -261,6 +282,8 @@ fn run(b: &mut Bench, line: &str) -> Option<String> {
             if p[0] == "use" { s = block::on_activated(&mut b.w, x, y, z, here, &mut who).to_string(); }
             else { block::on_clicked(&mut b.w, x, y, z, here, &mut who); }
             let _ = write!(s, " hp{}", glue::health(&who));
+            for e in &b.w.events { if let Event::Chat { text } = e { let _ = write!(s, ";say {text}"); } }
+            b.w.events.retain(|e| !matches!(e, Event::Chat { .. })); // told to the player, who comes first
             if let Some(screen) = who.player_mut().window.take().map(|w| w.at) {
                 s += match screen {
                     glue::Screen::Workbench(_) => ";open workbench",

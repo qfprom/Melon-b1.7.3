@@ -71,8 +71,8 @@ pub struct PlayerData {
     pub cape: [f64; 3], pub prev_cape: [f64; 3],
     /// The line that is out. It stays so when the hook vanished by itself, until the next click winds it in.
     pub fishing_hook: Option<i32>,
-    /// What winding that line in would do, as of the hook's last tick.
-    pub line: super::objects::Reeled,
+    /// The end of that line, as of the hook's last tick.
+    pub line: super::objects::Line,
     /// The window the player looks into.
     pub window: Option<using::Window>,
     /// The sign whose text the player types.

@@ -142,3 +142,5 @@ def things(lines):
     slice = ("health 10", "block 0 1 2 92 5", "tick 1", "press l", "tick 6")
     yield lines("last-slice", 94, CALM, *HALL, "block 0 0 2 1 0", "look -9 10", *(f"give {n} {id} 1 0" for n, id in enumerate((270, 268, 290, 359, 261))),
                 *(w for n in range(5) for w in (f"select {n}", *slice)), "block 0 1 2 92 0", "health 10", "press l", "hold l 1", "tick 60", "hold l 0", "tick 10")
+    # A fish bites, the pond runs dry, and the hook lies on the ground until it is gone. Then the player winds the line in.
+    yield lines("fish-on-land", 95, CALM, "time 1000", *HALL, *pond, "rain 20000 0", "give 0 346 1 0", "look 0 25", "press r", "tick 500", "fill -3 -2 3 3 -1 8 0", "tick 1230", "press r", "tick 40")

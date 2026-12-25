@@ -26,7 +26,7 @@ pub(crate) use behavior::strike;
 pub use behavior::behavior;
 pub use block_like::{falling_block, primed_tnt};
 pub use boat::boat;
-pub use hook::{cast_hook, reel_in, reported_hook, Reeled};
+pub use hook::{cast_hook, reel_in, reported_hook, wind_in, Line, Reeled};
 pub use item::dropped_item;
 pub use minecart::{minecart, CHEST_CART, EMPTY_CART, FURNACE_CART};
 pub use painting::{hang_painting, painting_with, Art, ARTS};

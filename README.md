@@ -128,11 +128,11 @@ keyboard" and its count. Say what the games really cover once the new run is thr
 
 | Not equal yet | Compared | Differences |
 |---|---:|---:|
-| Pictures, pixel by pixel (older run) <!-- tools/visual_parity.py, 251 scenes, swarm/capture 62e884b. refresh: full run, with the paragraph on pictures below --> | 368 pictures | 343 |
+| Pictures, pixel by pixel <!-- tools/visual_parity.py, 263 scenes, at 965d530, with the paragraph on pictures below --> | 412 pictures | 365 |
 
-The pictures are from a run before many fixes. 25 of the 368 are identical in every pixel. In another 258, at most 0.1 % of the
-pixels are clearly off, by more than 8 of 255. The other 85 are worse.
-<!-- refresh: the paragraph above. Same source as the row on pictures. 25 + 258 + 85 = 368. -->
+Most of these differences are too small to see. 47 of the 412 pictures are identical in every pixel. In 364, at most 0.1 % of the
+pixels are clearly off, by more than 8 of 255. One is just above that: a single row of pixels in a boat, 0.11 %.
+<!-- Same source as the row on pictures. 47 + 364 + 1 = 412. -->
 
 Beta has 583 classes that matter here. An audit has read every one of them against the jar: 554 are
 ported, 22 are different on purpose, 7 still have small gaps, and none is missing.

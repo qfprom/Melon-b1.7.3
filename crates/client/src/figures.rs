@@ -95,7 +95,8 @@ fn player(e: &Entity, p: &PlayerData, world: &World) -> Player {
         armor: p.inventory.armor.map(|s| s.map(stack)),
         sleeping: p.sleeping.then(|| Sleep {
             offset: [p.bed_shift.0, 0.0, p.bed_shift.1],
-            yaw: bed_direction(world, p).map_or(0.0, |d| [90.0, 0.0, 270.0, 180.0][usize::from(d)]),
+            // Beta takes the direction from whatever block is there, also when the bed is gone.
+            yaw: p.bed.map_or(0.0, |(x, y, z)| [90.0, 0.0, 270.0, 180.0][usize::from(world.block_meta(x, y, z) & 3)]),
         }),
         fishing: p.fishing_hook.is_some(),
         armor_poses: Rc::default(),
@@ -529,5 +530,20 @@ impl EntityModels for Figures {
         if self.raised.1 < 0.1 {
             (self.held, self.from, self.slot) = (now, selected, selected);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use melon_core::entity::player::new_player;
+
+    #[test]
+    fn a_sleeper_without_his_bed_lies_as_in_beta() {
+        let mut e = new_player("Player");
+        e.player_mut().sleeping = true;
+        e.player_mut().bed = Some((0, 64, 0));
+        let yaw = player(&e, e.player(), &World::new()).sleeping.map(|s| s.yaw);
+        assert_eq!(yaw, Some(90.0));
     }
 }

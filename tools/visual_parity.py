@@ -378,15 +378,15 @@ def plan_of(group, wanted):
 
 
 def strangers(name):
-    """What lives and which land is loaded in one of the two games only. A thing is its name and its exact place."""
+    """What lives and which land is loaded in one of the two games only. A thing is its name, its exact place and what it rides."""
     sides = []
     for side in ("jar", "ours"):
         with open(os.path.join(WORK, side, name + ".things")) as f:
             entities, chunks = (line.strip().split(";")[:-1] for line in f)
         things = Counter()
         for entity in entities:
-            kind, *place = entity.split()
-            things[f"{kind} {' '.join(repr(float(v)) for v in place)}"] += 1
+            kind, x, y, z, *seat = entity.split()
+            things[" ".join([kind, *(repr(float(v)) for v in (x, y, z)), *seat])] += 1
         sides.append((things, set(chunks)))
     (things_a, land_a), (things_b, land_b) = sides
     lonely = [f"{side}: {t}" for side, d in (("jar", things_a - things_b), ("ours", things_b - things_a)) for t in sorted(d.elements())]

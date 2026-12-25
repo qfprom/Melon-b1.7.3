@@ -435,6 +435,21 @@ impl App {
         Ok(())
     }
 
+    /// Another player, as a server would report him, for pictures without a server.
+    pub fn add_stranger(&mut self, name: &str, [x, y, z]: [f64; 3], yaw: f32, item: i32) -> Result<(), String> {
+        let (Some(stepped), Some(s)) = (&self.stepped, &mut self.session) else { return Err("no world".into()) };
+        let mut e = melon_core::entity::new_player(name);
+        (e.y_offset, e.step_height, e.no_clip, e.living.puppet) = (0.0, 0.0, true, true);
+        e.place_exactly(x, y, z, yaw, 0.0);
+        if item != 0 {
+            let inventory = &mut e.player_mut().inventory;
+            inventory.slots[inventory.selected] = Some(melon_core::item::ItemStack::new(item as i16, 1, 0));
+        }
+        s.world_mut().spawn_entity(e);
+        stepped.enter(s.world_mut());
+        Ok(())
+    }
+
     /// The real client draws an unknown number of frames while chunks load. A script counts them.
     fn still_frame(&mut self, ticks: i32, partial: f32) {
         self.fps_text = "60 fps, 0 chunk updates".into();

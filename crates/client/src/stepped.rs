@@ -88,7 +88,7 @@ impl Stepped {
         // Entities got theirs in the order the chunks were loaded, so each starts from its place instead.
         for e in &mut world.entities {
             let place = |c: f64| (c * 32.0).floor() as i64;
-            let own = if e.is_player() { 77 } else { place(e.x) * 341_873 + place(e.z) * 132_897 };
+            let own = if matches!(&e.kind, EntityKind::Player(p) if p.local) { 77 } else { place(e.x) * 341_873 + place(e.z) * 132_897 };
             e.rand = JavaRandom::new(self.seed.wrapping_add(own));
             // These two have drawn a pace from it already.
             match &mut e.kind {

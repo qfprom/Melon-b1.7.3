@@ -6,6 +6,7 @@
 pub mod canvas;
 pub mod clipboard;
 pub mod data;
+pub mod dates;
 pub mod font;
 pub mod graph;
 pub mod hud;

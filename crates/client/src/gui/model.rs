@@ -144,6 +144,8 @@ pub struct View {
     pub debug: Debug,
     /// Local time minus UTC at a moment, both in milliseconds. `None` shows UTC.
     pub utc_offset: Option<fn(i64) -> i64>,
+    /// Whose dates to show, such as `en_US`, see [`super::dates`].
+    pub region: String,
     pub clipboard: String,
 }
 

@@ -1,7 +1,8 @@
 //! Singleplayer: pick, create, rename and delete worlds.
 
 use super::super::canvas::Canvas;
-use super::super::lang::{float_text, java_trim, short_date};
+use super::super::dates::short_date;
+use super::super::lang::{float_text, java_trim};
 use super::super::widgets::{Button, Rows, ScrollList, TextField};
 use super::super::{Action, Buttons, Cx, Nav, Screen, View};
 use super::Confirm;
@@ -35,7 +36,7 @@ impl Rows for WorldRows {
     fn row(&mut self, cx: &mut Cx, c: &mut Canvas, index: i32, x: i32, y: i32) {
         let w = &cx.view.worlds[index as usize];
         let size = float_text((w.size / 1024 * 100 / 1024) as f32 / 100.0);
-        let detail = format!("{} ({}, {size} MB)", w.folder, short_date(cx.view.local(w.last_played)));
+        let detail = format!("{} ({}, {size} MB)", w.folder, short_date(cx.view.local(w.last_played), &cx.view.region));
         let note = if w.convert { cx.text("selectWorld.conversion") + " " } else { String::new() };
         let font = &cx.res.font;
         font.draw_shadow(c, &title_of(cx, index), x + 2, y + 1, 0xffffff);

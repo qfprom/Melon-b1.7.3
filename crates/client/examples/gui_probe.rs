@@ -192,6 +192,7 @@ fn view(p: &Params, kind: &str) -> View {
             free_memory: num(p, "mfree", 1 << 28),
         },
         utc_offset: None,
+        region: "en_US".into(),
         clipboard: text(p, "clip"),
     }
 }

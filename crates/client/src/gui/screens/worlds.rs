@@ -321,10 +321,12 @@ mod tests {
         storage.save_level(&mut level, None).unwrap();
         let listed = World { folder: "World".into(), name: "World".into(), last_played: 0, size: 0, convert: false };
         let view = View { saves: Some(saves.clone()), worlds: vec![listed], ..View::default() };
-        for name in ["World", "world", "World.", "WORLD..", " World "] {
+        for name in ["World", "world", "World.", "WORLD..", " World ", "World .", "World. ."] {
             let folder = new_folder(&view, name);
             assert!(LevelRecord::read(&saves.join(&folder)).is_none(), "{name:?} opens {folder:?}");
         }
+        // A space can only end up last where a forbidden character is not: those turn into `_`, which stays.
+        assert_eq!(new_folder(&view, "World ?"), "World _");
         assert_eq!(new_folder(&view, "Other"), "Other");
         std::fs::remove_dir_all(&saves).unwrap();
     }

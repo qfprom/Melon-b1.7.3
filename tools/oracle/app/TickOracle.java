@@ -172,6 +172,49 @@ public class TickOracle {
 
     static final Map<Class<?>, String> SCREENS = Map.of(oz.class, "Pause", ch.class, "GameOver", gh.class, "Sleeping", ue.class, "Inventory", gc.class, "Chat");
 
+    /** Loads a world the way the screens do, while these keys (code, down) are pressed. */
+    static class Loading extends da {
+        final int[] keys;
+        boolean clicked, ticked;
+        Loading(int[] keys) { this.keys = keys; }
+
+        void load() {
+            client.a((da) null);
+            for (int i = 0; i < keys.length; i += 2) {
+                Keyboard.down[keys[i]] = keys[i + 1] == 1;
+                Keyboard.events.add(new int[]{keys[i], keys[i + 1]});
+            }
+            player.a = new lr(client.z);
+            client.a((da) null);
+        }
+        @Override protected void a(int x, int y, int button) { if (clicked) load(); }
+        @Override protected void a(char letter, int key) { if (!ticked) super.a(letter, key); }
+        @Override public void a() {
+            if (!ticked) return;
+            for (int i = 0; i < keys.length; i += 2) Keyboard.down[keys[i]] = keys[i + 1] == 1;
+            client.a((da) null);
+        }
+    }
+
+    static void load(String how, int[] keys) throws Exception {
+        start(how.equals("joined"));
+        Loading screen = new Loading(keys);
+        client.a(screen);
+        screen.clicked = how.equals("button");
+        screen.ticked = how.equals("joined");
+        if (screen.clicked) Mouse.events.add(new int[]{0, 1, 0});
+        // A server lets go of its last screen in a tick, after that screen has read the keys.
+        if (screen.ticked) for (int i = 0; i < keys.length; i += 2) Keyboard.events.add(new int[]{keys[i], keys[i + 1]});
+        client.k();
+        if (how.equals("drawn")) screen.load();
+        Hand hand = ShellOracle.blank(Hand.class);
+        ShellOracle.set(ra.class, "a", hand, client);
+        client.t.c = hand;
+        ShellOracle.Recorder.playing.clear();
+        log.clear();
+        requests.removeIf(r -> !r.equals("fullscreen"));
+    }
+
     static File sounds;
     static Client client;
     static Player player;
@@ -245,6 +288,7 @@ public class TickOracle {
             switch (w[0]) {
                 case "sounds": sounds = new File(line.substring(7)); break;
                 case "start": start(v[1] == 1); break;
+                case "load": load(w[1], Arrays.copyOfRange(v, 2, v.length)); break;
                 case "button":
                     Mouse.down[v[1]] = v[2] == 1;
                     Mouse.events.add(new int[]{v[1], v[2], 0});

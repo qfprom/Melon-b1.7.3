@@ -99,6 +99,10 @@ pub struct App {
     move_keys: MoveKeys,
     session: Option<Box<dyn Session>>,
     loader: Option<(Box<dyn Loader>, Progress)>,
+    /// The interface is being drawn.
+    drawing: bool,
+    /// Keys pressed while the world loads count in it.
+    keeps_keys: bool,
     requests: Vec<HostRequest>,
     digging: Digging,
     pick: Option<Pick>,
@@ -156,6 +160,8 @@ impl App {
             move_keys: MoveKeys::default(),
             session: None,
             loader: None,
+            drawing: false,
+            keeps_keys: false,
             requests: Vec::new(),
             digging: Digging::default(),
             pick: None,
@@ -271,6 +277,8 @@ impl App {
         let loader = self.parts.sessions.start(&request, &self.config.username);
         let joining = matches!(request, StartRequest::Remote { .. }).then_some(Joining::Connecting);
         self.loader = Some((loader, Progress { percent: -1, joining: joining.clone(), ..Default::default() }));
+        // Only a double click in the list of worlds starts one from there, see `drop_keys`.
+        self.keeps_keys = self.drawing;
         let screen = self.parts.gui.screen().map(|s| s.name);
         if joining.is_none() {
             self.with_gui(|gui, ctx| gui.open(None, ctx));
@@ -549,7 +557,9 @@ impl App {
             partial, mouse: size.to_gui(pointer.0, pointer.1), pressed: self.input.is_button_down(0), hide_hud, in_world: self.session.is_some(),
             debug, dig_progress, loading: loading.as_ref(),
         };
+        self.drawing = true;
         self.with_gui(|gui, ctx| gui.draw(&frame, ctx, &mut layers));
+        self.drawing = false;
 
         if !self.camera.third_person && !hide_hud {
             if let Some(s) = self.session.as_deref_mut().filter(|s| !s.player().sleeping) {
@@ -701,6 +711,20 @@ impl App {
         self.update_paused();
         // Clicks made while loading are stale.
         self.last_tick_ms = 0;
+        if !self.keeps_keys {
+            self.drop_keys();
+        }
+    }
+
+    /// Beta loads a world while the screen before it is still reading its input, so that screen gets all keys pressed
+    /// in the meantime. It is closed and only answers to F11. The screens of a server take the keys as well. A double
+    /// click in the list is noticed while drawing, when nobody reads keys, so there they wait for the world.
+    fn drop_keys(&mut self) {
+        while let Some(e) = self.input.next_key() {
+            if e.down && e.code == key::F11 {
+                self.toggle_fullscreen();
+            }
+        }
     }
 
     /// Hand a world to the renderer. Leaves follow the graphics option only from here on, so what was generated

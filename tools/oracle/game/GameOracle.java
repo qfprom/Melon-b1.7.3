@@ -20,6 +20,10 @@ public class GameOracle {
     static final boolean LIVE = Boolean.getBoolean("live");
     /** What reached the sound system since the last tick, only when LIVE. */
     static final List<String> heard = new ArrayList<>();
+    /** Sounds of what the script does between two ticks. We hear them in the next tick, when the world is asked for its news: after
+     *  the rain, which is looked at first. */
+    static final List<String> early = new ArrayList<>();
+    static boolean between = true;
     /** Looks at the world after each tick, only when LIVE: tools/oracle/live/LiveEyes.java. */
     interface Eyes { void enter(Minecraft mc) throws Exception; void look(float partial, int x, int y, List<String> out) throws Exception; void before() throws Exception; void after() throws Exception; void place(String kind); }
     static Eyes eyes;
@@ -76,7 +80,7 @@ public class GameOracle {
                 set(sn.class, mc.h, "bs", new Random(seed + 77));
                 out.println("spawn " + world.u().a + " " + world.u().b + " " + world.u().c);
                 dump(true);
-                heard.clear();
+                heard.clear(); early.clear();
             }
             // saved <name> <seed>: like case, but the world is in the folder w of the saves folder (-Dsaves).
             case "saved" -> {
@@ -105,7 +109,7 @@ public class GameOracle {
                 Det.reset(seed);
                 blockRandoms(seed);
                 enter(new File(SAVES, "w").exists() ? "Loading level" : "Generating level");
-                heard.clear();
+                heard.clear(); early.clear();
             }
             // A tick that ends the visit, because the script has clicked on "Save and quit to title".
             case "leave" -> {
@@ -143,7 +147,7 @@ public class GameOracle {
             case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
             // Windows: click <slot> <button> <shift>, close
             case "click" -> { reset(); mc.c.a(me.e.f, i(p[1]), i(p[2]), p[3].equals("1"), me); }
-            case "close" -> { reset(); if (mc.r != null && !(mc.r instanceof ch)) me.r(); }
+            case "close", "done" -> { reset(); if (mc.r != null && !(mc.r instanceof ch)) me.r(); }
             // The sign that is being edited: write <line> <text>
             case "write" -> { for (int n = 0; n < i(p[1]); n++) ((yc) mc.r).a((char) 0, 208); for (char c : p[2].toCharArray()) ((yc) mc.r).a(c, 0); for (int n = 0; n < i(p[1]); n++) ((yc) mc.r).a((char) 0, 200); }
             // Changes from outside. Places are relative to the block the feet are in.
@@ -243,11 +247,17 @@ public class GameOracle {
     static void pulse() throws Exception {
         count++;
         reset();
-        if (LIVE) eyes.before();
+        if (LIVE) {
+            eyes.before();
+        }
+        between = false;
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
         // Beta drops mouse events that come over 200 ms of real time after the last tick; a script has no real time.
         if (!LIVE || count > 1) set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
         mc.k();
+        between = true;
+        heard.addAll(early);
+        early.clear();
         if (LIVE) eyes.after();
     }
 
@@ -260,15 +270,14 @@ public class GameOracle {
         }
         if (LIVE) mc.o = mc.r != null && mc.r.c(); // The game's main loop does this after each frame.
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
+        // The frame after the tick is drawn before we look at the state, on both sides: drawing a map in the hand makes its data.
+        List<String> seen = new ArrayList<>();
+        // A paused game stands still where the last tick left it.
+        if (LIVE) eyes.look(mc.o ? 0 : 0.5f, pointer[0], pointer[1], seen);
         dump(count % 20 == 0 || count >= from && count <= to);
         for (String l : heard) out.println("  sound " + l);
         heard.clear();
-        if (LIVE) {
-            // A paused game stands still where the last tick left it.
-            List<String> seen = new ArrayList<>();
-            eyes.look(mc.o ? 0 : 0.5f, pointer[0], pointer[1], seen);
-            seen.forEach(out::println);
-        }
+        seen.forEach(out::println);
     }
 
     // --- printing ---
@@ -493,7 +502,7 @@ public class GameOracle {
             if (n != null && v > 0) hear(n.startsWith("random.door_") ? "random.door" : n, x, y, z, v > 1 ? 16 * v : 16, p, Math.min(v, 1));
         }
         public void a(String n, float v, float p) { hear("interface " + n, p, Math.min(v, 1) * 0.25f); }
-        static void hear(String n, float... v) { if (LIVE) { StringBuilder s = new StringBuilder(n); floats(s, v); heard.add(s.toString()); eyes.place("sound"); } }
+        static void hear(String n, float... v) { if (LIVE) { StringBuilder s = new StringBuilder(n); floats(s, v); (between ? early : heard).add(s.toString()); eyes.place("sound"); } }
         /** A record stops, or there is only smoke: the game was there, but there is nothing to compare. */
         static void silent() { if (LIVE) eyes.place("silent"); }
     }
@@ -527,7 +536,7 @@ public class GameOracle {
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
     static class View extends px { View(Minecraft m) { super(m); }
-        public void a() { if (LIVE) try { set(px.class, this, "l", (Integer) get(px.class, this, "l") + 1); c.a(); rain(); } catch (Exception e) { throw new RuntimeException(e); } }
+        public void a() { if (LIVE) try { set(px.class, this, "l", (Integer) get(px.class, this, "l") + 1); c.a(); rain(); heard.addAll(early); early.clear(); } catch (Exception e) { throw new RuntimeException(e); } }
         /** Drops around the viewer, for the sound they make. They are entities, but nobody else counts them. */
         void rain() throws Exception {
             Object ids = get(sn.class, null, "a");

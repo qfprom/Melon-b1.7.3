@@ -214,7 +214,7 @@ impl Probe {
                 let Some(at) = game.player().and_then(|e| e.player().editing_sign) else { panic!("no sign is being edited") };
                 if let Some(TileEntity::Sign(t)) = game.world.tile_entities.get_mut(&at) { t.lines[i(p[1]) as usize] = p[2].into(); }
             }
-            "close" => {
+            "close" | "done" => {
                 if let Some(e) = me(game) {
                     let sign = e.player_mut().editing_sign.take();
                     if e.living.health <= 0 && (sign.is_some() || e.player().window.is_some()) { self.death_screen = true; }

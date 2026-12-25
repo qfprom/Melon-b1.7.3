@@ -52,8 +52,8 @@ def as_events(script):
             out += ["key 42 1", *click, "key 42 0"] if w[3] == "1" else click
         elif w[0] == "close":
             out += ["escape", "tick 1"]
-        elif w[0] == "button":
-            out += [f"point {line}", "mouse 0 1", "mouse 0 0", "tick 1"]
+        elif w[0] in ("button", "done"):
+            out += [f"point {line}" if w[0] == "button" else "point button 0", "mouse 0 1", "mouse 0 0", "tick 1"]
         elif line == "tick 0":
             out.append("tick 1")  # The screen of the dead opens in the tick after.
         elif w[0] == "respawn":

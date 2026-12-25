@@ -1,7 +1,10 @@
 # Builds the client and the server for Windows and Linux and puts them into a draft release.
 #
 # Started by a pushed tag such as v0.1.0, or by hand with the name of a tag. Nobody sees the draft until the owner
-# publishes it, and that also makes a tag that does not exist yet.
+# publishes it, and that also makes a tag that does not exist yet. A tag with alpha, beta or rc in it makes a pre-release.
+#
+# The notes come from docs/releases/<tag>.md at the released commit. Without that file, a new draft gets a short standard text.
+# When only the Linux build fails, the draft is made with the Windows download alone.
 #
 # The programs are built without the `extras` feature (docs/EXTRAS.md): that is the build that has to match Beta.
 # The parity harnesses need the game's own jar and run only on a developer's PC (docs/TESTING_STRATEGY.md), so run
@@ -39,6 +42,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -112,28 +116,72 @@ jobs:
   release:
     name: Draft release
     needs: build
+    # Also after a failed Linux build. The first step stops when the Windows zip is missing.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      # Only for the notes.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/releases
+
       - uses: actions/download-artifact@v8
         with:
           path: zips
           merge-multiple: true
+
+      - name: Check the zips
+        run: |
+          if [ ! -f "zips/melon-$TAG-windows-x64.zip" ]; then
+            echo "::error::The Windows zip is missing, so there is no release."
+            exit 1
+          fi
+          if [ ! -f "zips/melon-$TAG-linux-x64.zip" ]; then
+            echo "::warning::The Linux zip is missing. The release has only the Windows download."
+          fi
 
       - name: Make the draft, or replace the files of an earlier one
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          case "$TAG" in
+            *alpha* | *beta* | *rc*) prerelease=true ;;
+            *) prerelease=false ;;
+          esac
+
+          file="docs/releases/$TAG.md"
+          if [ -f "$file" ]; then
+            cp "$file" notes.md
+          else
+            echo "::warning::There is no $file. A new draft gets the standard text, an earlier one keeps its notes."
+            echo "Client and server for Windows and Linux. The client reads its textures and sounds from your own copy of Minecraft Beta 1.7.3; none of the game's files are included." > notes.md
+          fi
+          if [ ! -f "zips/melon-$TAG-linux-x64.zip" ]; then
+            printf '\n**The Linux build failed, so there is only a Windows download this time.**\n' >> notes.md
+          fi
+
           state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || echo none)
           case "$state" in
             none)
-              gh release create "$TAG" zips/*.zip --draft --target "$GITHUB_SHA" --title "Melon $TAG" --notes \
-                "Client and server for Windows and Linux. The client reads its textures and sounds from your own copy of Minecraft Beta 1.7.3; none of the game's files are included." ;;
+              gh release create "$TAG" zips/*.zip --draft --prerelease="$prerelease" --target "$GITHUB_SHA" --title "Melon $TAG" --notes-file notes.md ;;
             true)
-              gh release edit "$TAG" --target "$GITHUB_SHA"
+              change=(--draft --prerelease="$prerelease" --target "$GITHUB_SHA")
+              if [ -f "$file" ]; then
+                change+=(--notes-file notes.md)
+              fi
+              gh release edit "$TAG" "${change[@]}"
+              # A zip of an earlier commit must not stay when its build failed this time.
+              old=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+              for name in $old; do
+                if [[ "$name" == melon-*.zip && ! -f "zips/$name" ]]; then
+                  gh release delete-asset "$TAG" "$name" --yes
+                fi
+              done
               gh release upload "$TAG" zips/*.zip --clobber ;;
             *)
               echo "::error::Release $TAG is already published. Choose a new tag."

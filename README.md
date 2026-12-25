@@ -91,36 +91,40 @@ compare what comes out: every block, every number, every random draw, every pixe
 
 The results below hold for the seeds and cases that were run. On 24 December, random seeds turned up differences all day. Most
 are fixed, a few are still being looked into, and the search goes on.
+<!-- refresh: the paragraph above -->
 
 <!--
 Where the numbers come from. Harness = tools/test_<name>_parity.py, with its base seeds, on 2026-12-24.
-"at e076974": run on that commit of main. "refresh" rows wait for a run that was under way.
+"at e076974": run on that commit of main.
+To do for a new state: search this file for "refresh". Each one stands in the line that changes or right below its paragraph.
 -->
 
 | Equal so far | Compared | Differences |
 |---|---:|---:|
-| Overworld land <!-- worldgen, at e076974 --> | 3,848 cases | 0 |
-| Nether, portals, dimensions <!-- dimension, at e076974 --> | 10,097 cases | 0 |
-| Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, at e076974 --> | 2,423 setups | 0 |
-| Mobs <!-- mobs, at e076974 --> | 514 cases | 0 |
-| Clicks in chests, furnaces and other windows <!-- containers, at e076974 --> | 106,811 clicks | 0 |
-| Save files, read and written both ways, damaged ones too <!-- nbt_save, at 3d4da49, in main since 5098b9c --> | 13,902 checks | 0 |
-| Menus and HUD, as draw calls <!-- gui, at e076974 --> | 1,250 cases | 0 |
-| World scenes, as draw calls <!-- scene, at e076974 --> | 320 scenes | 0 |
-| Whole games on the game core, every tick <!-- game, at e076974, 10,797,976 lines --> | 100 games | 0 |
-| Whole games through mouse and keyboard <!-- live, at eb4b3d3, in main since 36edd1c, 13,649,695 lines; terrain, sky and particles are not drawn in it --> | 172 games | 0 |
-| Games with quits and reloads, whole save folders <!-- session, at e076974 --> | 33 games | 0 |
-| Our server, as Beta's own client sees it <!-- server_session, at e076974 --> | 172 checks | 0 |
+| Overworld land <!-- worldgen, at e076974. refresh --> | 3,848 cases | 0 |
+| Nether, portals, dimensions <!-- dimension, at e076974. refresh --> | 10,097 cases | 0 |
+| Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, at e076974. refresh --> | 2,423 setups | 0 |
+| Mobs <!-- mobs, at e076974. refresh --> | 514 cases | 0 |
+| Clicks in chests, furnaces and other windows <!-- containers, at e076974. refresh --> | 106,811 clicks | 0 |
+| Save files, read and written both ways, damaged ones too <!-- nbt_save, at 3d4da49, in main since 5098b9c. refresh --> | 13,902 checks | 0 |
+| Menus and HUD, as draw calls <!-- gui, at e076974. refresh --> | 1,250 cases | 0 |
+| World scenes, as draw calls <!-- scene, at e076974. refresh --> | 320 scenes | 0 |
+| Whole games on the game core, every tick <!-- game, at e076974, 10,797,976 lines. refresh --> | 100 games | 0 |
+| Whole games through mouse and keyboard <!-- live, at eb4b3d3, in main since 36edd1c, 13,649,695 lines; terrain, sky and particles are not drawn in it. refresh --> | 172 games | 0 |
+| Games with quits and reloads, whole save folders <!-- session, at e076974. refresh --> | 33 games | 0 |
+| Our server, as Beta's own client sees it <!-- server_session, at e076974. refresh --> | 172 checks | 0 |
 
-Also equal: movement (140 cases), using items (17,145), damage, fighting, riding and sleeping (115), games about windows and the item in hand (60),
-mixed circuits (141), mobs and items as drawn (4,309), blocks as drawn (6,642) and client ticks (40,200).
-<!-- physics, item_use, player, hands, circuit_mixed, entity_models, block_render, client_tick, all at e076974. -->
+Also equal: movement (140 cases), using items (17,145), damage, fighting, riding and sleeping (115), games about windows and the item in
+hand (60), mixed circuits (141), mobs and items as drawn (4,309), blocks as drawn (6,642) and client ticks (40,200).
+<!-- physics, item_use, player, hands, circuit_mixed, entity_models, block_render, client_tick, all at e076974. refresh: the counts above and this commit -->
 
 About the server: we have no original one to compare it with, only Beta's client.
 
-About the 172 games: the two with a portal stood beside it and never went through. Sent through it, they found that the travel
-sound is missing in single player. The fix is not in this version yet.
-<!-- live-harness 79b8106. Remove once the missing line in app.rs and the full rerun are in main. -->
+About the 172 games: equal does not always mean covered. In a later run, 65 of 186 such games were equal but did not do what their script
+was for. The two with a portal, for one, stood beside it and never went through. Sent through it, they found that the travel sound is
+missing in single player. The fix is not in this version yet.
+<!-- live-harness 79b8106; the 65 of 186 from the coordinator. refresh: the paragraph above, with the row "Whole games through mouse and
+keyboard" and its count. Say what the games really cover once the new run is through. Drop the sound once its fix is in main. -->
 
 | Not equal yet | Compared | Differences |
 |---|---:|---:|
@@ -128,19 +132,23 @@ sound is missing in single player. The fix is not in this version yet.
 
 The pictures are from a run before many fixes. 25 of the 368 are identical in every pixel. In another 258, at most 0.1 % of the
 pixels are clearly off, by more than 8 of 255. The other 85 are worse.
-<!-- refresh: same source as the row on pictures. 25 + 258 + 85 = 368. -->
+<!-- refresh: the paragraph above. Same source as the row on pictures. 25 + 258 + 85 = 368. -->
 
 Beta has 583 classes that matter here. The last audit read every one of them against the jar: 520 are
 ported, 15 are different on purpose, 48 still have gaps, most of them small, and none is missing. The gaps are being fixed now.
 <!-- docs/SWARM_AUDIT.md at 919edf5 (swarm/ledger). The other 95 of 678 are unused or Java plumbing.
-refresh: when the ledger is next updated. -->
+refresh: the paragraph above, when the ledger is next updated. -->
 
 These checks need the original jar, so they run on our PC and not on GitHub. The badge above only says that the code builds and
 passes its own tests, on Windows and Linux. More: [harness method](docs/HARNESS_METHOD.md), [audit](docs/SWARM_AUDIT.md).
 
 ## Play it
 
-There is no download yet. You build it yourself. These steps are for Windows; for Linux see [Contributing](CONTRIBUTING.md#build).
+> **This is an alpha.** Only play copies of your worlds. What was tested is single player on Windows; the Linux build has not been tried
+> by anyone. Multiplayer is experimental, was tested only with our own server, and has no Microsoft login, so servers that check accounts
+> refuse you. The programs are not signed, so Windows may warn about an unknown program. There is no licence yet.
+
+These steps are for Windows.
 
 **1. Get Beta 1.7.3 ready.** The client reads textures, font and texts from your own jar, and sounds from an installed game.
 The easy way is [Prism Launcher](https://prismlauncher.org) with your Minecraft account: add an instance with version `b1.7.3`
@@ -157,7 +165,13 @@ For a jar somewhere else:
 $env:MELON_BETA_JAR = "C:\path\to\b1.7.3.jar"
 ```
 
-**2. Build and start.** You need stable [Rust](https://rustup.rs) and Git.
+Start the game from the same window then, for example with `.\melon-client.exe`.
+
+**2. Get the game and start it.** Download the newest Windows zip from the
+[Releases page](https://github.com/qfprom/Melon-b1.7.3/releases), unpack it and start `melon-client.exe`.
+`--username NAME` sets your name, `--help` lists all options.
+
+Or build it yourself. You need stable [Rust](https://rustup.rs) and Git. For Linux see [Contributing](CONTRIBUTING.md#build).
 
 ```powershell
 git clone https://github.com/qfprom/Melon-b1.7.3.git
@@ -165,9 +179,9 @@ cd Melon-b1.7.3
 cargo run --release -p melon-client
 ```
 
-The game is then in `target\release\melon-client.exe`. `--username NAME` sets your name, `--help` lists all options.
+The game is then in `target\release\melon-client.exe`.
 
-Our own additions, such as an FOV slider, are left out unless you ask for them ([list](docs/EXTRAS.md)):
+Our own additions, such as an FOV slider, are left out of the download and of a normal build. To build with them ([list](docs/EXTRAS.md)):
 
 ```powershell
 cargo run --release -p melon-client --features extras
@@ -201,8 +215,10 @@ Copy-Item -Recurse "C:\path\to\saves\WorldFolder" "$env:APPDATA\.melon\saves\"
 **5. The server:**
 
 ```powershell
-cargo run --release -p melon-server -- --dir server
+.\melon-server.exe --dir server
 ```
+
+From source it is `cargo run --release -p melon-server -- --dir server`.
 
 It keeps its world and `server.properties` in the folder `server`. Type `help` for commands. `stop` or Ctrl+C saves the world and
 ends it. It does not check names, so it only accepts players from the same PC. Join with Multiplayer and the address `127.0.0.1`,
@@ -213,6 +229,7 @@ or start the client with `--connect 127.0.0.1`.
 > "Use at least 10 subagents." We used **43**.
 
 <!-- Counted from the session transcripts on 2026-12-24 at 17:00; the tool calls by the coordinator, after e076974.
+refresh: subagents (also in the badge at the top, the quote and the squads below), tool calls.
 The last four rows are from the README at 47ad846. -->
 
 | | |

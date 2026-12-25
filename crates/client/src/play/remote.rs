@@ -1339,6 +1339,23 @@ mod tests {
     }
 
     #[test]
+    fn blocks_hold_64_of_a_kind() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        let many = Some(WireItem::new(4, 100, 0));
+        for (kind, slots, limit) in [(0, 27, 64), (1, 9, 100), (2, 3, 64), (3, 9, 64)] {
+            t.play(vec![
+                Packet::OpenWindow { window_id: 5, kind, title: String::new(), slots },
+                Packet::SetSlot { window_id: 5, slot: 1, item: many },
+                Packet::SetSlot { window_id: 0, slot: 36, item: many },
+            ]);
+            let window = t.client.window();
+            let own = window.slots.len() - 36;
+            assert_eq!((window.slots[1].unwrap().count, window.slots[own + 27].unwrap().count), (limit, 100), "{kind}");
+        }
+    }
+
+    #[test]
     fn beds_and_riders_that_make_no_sense_change_nothing() {
         let mut t = Table::joined();
         let bed = |in_bed| Packet::UseBed { entity_id: OWN, in_bed, x: 0, y: 64, z: 0 };

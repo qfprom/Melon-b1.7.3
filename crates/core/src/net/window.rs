@@ -70,6 +70,12 @@ impl WindowKind {
         false
     }
 
+    /// What becomes of a stack in one of the window's own slots. Blocks hold 64 of a kind at most, grids do not care.
+    pub fn kept(self, item: Slot) -> Slot {
+        let limit = if self.grid().is_empty() { 64 } else { i8::MAX };
+        item.map(|i| WireItem { count: i.count.min(limit), ..i })
+    }
+
     /// Crafting input slots. Slot 0 holds the result.
     pub fn grid(self) -> Range<usize> {
         match self {
@@ -103,7 +109,7 @@ struct BlockSlots(Vec<Option<ItemStack>>);
 impl Storage for BlockSlots {
     fn len(&self) -> usize { self.0.len() }
     fn get(&self, slot: usize) -> Option<ItemStack> { self.0[slot] }
-    fn set(&mut self, slot: usize, stack: Option<ItemStack>) { self.0[slot] = stack; }
+    fn set(&mut self, slot: usize, stack: Option<ItemStack>) { self.0[slot] = container::capped(stack); }
 }
 
 /// Where clicks put what leaves the window. The server counts the statistics.

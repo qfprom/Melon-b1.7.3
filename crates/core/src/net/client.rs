@@ -689,7 +689,7 @@ impl NetClient {
         let mut open = open.clone();
         for (slot, item) in (first..open.kind.len()).zip(items) {
             if let Some(own) = open.own.get_mut(slot) {
-                *own = *item;
+                *own = open.kind.kept(*item);
             }
             self.store_slot(open.kind, slot, *item);
         }

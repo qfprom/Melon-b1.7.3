@@ -385,8 +385,8 @@ impl Remote {
                 out.push(WorldEvent::Open(Screen::Container { kind: container(kind), title }));
             }
             ClientEvent::WindowClosed => out.push(WorldEvent::CloseScreen),
-            // The state is already in the client, and `ride` follows it.
-            ClientEvent::Riding { .. } => {}
+            // Getting on or off moves him, so it has its place among the reports of where he is.
+            ClientEvent::Riding { vehicle } => self.seat(id, vehicle),
             ClientEvent::Sleeping { bed } => {
                 self.with_player(|e, w| player::lie_down(e, w, bed));
             }
@@ -518,11 +518,15 @@ impl Remote {
     fn ride(&mut self) {
         let riders: Vec<_> = self.net.entities().map(|r| (r.id, r.vehicle)).chain([(self.net.entity_id, self.net.vehicle)]).collect();
         for (id, vehicle) in riders {
-            let Some(now) = self.world.entity(id).map(|e| e.vehicle) else { continue };
-            let there = vehicle.is_none_or(|v| self.world.entity(v).is_some_and(|v| !v.dead));
-            if now != vehicle && there {
-                self.world.with_entity(id, |e, w| e.mount(w, vehicle));
-            }
+            self.seat(id, vehicle);
+        }
+    }
+
+    fn seat(&mut self, id: i32, vehicle: Option<i32>) {
+        let Some(now) = self.world.entity(id).map(|e| e.vehicle) else { return };
+        let there = vehicle.is_none_or(|v| self.world.entity(v).is_some_and(|v| !v.dead));
+        if now != vehicle && there {
+            self.world.with_entity(id, |e, w| e.mount(w, vehicle));
         }
     }
 
@@ -1188,6 +1192,29 @@ mod tests {
         assert!(matches!(&world.entity(52).unwrap().kind, EntityKind::Pig(p) if p.saddled));
         assert!(!world.weather.raining);
         assert_eq!(t.client.stats().get(&2010), Some(&3));
+    }
+
+    #[test]
+    fn who_gets_off_stays_where_the_server_puts_him() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        let cart = Packet::SpawnObject { entity_id: 60, kind: 10, x: 8 * 32, y: 70 * 32, z: 8 * 32, thrown: (0, [0; 3]) };
+        let ride = |vehicle_id| Packet::AttachEntity { entity_id: OWN, vehicle_id };
+        let to = |x: f64| Packet::PlayerPositionLook { x, y: 91.62, stance: 90.0, z: 30.5, yaw: 0.0, pitch: 0.0, on_ground: false };
+        let place = |t: &Table| { let e = t.client.e().unwrap(); (e.vehicle, e.x, e.z) };
+        t.play(vec![cart, ride(60)]);
+        assert_eq!(t.client.e().unwrap().vehicle, Some(60));
+        t.play(vec![ride(-1), to(30.5)]);
+        assert_eq!(place(&t), (None, 30.5, 30.5));
+        // The other way round he stands on the cart.
+        t.play(vec![ride(60)]);
+        t.play(vec![to(40.5), ride(-1)]);
+        let cart = t.client.world.entity(60).map(|c| (c.x, c.z)).unwrap();
+        assert_eq!(place(&t), (None, cart.0, cart.1));
+        // A cart that goes away lets him off in the same manner.
+        t.play(vec![ride(60)]);
+        t.play(vec![Packet::DestroyEntity { entity_id: 60 }, to(50.5)]);
+        assert_eq!(place(&t), (None, 50.5, 30.5));
     }
 
     #[test]

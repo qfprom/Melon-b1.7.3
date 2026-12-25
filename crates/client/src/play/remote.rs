@@ -1055,7 +1055,7 @@ mod tests {
         fn told(&mut self) -> Vec<Packet> {
             std::thread::sleep(Duration::from_millis(50));
             self.server.set_nonblocking(true).unwrap();
-            let (mut decoder, mut part) = (StreamDecoder::new(Side::Client), [0; 4096]);
+            let (mut decoder, mut part) = (StreamDecoder::new(Side::Server), [0; 4096]);
             while let Ok(n @ 1..) = self.server.read(&mut part) {
                 decoder.feed(&part[..n]);
             }
@@ -1078,6 +1078,10 @@ mod tests {
 
     fn item(entity_id: i32) -> Packet {
         Packet::SpawnItem { entity_id, item_id: 4, count: 1, damage: 0, x: 0, y: 80 * 32, z: 0, vx: 0, vy: 0, vz: 0 }
+    }
+
+    fn player(entity_id: i32) -> Packet {
+        Packet::SpawnPlayer { entity_id, name: "Other".into(), x: 0, y: 80 * 32, z: 0, yaw: 0, pitch: 0, held_item: 0 }
     }
 
     fn map(x: i32, y: i16, z: i32, size: u8, block: u8) -> Packet {
@@ -1141,6 +1145,16 @@ mod tests {
                 assert_eq!(t.client.world.tile_entities.all_moving().count(), 0, "{piston} {action} {side}");
             }
         }
+    }
+
+    #[test]
+    fn riders_sit_whether_or_not_their_vehicle_is_known() {
+        let mut t = Table::joined();
+        let sits = |t: &Table| crate::figures::creature(t.client.world.entity(51).unwrap(), &t.client.world).unwrap().riding;
+        t.play(vec![player(51)]);
+        assert!(!sits(&t));
+        t.play(vec![Packet::EntityMetadata { entity_id: 51, metadata: vec![(0, MetaValue::Byte(4))] }]);
+        assert!(sits(&t));
     }
 
     #[test]

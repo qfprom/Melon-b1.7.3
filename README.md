@@ -105,18 +105,18 @@ To do for a new state: search this file for "refresh". Each one stands in the li
 | Nether, portals, dimensions <!-- dimension, at 965d530 --> | 10,097 cases | 0 |
 | Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, at 965d530; Beta itself crashes in 22 of them, compared up to there --> | 2,423 setups | 0 |
 | Mobs <!-- mobs, at 965d530 --> | 613 cases | 0 |
-| Clicks in chests, furnaces and other windows <!-- containers, at e076974. refresh --> | 106,811 clicks | 0 |
+| Clicks in chests, furnaces and other windows <!-- containers, at 965d530 --> | 106,811 clicks | 0 |
 | Save files, read and written both ways, damaged ones too <!-- nbt_save, at 965d530 --> | 14,016 checks | 0 |
-| Menus and HUD, as draw calls <!-- gui, at e076974. refresh --> | 1,250 cases | 0 |
-| World scenes, as draw calls <!-- scene, at e076974. refresh --> | 320 scenes | 0 |
+| Menus and HUD, as draw calls <!-- gui, at 965d530 --> | 1,250 cases | 0 |
+| World scenes, as draw calls <!-- scene, at 965d530 --> | 330 scenes | 0 |
 | Whole games on the game core, every tick <!-- game, at 965d530, 13,320,473 lines --> | 124 games | 0 |
 | Whole games through mouse and keyboard <!-- live, at 965d530, 17,439,507 lines; terrain, sky and particles are not compared in it --> | 205 games | 0 |
 | Games with quits and reloads, whole save folders <!-- session, at 965d530 --> | 40 games | 0 |
-| Our server, as Beta's own client sees it <!-- server_session, at e076974. refresh --> | 172 checks | 0 |
+| Our server, as Beta's own client sees it <!-- server_session, at 965d530 --> | 172 checks | 0 |
 
 Also equal: movement (140 cases), using items (17,145), damage, fighting, riding and sleeping (115), games about windows and the item in
-hand (60), mixed circuits (141), mobs and items as drawn (4,309), blocks as drawn (6,642) and client ticks (40,200).
-<!-- physics, item_use, player, hands, circuit_mixed, entity_models, block_render, client_tick, all at e076974. refresh: the counts above and this commit -->
+hand (60), mixed circuits (141), mobs and items as drawn (5,461), blocks as drawn (6,642) and client ticks (30,350).
+<!-- physics, item_use, player, hands, circuit_mixed, entity_models, block_render, client_tick, all at 965d530 -->
 
 About the server: we have no original one to compare it with, only Beta's client.
 

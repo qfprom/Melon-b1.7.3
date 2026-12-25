@@ -1113,6 +1113,20 @@ mod tests {
     }
 
     #[test]
+    fn nobody_takes_the_number_of_the_player() {
+        let mut t = Table::joined();
+        let double = Packet::SpawnPlayer { entity_id: OWN, name: "Double".into(), x: 0, y: 80 * 32, z: 0, yaw: 0, pitch: 0, held_item: 4 };
+        t.play(vec![double, Packet::EntityEquipment { entity_id: OWN, slot: 0, item_id: 4, damage: 0 }]);
+        t.play(vec![item(OWN)]);
+        let e = t.client.e().unwrap();
+        assert!(is_local(e) && e.player().name == "Player" && e.player().held().is_none());
+        assert_eq!(t.client.world.entities.len(), 1);
+        // To be destroyed or picked up does nothing to him either.
+        t.play(vec![Packet::CollectItem { item_entity_id: OWN, collector_id: OWN }, Packet::DestroyEntity { entity_id: OWN }]);
+        assert!(t.client.e().is_some_and(is_local));
+    }
+
+    #[test]
     fn beds_and_riders_that_make_no_sense_change_nothing() {
         let mut t = Table::joined();
         let bed = |in_bed| Packet::UseBed { entity_id: OWN, in_bed, x: 0, y: 64, z: 0 };

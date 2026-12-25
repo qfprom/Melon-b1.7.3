@@ -940,6 +940,10 @@ impl NetClient {
         const UNIT: f64 = 1.0 / 32.0;
         let degrees = |v: i8| (v as i32 * 360) as f32 / 256.0;
         if let Some(mut entity) = spawned(&packet) {
+            if entity.id == self.entity_id {
+                // In the game it stands there until it is removed, for everything else about this number goes to the player.
+                return;
+            }
             self.spawned += 1;
             entity.serial = self.spawned;
             if matches!(packet, Packet::SpawnObject { .. }) && entity.motion != [0.0; 3] {

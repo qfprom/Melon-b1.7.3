@@ -101,12 +101,12 @@ To do for a new state: search this file for "refresh". Each one stands in the li
 
 | Equal so far | Compared | Differences |
 |---|---:|---:|
-| Overworld land <!-- worldgen, at e076974. refresh --> | 3,848 cases | 0 |
-| Nether, portals, dimensions <!-- dimension, at e076974. refresh --> | 10,097 cases | 0 |
-| Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, at e076974. refresh --> | 2,423 setups | 0 |
-| Mobs <!-- mobs, at e076974. refresh --> | 514 cases | 0 |
+| Overworld land <!-- worldgen, at 965d530 --> | 3,848 cases | 0 |
+| Nether, portals, dimensions <!-- dimension, at 965d530 --> | 10,097 cases | 0 |
+| Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, at 965d530; Beta itself crashes in 22 of them, compared up to there --> | 2,423 setups | 0 |
+| Mobs <!-- mobs, at 965d530 --> | 613 cases | 0 |
 | Clicks in chests, furnaces and other windows <!-- containers, at e076974. refresh --> | 106,811 clicks | 0 |
-| Save files, read and written both ways, damaged ones too <!-- nbt_save, at 3d4da49, in main since 5098b9c. refresh --> | 13,902 checks | 0 |
+| Save files, read and written both ways, damaged ones too <!-- nbt_save, at 965d530 --> | 14,016 checks | 0 |
 | Menus and HUD, as draw calls <!-- gui, at e076974. refresh --> | 1,250 cases | 0 |
 | World scenes, as draw calls <!-- scene, at e076974. refresh --> | 320 scenes | 0 |
 | Whole games on the game core, every tick <!-- game, at 965d530, 13,320,473 lines --> | 124 games | 0 |

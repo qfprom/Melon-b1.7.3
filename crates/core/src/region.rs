@@ -78,7 +78,7 @@ impl RegionFile {
     /// Bytes the file grew by since the last call. The game adds this to `SizeOnDisk`.
     pub fn take_growth(&mut self) -> u64 { std::mem::take(&mut self.grown) }
 
-    /// Decompressed chunk bytes. `None` when the chunk is absent or its entry makes no sense: the
+    /// Decompressed chunk bytes, of a damaged chunk those before the damage. `None` when the chunk is absent or its entry makes no sense: the
     /// game treats both as "not generated yet". Coordinates are region-local, 0..32.
     pub fn read_chunk(&self, x: i32, z: i32) -> Result<Option<Vec<u8>>> {
         let Some((offset, count)) = self.location(x, z) else { return Ok(None) };
@@ -92,7 +92,7 @@ impl RegionFile {
         let mut data = Vec::with_capacity(len as usize - 1);
         file.take(len as u64 - 1).read_to_end(&mut data)?;
         match head[4] {
-            GZIP => Ok(Some(nbt::gunzip(&data)?)),
+            GZIP => Ok(Some(nbt::gunzip_for_tags(&data)?)),
             ZLIB => Ok(Some(nbt::inflate(&data)?)),
             _ => Ok(None),
         }

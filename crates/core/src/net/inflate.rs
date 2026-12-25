@@ -175,15 +175,8 @@ fn stored_block(bits: &mut Bits, out: &mut Vec<u8>, len: usize) -> Step<()> {
     Ok(())
 }
 
-fn stream(bits: &mut Bits, out: &mut Vec<u8>, len: usize) -> Step<()> {
-    let (method, flags) = (bits.take(8)?, bits.take(8)?);
-    if (method << 8 | flags) % 31 != 0 || method & 15 != 8 || method >> 4 > 7 {
-        return Err(Stop::Damaged);
-    }
-    if flags & 32 != 0 {
-        // It wants a preset dictionary. The game takes the empty result.
-        return Err(Stop::Early);
-    }
+/// Everything between the header and the checksum.
+fn blocks(bits: &mut Bits, out: &mut Vec<u8>, len: usize) -> Step<()> {
     loop {
         let last = bits.take(1)? == 1;
         match bits.take(2)? {
@@ -199,9 +192,21 @@ fn stream(bits: &mut Bits, out: &mut Vec<u8>, len: usize) -> Step<()> {
             _ => return Err(Stop::Damaged),
         }
         if last {
-            break;
+            return Ok(());
         }
     }
+}
+
+fn stream(bits: &mut Bits, out: &mut Vec<u8>, len: usize) -> Step<()> {
+    let (method, flags) = (bits.take(8)?, bits.take(8)?);
+    if (method << 8 | flags) % 31 != 0 || method & 15 != 8 || method >> 4 > 7 {
+        return Err(Stop::Damaged);
+    }
+    if flags & 32 != 0 {
+        // It wants a preset dictionary. The game takes the empty result.
+        return Err(Stop::Early);
+    }
+    blocks(bits, out, len)?;
     bits.align();
     let mut expected = 0;
     for _ in 0..4 {
@@ -212,6 +217,24 @@ fn stream(bits: &mut Bits, out: &mut Vec<u8>, len: usize) -> Step<()> {
         (a, (b + a) % 65521)
     });
     if expected == b << 16 | a { Ok(()) } else { Err(Stop::Damaged) }
+}
+
+/// What Java's streams hand out of a damaged file before they fail. `raw` data has no header and no checksum.
+///
+/// They pass the data to the C library in pieces of 512 bytes. It works on past the byte that was asked for, so
+/// damage takes with it all that comes from the same piece. A stream that just ends is no such damage.
+pub fn before_damage(data: &[u8], raw: bool) -> Vec<u8> {
+    const PIECE: usize = 512;
+    let mut end = data.len();
+    loop {
+        let mut bits = Bits { data: &data[..end], pos: 0, held: 0, count: 0 };
+        let mut out = Vec::new();
+        let done = if raw { blocks(&mut bits, &mut out, usize::MAX) } else { stream(&mut bits, &mut out, usize::MAX) };
+        match done {
+            Err(Stop::Damaged) if bits.pos > 0 => end = (bits.pos - 1) / PIECE * PIECE,
+            _ => return out,
+        }
+    }
 }
 
 /// At most `len` bytes of the stream. A stream that ends early gives what it has.

@@ -7,6 +7,9 @@ public class OracleSocket extends Socket {
     private byte[] data = new byte[0];
     private int at;
     private boolean ended, closed, waiting;
+    // Milliseconds: how long a read may last, how long the present one has. The time is the game's ticks, not the clock.
+    private int patience;
+    private long silent;
 
     public OracleSocket(InetAddress host, int port) throws IOException {
         // The texts Java 8 gives on Windows.
@@ -26,7 +29,11 @@ public class OracleSocket extends Socket {
         ended |= end;
         waiting = false;
         notifyAll();
-        // Until the game's reader has taken everything in, or given up.
+        settle();
+    }
+
+    /** Until the game's reader has taken everything in, or given up. */
+    private void settle() {
         long limit = System.currentTimeMillis() + 5000;
         while (!closed && !(waiting && at == data.length)) {
             if (System.currentTimeMillis() > limit) throw new IllegalStateException("reader stuck");
@@ -34,13 +41,26 @@ public class OracleSocket extends Socket {
         }
     }
 
+    /** One game tick goes by. When a read has lasted too long, waits until the game's reader has given up. */
+    synchronized void tick() {
+        settle();
+        if (closed || patience == 0) return;
+        silent += 50;
+        if (silent < patience) return;
+        waiting = false;
+        notifyAll();
+        settle();
+    }
+
     @Override public InputStream getInputStream() {
         return new InputStream() {
             @Override public int read() throws IOException {
                 synchronized (OracleSocket.this) {
+                    silent = 0;
                     while (at == data.length) {
                         if (closed) throw new SocketException("Socket closed");
                         if (ended) return -1;
+                        if (patience > 0 && silent >= patience) throw new SocketTimeoutException("Read timed out");
                         waiting = true;
                         OracleSocket.this.notifyAll();
                         try { OracleSocket.this.wait(); } catch (InterruptedException e) { }
@@ -61,7 +81,7 @@ public class OracleSocket extends Socket {
     }
     @Override public OutputStream getOutputStream() { return OutputStream.nullOutputStream(); }
     @Override public SocketAddress getRemoteSocketAddress() { return null; }
-    @Override public void setSoTimeout(int ms) { }
+    @Override public synchronized void setSoTimeout(int ms) { patience = ms; }
     @Override public void setTrafficClass(int c) { }
     @Override public void close() { shut(); }
     synchronized void shut() { closed = true; notifyAll(); }

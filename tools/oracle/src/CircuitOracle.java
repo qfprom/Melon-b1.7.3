@@ -434,7 +434,7 @@ public class CircuitOracle {
             if (p[0].isEmpty() || crashed) continue;
             try {
                 run(p);
-            } catch (NullPointerException | StackOverflowError | ArrayIndexOutOfBoundsException e) {
+            } catch (NullPointerException | StackOverflowError | ArrayIndexOutOfBoundsException | ClassCastException e) {
                 // the real game would have crashed here: say so and skip the rest of the case
                 crashed = true;
                 out.println("{\"c\":\"" + name + "\",\"t\":" + tick + ",\"crash\":\"" + why(e) + "\"}");

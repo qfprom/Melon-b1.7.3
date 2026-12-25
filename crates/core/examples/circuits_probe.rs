@@ -238,7 +238,7 @@ impl Probe {
 
     fn place(&mut self, x: i32, y: i32, z: i32, id: u8, face: u8, yaw: f32) {
         let w = &mut self.world;
-        if !redstone_replaceable(w.block_id(x, y, z)) || !block::can_place_on_face(w, x, y, z, id, face) { return; }
+        if !w.look(|w| redstone_replaceable(w.block_id(x, y, z)) && block::can_place_on_face(w, x, y, z, id, face)) { return; }
         if w.block_id(x, y, z) == id || !w.set_block_id_notify(x, y, z, id) { return; }
         let mut placer = mob((x as f64 + 0.5, y as f64, z as f64 + 0.5));
         placer.yaw = yaw;

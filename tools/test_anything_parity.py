@@ -66,7 +66,10 @@ def fixed():
     # was away for a tick has not.
     for name, wait in (("jukebox_back_at_once", 0), ("jukebox_back_later", 1)):
         c = Case(name, (-9, 0, -9, 9, 17, 9)).fill(0, 3, 0, 9, 3, 9).add("full").add("set", 7, 6, 8, 84, 0).add("tick", 1)
-        out.append(c.add("unload", 0, 0).add("tick", wait).add("load", 0, 0).add("tick", 1).add("set", 7, 6, 8, 0, 0).add("tick", 2))
+        c.add("unload", 0, 0).add("tick", wait).add("load", 0, 0).add("tick", 1)
+        furnace = Case(name + "_furnace", c.box)
+        furnace.lines = [*c.lines, "set 7 6 8 61 2", "tick 2"]
+        out += [furnace, c.add("set", 7, 6, 8, 0, 0).add("tick", 2)]
     # Land is saved with a piston on its way, or before it has power (0), and one side of the border comes back without the other. A piston in the
     # top layer, on glass, asks nothing across the border for power, so the chunk of the head comes back in the retraction.
     for id, facing, push in ((i, f, p) for i in (29, 33) for f in (2, 3, 4, 5) for p in ((), (1,), (1, 2, 3), (1, 49))):

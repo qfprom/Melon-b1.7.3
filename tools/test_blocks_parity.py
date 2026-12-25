@@ -2,11 +2,11 @@
 
 Both sides read the same commands (documented in tools/oracle/src/BlocksOracle.java) and print one line per
 answer: changed blocks, the state of the random generator, new items and entities, sounds and particles.
-Numbers are compared exactly. Usage: python tools/test_blocks_parity.py [-v] [category ...]
+Numbers are compared exactly. MELON_SEED and MELON_SCALE choose other and more cases. Usage: python tools/test_blocks_parity.py [-v] [category ...]
 """
 import json, random, sys
 from collections import OrderedDict
-from oracle_lib import run_oracle, run_probe
+from oracle_lib import SCALE, rng, run_oracle, run_probe
 
 IDS = range(1, 97)
 FLUIDS = {8, 9, 10, 11}
@@ -585,9 +585,40 @@ def trees(c, rnd):
                 c("tick 0 60 0")
 
 
+def edges(c, rnd):
+    """Any block with any metadata it can hold, at the bottom and the top of the world and in the middle."""
+    c.world()
+    whole = [i for i in OURS if i not in (26, 90, 52)]
+    for i in whole:
+        for n in range(16):
+            x, _, z = c.spot()
+            y = rnd.choice([0, 0, 1, 126, 127, 127, 64])
+            near = rnd.choice([SCENERY, whole, whole + [0] * 60, [i, 0, 1]])
+            for dx in range(-1, 2):
+                for dy in range(-1, 2):
+                    for dz in range(-1, 2):
+                        if 0 <= y + dy < 128:
+                            block = rnd.choice(near)
+                            # A block whose tile entity is missing or a half of a pair is no scene the game makes.
+                            c("raw %d %d %d %d %d" % (x + dx, y + dy, z + dz, block, rnd.choice(list(metas(block))) if block not in (54, 61, 62, 23) else rnd.randint(2, 5)))
+            c("raw %d %d %d %d %d" % (x, y, z, i, rnd.choice(list(metas(i)))))
+            c("shape %d %d %d" % (x, y, z))
+            c("base")
+            c("seed %d" % rnd.getrandbits(40))
+            for face in range(6):
+                c("canplace %d %d %d %d %d %d" % (x, y, z, rnd.choice(whole), face, rnd.randrange(2)))
+            for _ in range(4):
+                at = x + rnd.randint(-1, 1), y + rnd.randint(-1, 1), z + rnd.randint(-1, 1)
+                act = rnd.choice(["tick", "notify", "set", "place", "use", "click", "display", "canstay"])
+                if at[1] < 0 or at[1] > 127:
+                    act = rnd.choice(["set", "place"])
+                c("%s %d %d %d%s" % (act, *at, {"notify": " %d" % rnd.choice([0, 1, 76]), "set": " %d %d" % (rnd.choice(whole + [0] * 30), rnd.choice([0, 0, 1, 5])),
+                                                "place": " %d %d %s 0" % (rnd.choice(whole), rnd.randrange(6), rnd.uniform(-720, 720))}.get(act, "")))
+
+
 CATEGORIES = OrderedDict((f.__name__, f) for f in (
     statics, textures, shapes, traces, rays, shared, heard, looks, drops, placement, placing, neighbors, setting, setters, using, contents, entities,
-    display, leaves, fires, raining, portals, falling, growing, trees))
+    display, leaves, fires, raining, portals, falling, growing, trees, edges))
 
 
 def token(t):
@@ -607,10 +638,10 @@ def main():
     verbose = "-v" in sys.argv
     chosen = [a for a in sys.argv[1:] if a != "-v"] or list(CATEGORIES)
     failed = False
-    for name in chosen:
+    for name, again in [(name, again) for name in chosen for again in range(1 if name in ("statics", "textures", "shapes") else SCALE)]:
         c = Cases()
         c.category = name
-        CATEGORIES[name](c, random.Random(name))
+        CATEGORIES[name](c, rng(f"{name} {again}" if again else name))
         text = "\n".join(c.lines) + "\n"
         want = dict(json.loads(line) for line in run_oracle("BlocksOracle", text))
         got = dict(json.loads(line) for line in run_probe("blocks_probe", [], text))

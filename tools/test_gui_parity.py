@@ -208,6 +208,9 @@ class Gen:
         if screen == "rename":
             p["worlds"] = "home~%s~5~6~0" % text(1, 3)
             p["folder"] = "home"
+            if r.random() < .1:
+                # A world without a name of its own goes by its folder in the list.
+                p["worlds"] = "home~home~5~6~0~"
         if screen == "confirm":
             p.update(l1=text(1, 6), l2=text(1, 8), b1=text(1, 2), b2=text(1, 2), n=r.randint(0, 9))
         if screen == "connecting" and r.random() < .5:

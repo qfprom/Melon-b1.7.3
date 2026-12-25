@@ -256,7 +256,7 @@ impl Screen for RenameWorld {
     fn init(&mut self, cx: &mut Cx) {
         let (x, y) = (cx.w / 2 - 100, cx.h / 4);
         self.buttons.set([Button::new(0, x, y + 108, &cx.text("selectWorld.renameButton")), Button::new(1, x, y + 132, &cx.text("gui.cancel"))]);
-        let name = cx.view.worlds.iter().find(|w| w.folder == self.folder).map_or("", |w| w.name.as_str());
+        let name = cx.view.worlds.iter().find(|w| w.folder == self.folder).map_or("", |w| w.level_name.as_str());
         self.field = Some(TextField::new(x, 60, name, 32, true));
     }
 
@@ -265,6 +265,7 @@ impl Screen for RenameWorld {
             let title = self.field.as_ref().map_or("", |f| java_trim(&f.text)).to_string();
             if let Some(w) = cx.view.worlds.iter_mut().find(|w| w.folder == self.folder) {
                 w.name = title.clone();
+                w.level_name = title.clone();
             }
             cx.act(Action::RenameWorld { folder: self.folder.clone(), title });
         }

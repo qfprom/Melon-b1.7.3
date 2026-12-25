@@ -23,6 +23,8 @@ pub struct World {
     pub folder: String,
     /// Empty shows as "World N".
     pub name: String,
+    /// The name stored in the world, which can be missing. The list then shows the folder.
+    pub level_name: String,
     pub last_played: i64,
     pub size: i64,
     /// Whether the save is in the old format.

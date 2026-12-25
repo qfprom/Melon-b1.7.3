@@ -281,10 +281,12 @@ public class GuiOracle {
         mc.h = h;
         mc.i = h;
         final List<vb> worlds = new ArrayList<>();
+        final Map<String, String> stored = new HashMap<>();
         if (p.containsKey("worlds") && !p.get("worlds").isEmpty())
             for (String w : p.get("worlds").split("!")) {
                 String[] a = w.split("~", -1);
                 worlds.add(new vb(dec(a[0]), a[1].equals("*") ? null : dec(a[1]), Long.parseLong(a[2]), Long.parseLong(a[3]), a[4].equals("1")));
+                stored.put(dec(a[0]), a.length > 5 ? dec(a[5]) : a[1].equals("*") ? "" : dec(a[1]));
             }
         mc.saves = (nl) Proxy.newProxyInstance(GuiOracle.class.getClassLoader(), new Class<?>[] { nl.class }, (px, m, a) -> {
             Class<?> r = m.getReturnType();
@@ -293,7 +295,7 @@ public class GuiOracle {
                 for (vb w : worlds)
                     if (w.a().equals(a[0])) {
                         ei e = alloc(ei.class);
-                        for (Field f : ei.class.getDeclaredFields()) if (f.getType() == String.class) set(e, ei.class, f.getName(), w.b() == null ? "" : w.b());
+                        for (Field f : ei.class.getDeclaredFields()) if (f.getType() == String.class) set(e, ei.class, f.getName(), stored.get(w.a()));
                         return e;
                     }
                 return null;

@@ -113,6 +113,7 @@ impl Menus {
         let show = |w: worlds::WorldSummary| gui::World {
             folder: w.folder,
             name: w.name,
+            level_name: w.level_name,
             last_played: w.last_played,
             size: w.size_on_disk,
             convert: w.needs_conversion,

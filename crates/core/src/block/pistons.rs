@@ -199,7 +199,8 @@ fn end_of_row(world: &World, base: Pos, facing: u8) -> Option<Pos> {
 /// Power from any side but the front. A piston also feels power meant for the block above it.
 fn has_power(world: &World, (x, y, z): Pos, facing: u8) -> bool {
     let sees = |dx: i32, dy: i32, dz: i32, side: u8| power_from(world, x + dx, y + dy, z + dz, side);
-    SIDES.iter().zip(0u8..).any(|(d, side)| side != facing && sees(d.0, d.1, d.2, side))
+    // East before west here, but not in the row above. The order says which missing chunk is made first.
+    [0u8, 1, 2, 3, 5, 4].into_iter().any(|side| { let d = SIDES[side as usize]; side != facing && sees(d.0, d.1, d.2, side) })
         || sees(0, 0, 0, 0)
         || SIDES.iter().zip(0u8..).skip(1).any(|(d, side)| sees(d.0, d.1 + 1, d.2, side))
 }
@@ -208,10 +209,10 @@ fn has_power(world: &World, (x, y, z): Pos, facing: u8) -> bool {
 fn check_power(world: &mut World, x: i32, y: i32, z: i32) {
     let meta = world.block_meta(x, y, z);
     let facing = facing(meta);
-    let on = has_power(world, (x, y, z), facing);
+    let on = world.look(|w| has_power(w, (x, y, z), facing));
     if meta == 7 { return; }
     if on && !is_extended(meta) {
-        if end_of_row(world, (x, y, z), facing).is_some() {
+        if world.look(|w| end_of_row(w, (x, y, z), facing)).is_some() {
             world.set_meta_raw(x, y, z, facing | EXTENDED);
             block_action(world, x, y, z, EXTEND, facing as i32);
         }
@@ -248,7 +249,7 @@ fn put_moving(world: &mut World, (x, y, z): Pos, m: Piston, cell_meta: u8) {
 }
 
 fn extend(world: &mut World, base: Pos, id: u8, facing: u8) -> bool {
-    let Some(mut p) = end_of_row(world, base, facing) else { return false };
+    let Some(mut p) = world.look(|w| end_of_row(w, base, facing)) else { return false };
     let last = block_at(world, p);
     if last != 0 {
         let meta = meta_at(world, p);
@@ -281,7 +282,7 @@ fn retract(world: &mut World, base: Pos, id: u8, facing: u8) {
     } else {
         // What the piston's own changes set off reaches it again, so it may answer to them.
         let far = step(base, facing, 2);
-        let (far_id, far_meta) = (block_at(world, far), meta_at(world, far));
+        let (far_id, far_meta) = world.look(|w| (block_at(w, far), meta_at(w, far)));
         if id == STICKY_PISTON && can_pull(world, far, far_id) {
             set_busy(id, false);
             clear(world, far.0, far.1, far.2);
@@ -300,7 +301,7 @@ fn retract(world: &mut World, base: Pos, id: u8, facing: u8) {
 
 /// If a block is still being pushed into this cell in the piston's direction, put it down at once.
 fn finish_push(world: &mut World, p: Pos, facing: u8) -> bool {
-    if block_at(world, p) != MOVING_BLOCK { return false; }
+    if world.look(|w| block_at(w, p)) != MOVING_BLOCK { return false; }
     let Some(k) = moving_key(world, p) else { return false };
     if !world.tile_entities.piston(k).is_some_and(|(_, m)| m.facing == facing && m.extending) { return false; }
     arrive_now(world, k);
@@ -343,7 +344,7 @@ pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, fro
         STICKY_PISTON | PISTON => if !world.remote && !is_busy(id) { check_power(world, x, y, z); },
         PISTON_HEAD => {
             let base = step((x, y, z), facing(world.block_meta(x, y, z)), -1);
-            let there = block_at(world, base);
+            let there = world.look(|w| block_at(w, base));
             if is_piston(there) {
                 on_neighbor_change(world, base.0, base.1, base.2, there, from);
             } else {

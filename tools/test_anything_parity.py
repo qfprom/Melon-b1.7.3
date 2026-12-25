@@ -62,6 +62,11 @@ def fixed():
     # Lit TNT from a save draws no direction, so the torch that drops next hops as if it had not come back.
     c = Case("saved_tnt", (-9, 0, -9, 9, 17, 9)).fill(0, 3, 0, 9, 3, 9).add("init", 5, 4, 1, 46, 0).add("full").add("set", 6, 4, 1, 76, 5).add("tick", 2)
     out.append(c.add("unload", 0, 0).add("load", 0, 0).add("set", 2, 8, 2, 50, 0).add("tick", 2))
+    # A jukebox whose chunk came back within a tick has lost its tile entity, which kills Beta when it is broken. One that
+    # was away for a tick has not.
+    for name, wait in (("jukebox_back_at_once", 0), ("jukebox_back_later", 1)):
+        c = Case(name, (-9, 0, -9, 9, 17, 9)).fill(0, 3, 0, 9, 3, 9).add("full").add("set", 7, 6, 8, 84, 0).add("tick", 1)
+        out.append(c.add("unload", 0, 0).add("tick", wait).add("load", 0, 0).add("tick", 1).add("set", 7, 6, 8, 0, 0).add("tick", 2))
     return out
 
 

@@ -13,7 +13,7 @@ impl Behavior for Grass {
     fn update_tick(&self, w: &mut World, p: BlockPos, _: u8) {
         if w.remote { return; }
         let above = p.up();
-        let light = w.light_value(above.x, above.y, above.z);
+        let light = w.look(|w| w.light_value(above.x, above.y, above.z));
         if light < 4 && info(w.id_at(above)).opacity > 2 {
             if w.rand.next_i32_bound(4) == 0 { w.put_id(p, DIRT); }
         } else if light >= 9 {
@@ -22,8 +22,7 @@ impl Behavior for Grass {
             let dz = w.rand.next_i32_bound(3) - 1;
             let to = p.offset(dx, dy, dz);
             let over = to.up();
-            w.reach(to.x, to.z);
-            if w.id_at(to) == DIRT && w.light_value(over.x, over.y, over.z) >= 4 && info(w.id_at(over)).opacity <= 2 {
+            if w.look(|w| w.id_at(to) == DIRT && w.light_value(over.x, over.y, over.z) >= 4 && info(w.id_at(over)).opacity <= 2) {
                 w.put_id(to, GRASS);
             }
         }
@@ -91,7 +90,8 @@ impl Behavior for Sponge {
     fn on_removed(&self, w: &mut World, p: BlockPos, _: u8) {
         for dx in -2..=2 { for dy in -2..=2 { for dz in -2..=2 {
             let q = p.offset(dx, dy, dz);
-            w.notify_neighbors(q.x, q.y, q.z, w.id_at(q));
+            let id = w.look(|w| w.id_at(q));
+            w.notify_neighbors(q.x, q.y, q.z, id);
         } } }
     }
 }

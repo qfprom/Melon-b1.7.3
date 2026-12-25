@@ -439,6 +439,14 @@ def display(c, rnd):
             c("base")
             c("seed %d" % rnd.getrandbits(40))
             c("display %d %d %d" % (x, y, z))
+    # The order in which small numbers are added shows in the last bit, and most often around 0, 0.
+    for i in (50, 55, 74, 76, 94):
+        for _ in range(100):
+            at = (rnd.randint(-1, 0), 100, rnd.randint(-1, 0))
+            c("raw %d %d %d %d %d" % (*at, i, rnd.choice(list(metas(i)))))
+            c("base")
+            c("seed %d" % rnd.getrandbits(40))
+            c("display %d %d %d" % at)
 
 
 def leaves(c, rnd):
@@ -616,9 +624,41 @@ def edges(c, rnd):
                                                 "place": " %d %d %s 0" % (rnd.choice(whole), rnd.randrange(6), rnd.uniform(-720, 720))}.get(act, "")))
 
 
+def borders(c, rnd):
+    """At the edge of the loaded land, blocks look over it. Beta makes the chunks they look into; which, and in
+    what order, must be the same."""
+    c.world()
+    for i in IDS:
+        if i in (34, MOVING):
+            continue
+        powered = i in PISTONS | REDSTONE | {64, 71, 96, 46, 25, 23}
+        # Lava hardening beside water smokes with unseeded numbers, so the two do not meet.
+        near = SCENERY + [i, i] + ([] if i in (10, 11) else [9]) + ([76, 75, 55, 69] if powered else [])
+        for _ in range(24):
+            x, z = rnd.choice([-48, 47]), rnd.choice([-48, 47, rnd.randint(-46, 45)])
+            if rnd.random() < 0.5:
+                x, z = z, x
+            y = rnd.randint(4, 120)
+            for dx in range(-1, 2):
+                for dy in range(-1, 2):
+                    for dz in range(-1, 2):
+                        if -48 <= x + dx < 48 and -48 <= z + dz < 48:
+                            block = rnd.choice(near) if dy != -1 or rnd.random() < 0.3 else rnd.choice([1, 2, 12, 60, 81, 87])
+                            c("raw %d %d %d %d %d" % (x + dx, y + dy, z + dz, block, rnd.choice(list(metas(block))) if block in REDSTONE else scenery_meta(rnd, block)))
+            c("raw %d %d %d %d %d" % (x, y, z, i, rnd.choice(list(metas(i)))))
+            c("base")
+            act = rnd.choice(["notify", "notify", "tick", "tick", "place", "set", "clear", "use", "display"])
+            c("grow")
+            c("seed %d" % rnd.getrandbits(40))
+            for _ in range(8 if act in ("tick", "display") else 1):
+                c("%s %d %d %d%s" % ({"clear": "set"}.get(act, act), x, y, z, {
+                    "notify": " %d" % rnd.choice([0, 1, 76]), "set": " %d %d" % (i, rnd.choice([0, 1, 2, 5])), "clear": " 0 0",
+                    "place": " %d %d %s 0" % (i, rnd.randrange(6), rnd.uniform(-720, 720))}.get(act, "")))
+
+
 CATEGORIES = OrderedDict((f.__name__, f) for f in (
     statics, textures, shapes, traces, rays, shared, heard, looks, drops, placement, placing, neighbors, setting, setters, using, contents, entities,
-    display, leaves, fires, raining, portals, falling, growing, trees, edges))
+    display, leaves, fires, raining, portals, falling, growing, trees, edges, borders))
 
 
 def token(t):

@@ -77,7 +77,7 @@ impl Behavior for Door {
         if broken {
             drop_items(w, p.x, p.y, p.z, id, meta, 1.0);
         } else if info(from).provides_power {
-            let open = is_powered(w, p) || is_powered(w, p.up());
+            let open = w.look(|w| is_powered(w, p) || is_powered(w, p.up()));
             set_door_open(w, p, id, open);
         }
     }
@@ -103,12 +103,12 @@ impl Behavior for Trapdoor {
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, from: u8) {
         if w.remote { return; }
         let meta = w.meta_at(p);
-        if !w.solid_cube_at(p.side(hinge(meta))) {
+        if !w.look(|w| w.solid_cube_at(p.side(hinge(meta)))) {
             w.clear(p);
             drop_items(w, p.x, p.y, p.z, id, meta, 1.0);
         }
         if info(from).provides_power {
-            let open = is_powered(w, p);
+            let open = w.look(|w| is_powered(w, p));
             let meta = w.meta_at(p);
             if (meta & OPEN != 0) != open {
                 w.put_meta(p, meta ^ OPEN);

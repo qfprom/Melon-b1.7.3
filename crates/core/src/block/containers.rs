@@ -71,8 +71,13 @@ impl Behavior for Chest {
         beside.len() <= 1 && beside.iter().all(|&s| partner(w, p.side(s)).is_none())
     }
     fn on_activated(&self, w: &mut World, p: BlockPos, _: u8, player: &mut Entity) -> bool {
-        let half = partner(w, p);
-        if w.solid_cube_at(p.up()) || half.is_some_and(|s| w.solid_cube_at(p.side(s).up())) || w.remote { return true; }
+        let (half, shut) = w.look(|w| {
+            // Beta looks beside the chest only when nothing lies on it.
+            if w.solid_cube_at(p.up()) { return (None, true); }
+            let half = partner(w, p);
+            (half, half.is_some_and(|s| w.solid_cube_at(p.side(s).up())))
+        });
+        if shut || w.remote { return true; }
         let screen = match half {
             None => Screen::Chest(p),
             Some(s @ (WEST | NORTH)) => Screen::LargeChest(p.side(s), p),
@@ -88,7 +93,7 @@ pub struct Furnace;
 impl Behavior for Furnace {
     fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) {
         glue::add_tile_entity(w, p, id);
-        if !w.remote { w.put_meta(p, facing_away_from_walls(w, p)); }
+        if !w.remote { let front = w.look(|w| facing_away_from_walls(w, p)); w.put_meta(p, front); }
     }
     fn on_placed_by(&self, w: &mut World, p: BlockPos, _: u8, placer: &Entity) { w.put_meta(p, facing_player(placer.yaw)) }
     fn on_removed(&self, w: &mut World, p: BlockPos, _: u8) {
@@ -154,10 +159,10 @@ impl Behavior for Dispenser {
         true
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, from: u8) {
-        if info(from).provides_power && dispenser_powered(w, p) { w.tick_later(p, id, info(id).tick_rate as i32); }
+        if info(from).provides_power && w.look(|w| dispenser_powered(w, p)) { w.tick_later(p, id, info(id).tick_rate as i32); }
     }
     fn update_tick(&self, w: &mut World, p: BlockPos, _: u8) {
-        if dispenser_powered(w, p) { dispense(w, p.x, p.y, p.z); }
+        if w.look(|w| dispenser_powered(w, p)) { dispense(w, p.x, p.y, p.z); }
     }
 }
 
@@ -227,7 +232,7 @@ impl Behavior for NoteBlock {
     holds_tile_entity!();
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, _: u8, from: u8) {
         if !info(from).provides_power { return; }
-        let powered = super::is_strongly_powered(w, p);
+        let powered = w.look(|w| super::is_strongly_powered(w, p));
         let (pitch, was) = glue::note(w, p);
         if powered == was { return; }
         if powered { play_note(w, p); }

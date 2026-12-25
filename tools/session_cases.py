@@ -64,6 +64,9 @@ def cases():
     yield lines("crossing", 10, "difficulty 2", "time 14000", *HALL, "summon Zombie 6 0 6", "summon Spider -7 0 3", "summon Pig 5 0 -6", "tick 30",
                 *QUIT, "tick 37", *QUIT, "tick 90", *QUIT, "tick 200", "quit")
 
+    # Beta works out the darkness of the sky before the weather goes on, so mobs see a clear sky for one tick.
+    yield lines("storm-reload", 31, "difficulty 2", "time 5000", *HALL, "tick 130", "rain 6000 1", "tick 120", *(*QUIT, "tick 7") * 6, "quit")
+
     # Fishing lines left behind in the other dimension: on the ground, in the air, in a pig and in water.
     wind_in = ("press r", "tick 5", "press r", "tick 20", "press r", "tick 20")
     for name, seed, *cast in (("ground", 21, "look 180 40", "press r", "tick 30"), ("air", 22, "look 180 -80"),

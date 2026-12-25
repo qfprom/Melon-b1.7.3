@@ -107,9 +107,9 @@ def sees_same(a, b):
     return True
 
 
-def check(script):
+def check(script, saves=(".", ".")):
     """The state and what is seen, each with its first difference, because a wrong picture does not spoil the game."""
-    beta, melon, java, ours = game.play(script)
+    beta, melon, java, ours = game.play(script, saves=saves)
     if java.returncode or any(l.startswith("ERROR") for l in beta):
         return len(beta), "oracle failed: " + " ".join(l for l in beta if l.startswith("ERROR")) + java.stderr[-1500:], None
     if ours.returncode:
@@ -146,11 +146,16 @@ def by_tick(side):
     return ticks
 
 
-if __name__ == "__main__":
+def use_live_probe():
     game.PROBE = os.path.join(os.path.dirname(game.PROBE), "live_probe" + (".exe" if os.name == "nt" else ""))
     game.EXAMPLE = ("melon-client", "live_probe")
     game.JAVA_FLAGS = ["-Dlive=true"]
     game.CLASSES = os.path.join(ROOT, ".local", "oracle-live")
-    game.java_sources, game.check = java_sources, check
+    game.java_sources = java_sources
+
+
+if __name__ == "__main__":
+    use_live_probe()
+    game.check = check
     game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases(), *hands_cases.cases()]]
     game.main("live")

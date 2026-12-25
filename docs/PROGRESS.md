@@ -1,9 +1,9 @@
 # Progress
 
-**Date:** 2026-12-24. **State of:** `swarm/client-int` with `swarm/core-next` `54ab811` merged. Trust `git log` over this file.
+**Date:** 2026-12-24. **State of:** the alpha `v0.1.0-alpha`, game code of `965d530`. Trust `git log` over this file.
 
 The prototype of 2026-12-15 and 16 is gone. A swarm of agents rebuilt the game in parts, one branch each, and the parts are
-now joined on `swarm/client-int`: game core, client and server.
+joined on `main`: game core, client and server.
 
 ## Works
 
@@ -16,16 +16,16 @@ now joined on `swarm/client-int`: game core, client and server.
 ## Open
 
 - **The live client.** `tools/test_live_parity.py` plays whole games through mouse and keyboard and compares what is drawn in
-  every tick. 172 of 172 games are equal at `eb4b3d3`, but its two
-  portal games never travelled: `portal.travel` is not played in single player (open in main, fix goes into round 3). <!-- refresh: both lines above -->
-- **Pictures.** `tools/visual_parity.py` compares pixels. A few scenes are clearly off.
+  every tick. 205 of 206 games are equal at `965d530`; `arrow-at-piston` differs. The cause (drawing resets the box that all
+  pistons share) also moves players and items; the fix is on `swarm/piston-box`, for the version after the alpha.
+- **Pictures.** `tools/visual_parity.py`: of 412 pictures 47 are equal, 364 have at most 0.1 % of their pixels clearly off, one has 0.11 %.
 - **Gates P1 to P3** in `docs/ROADMAP.md` were never run on the new code.
 - The rest: `docs/KNOWN_DIFFERENCES.md` and section 2 of `docs/SWARM_AUDIT.md`.
 
 ## Next
 
-1. Verify the merged core, then bring it to `main`.
-2. Make the remaining live games and pictures equal.
-3. Close the ranked gaps of the audit, those a player notices first.
+1. Join the fixes made after the alpha (pistons, multiplayer, texture packs, low memory, small gaps) and test them together.
+2. Make the remaining pictures equal.
+3. Then the additions that are not Beta: own assets (`swarm/own-assets`), the launcher, VR.
 
 Notes on the prototype: `docs/history/`.

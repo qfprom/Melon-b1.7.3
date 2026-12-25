@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/qfprom/Melon-b1.7.3/actions/workflows/ci.yml"><img src="https://github.com/qfprom/Melon-b1.7.3/actions/workflows/ci.yml/badge.svg" alt="State of the automatic build and tests" /></a>
   <img src="https://img.shields.io/badge/target-Beta%201.7.3-5b8731" alt="Target: Beta 1.7.3" />
-  <img src="https://img.shields.io/badge/subagents-43-d97757" alt="Subagents: 43" />
+  <img src="https://img.shields.io/badge/subagents-89-d97757" alt="Subagents: 89" />
 </p>
 
 <p align="center">
@@ -225,17 +225,17 @@ or start the client with `--connect 127.0.0.1`.
 
 ## The swarm
 
-> "Use at least 10 subagents." We used **43**.
+> "Use at least 10 subagents." We used **89**.
 
-<!-- Counted from the session transcripts on 2026-12-24 at 17:00; the tool calls by the coordinator, after e076974.
+<!-- Counted from the session transcripts on 2026-12-24 at 23:06; the peak at 17:00.
 refresh: subagents (also in the badge at the top, the quote and the squads below), tool calls.
 The last four rows are from the README at 47ad846. -->
 
 | | |
 |---|---|
-| Subagents launched | **43** |
+| Subagents launched | **89** |
 | Working at the same time, at peak | **25** |
-| Tool calls by all 43 | **10,158** |
+| Tool calls by all 89 | **14,641** |
 | Classes in Beta 1.7.3 to account for | **678** |
 | Launches that died instantly on the first try | 12 |
 | RAM left on the PC running all this | 1.4 GB |
@@ -243,7 +243,7 @@ The last four rows are from the README at 47ad846. -->
 | Humans yelling "chop chop" | 1 |
 
 <details>
-<summary><b>Meet all 43</b></summary>
+<summary><b>Meet all 89</b></summary>
 
 | Squad | Agents | Job |
 |---|---:|---|
@@ -252,7 +252,8 @@ The last four rows are from the README at 47ad846. -->
 | Client and network | 5 | Renderer, menus, entity models, app and sound, multiplayer |
 | Integration | 3 | Joining everything into one game core, one client and one server |
 | Bug hunters | 8 | Looking for what the tests cannot see, from lost items to how Java rounds numbers |
-| Class readers | 4 | Reading Beta class by class to find what nobody had ported |
+| Class readers | 36 | Reading Beta class by class to find what nobody had ported, then reading every class again |
+| Night shift | 14 | Christmas Eve: testing the alpha, fixing pistons, painting our own textures, building a launcher, planning VR |
 | Whole games | 2 | Playing entire games against the real one until every tick is equal |
 | Pressure | 3 | Fuzzing, performance, side-by-side screenshots |
 | Extras | 1 | Built the FOV slider. Off by default, or it would have joined the last row. |

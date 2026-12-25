@@ -168,6 +168,7 @@ fn view(p: &Params, kind: &str) -> View {
             yaw: num(p, "yaw", 0.0),
         },
         window: Window { slots, cursor, burn: num(p, "burn", 0), burn_max: num(p, "burnmax", 0), cook: num(p, "cook", 0) },
+        saves: None,
         worlds: list(p, "worlds", '!')
             .into_iter()
             .map(|w| {

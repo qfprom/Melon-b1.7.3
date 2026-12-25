@@ -109,9 +109,13 @@ fn main() -> Res<()> {
 fn enter(base: &mut EntityBase) { (base.yaw, base.pitch) = (base.yaw % 360.0, base.pitch % 360.0); }
 
 fn case(kind: &str, input: Vec<u8>) -> Res<String> {
-    let c = nbt::from_bytes(input)?;
+    let c = match kind {
+        "zlib" => nbt::from_bytes(nbt::inflate(&input)?)?,
+        "gzip" => nbt::read_gzip(&input)?.into_compound()?,
+        _ => nbt::from_bytes(input)?,
+    };
     let back = match kind {
-        "nbt" => c,
+        "nbt" | "zlib" | "gzip" => c,
         "entity" => match EntityRecord::from_nbt(&c)? {
             Some(mut e) => {
                 let yaw = e.base.yaw;

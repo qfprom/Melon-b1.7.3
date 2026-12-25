@@ -68,6 +68,8 @@ pub struct PlayerView {
     /// Eye position now and one tick ago.
     pub pos: [f64; 3],
     pub prev_pos: [f64; 3],
+    /// Where the picture moves from. `prev_pos`, unless a server put the player elsewhere since the last tick.
+    pub drawn_from: [f64; 3],
     pub angles: ViewAngles,
     pub health: i32,
     pub sleeping: bool,

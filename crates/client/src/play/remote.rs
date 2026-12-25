@@ -351,7 +351,10 @@ impl Remote {
             }
             ClientEvent::Placed { first } => {
                 if let Some(e) = self.world.entity_mut(id) {
+                    // The picture still slides there from where he was, until his next turn.
+                    let drawn_from = e.drawn_from;
                     e.place_exactly(body.x, body.eyes, body.z, body.yaw, body.pitch);
+                    e.drawn_from = drawn_from;
                     (e.motion_x, e.motion_y, e.motion_z) = (0.0, 0.0, 0.0);
                 }
                 if first && std::mem::replace(&mut self.placed, true) {
@@ -453,7 +456,11 @@ impl Remote {
         let here = if self.known.get(&item.id) == Some(&item.serial) {
             world.entity(item.id).or_else(|| self.waiting.iter().find(|e| e.id == item.id)).cloned()
         } else {
-            arrival(item)
+            arrival(item).map(|mut e| {
+                let [x, y, z] = item.pos;
+                e.set_position(x, y, z);
+                e
+            })
         };
         let Some(e) = here else { return };
         let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
@@ -608,21 +615,25 @@ fn container(kind: WindowKind) -> ContainerKind {
     }
 }
 
-/// An entity that the server just told us about.
+/// An entity that the server just told us about, where it came in.
 fn arrival(r: &RemoteEntity) -> Option<Entity> {
-    let [x, y, z] = r.reported.map(|v| f64::from(v) / 32.0);
+    let [x, y, z] = r.start.map(|v| f64::from(v) / 32.0);
     let mut e = match &r.kind {
         Report::Player { name } => {
             let mut e = player::new_player(name);
             // Beta keeps the position of other players at their feet.
             (e.y_offset, e.step_height, e.no_clip, e.living.puppet) = (0.0, 0.0, true, true);
             e.place_exactly(x, y, z, r.yaw, r.pitch);
+            // Beta forgets to divide by 32 here, so until his first turn he flies in from far away.
+            e.drawn_from = r.start.map(f64::from);
             e
         }
         Report::Mob(kind) => {
             let mut e = mobs::new_by_network_id(*kind)?;
             e.living.puppet = true;
             e.place_exactly(x, y, z, r.yaw, r.pitch);
+            // Mobs fly in from the middle of the world, as most things do.
+            e.drawn_from = [0.0; 3];
             e
         }
         Report::Item(item) => objects::dropped_item(x, y, z, core(*item)),

@@ -132,10 +132,19 @@ def arrivals():
     s = Script()
     s.packet(20, struct.pack(">i", 100), text("bob"), struct.pack(">iiibbh", 200, 1930, 210, 40, 9, 0))
     for i, kind in enumerate([*range(50, 58), *range(90, 96), 49]):
-        s.packet(24, struct.pack(">ibiiibb", 110 + i, kind, 60 + 16 * i, 2100, 300, 32, 5), b"\x7f")
+        # They push each other. A slime has a random size, so it stands alone.
+        z = 460 if kind == 55 else 300
+        s.packet(24, struct.pack(">ibiiibb", 110 + i, kind, 60 + 16 * i, 2100, z, 32, 5), b"\x7f")
     for i, kind in enumerate([1, 10, 11, 12, 60, 61, 62, 63, 70, 71, 90]):
         s.packet(23, struct.pack(">ibiiii", 150 + i, kind, 70 + 30 * i, 2300, 100, 0))
     s.packet(21, struct.pack(">ihbhiiibbb", 180, 1, 3, 0, 400, 2200, 400, 5, 10, -5))
+    # These two go on in the tick that brought them.
+    for new, step in ((101, 33), (102, 34)):
+        s.packet(20, struct.pack(">i", new), text("eve"), struct.pack(">iiibbh", 80, 1925, 30, 0, 0, 0))
+        if step == 33:
+            s.packet(33, struct.pack(">ibbbbb", new, 20, 0, -12, 64, 3))
+        else:
+            s.packet(34, struct.pack(">iiiibb", new, 120, 1925, 60, 32, 0))
     s.tick(4)
     s.packet(34, struct.pack(">iiiibb", 100, 260, 1940, 230, 60, 0))
     s.tick(5)

@@ -75,6 +75,8 @@ pub struct RemoteEntity {
     pub serial: u32,
     news: News,
     pub kind: EntityKind,
+    /// Where it came in, in 1/32 block.
+    pub start: [i32; 3],
     /// Position in 1/32 block. Relative moves add to this one, never to `pos`.
     pub reported: [i32; 3],
     pub pos: [f64; 3],
@@ -100,7 +102,7 @@ impl RemoteEntity {
     fn new(id: i32, kind: EntityKind, reported: [i32; 3], yaw: f32, pitch: f32) -> Self {
         let pos = reported.map(|v| v as f64 / 32.0);
         Self {
-            id, serial: 0, news: News { equipment: true, ..News::default() }, kind, reported, pos, last_pos: pos, yaw, pitch, last_yaw: yaw, last_pitch: pitch, motion: [0.0; 3],
+            id, serial: 0, news: News { equipment: true, ..News::default() }, kind, start: reported, reported, pos, last_pos: pos, yaw, pitch, last_yaw: yaw, last_pitch: pitch, motion: [0.0; 3],
             metadata: BTreeMap::new(), equipment: [None; 5], vehicle: None, target: pos, target_yaw: yaw,
             target_pitch: pitch, steps: 0,
         }

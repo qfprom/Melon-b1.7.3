@@ -335,7 +335,8 @@ impl<C: Canvas> Scene<C> {
             draw_marks(r);
         }
         weather::draw(r, w, viewer.pos, eye, self.ticks, partial, options.fancy);
-        draw_clouds(r, &env, eye, self.ticks, options.fancy, options.anaglyph);
+        let [cloud_x, _, cloud_z] = viewer.moved_eye(partial);
+        draw_clouds(r, &env, [cloud_x, eye[1], cloud_z], self.ticks, options.fancy, options.anaglyph);
 
         r.set_fog( Fog::Off);
         r.clear_depth();

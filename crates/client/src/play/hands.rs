@@ -147,6 +147,7 @@ pub fn view(world: &World, e: &Entity) -> PlayerView {
     PlayerView {
         pos: [e.x, e.y, e.z],
         prev_pos: [e.prev_x, e.prev_y, e.prev_z],
+        drawn_from: e.drawn_from,
         angles: ViewAngles { yaw: e.yaw, pitch: e.pitch, prev_yaw: e.prev_yaw, prev_pitch: e.prev_pitch },
         health: e.living.health,
         sleeping: e.player().sleeping,

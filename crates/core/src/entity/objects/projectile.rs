@@ -33,6 +33,7 @@ pub fn fireball(x: f64, y: f64, z: f64, aim: Vec3d) -> Entity {
     let mut e = at(EntityKind::Fireball(FireballData::default()), 1.0, x, y, z);
     accelerate(&mut e, toward(aim));
     (e.prev_x, e.prev_y, e.prev_z) = (x, y, z);
+    e.drawn_from = [x, y, z];
     e
 }
 

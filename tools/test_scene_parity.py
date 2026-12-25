@@ -112,6 +112,10 @@ def cases(seed, rounds):
         c.scene(**{"p.gs.u": 1}).do("set", *[int(np.floor(v)) for v in c.at], 26, c.r.randrange(4) | 8).frame()
         c = case("third", i)
         c.scene(third=1, y=c.r.uniform(50.5, 53)).frame()
+        # a server has just put him elsewhere: the picture slides there, the third person camera and clouds do not
+        c = case("moved", i)
+        c.scene(third=i % 2, distance=c.r.randrange(2), fancy=c.r.randrange(2), y=c.r.uniform(52, 60))
+        c.do("view", "drawn=" + ",".join(c.spot(9))).do("spawn", "flame", *c.spot(), 0, 0, 0).frame()
         for name in NAMES:
             c = case("particle " + name, i)
             c.scene(weather=c.r.choice(["0,0,0,0", "1,1,0,0"]), climate=".8,.8,0", y=c.r.uniform(50, 54))

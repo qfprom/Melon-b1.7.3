@@ -106,6 +106,7 @@ impl Game {
 
     fn start_watched(mut world: World, source: Source, progress: &mut dyn FnMut(f32)) -> Self {
         world.find_spawn();
+        world.refresh_sky_darkening();
         Self::enter_new(world, source, spawn_player, stats::CREATE_WORLD, progress)
     }
 
@@ -149,7 +150,6 @@ impl Game {
 
     /// Show a world for the first time: load the land around its spawn point, then bring in the player.
     fn enter_new(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity, how: stats::StatId, progress: &mut dyn FnMut(f32)) -> Self {
-        world.refresh_sky_darkening();
         if let Some(store) = &world.store { world.maps.last_id = store.last_map(); }
         let mut workers = start_workers(&world);
         let centre = (world.spawn.0 >> 4, world.spawn.2 >> 4);

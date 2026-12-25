@@ -441,7 +441,7 @@ impl Remote {
             Packet::MapData { item_id: MAP, map_id, data } => {
                 world.maps.received(map_id).apply_packet(&data);
             }
-            Packet::Statistic { statistic, amount } if !is_own_stat(statistic) => self.hands.count(statistic, amount.into()),
+            Packet::Statistic { statistic, amount } if stats::exists(statistic) && !is_own_stat(statistic) => self.hands.count(statistic, amount.into()),
             _ => {}
         }
     }
@@ -992,6 +992,18 @@ mod tests {
     use std::rc::Rc;
 
     const OWN: i32 = 7;
+
+    /// A number that is no statistic would get into the file, where it makes the checksum wrong for good.
+    #[test]
+    fn a_server_cannot_make_up_statistics() {
+        let mut table = Table::joined();
+        let mined_stone = 16777216 + 1;
+        table.play([mined_stone, 16777216 + 255, 123, -1].map(|statistic| Packet::Statistic { statistic, amount: 2 }).into());
+        // The client counts the login by itself.
+        let all = table.client.hands.records.borrow().all();
+        assert_eq!(all.get(&mined_stone), Some(&2));
+        assert!(all.keys().all(|&id| stats::exists(id)), "{all:?}");
+    }
 
     /// A client on a loopback connection whose other end is the test.
     struct Table {

@@ -1,5 +1,5 @@
 class	role	owner	target	status	harness	note
-a	Packet7 UseEntity	network	crates/core/src/packets.rs	ported	protocol	client complete; our server ignores right clicks (attack = 0)
+a	Packet7 UseEntity	network	crates/core/src/packets.rs	ported	protocol	-
 b	AchievementMap	items	crates/core/src/save/stats.rs	ported	nbt_save	-
 c	EntityLightningBolt	objects	crates/core/src/weather.rs	ported	world game	-
 d	PathPoint	mobs	crates/core/src/entity/pathfinding.rs	ported	mobs	-
@@ -12,7 +12,7 @@ j	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statis
 k	WorldGenForest (birch)	worldgen	crates/core/src/populate.rs	ported	worldgen	-
 l	BlockOreStorage (id 41,42,57)	blocks	crates/core/src/block/registry.rs;crates/core/src/block/drops.rs	ported	blocks	-
 m	RenderCreeper	models	crates/client/src/entity_render/living.rs	ported	entity_models	-
-n	RenderGlobal: chunk lists, sky, clouds, block outline, break overlay, particle spawning	render	crates/client/src/render/scene.rs	partial	scene	all but occlusion culling (Advanced OpenGL)
+n	RenderGlobal: chunk lists, sky, clouds, block outline, break overlay, particle spawning	render	crates/client/src/render/scene.rs	deliberate	scene	no occlusion queries; KNOWN_DIFFERENCES.md, section 1: "Advanced OpenGL" is kept. The rest is ported. Trivial: entities are drawn in the first two frames after a reload, Beta skips them
 o	ModelWolf	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
 p	NBTTagFloat (5)	saves	crates/core/src/nbt.rs	ported	nbt_save	-
 q	MinecraftAppletImpl	app	-	n/a	-	Applet plumbing
@@ -31,11 +31,11 @@ ac	BlockSnowBlock (id 80)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
 ad	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 ae	EntityNoteFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
 af	Packet11 PlayerPosition	network	crates/core/src/packets.rs	ported	protocol	-
-ag	TileEntityMobSpawnerRenderer	unowned	crates/client/src/entity_render/tiles.rs	ported	entity_models	-
+ag	TileEntityMobSpawnerRenderer	unowned	crates/client/src/entity_render/tiles.rs	partial	entity_models	open, SWARM_AUDIT.md item 20: the mob in a spawner has no shadow and no F3 number
 ah	BlockTNT (id 46)	blocks	crates/core/src/block/fire.rs	ported	blocks	-
-ai	Packet131 MapData	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never sends it (maps stay blank)
+ai	Packet131 MapData	network	crates/core/src/packets.rs	ported	protocol	-
 aj	StepSoundSand	blocks	crates/core/src/block/registry.rs;crates/core/src/entity/env.rs;crates/client/src/audio/blocks.rs	ported	blocks	-
-ak	BlockPortal (id 90)	dimensions	crates/core/src/dimension/portal.rs	ported	dimension	-
+ak	BlockPortal (id 90)	dimensions	crates/core/src/block/fire.rs;crates/core/src/block/shape.rs;crates/client/src/render/block_mesh.rs	partial	dimension	open, SWARM_AUDIT.md item 3: missing chunks read as air: fire.rs:168
 al	StepSoundStone (glass)	blocks	crates/core/src/block/registry.rs;crates/core/src/entity/env.rs;crates/client/src/audio/blocks.rs	ported	blocks	-
 am	NoiseGeneratorPerlin	worldgen	crates/core/src/noise.rs	ported	worldgen	-
 an	SajParser	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
@@ -43,14 +43,14 @@ ao	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the stati
 ap	WorldGenTallGrass	worldgen	crates/core/src/populate.rs	ported	worldgen	-
 aq	MaterialLogic (non-solid: plants, circuits, snow layer)	blocks	crates/core/src/block/material.rs	ported	blocks	-
 ar	EntityWaterMob	mobs	crates/core/src/entity/mobs/squid.rs	ported	mobs	-
-as	CompressedStreamTools	saves	crates/core/src/nbt.rs	ported	nbt_save	-
+as	CompressedStreamTools	saves	crates/core/src/nbt.rs	partial	nbt_save	open, SWARM_AUDIT.md item 4: damage behind the last tag loses the whole file: nbt.rs
 at	JsonNodeType	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 au	ItemPickaxe (id 257,270,274,278,285)	items	crates/core/src/item/registry.rs	ported	item_table item_use	-
 av	TextureCompassFX	render	crates/client/src/render/animated.rs	ported	scene	-
 aw	TextureFX (base)	render	crates/client/src/render/animated.rs	ported	scene	-
 ax	MapCoord	unowned	crates/core/src/item/map.rs	ported	map nbt_save	-
 ay	WorldProviderSky (unused in game)	dimensions	-	n/a	-	Sky dimension: nothing in Beta leads there. Terrain exists in dimension/sky.rs; populate is on swarm/worldgen
-az	TileEntityDispenser (id Trap)	items	crates/core/src/tile_entity/mod.rs;crates/core/src/block/glue.rs	partial	blocks	contents change without marking the chunk for saving
+az	TileEntityDispenser (id Trap)	items	crates/core/src/tile_entity/mod.rs;crates/core/src/block/glue.rs	ported	blocks	marks its chunk since a0b6b86: glue.rs:126, windows in entity/using.rs:197
 ba	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 bb	RenderItem	models	crates/client/src/entity_render/objects.rs	ported	entity_models	-
 bc	ItemBucket (id 325,326,327,335)	items	crates/core/src/item/usage.rs	ported	item_use	-
@@ -78,7 +78,7 @@ bx	EntityCow	mobs	crates/core/src/entity/mobs/animals.rs	ported	mobs	-
 by	EntitySnowball	objects	crates/core/src/entity/objects/projectile.rs	ported	objects	-
 bz	ItemSoup (id 282)	items	crates/core/src/item/usage.rs	ported	item_use	-
 ca	Packet70 Bed (bed invalid, rain start/stop)	network	crates/core/src/packets.rs	ported	protocol	-
-cb	PanelCrashReport	unowned	-	missing	-	a plain message box says why since client-int 298ac91; the crash panel with logo and report is missing
+cb	PanelCrashReport	unowned	-	deliberate	-	a message box in place of the crash window (client/src/crash.rs:30); KNOWN_DIFFERENCES.md, section 1: A failure of the game
 cc	NoiseGenerator2 (2D simplex)	worldgen	crates/core/src/noise.rs	ported	worldgen	-
 cd	ContainerChest	items	crates/core/src/container/mod.rs	ported	containers	-
 ce	GuiErrorScreen	gui	-	n/a	-	Never created in the jar
@@ -86,7 +86,7 @@ cf	EntityFireball	objects	crates/core/src/entity/objects/projectile.rs	ported	ob
 cg	TextureLavaFX	render	crates/client/src/render/animated.rs	ported	scene	-
 ch	GuiGameOver	gui	crates/client/src/gui/screens/game.rs	ported	gui	-
 ci	GuiSlotStatsItem	gui	crates/client/src/gui/screens/stats.rs	ported	gui	-
-cj	StatsSyncher	unowned	crates/client/src/play/records.rs	partial	-	stats_<user>.dat is not added on load (load_synced has no caller); stats_<user>_unsent.dat works
+cj	StatsSyncher	unowned	crates/client/src/play/records.rs	partial	-	open, SWARM_AUDIT.md item 4: a failed rename turns saving off; a failed write is not tried again; an unknown number from a server spoils the file: save/stats.rs
 ck	ItemBlock	items	crates/core/src/item/usage.rs	ported	item_use	-
 cl	IChunkProvider	world	crates/core/src/world/provider.rs	ported	world game	-
 cm	ChunkFolderPattern	saves	crates/core/src/save/worlds.rs	ported	nbt_save	-
@@ -95,16 +95,16 @@ co	GuiOptions	gui	crates/client/src/gui/screens/settings.rs	ported	gui	-
 cp	ItemMapBase	unowned	crates/core/src/item/map.rs	ported	map nbt_save	base class without behaviour of its own
 cq	SpawnerAnimals (natural spawning, sleep spawns)	mobs	crates/core/src/entity/spawner.rs	ported	mobs	-
 cr	EntityBubbleFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
-cs	ItemFishingRod (id 346)	items	crates/core/src/item/usage.rs	ported	item_use	-
+cs	ItemFishingRod (id 346)	items	crates/core/src/item/usage.rs	partial	item_use	open, SWARM_AUDIT.md item 7: the swing is not reported to a server: item/world_glue.rs:97, remote.rs:777
 ct	StepSound	blocks	crates/core/src/block/registry.rs;crates/core/src/entity/env.rs;crates/client/src/audio/blocks.rs	ported	blocks	-
 cu	MouseFilter (smooth camera)	app	crates/client/src/input.rs	ported	client_input	-
 cv	RenderBlocks	render	crates/client/src/render/block_mesh.rs	ported	block_render	-
 cw	EnumStatus (sleep result)	player	crates/core/src/entity/player.rs	ported	player game	-
-cx	OpenGlCapsChecker (occlusion query)	render	-	missing	-	Advanced OpenGL is stored and shown but does nothing
+cx	OpenGlCapsChecker (occlusion query)	render	-	deliberate	-	no occlusion queries; KNOWN_DIFFERENCES.md, section 1: "Advanced OpenGL" is kept
 cy	TileEntityMobSpawner	items	crates/core/src/entity/spawner.rs	ported	mobs	-
-cz	ThreadDownloadResources (sounds from S3)	app	crates/client/src/main.rs	partial	-	No download; reads an existing resources folder only (find_resources)
+cz	ThreadDownloadResources (sounds from S3)	app	crates/client/src/main.rs	deliberate	-	reads an existing resources folder (main.rs:239); KNOWN_DIFFERENCES.md, section 1: No sound download
 da	GuiScreen	gui	crates/client/src/gui/screens/mod.rs	ported	gui	-
-db	BlockRedstoneTorch (id 75,76)	circuits	crates/core/src/block/redstone.rs	ported	redstone circuit_mixed game	-
+db	BlockRedstoneTorch (id 75,76)	circuits	crates/core/src/block/redstone.rs	ported	redstone circuit_mixed game	Trivial: last bit of the spark position
 dc	EntityPlayerSP	player	crates/core/src/entity/player.rs	ported	player game	-
 dd	BlockMobSpawner (id 52)	blocks	crates/core/src/block/containers.rs	ported	blocks	-
 de	GuiTexturePackSlot	gui	crates/client/src/gui/screens/settings.rs	ported	gui	-
@@ -113,15 +113,15 @@ dg	RenderSnowball (snowball, egg)	models	crates/client/src/figures.rs	ported	ent
 dh	PathEntity	mobs	crates/core/src/entity/pathfinding.rs	ported	mobs	-
 di	Packet22 Collect	network	crates/core/src/packets.rs	ported	protocol	-
 dj	WorldGenLakes	worldgen	crates/core/src/populate.rs	ported	worldgen	-
-dk	WorldRenderer (16x16x16 chunk mesh)	render	crates/client/src/render/chunks.rs	ported	scene	-
+dk	WorldRenderer (16x16x16 chunk mesh)	render	crates/client/src/render/chunks.rs	partial	scene	open, SWARM_AUDIT.md item 1: late meshes of the previous world or settings are taken: chunks.rs reset/accept
 dl	EntitySheep	mobs	crates/core/src/entity/mobs/animals.rs	ported	mobs	broken shears counted since core-int
 dm	ItemSnowball (id 332)	items	crates/core/src/item/usage.rs	ported	item_use	-
-dn	EffectRenderer (ticks and draws particles)	unowned	crates/client/src/render/particles.rs	ported	scene	-
+dn	EffectRenderer (ticks and draws particles)	unowned	crates/client/src/render/particles.rs	ported	scene	Trivial: crumb position in f32, about 1e-8 of a block
 do	StatCollector	unowned	crates/client/src/gui/lang.rs	ported	gui	-
 dp	BlockLadder (id 65)	blocks	crates/core/src/block/attached.rs	ported	blocks	-
 dq	ItemTool (spade, pickaxe, axe base)	items	crates/core/src/item/usage.rs;crates/core/src/entity/player.rs	ported	item_use	-
 dr	ClippingHelper	render	crates/client/src/render/camera.rs	ported	scene	-
-ds	RenderPlayer	models	crates/client/src/figures.rs	partial	-	Downloaded skin and cape are always None, so ears never show either; the servers are gone
+ds	RenderPlayer	models	crates/client/src/figures.rs	deliberate	-	the rest is ported; KNOWN_DIFFERENCES.md, section 1: No downloaded skins and capes. Trivial: riding pose of the bare arm: see ra; angle of a sleeper without a bed
 dt	IRecipe	items	crates/core/src/crafting.rs	ported	recipes	-
 du	GuiParticle	gui	-	n/a	-	Particle list is never filled in the jar
 dv	GuiStats	gui	crates/client/src/gui/screens/stats.rs	ported	gui	-
@@ -139,7 +139,7 @@ eg	TileEntityRecordPlayer	items	crates/core/src/tile_entity/mod.rs;crates/core/s
 eh	ModelPig	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
 ei	WorldInfo (level.dat data)	world	crates/core/src/save/level.rs	ported	nbt_save	-
 ej	ModelZombie	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
-ek	ThreadDownloadImageData	unowned	-	missing	-	no HTTP and no image download: skins and capes; drawing waits in crates/client/src/entity_render/living.rs
+ek	ThreadDownloadImageData	unowned	-	deliberate	-	KNOWN_DIFFERENCES.md, section 1: No downloaded skins and capes
 el	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 em	EntityPickupFX	unowned	crates/client/src/render/particles.rs	ported	scene	item drawn from crates/client/src/painter.rs
 en	ItemSlab	items	crates/core/src/item/registry.rs	ported	item_table item_use	-
@@ -155,31 +155,31 @@ ew	ChunkCache (render and pathfinding snapshot)	world	crates/client/src/render/s
 ex	GuiConnectFailed	gui	crates/client/src/gui/screens/wait.rs	ported	gui	-
 ey	FurnaceRecipes	items	crates/core/src/furnace.rs	ported	furnace smelting	-
 ez	ModelBoat	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
-fa	Packet71 Weather (lightning)	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never sends it (no lightning)
+fa	Packet71 Weather (lightning)	network	crates/core/src/packets.rs	ported	protocol	-
 fb	BlockObsidian (id 49)	blocks	crates/core/src/block/registry.rs;crates/core/src/block/drops.rs	ported	blocks	-
 fc	BlockPumpkin (id 86,91)	blocks	crates/core/src/block/misc.rs	ported	blocks	-
-fd	World	world	crates/core/src/world.rs	partial	world game	furnace, dispenser and note changes do not mark the chunk; remote worlds test for loaded chunks
+fd	World	world	crates/core/src/world.rs	partial	world game	open, SWARM_AUDIT.md item 17: sky darkness on entering is worked out one tick late: world.rs:219, save/live.rs:188. Also item 11
 fe	RenderBoat	models	crates/client/src/entity_render/objects.rs	ported	entity_models	-
 ff	IMob (marker interface)	mobs	crates/core/src/entity/kind.rs	ported	nbt_save	-
 fg	EntityLavaFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
 fh	ModelBiped	models	crates/client/src/entity_render/pose.rs	ported	entity_models	-
 fi	BlockWorkbench (id 58)	blocks	crates/core/src/block/containers.rs	ported	blocks	-
-fj	GuiCreateWorld	gui	crates/client/src/gui/screens/worlds.rs	ported	gui	-
+fj	GuiCreateWorld	gui	crates/client/src/gui/screens/worlds.rs	partial	gui	open, SWARM_AUDIT.md item 4: may open an existing world: worlds.rs:155. Also item 18, seed digits
 fk	BlockGlass (id 20)	blocks	crates/core/src/block/registry.rs	ported	blocks	-
 fl	WorldGenMinable	worldgen	crates/core/src/populate.rs	ported	worldgen	-
 fm	SaveHandler	saves	crates/core/src/save/level.rs	ported	nbt_save	-
-fn	Packet61 DoorChange (aux sound effect)	network	crates/core/src/packets.rs	ported	protocol	client complete; our server sends only effects 1003, 1004, 2001
+fn	Packet61 DoorChange (aux sound effect)	network	crates/core/src/packets.rs	ported	protocol	-
 fo	BlockJukeBox (id 84)	blocks	crates/core/src/block/containers.rs	ported	blocks	-
 fp	ChatAllowedCharacters	gui	crates/client/src/gui/lang.rs	ported	gui	-
 fq	switch map for ht (options)	app	-	n/a	-	Compiler generated switch map
-fr	EntitySkeleton	mobs	crates/core/src/entity/mobs/hostile.rs	partial	mobs	living mob holds nothing: no held_item override. The entity_models harness passes the item by hand
+fr	EntitySkeleton	mobs	crates/core/src/entity/mobs/hostile.rs	ported	mobs	holds the bow since f7d849e: hostile.rs:69
 fs	BiomeGenDesert (also savanna, plains, ice desert)	worldgen	crates/core/src/worldgen.rs	ported	world game	-
 ft	GuiTexturePacks	gui	crates/client/src/gui/screens/settings.rs	ported	gui	-
 fu	GuiMainMenu	gui	crates/client/src/gui/screens/menu.rs	ported	gui	-
 fv	MapGenBase	worldgen	crates/core/src/caves.rs	ported	worldgen	-
 fw	Pathfinder	mobs	crates/core/src/entity/pathfinding.rs	ported	mobs	-
 fx	WorldGenCactus	worldgen	crates/core/src/populate.rs	ported	worldgen	-
-fy	CanvasMojangLogo	unowned	-	missing	-	a plain message box says why since client-int 298ac91; the crash panel with logo and report is missing
+fy	CanvasMojangLogo	unowned	-	deliberate	-	a message box in place of the crash window (client/src/crash.rs:30); KNOWN_DIFFERENCES.md, section 1: A failure of the game
 fz	EntityBoat	objects	crates/core/src/entity/objects/boat.rs	ported	objects	-
 ga	GuiSlotStatsBlock	gui	crates/client/src/gui/screens/stats.rs	ported	gui	-
 gb	EntityCreeper	mobs	crates/core/src/entity/mobs/hostile.rs	ported	mobs	-
@@ -189,7 +189,7 @@ ge	GLAllocation	render	-	n/a	-	OpenGL list and buffer bookkeeping
 gf	SorterStatsItem	gui	crates/client/src/gui/screens/stats.rs	ported	gui	-
 gg	GuiDownloadTerrain	gui	crates/client/src/gui/screens/wait.rs	ported	gui	-
 gh	GuiSleepMP	gui	crates/client/src/gui/screens/game.rs	ported	gui	-
-gi	EntityWolf	mobs	crates/core/src/entity/mobs/wolf.rs	partial	mobs	on a server: no hearts, smoke or shaking, as statuses 6, 7 and 8 have no handler
+gi	EntityWolf	mobs	crates/core/src/entity/mobs/wolf.rs	ported	mobs	statuses 6, 7 and 8 since cc65bcd: wolf.rs:163
 gj	Packet28 EntityVelocity	network	crates/core/src/packets.rs	ported	protocol	-
 gk	BlockSand (falling base) (id 12)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
 gl	EntityFootStepFX	unowned	crates/client/src/render/particles.rs	ported	scene	nothing in the jar spawns "footstep", so it shows in neither game
@@ -199,17 +199,17 @@ go	ItemLog	items	crates/core/src/item/registry.rs	ported	item_table item_use	-
 gp	Slot	items	crates/core/src/container/mod.rs	ported	containers	-
 gq	GuiDispenser	gui	crates/client/src/gui/screens/container.rs	ported	gui	-
 gr	Session (username, session id)	app	crates/client/src/main.rs	ported	-	no harness: window and command line
-gs	EntityPlayer	player	crates/core/src/entity/player.rs	ported	player mining game	kill credit fixed in core-int e2d9ba8
+gs	EntityPlayer	player	crates/core/src/entity/player.rs	partial	player mining game	open, SWARM_AUDIT.md item 15: death closes the window one tick early, entity/using.rs:264; status 3 for the own player
 gt	IStatStringFormat	items	-	n/a	-	formatter interface; Java plumbing
 gu	JsonNode	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-gv	RenderLiving	models	crates/client/src/figures.rs	ported	entity_models	F3 numbers over mobs added in client-int fec9211. figures.rs, which feeds the renderer, has no harness
+gv	RenderLiving	models	crates/client/src/figures.rs	partial	entity_models live	open, SWARM_AUDIT.md item 5: riders on a server stand: figures.rs:155 ignores the riding flag
 gw	empty marker class	network	-	n/a	-	empty marker class
-gx	Packet15 Place	network	crates/core/src/packets.rs	ported	protocol	client complete; our server uses only food in the air and few items on blocks
+gx	Packet15 Place	network	crates/core/src/packets.rs	ported	protocol	-
 gy	EntityExplodeFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
-gz	EntityMob	mobs	crates/core/src/entity/mobs/hostile.rs	ported	mobs	-
+gz	EntityMob	mobs	crates/core/src/entity/mobs/hostile.rs	ported	mobs	Trivial: a hurt without attacker, with both rider and vehicle, clears the target
 ha	RecipesTools (pickaxe, spade, axe, hoe)	items	crates/core/src/crafting.rs	ported	recipes	-
 hb	BlockBookshelf (id 47)	blocks	crates/core/src/block/registry.rs	ported	blocks	-
-hc	MapStorage (data/*.dat, idcounts)	unowned	crates/core/src/save/map.rs	ported	map nbt_save	-
+hc	MapStorage (data/*.dat, idcounts)	unowned	crates/core/src/save/map.rs	partial	map nbt_save	open, SWARM_AUDIT.md item 16: a damaged map_N.dat is not replaced by an empty map: provider.rs:317
 hd	WorldChunkManagerHell (constant biome)	dimensions	crates/core/src/dimension/nether.rs	ported	dimension	-
 he	BlockSapling (id 6)	blocks	crates/core/src/block/plants.rs	ported	blocks	-
 hf	MD5String	items	crates/core/src/save/stats.rs	ported	nbt_save	-
@@ -223,8 +223,8 @@ hm	MapDataBase	unowned	crates/core/src/item/map.rs	ported	map nbt_save	-
 hn	NBTTagByteArray (7)	saves	crates/core/src/nbt.rs	ported	nbt_save	-
 ho	Packet16 BlockItemSwitch	network	crates/core/src/packets.rs	ported	protocol	-
 hp	GuiChest	gui	crates/client/src/gui/screens/container.rs	ported	gui	-
-hq	Packet103 SetSlot	network	crates/core/src/packets.rs	ported	protocol	-
-hr	SoundPool	app	crates/client/src/audio/pool.rs	ported	client_sound	-
+hq	Packet103 SetSlot	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
+hr	SoundPool	app	crates/client/src/audio/pool.rs	partial	client_sound	open, SWARM_AUDIT.md item 16: a sound file whose name is empty without its digits is registered: audio/pool.rs:35
 hs	TexturePortalFX	render	crates/client/src/render/animated.rs	ported	scene	-
 ht	EnumOptions	app	crates/client/src/gui/options.rs	ported	gui	-
 hu	ItemDoor (id 324,330)	items	crates/core/src/item/usage.rs	ported	item_use	-
@@ -236,14 +236,14 @@ hz	RegionFileChunkBuffer	saves	crates/core/src/region.rs	ported	nbt_save	-
 ia	ColorizerGrass	render	crates/client/src/render/tint.rs	ported	scene	-
 ib	PositionTextureVertex	models	crates/client/src/entity_render/part.rs	ported	entity_models	-
 ic	empty marker class	unowned	-	n/a	-	empty marker class
-id	GuiContainer	gui	crates/client/src/gui/screens/container.rs	ported	gui	-
+id	GuiContainer	gui	crates/client/src/gui/screens/container.rs	partial	gui	open, SWARM_AUDIT.md item 10: joined: a portal leaves the window open in front, remote.rs:865
 ie	ItemRedstone (id 331)	items	crates/core/src/item/usage.rs	ported	item_use	-
 if	TextureLavaFlowFX	render	crates/client/src/render/animated.rs	ported	scene	-
 ig	Packet10 Flying	network	crates/core/src/packets.rs	ported	protocol	-
 ih	WorldGenBigTree	worldgen	crates/core/src/big_tree.rs	ported	worldgen	-
-ii	EntityCreature (pathing)	mobs	crates/core/src/entity/mobs/ai.rs	ported	mobs	-
+ii	EntityCreature (pathing)	mobs	crates/core/src/entity/mobs/ai.rs	partial	mobs	open, SWARM_AUDIT.md item 20: the target is forgotten when its chunk unloads; not in KNOWN_DIFFERENCES.md
 ij	NBTBase	saves	crates/core/src/nbt.rs	ported	nbt_save	-
-ik	TexturePackList	unowned	crates/client/src/render/texture_pack.rs	ported	scene	-
+ik	TexturePackList	unowned	crates/client/src/render/texture_pack.rs	partial	scene	open, SWARM_AUDIT.md item 19: a pack changed on disk is loaded; not in KNOWN_DIFFERENCES.md
 il	ModelCreeper	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
 im	EntityReddustFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
 in	MathHelper (sin table, floor, sqrt)	player	crates/core/src/math_helper.rs	ported	physics	-
@@ -256,26 +256,26 @@ it	ContainerWorkbench	items	crates/core/src/container/mod.rs	ported	containers	-
 iu	MapData	unowned	crates/core/src/item/map.rs	ported	map nbt_save	-
 iv	GuiSlotStats (base)	gui	crates/client/src/gui/screens/stats.rs	ported	gui	-
 iw	Packet100 OpenWindow	network	crates/core/src/packets.rs	ported	protocol	-
-ix	InventoryPlayer	items	crates/core/src/item/inventory.rs	ported	containers	-
+ix	InventoryPlayer	items	crates/core/src/item/inventory.rs	partial	containers	open, SWARM_AUDIT.md item 15: the pop counter is not reset when a slot empties: item/inventory.rs:160
 iy	MapItemRenderer	unowned	crates/client/src/entity_render/hand.rs	ported	entity_models	-
 iz	ItemStack	items	crates/core/src/item/stack.rs	ported	item_table item_use	-
 ja	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 jb	BlockDeadBush (id 32)	blocks	crates/core/src/block/plants.rs	ported	blocks	-
-jc	EntityList (names and ids)	player	crates/core/src/save/entity.rs	ported	nbt_save	-
+jc	EntityList (names and ids)	player	crates/core/src/save/entity.rs;crates/core/src/entity/mobs/mod.rs	partial	nbt_save	open, SWARM_AUDIT.md item 21: number 49, "Monster", makes nothing: entity/mobs/mod.rs:83
 jd	ChunkProviderSky	dimensions	-	n/a	-	Sky dimension: nothing in Beta leads there. Terrain exists in dimension/sky.rs; populate is on swarm/worldgen
-je	TileEntitySpecialRenderer	unowned	crates/client/src/figures.rs	ported	-	no harness: dispatch in figures.rs, checked by reading
-jf	Packet38 EntityStatus	network	crates/core/src/entity/living.rs	partial	player mobs	statuses 6, 7 and 8 of wolves are dropped
+je	TileEntitySpecialRenderer	unowned	crates/client/src/figures.rs	ported	live	dispatch in figures.rs
+jf	Packet38 EntityStatus	network	crates/core/src/entity/living.rs	ported	player mobs	wolf statuses since cc65bcd: mobs/wolf.rs:163
 jg	EnumMovingObjectType (TILE, ENTITY)	player	-	n/a	-	Java plumbing: tag for block or entity hit, enum Pick in Rust
 jh	ColorizerFoliage	render	crates/client/src/render/tint.rs	ported	scene	-
 ji	RenderEngine (textures)	render	crates/client/src/render/batch.rs	ported	scene	-
 jj	ModelBed: direction tables (facing to side, opposite)	blocks	crates/core/src/block/texture.rs	ported	blocks	-
-jk	GuiRenameWorld	gui	crates/client/src/gui/screens/worlds.rs	ported	gui	-
-jl	StatList	items	crates/core/src/stats.rs;crates/core/src/entity/player.rs	ported	stats	kill credit fixed in core-int e2d9ba8
-jm	Packet24 MobSpawn	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never sends it (no mobs)
+jk	GuiRenameWorld	gui	crates/client/src/gui/screens/worlds.rs	partial	gui	open, SWARM_AUDIT.md item 18: a missing LevelName is filled with the folder name: worlds.rs:269
+jl	StatList	items	crates/core/src/stats.rs;crates/core/src/entity/player.rs	partial	stats	open, SWARM_AUDIT.md item 15: one tick lost at a dimension change on a server; items dropped 1 to 5 too low on death there
+jm	Packet24 MobSpawn	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 jn	OS enum used by the isom preview	app	-	n/a	-	Operating system enum used only by the isometric preview applet, not by the game
 jo	EntitySorter	render	crates/client/src/render/chunks.rs	ported	scene	-
 jp	BlockBreakable (glass, ice, portal base)	blocks	crates/core/src/block/registry.rs	ported	blocks	-
-jq	BlockPistonBase (id 29,33)	circuits	crates/core/src/block/pistons.rs	ported	pistons tile_order	-
+jq	BlockPistonBase (id 29,33)	circuits	crates/core/src/block/pistons.rs	partial	pistons tile_order	open, SWARM_AUDIT.md item 3: facing 6 and 7 panic; missing chunks read as air: pistons.rs
 jr	BlockSnow (layer) (id 78)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
 js	TileEntityChest	items	crates/core/src/tile_entity/mod.rs;crates/core/src/save/tile.rs	ported	nbt_save tile_order	-
 jt	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
@@ -286,7 +286,7 @@ jx	MCHash (int hash map)	network	-	n/a	-	int hash map; Rust standard maps are us
 jy	RecipesCrafting (chest, furnace, workbench)	items	crates/core/src/crafting.rs	ported	recipes	-
 jz	Packet17 Sleep	network	crates/core/src/packets.rs	ported	protocol	-
 ka	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-kb	Packet104 WindowItems	network	crates/core/src/packets.rs	ported	protocol	-
+kb	Packet104 WindowItems	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 kc	EntityHeartFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
 kd	BiomeGenBase (biome list above)	worldgen	crates/core/src/worldgen.rs	ported	world game	-
 ke	GuiButton	gui	crates/client/src/gui/widgets.rs	ported	gui	-
@@ -301,7 +301,7 @@ km	ItemDye (bone meal) (id 351)	items	crates/core/src/item/usage.rs	ported	item_
 kn	switch map for pd	unowned	-	n/a	-	compiler switch map for pd
 ko	ModelBase	models	crates/client/src/entity_render/part.rs	ported	entity_models	-
 kp	ThreadCheckHasPaid	app	-	n/a	-	Online licence check against a server that is gone
-kq	MinecraftImpl (standalone frame)	app	crates/client/src/host.rs	partial	-	window start is ported; the crash panel is missing, a plain message box stands in since client-int 298ac91
+kq	MinecraftImpl (standalone frame)	app	crates/client/src/host.rs	deliberate	-	the window start is ported; a message box in place of the crash window (client/src/crash.rs:30); KNOWN_DIFFERENCES.md, section 1: A failure of the game
 kr	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 ks	BlockLockedChest (id 95)	blocks	crates/core/src/block/misc.rs	ported	blocks	-
 kt	WorldGenDeadBush	worldgen	crates/core/src/populate.rs	ported	worldgen	-
@@ -314,16 +314,16 @@ kz	switch map for at	unowned	-	n/a	-	Argo JSON library, used only by the statist
 la	ItemHoe (id 290,291,292,293,294)	items	crates/core/src/item/usage.rs	ported	item_use	-
 lb	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 lc	ModelSkeleton	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
-ld	McRegionChunkLoader	saves	crates/core/src/save/chunk.rs	ported	nbt_save	-
-le	BlockDoor (id 64,71)	blocks	crates/core/src/block/doors.rs	ported	blocks	-
+ld	McRegionChunkLoader	saves	crates/core/src/save/chunk.rs	partial	nbt_save	open, SWARM_AUDIT.md item 4: see lm; a chunk stored at another place loses its contents: save/live.rs:164
+le	BlockDoor (id 64,71)	blocks	crates/core/src/block/doors.rs	ported	blocks	Trivial: stacked upper halves, edited worlds
 lf	Path (binary heap)	mobs	crates/core/src/entity/pathfinding.rs	ported	mobs	-
 lg	GuiSlot (scroll list)	gui	crates/client/src/gui/widgets.rs	ported	gui	-
 lh	NBTTagEnd (0)	saves	crates/core/src/nbt.rs	ported	nbt_save	-
 li	EmptyChunk	world	-	n/a	-	Java plumbing: stand-in for a missing chunk, Option in Rust
 lj	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 lk	EnumCreatureType (caps monster 70, creature 15, water 5)	mobs	crates/core/src/entity/spawner.rs	ported	mobs	-
-ll	TileEntityRenderer (dispatcher)	unowned	crates/client/src/figures.rs	ported	-	no harness: dispatch in figures.rs, checked by reading
-lm	Chunk (b blocks, e meta, f sky light, g block light, h heightmap)	world	crates/core/src/world/chunk.rs	ported	world game	-
+ll	TileEntityRenderer (dispatcher)	unowned	crates/client/src/figures.rs	ported	live	dispatch in figures.rs
+lm	Chunk (b blocks, e meta, f sky light, g block light, h heightmap)	world	crates/core/src/world/chunk.rs	partial	world game	open, SWARM_AUDIT.md item 4: an entity saved in the neighbouring chunk is lost on loading
 ln	Material	blocks	crates/core/src/block/material.rs	ported	blocks	-
 lo	ModelGhast	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
 lp	ItemBed (id 355)	items	crates/core/src/item/usage.rs	ported	item_use	-
@@ -334,25 +334,25 @@ lt	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the stati
 lu	MaterialTransparent (air, fire)	blocks	crates/core/src/block/material.rs	ported	blocks	-
 lv	ItemReed (places a block: reeds, cake, repeater) (id 338,354,356)	items	crates/core/src/item/usage.rs	ported	item_use	-
 lw	IInventory	items	crates/core/src/container/storage.rs	ported	containers	-
-lx	EntityFish (bobber)	objects	crates/core/src/entity/objects/hook.rs	ported	objects	-
+lx	EntityFish (bobber)	objects	crates/core/src/entity/objects/hook.rs	partial	objects	open, SWARM_AUDIT.md item 9: a fish at a bobber that is gone is counted but not given: item/world_glue.rs:77
 ly	BlockGlowStone (id 89)	blocks	crates/core/src/block/registry.rs;crates/core/src/block/drops.rs	ported	blocks	-
 lz	Packet0 KeepAlive	network	crates/core/src/packets.rs	ported	protocol	-
 ma	WatchableObject	player	crates/core/src/net/wire.rs	ported	protocol	-
 mb	RenderEntity (box)	models	crates/client/src/entity_render/objects.rs	ported	entity_models	-
 mc	RenderArrow	models	crates/client/src/entity_render/objects.rs	ported	entity_models	-
-md	RenderSorter	render	crates/client/src/render/chunks.rs	ported	scene	-
+md	RenderSorter	render	crates/client/src/render/chunks.rs	partial	scene	open, SWARM_AUDIT.md item 21: sections in view are not built first: chunks.rs
 me	RenderPig	models	crates/client/src/entity_render/living.rs	ported	entity_models	-
 mf	Packet20 NamedEntitySpawn	network	crates/core/src/packets.rs	ported	protocol	-
-mg	GuiWorldSlot	gui	crates/client/src/gui/screens/worlds.rs	ported	gui	-
-mh	UnexpectedThrowable	unowned	-	missing	-	a plain message box says why since client-int 298ac91; the crash panel with logo and report is missing
+mg	GuiWorldSlot	gui	crates/client/src/gui/screens/worlds.rs	partial	gui	open, SWARM_AUDIT.md item 18: dates always in the US form: lang.rs:197
+mh	UnexpectedThrowable	unowned	-	deliberate	-	a message box in place of the crash window (client/src/crash.rs:30); KNOWN_DIFFERENCES.md, section 1: A failure of the game
 mi	NBTTagLong (4)	saves	crates/core/src/nbt.rs	ported	nbt_save	-
 mj	RenderSlime	models	crates/client/src/entity_render/living.rs	ported	entity_models	-
 mk	LoadingScreenRenderer	gui	crates/client/src/gui/mod.rs	ported	gui	screens for the Nether, respawn and saving since client-int 4e70104
 ml	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-mm	WorldClient (multiplayer)	network	crates/client/src/play/remote.rs	partial	-	rain test has no climate (always rain) and entity ticks need loaded chunks; block reset, entity queue and time are complete
+mm	WorldClient (multiplayer)	network	crates/client/src/play/remote.rs	partial	remote_rain	open, SWARM_AUDIT.md item 2: entity number 0 is replaced: core/src/world/entities.rs:43
 mn	Packet101 CloseWindow	network	crates/core/src/packets.rs	ported	protocol	-
 mo	ItemEgg (id 344)	items	crates/core/src/item/usage.rs	ported	item_use	-
-mp	Packet2 Handshake	network	crates/core/src/packets.rs	partial	protocol	packet complete; online-mode answer (joinserver) missing, crates/core/src/net/client.rs receive_login
+mp	Packet2 Handshake	network	crates/core/src/packets.rs	deliberate	protocol	packet complete; servers in online mode are refused (net/client.rs:744); KNOWN_DIFFERENCES.md, section 1: No login
 mq	InventoryCrafting	items	crates/core/src/container/mod.rs	ported	containers	-
 mr	ItemSapling	items	crates/core/src/item/registry.rs	ported	item_table item_use	-
 ms	WorldGenClay	worldgen	crates/core/src/populate.rs	ported	worldgen	-
@@ -364,65 +364,65 @@ mx	SaveOldDir (McRegion handler, DIM-1)	saves	crates/core/src/save/level.rs	port
 my	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 mz	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 na	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-nb	NetClientHandler	network	crates/core/src/net/client.rs	partial	client	no online-mode login; the other handlers are complete here and in crates/client/src/play/remote.rs
+nb	NetClientHandler	network	crates/core/src/net/client.rs	partial	client	open, SWARM_AUDIT.md item 2: also items 5, 6, 12 and 21: own number, dimension change, getting off a vehicle, packets for the own number, drawing position, sign editor. No online login is deliberate
 nc	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 nd	Packet21 PickupSpawn	network	crates/core/src/packets.rs	ported	protocol	-
 ne	BlockGravel (id 13)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
-nf	ImageBuffer	unowned	-	missing	-	conversion of downloaded skins not written
+nf	ImageBuffer	unowned	-	deliberate	-	KNOWN_DIFFERENCES.md, section 1: No downloaded skins and capes
 ng	RecipesDyes	items	crates/core/src/crafting.rs	ported	recipes	-
 nh	StringTranslate	unowned	crates/client/src/gui/lang.rs	ported	gui	-
 ni	BlockCrops (id 59)	blocks	crates/core/src/block/plants.rs	ported	blocks	-
 nj	GuiVideoSettings	gui	crates/client/src/gui/screens/settings.rs	ported	gui	-
 nk	BlockIce (id 79)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
 nl	ISaveFormat	saves	crates/core/src/save/worlds.rs	ported	nbt_save	-
-nm	Packet18 Animation	network	crates/core/src/packets.rs	ported	protocol	-
+nm	Packet18 Animation	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 nn	ModelQuadruped	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
 no	ModelSlime	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
 np	MusInputStream	app	crates/client/src/audio/decode.rs	ported	client_sound	-
 nq	ModelMinecart	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
 nr	BlockLeavesBase	blocks	crates/core/src/block/leaves.rs	ported	blocks	-
-ns	Packet39 AttachEntity	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never has a vehicle to report
+ns	Packet39 AttachEntity	network	crates/core/src/packets.rs	ported	protocol	-
 nt	EntityGiantZombie	mobs	crates/core/src/entity/mobs/hostile.rs	ported	mobs	-
 nu	NBTTagCompound (10)	saves	crates/core/src/nbt.rs	ported	nbt_save	-
 nv	PacketCounter	network	-	n/a	-	per-packet traffic counter, no effect on the game
 nw	Tessellator	render	crates/client/src/render/batch.rs	ported	scene	-
 nx	BlockStationary (id 9,11)	circuits	crates/core/src/block/fluids.rs	ported	fluids game	-
 ny	Achievement	items	crates/core/src/stats.rs	ported	stats	-
-nz	Packet1 Login	network	crates/core/src/packets.rs	ported	protocol	-
+nz	Packet1 Login	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 oa	BlockSoulSand (id 88)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
 ob	PlayerController (base)	player	crates/client/src/digging.rs	ported	client_tick	-
 oc	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 od	RecipesFood	items	crates/core/src/crafting.rs	ported	recipes	-
 oe	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-of	Packet200 Statistic	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never sends it
+of	Packet200 Statistic	network	crates/core/src/packets.rs	ported	protocol	Trivial: unknown numbers: see cj
 og	InventoryLargeChest	items	crates/core/src/container/storage.rs	ported	containers	-
 oh	TextureWaterFlowFX	render	crates/client/src/render/animated.rs	ported	scene	-
-oi	BlockButton (id 77)	circuits	crates/core/src/block/redstone.rs	ported	redstone circuit_mixed game	-
+oi	BlockButton (id 77)	circuits	crates/core/src/block/redstone.rs	ported	redstone circuit_mixed game	Trivial: metadata 5 and 6, edited worlds
 oj	Packet106 Transaction	network	crates/core/src/packets.rs	ported	protocol	-
 ok	ChunkProvider (the one World uses in singleplayer)	world	crates/core/src/world/provider.rs	ported	world game	-
 ol	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-om	BlockFlowing (id 8,10)	circuits	crates/core/src/block/fluids.rs	ported	fluids game	-
+om	BlockFlowing (id 8,10)	circuits	crates/core/src/block/fluids.rs	partial	fluids game	open, SWARM_AUDIT.md item 13: ticks pile up in a joined world, memory only: world/ticks.rs:58
 on	RenderTNTPrimed	models	crates/client/src/entity_render/objects.rs	ported	entity_models	-
-oo	GuiCrafting	gui	crates/client/src/gui/screens/container.rs	ported	gui	-
+oo	GuiCrafting	gui	crates/client/src/gui/screens/container.rs	partial	gui	open, SWARM_AUDIT.md item 22: a portal that closes a workbench drops the grid once, Beta twice; not in KNOWN_DIFFERENCES.md
 op	EntityPortalFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
 oq	BlockTrapDoor (id 96)	blocks	crates/core/src/block/doors.rs	ported	blocks	-
 or	BlockCactus (id 81)	blocks	crates/core/src/block/plants.rs	ported	blocks	-
-os	PlayerControllerSP (break progress, survival)	player	crates/client/src/digging.rs	ported	client_tick	-
+os	PlayerControllerSP (break progress, survival)	player	crates/client/src/digging.rs	partial	client_tick	open, SWARM_AUDIT.md item 8: the last bite of a cake also breaks the air and wears the tool: core/src/digging.rs:95
 ot	BlockDirt (id 3)	blocks	crates/core/src/block/registry.rs	ported	blocks	-
 ou	MaterialPortal	blocks	crates/core/src/block/material.rs	ported	blocks	-
 ov	GuiFurnace	gui	crates/client/src/gui/screens/container.rs	ported	gui	-
-ow	TileEntity (base and registry)	items	crates/core/src/tile_entity/mod.rs;crates/core/src/world/tiles.rs;crates/core/src/save/tile.rs	partial	nbt_save tile_order	contents change without marking the chunk for saving
+ow	TileEntity (base and registry)	items	crates/core/src/tile_entity/mod.rs;crates/core/src/world/tiles.rs;crates/core/src/save/tile.rs	partial	nbt_save tile_order	open, SWARM_AUDIT.md item 11: a missing tile entity is not made: provider.rs:128
 ox	Packet9 Respawn	network	crates/core/src/packets.rs	ported	protocol	-
 oy	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 oz	GuiIngameMenu (pause)	gui	crates/client/src/gui/screens/game.rs	ported	gui	pause menu saves since client-int 4e70104
 pa	TexturePackDefault	unowned	crates/client/src/render/texture_pack.rs	ported	scene	-
 pb	EntitySlimeFX (slime, snowballpoof)	unowned	crates/client/src/render/particles.rs	ported	scene	-
-pc	BlockRail (id 27,66)	circuits	crates/core/src/block/rails.rs	ported	rails	-
+pc	BlockRail (id 27,66)	circuits	crates/core/src/block/rails.rs	partial	rails	open, SWARM_AUDIT.md item 3: missing chunks read as air: rails.rs
 pd	OS enum used by Minecraft (app dir)	unowned	-	n/a	-	enum of operating systems for the game folder; crates/client/src/main.rs picks the folder
 pe	Packet3 Chat	network	crates/core/src/packets.rs	ported	protocol	-
-pf	NetworkManager	network	crates/core/src/net/connection.rs	partial	session	no 30 s read timeout; the 1200 tick limit and 1 MiB overflow exist
+pf	NetworkManager	network	crates/core/src/net/connection.rs	partial	session net_silence	open, SWARM_AUDIT.md item 12: the last packets before leaving may be lost: remote.rs:831, connection.rs:128
 pg	WorldGenerator (base feature)	worldgen	-	n/a	-	Java plumbing: abstract base of features
-ph	BlockDetectorRail (id 28)	circuits	crates/core/src/block/rails.rs	ported	rails	-
+ph	BlockDetectorRail (id 28)	circuits	crates/core/src/block/rails.rs	ported	rails	Trivial: see om for its ticks in a joined world
 pi	RenderLightningBolt	models	crates/client/src/entity_render/objects.rs	ported	entity_models	-
 pj	PlayerControllerTest (creative-like, unused)	player	-	n/a	-	unused in the jar
 pk	MapGenCavesHell	dimensions	crates/core/src/dimension/nether_caves.rs	ported	worldgen	-
@@ -440,7 +440,7 @@ pv	SlotArmor	items	crates/core/src/container/mod.rs	ported	containers	-
 pw	WorldGenTaiga1 (pine)	worldgen	crates/core/src/populate.rs	ported	worldgen	-
 px	EntityRenderer: camera, fog, lightmap-free lighting, weather, mouse pick, frame entry b(float)	render	crates/client/src/render/scene.rs	ported	scene	-
 py	Timer (20 TPS, partial ticks)	app	crates/client/src/timer.rs	ported	client_timer	-
-pz	Packet33 RelEntityMoveLook	network	crates/core/src/packets.rs	ported	protocol	-
+pz	Packet33 RelEntityMoveLook	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 qa	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 qb	KeyBinding	app	crates/client/src/options.rs	ported	client_options	-
 qc	WorldGenHellLava	dimensions	crates/core/src/dimension/nether.rs	ported	dimension	-
@@ -450,9 +450,9 @@ qf	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the stati
 qg	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 qh	GuiConflictWarning	gui	crates/client/src/gui/screens/menu.rs	ported	gui	opened on a save conflict since client-int 6240dc7
 qi	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-qj	RegionFile	saves	crates/core/src/region.rs	ported	nbt_save	-
+qj	RegionFile	saves	crates/core/src/region.rs	partial	nbt_save	open, SWARM_AUDIT.md item 4: a file that could not be opened is written over later: region.rs:221
 qk	ItemCookie (id 357)	items	crates/core/src/item/usage.rs	ported	item_use	-
-ql	Packet27 Position (input)	network	crates/core/src/packets.rs	ported	protocol	client complete; never sent by the game; our server ignores it
+ql	Packet27 Position (input)	network	crates/core/src/packets.rs	ported	protocol	never sent by the game
 qm	EntityDiggingFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
 qn	ChunkProviderHell	dimensions	crates/core/src/dimension/nether.rs	ported	dimension	-
 qo	InventoryBasic	items	-	n/a	-	only a client-side stand-in for a server's chest window; contents live in the network session
@@ -467,34 +467,34 @@ qw	EntityTNTPrimed	objects	crates/core/src/entity/objects/block_like.rs	ported	o
 qx	Explosion	objects	crates/core/src/explosion.rs	ported	objects	-
 qy	NextTickListEntry (scheduled block tick)	world	crates/core/src/world/ticks.rs	ported	world game	-
 qz	ItemBow (id 261)	items	crates/core/src/item/usage.rs	ported	item_use	-
-ra	ItemRenderer (held item, fire, water and block overlays)	models	crates/client/src/entity_render/hand.rs	ported	entity_models	-
+ra	ItemRenderer (held item, fire, water and block overlays)	models	crates/client/src/entity_render/hand.rs	partial	entity_models	open, SWARM_AUDIT.md item 14: the riding pose left in the shared model does not tilt the bare arm: hand.rs, bare_arm
 rb	BiomeGenForest	worldgen	crates/core/src/worldgen.rs	ported	world game	-
 rc	Packet6 SpawnPosition	network	crates/core/src/packets.rs	ported	protocol	-
 rd	BlockSandStone (id 24)	blocks	crates/core/src/block/registry.rs	ported	blocks	-
 re	IsoImageBuffer	unowned	-	n/a	-	isometric preview applet, not reachable from the game
 rf	SignModel	unowned	crates/client/src/entity_render/tiles.rs	ported	entity_models	-
-rg	Packet34 EntityTeleport	network	crates/core/src/packets.rs	ported	protocol	-
+rg	Packet34 EntityTeleport	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 rh	WorldProviderSurface	dimensions	crates/core/src/dimension/mod.rs	ported	dimension	-
 ri	BlockReed (id 83)	blocks	crates/core/src/block/plants.rs	ported	blocks	-
-rj	RegionFileCache	saves	crates/core/src/region.rs	ported	nbt_save	-
+rj	RegionFileCache	saves	crates/core/src/region.rs	partial	nbt_save	open, SWARM_AUDIT.md item 4: see qj
 rk	ItemSeeds (id 295)	items	crates/core/src/item/usage.rs	ported	item_use	-
 rl	ItemMinecart (id 328,342,343)	items	crates/core/src/item/usage.rs	ported	item_use	-
-rm	Packet60 Explosion	network	crates/core/src/packets.rs	ported	protocol	client complete; our server sends it only for beds, without destroyed blocks
+rm	Packet60 Explosion	network	crates/core/src/packets.rs	ported	protocol	-
 rn	BlockWeb (id 30)	blocks	crates/core/src/block/misc.rs	ported	blocks	-
 ro	GuiTextField	gui	crates/client/src/gui/widgets.rs	ported	gui	paste works since 7c9dd3d
 rp	BlockFluid (base)	circuits	crates/core/src/block/fluids.rs	ported	fluids game	-
-rq	GuiSelectWorld	gui	crates/client/src/gui/screens/worlds.rs	ported	gui	-
-rr	ImageBufferDownload (skin conversion)	unowned	-	missing	-	conversion of downloaded skins not written
+rq	GuiSelectWorld	gui	crates/client/src/gui/screens/worlds.rs	partial	gui	open, SWARM_AUDIT.md item 18: dates always in the US form: lang.rs:197
+rr	ImageBufferDownload (skin conversion)	unowned	-	deliberate	-	KNOWN_DIFFERENCES.md, section 1: No downloaded skins and capes
 rs	ChunkFilePattern	saves	crates/core/src/save/worlds.rs	ported	nbt_save	-
 rt	EnumMobType (pressure plate trigger)	blocks	crates/core/src/block/redstone.rs	ported	redstone circuit_mixed game	-
 ru	BlockTallGrass (id 31)	blocks	crates/core/src/block/plants.rs	ported	blocks	-
 rv	Packet29 DestroyEntity	network	crates/core/src/packets.rs	ported	protocol	-
-rw	BlockContainer (has a tile entity)	blocks	crates/core/src/block/containers.rs	ported	blocks	-
+rw	BlockContainer (has a tile entity)	blocks	crates/core/src/block/containers.rs	partial	blocks	open, SWARM_AUDIT.md item 11: a missing tile entity is not made: provider.rs:128
 rx	ItemCoal (id 263)	items	crates/core/src/item/registry.rs	ported	item_table item_use	-
 ry	BiomeGenSky	worldgen	crates/core/src/entity/spawner.rs	ported	mobs	-
 rz	BlockClay (id 82)	blocks	crates/core/src/block/registry.rs;crates/core/src/block/drops.rs	ported	blocks	-
 sa	ItemSaddle (id 329)	items	crates/core/src/entity/player.rs	ported	player game	live path runs the checked item rules since 6537df8
-sb	Packet32 EntityLook	network	crates/core/src/packets.rs	ported	protocol	-
+sb	Packet32 EntityLook	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 sc	ModelSpider	models	crates/client/src/entity_render/tables.rs	ported	entity_models	-
 sd	TextureFlamesFX	render	crates/client/src/render/animated.rs	ported	scene	-
 se	Packet50 PreChunk	network	crates/core/src/packets.rs	ported	protocol	-
@@ -503,18 +503,18 @@ sg	MaterialLiquid	blocks	crates/core/src/block/material.rs	ported	blocks	-
 sh	ContainerDispenser	items	crates/core/src/container/mod.rs	ported	containers	-
 si	MapInfo	unowned	crates/core/src/item/map.rs	ported	map nbt_save	-
 sj	FontRenderer	gui	crates/client/src/gui/font.rs	ported	gui	font stays the jar's since client-int cba8421
-sk	TileEntityFurnace	items	crates/core/src/furnace.rs;crates/core/src/tile_entity/mod.rs	partial	furnace smelting	contents change without marking the chunk for saving
-sl	EntityArrow	objects	crates/core/src/entity/objects/projectile.rs	ported	objects	-
+sk	TileEntityFurnace	items	crates/core/src/furnace.rs;crates/core/src/tile_entity/mod.rs	ported	furnace smelting	marks its chunk since a0b6b86: tile_entity/mod.rs:132, windows in entity/using.rs:197
+sl	EntityArrow	objects	crates/core/src/entity/objects/projectile.rs	partial	objects	open, SWARM_AUDIT.md item 20: wrong box for an extended piston and a head: entity/objects/geom.rs:20
 sm	BlockRedstoneWire (id 55)	circuits	crates/core/src/block/redstone.rs	ported	redstone circuit_mixed game	-
-sn	Entity (base)	player	crates/core/src/entity/mod.rs	ported	physics	-
-so	Packet23 VehicleSpawn	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never sends it (no object entities)
+sn	Entity (base)	player	crates/core/src/entity/mod.rs	partial	physics	open, SWARM_AUDIT.md item 5: al(), "is riding", ignores the flag of a server
+so	Packet23 VehicleSpawn	network	crates/core/src/packets.rs	ported	protocol	-
 sp	NBTTagList (9)	saves	crates/core/src/nbt.rs	ported	nbt_save	-
 sq	MapGenCaves	worldgen	crates/core/src/caves.rs	ported	worldgen	-
 sr	Frustrum	render	crates/client/src/render/camera.rs	ported	scene	-
 ss	BlockStairs (id 53,67)	blocks	crates/core/src/block/misc.rs	ported	blocks	-
 st	MetadataChunkBlock: queued lighting region update, does the light flood	world	crates/core/src/lighting.rs	ported	world game	-
 su	GuiSlotStatsGeneral	gui	crates/client/src/gui/screens/stats.rs	ported	gui	-
-sv	Packet31 RelEntityMove	network	crates/core/src/packets.rs	ported	protocol	-
+sv	Packet31 RelEntityMove	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 sw	ChatLine	gui	crates/client/src/gui/hud.rs	ported	gui	-
 sx	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 sy	EntitySplashFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
@@ -526,13 +526,13 @@ td	ModelChicken	models	crates/client/src/entity_render/tables.rs	ported	entity_m
 te	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 tf	BiomeGenSwamp	worldgen	crates/core/src/worldgen.rs	ported	world game	-
 tg	RenderList	render	crates/client/src/render/chunks.rs	ported	scene	-
-th	RenderManager (class to renderer list above)	models	crates/client/src/figures.rs	ported	-	no harness: dispatch in figures.rs, checked by reading
+th	RenderManager (class to renderer list above)	models	crates/client/src/figures.rs	ported	live	dispatch in figures.rs
 ti	NetHandler (one method per packet)	network	crates/core/src/net/client.rs	ported	client	dispatch is a match
-tj	ThreadDownloadImage	unowned	-	missing	-	no HTTP and no image download: skins and capes; drawing waits in crates/client/src/entity_render/living.rs
+tj	ThreadDownloadImage	unowned	-	deliberate	-	KNOWN_DIFFERENCES.md, section 1: No downloaded skins and capes
 tk	EntityClientPlayerMP	network	crates/client/src/play/remote.rs	ported	-	no harness: play/remote.rs, checked by reading
 tl	BlockMushroom (id 39,40)	blocks	crates/core/src/block/plants.rs	ported	blocks	-
-tm	WorldClient pending block reset (WorldBlockPositionType)	network	crates/core/src/net/client.rs	ported	client	-
-tn	TileEntityNote	items	crates/core/src/tile_entity/mod.rs;crates/core/src/block/glue.rs	partial	blocks	contents change without marking the chunk for saving
+tm	WorldClient pending block reset (WorldBlockPositionType)	network	crates/core/src/net/client.rs	partial	client	open, SWARM_AUDIT.md item 21: changes a server block makes to itself are filed too late: client.rs:814
+tn	TileEntityNote	items	crates/core/src/tile_entity/mod.rs;crates/core/src/block/glue.rs	ported	blocks	tuning marks the chunk since a0b6b86: block/containers.rs:241. As in Beta, a change of power does not
 to	ChunkLoader (old c.x.z.dat)	saves	crates/core/src/save/worlds.rs	ported	nbt_save	-
 tp	RecipesIngots	items	crates/core/src/crafting.rs	ported	recipes	-
 tq	SaveFormatOld	saves	crates/core/src/save/worlds.rs	ported	nbt_save	-
@@ -549,10 +549,10 @@ ua	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the stati
 ub	Gui (drawing helpers)	gui	crates/client/src/gui/canvas.rs	ported	gui	-
 uc	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 ud	DataWatcher	player	crates/core/src/net/wire.rs	ported	protocol	-
-ue	GuiInventory	gui	crates/client/src/figures.rs	partial	-	player figure uses the light of the world; Beta draws it at full brightness
+ue	GuiInventory	gui	crates/client/src/figures.rs	ported	entity_models live	figure at full light since a63d3f6: figures.rs:469
 uf	NoiseGeneratorOctaves	worldgen	crates/core/src/noise.rs	ported	worldgen	-
 ug	NoiseGeneratorOctaves2	worldgen	crates/core/src/noise.rs	ported	worldgen	-
-uh	Packet30 Entity	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never sends the bare packet, only 31 to 34
+uh	Packet30 Entity	network	crates/core/src/packets.rs	ported	protocol	never sent bare by our server, only as 31 to 34. packet equal; handler: see nb
 ui	Packet130 UpdateSign	network	crates/core/src/packets.rs	ported	protocol	-
 uj	BlockSign (id 63,68)	blocks	crates/core/src/block/attached.rs	ported	blocks	-
 uk	TileEntityPiston	items	crates/core/src/tile_entity/piston.rs;crates/core/src/block/pistons.rs	ported	pistons tile_order	-
@@ -565,35 +565,35 @@ uq	GuiIngame (HUD, chat, F3)	gui	crates/client/src/gui/hud.rs	ported	gui	memory 
 ur	Teleporter (nether portal search and build)	dimensions	crates/core/src/dimension/travel.rs	ported	dimension	-
 us	MinecraftException (session.lock)	saves	crates/core/src/save/level.rs	ported	nbt_save	-
 ut	BlockPistonMoving (id 36)	circuits	crates/core/src/block/pistons.rs	ported	pistons tile_order	-
-uu	Block (base)	blocks	crates/core/src/block/mod.rs;crates/core/src/block/registry.rs	ported	blocks	-
-uv	ChunkProviderClient (multiplayer)	network	crates/core/src/net/adapter.rs	partial	region	chunks missing on the client count as not loaded, so entities near the edge stop; a repeated load does not blank the chunk
+uu	Block (base)	blocks	crates/core/src/block/mod.rs;crates/core/src/block/registry.rs	ported	blocks	Trivial: item form with damage above 15 in hand and as dropped item: entity_render/item.rs; edited saves only
+uv	ChunkProviderClient (multiplayer)	network	crates/core/src/net/adapter.rs	ported	region	a repeated load puts an empty chunk in place: adapter.rs:30; missing chunks count as loaded since 8e71a2d
 uw	EntitySlime	mobs	crates/core/src/entity/mobs/slime.rs	ported	mobs	-
-ux	Packet40 EntityMetadata	network	crates/core/src/packets.rs	ported	protocol	-
+ux	Packet40 EntityMetadata	network	crates/core/src/packets.rs	ported	protocol	packet equal; handler: see nb
 uy	ItemLeaves	items	crates/core/src/item/registry.rs	ported	item_table item_use	-
 uz	EntityZombie	mobs	crates/core/src/entity/mobs/hostile.rs	ported	mobs	-
 va	RenderCow	models	crates/client/src/entity_render/living.rs	ported	entity_models	-
 vb	SaveFormatComparator (world list row)	saves	crates/core/src/save/worlds.rs	ported	nbt_save	-
 vc	ItemSign (id 323)	items	crates/core/src/item/usage.rs	ported	item_use	-
 vd	ItemBoat (id 333)	items	crates/core/src/item/usage.rs	ported	item_use	-
-ve	BlockBed (id 26)	blocks	crates/core/src/block/misc.rs;crates/core/src/entity/player.rs	ported	blocks	-
+ve	BlockBed (id 26)	blocks	crates/core/src/block/misc.rs;crates/core/src/entity/player.rs	partial	blocks	open, SWARM_AUDIT.md item 3: missing chunks read as air: misc.rs:28
 vf	MovingObjectPosition	player	crates/core/src/world/trace.rs	ported	world game	-
 vg	BlockLog (id 17)	blocks	crates/core/src/block/leaves.rs	ported	blocks	-
 vh	Packet12 PlayerLook	network	crates/core/src/packets.rs	ported	protocol	-
 vi	ChunkBlockMap (removes unknown block ids on load)	world	crates/core/src/save/chunk.rs	ported	nbt_save	-
 vj	ThreadStatSyncherSend	unowned	crates/client/src/play/records.rs	ported	-	no harness: saves at once instead of on a thread
-vk	ThreadStatSyncherReceive	unowned	crates/core/src/save/stats.rs	partial	nbt_save	reader of stats_<user>.dat: load_synced exists but only a test calls it
+vk	ThreadStatSyncherReceive	unowned	crates/core/src/save/stats.rs	ported	nbt_save	stats_<user>.dat is added since aca9121: stats.rs:107 and 112
 vl	BlockFarmland (id 60)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
 vm	BlockTorch (id 50)	blocks	crates/core/src/block/attached.rs	ported	blocks	-
 vn	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-vo	RailLogic	circuits	crates/core/src/block/rails.rs	ported	rails	-
-vp	TexturePackCustom (zip)	unowned	crates/client/src/render/texture_pack.rs	ported	scene	-
+vo	RailLogic	circuits	crates/core/src/block/rails.rs	partial	rails	open, SWARM_AUDIT.md item 3: missing chunks read as air: rails.rs
+vp	TexturePackCustom (zip)	unowned	crates/client/src/render/texture_pack.rs	partial	scene	open, SWARM_AUDIT.md item 19: grey PNGs, other image formats, and pack.txt in Windows-1252: jar.rs:112-124, texture_pack.rs:37
 vq	SlotFurnace	items	crates/core/src/container/mod.rs	ported	containers	-
 vr	StatBase	items	crates/core/src/stats.rs	ported	stats	-
 vs	TextureWaterFX	render	crates/client/src/render/animated.rs	ported	scene	-
-vt	Packet25 EntityPainting	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never sends it (no paintings)
+vt	Packet25 EntityPainting	network	crates/core/src/packets.rs	ported	protocol	-
 vu	GuiAchievement (toast)	gui	crates/client/src/gui/toast.rs	ported	gui	-
 vv	EntityEgg	objects	crates/core/src/entity/objects/projectile.rs	ported	objects	-
-vw	Packet54 PlayNoteBlock	network	crates/core/src/packets.rs	ported	protocol	client complete; our server never sends it (Signal::Action is never pushed)
+vw	Packet54 PlayNoteBlock	network	crates/core/src/packets.rs	ported	protocol	-
 vx	GuiConnecting	gui	crates/client/src/gui/screens/wait.rs	ported	gui	-
 vy	MouseHelper	app	crates/client/src/host.rs	ported	-	no harness: window and command line
 vz	GuiSlider	gui	crates/client/src/gui/widgets.rs	ported	gui	-
@@ -614,11 +614,11 @@ wn	ModelSquid	models	crates/client/src/entity_render/tables.rs	ported	entity_mod
 wo	BlockRedstoneRepeater (id 93,94)	circuits	crates/core/src/block/redstone.rs	ported	redstone circuit_mixed game	-
 wp	BlockGrass (id 2)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
 wq	EntityFlying	mobs	crates/core/src/entity/mobs/ghast.rs	ported	mobs	-
-wr	ItemMap (id 358)	unowned	crates/core/src/item/map.rs	ported	map nbt_save	-
+wr	ItemMap (id 358)	unowned	crates/core/src/item/map.rs	partial	map nbt_save	open, SWARM_AUDIT.md item 21: a map crafted on a joined client always gets number 0: net/window.rs:115
 ws	WorldGenTaiga2 (spruce)	worldgen	crates/core/src/populate.rs	ported	worldgen	-
 wt	ISaveHandler	saves	crates/core/src/save/level.rs	ported	nbt_save	-
 wu	Packet52 MultiBlockChange	network	crates/core/src/packets.rs	ported	protocol	-
-wv	CanvasCrashReport	unowned	-	missing	-	a plain message box says why since client-int 298ac91; the crash panel with logo and report is missing
+wv	CanvasCrashReport	unowned	-	deliberate	-	a message box in place of the crash window (client/src/crash.rs:30); KNOWN_DIFFERENCES.md, section 1: A failure of the game
 ww	EntityChicken	mobs	crates/core/src/entity/mobs/animals.rs	ported	mobs	-
 wx	WorldGenPumpkin	worldgen	crates/core/src/populate.rs	ported	worldgen	-
 wy	SaveHandlerMP	network	crates/client/src/play/remote.rs	ported	-	no harness: play/remote.rs, checked by reading
@@ -628,12 +628,12 @@ xb	NBTTagString (8)	saves	crates/core/src/nbt.rs	ported	nbt_save	-
 xc	RecipesWeapons (swords, bow, arrow)	items	crates/core/src/crafting.rs	ported	recipes	-
 xd	EntityRainFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
 xe	InvalidSyntaxException	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
-xf	BlockSponge (id 19)	blocks	crates/core/src/block/ground.rs	ported	blocks	-
+xf	BlockSponge (id 19)	blocks	crates/core/src/block/ground.rs	ported	blocks	Trivial: does not load a missing chunk beside a sponge being placed
 xg	NetworkMasterThread (kills stuck threads)	network	-	n/a	-	thread plumbing; the connection has no threads
 xh	ThreadCloseConnection	network	-	n/a	-	thread plumbing; the connection has no threads
-xi	StatFileWriter	items	crates/client/src/play/records.rs;crates/core/src/save/stats.rs	ported	nbt_save	saved with every screen and world change since client-int 4defe1b
+xi	StatFileWriter	items	crates/client/src/play/records.rs;crates/core/src/save/stats.rs	ported	nbt_save	statistics without a GUID are read back since aabeedf: records.rs:29. Rename and retry: see cj
 xj	NetworkReaderThread	network	crates/core/src/net/connection.rs	ported	session	-
-xk	PlayerControllerMP	network	crates/core/src/net/client.rs	ported	client	-
+xk	PlayerControllerMP	network	crates/core/src/net/client.rs	partial	client	open, SWARM_AUDIT.md item 8: as os. Also item 21, slot change one tick early
 xl	NetworkWriterThread	network	crates/core/src/net/connection.rs	ported	session	-
 xm	GuiAchievements	gui	crates/client/src/gui/screens/game.rs	ported	gui	-
 xn	EntitySmokeFX	unowned	crates/client/src/render/particles.rs	ported	scene	-
@@ -644,17 +644,17 @@ xr	BlockLever (id 69)	circuits	crates/core/src/block/redstone.rs	ported	redstone
 xs	WorldGenFire	dimensions	crates/core/src/dimension/nether.rs	ported	dimension	-
 xt	EntitySquid	mobs	crates/core/src/entity/mobs/squid.rs	ported	mobs	-
 xu	RedstoneUpdateInfo (torch burnout log)	circuits	crates/core/src/block/redstone.rs	ported	redstone circuit_mixed game	-
-xv	WorldChunkManager (temperature, humidity, biome per column)	worldgen	crates/core/src/worldgen.rs	ported	world game	-
-xw	EntityFX (base)	unowned	crates/client/src/render/particles.rs	ported	scene	-
+xv	WorldChunkManager (temperature, humidity, biome per column)	worldgen	crates/core/src/worldgen.rs	ported	world game	Trivial: plant colours of the unreachable Sky dimension on a server
+xw	EntityFX (base)	unowned	crates/client/src/render/particles.rs	partial	scene	open, SWARM_AUDIT.md item 21: particles pass through boats: play/source.rs
 xx	MinecraftError	app	-	n/a	-	Java error type that ends the loading thread
 xy	RenderSheep	models	crates/client/src/entity_render/living.rs	ported	entity_models	-
-xz	EntityOtherPlayerMP	network	crates/client/src/figures.rs	partial	-	skin and cape of other players never loaded; movement, pose and name are complete
-ya	EntityPigZombie	mobs	crates/core/src/entity/mobs/hostile.rs	partial	mobs	living mob holds nothing: no held_item override. The entity_models harness passes the item by hand
+xz	EntityOtherPlayerMP	network	crates/client/src/figures.rs	deliberate	-	the rest is ported; KNOWN_DIFFERENCES.md, section 1: No downloaded skins and capes
+ya	EntityPigZombie	mobs	crates/core/src/entity/mobs/hostile.rs	ported	mobs	holds the golden sword since f7d849e: hostile.rs:200
 yb	IProgressUpdate	gui	-	n/a	-	Interface only; progress goes through plug.rs Progress
 yc	GuiEditSign	gui	crates/client/src/gui/screens/game.rs	ported	gui	-
 yd	StatBasic	items	crates/core/src/stats.rs	ported	stats	-
 ye	ItemFlintAndSteel (id 259)	items	crates/core/src/item/usage.rs	ported	item_use	-
-yf	ChunkProviderGenerate (overworld)	worldgen	crates/core/src/gen_level.rs	ported	worldgen	-
+yf	ChunkProviderGenerate (overworld)	worldgen	crates/core/src/worldgen.rs;crates/core/src/populate.rs;crates/core/src/world/provider.rs	ported	worldgen worldgen_route worldgen_route worldgen_route	-
 yg	RenderGiantZombie	models	crates/client/src/entity_render/living.rs	ported	entity_models	-
 yh	WorldGenTrees (oak)	worldgen	crates/core/src/populate.rs	ported	worldgen	-
 yi	BlockNetherrack (id 87)	blocks	crates/core/src/block/registry.rs	ported	blocks	-
@@ -663,17 +663,17 @@ yk	TileEntitySign	items	crates/core/src/tile_entity/sign.rs;crates/client/src/gu
 yl	EntityMinecart	objects	crates/core/src/entity/objects/minecart.rs	ported	objects	-
 ym	ItemPainting (id 321)	items	crates/core/src/item/usage.rs	ported	item_use	-
 yn	ICamera	render	crates/client/src/render/camera.rs	ported	scene	-
-yo	SoundManager	app	crates/client/src/audio/mod.rs	ported	client_sound	-
+yo	SoundManager	app	crates/client/src/audio/mod.rs	ported	client_sound	Trivial: two sound files of the same relative name share one buffer in Beta
 yp	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 yq	BlockFire (id 51)	blocks	crates/core/src/block/fire.rs	ported	blocks	-
 yr	Packet255 KickDisconnect	network	crates/core/src/packets.rs	ported	protocol	-
-ys	BlockStep (slab) (id 43,44)	blocks	crates/core/src/block/misc.rs	ported	blocks	-
+ys	BlockStep (slab) (id 43,44)	blocks	crates/core/src/block/misc.rs	ported	blocks	Trivial: side tile of a slab with metadata above 3, edited worlds: block_info.rs:246
 yt	Argo JSON internals	unowned	-	n/a	-	Argo JSON library, used only by the statistics file; crates/core/src/save/stats.rs has its own small reader
 yu	EntityWeatherEffect	objects	crates/core/src/weather.rs	ported	world game	-
 yv	SlotCrafting	items	crates/core/src/container/mod.rs	ported	containers	-
 yw	ItemFood (id 260,297,319,320,322,349,350)	items	crates/core/src/item/usage.rs	ported	item_use	-
 yx	RenderSpider	models	crates/client/src/entity_render/living.rs	ported	entity_models	-
 yy	ChunkCoordIntPair	world	-	n/a	-	Java plumbing: chunk key, tuples in Rust
-net.minecraft.client.Minecraft	Minecraft: game loop, owns everything (field list above)	app	crates/client/src/app.rs	partial	client_tick game	missing: view of the dead body after 21 ticks. client_tick uses stand-ins for session and renderer; game drives core/src/input.rs, not app.rs
+net.minecraft.client.Minecraft	Minecraft: game loop, owns everything (field list above)	app	crates/client/src/app.rs	partial	client_tick game live	open, SWARM_AUDIT.md item 18: keys pressed while a world loads act after entering: app.rs, enter_world; the logo ignores the texture pack: main.rs:164. Also item 23, out of memory
 net.minecraft.client.MinecraftApplet	applet wrapper	app	-	n/a	-	Applet plumbing
 net.minecraft.isom.IsomPreviewApplet	applet	unowned	-	n/a	-	isometric preview applet, not reachable from the game

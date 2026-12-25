@@ -335,6 +335,10 @@ impl SessionFactory for Starter {
         local.load_radius = Some(0);
         Box::new(Ready(Some(Box::new(local))))
     }
+
+    fn save_stats(&mut self) {
+        self.records.borrow_mut().save();
+    }
 }
 
 struct Ready(Option<Box<dyn Session>>);
@@ -369,13 +373,20 @@ struct Live {
 }
 
 impl Live {
-    /// Start the client and enter the world of a `case` line.
+    /// Start the client and enter the world of a `case` line, or of a `home` line: there the folder has the world, the
+    /// options and the statistics of the last run.
     fn start(line: &str, words: &[&str], dir: &std::path::Path) -> Self {
         let mut probe = Probe::new();
         probe.quiet = true;
         probe.run(words, line);
         let game = Rc::new(RefCell::new(probe.game.take()));
-        let records = Rc::new(RefCell::new(Records::in_memory()));
+        let jar = Archive::open_default().expect("the Beta jar");
+        let home = (words[0] == "home").then(|| std::path::PathBuf::from(std::env::var_os("MELON_SAVES").expect("MELON_SAVES")));
+        let records = home.as_ref().map_or_else(Records::in_memory, |home| {
+            Records::open(home, "Player", &String::from_utf8_lossy(&jar.read("achievement/map.txt").expect("the list of statistics")))
+        });
+        let records = Rc::new(RefCell::new(records));
+        let dir = home.as_deref().unwrap_or(dir);
         let options = Options::default();
         let seeds = Seeds { manager: 0, sounds: 0, records: 0, music: 0 };
         let player_seed = Rc::new(Cell::new(seed_of_player(probe.seed)));
@@ -390,7 +401,6 @@ impl Live {
         for name in ["13", "cat"] {
             audio.add_resource(&format!("streaming/{name}.ogg"), name.as_ref());
         }
-        let jar = Archive::open_default().expect("the Beta jar");
         let image = |name: &str| jar.image(name).expect("a picture in the jar");
         let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
         let seen = Rc::new(RefCell::new(None));
@@ -449,7 +459,7 @@ impl Live {
         }
     }
 
-    fn tick(&mut self) {
+    fn pulse(&mut self) {
         self.probe.count += 1;
         let (seed, count, before) = (self.probe.seed, self.probe.count, self.app.ticks_run());
         self.with_game(|p| game_probe::reset(&mut p.game.as_mut().unwrap().world, seed, count, p.hands));
@@ -457,6 +467,17 @@ impl Live {
             self.wait(FRAME_MS);
         }
         assert_eq!(self.app.ticks_run(), before + 1, "two ticks in one frame");
+    }
+
+    /// The tick in which the button "Save and quit to title" is clicked.
+    fn leave(&mut self) {
+        self.pulse();
+        assert!(self.app.session().is_none(), "still in the world");
+        println!("left");
+    }
+
+    fn tick(&mut self) {
+        self.pulse();
         self.with_game(|p| p.dump_tick());
         for line in self.heard.borrow_mut().drain(..) {
             println!("  sound {line}");
@@ -475,7 +496,7 @@ impl Live {
         let (x, y) = match (what, number) {
             ("slot", 0..) => {
                 let place = self.with_game(|p| p.game.as_ref().unwrap().player().and_then(|e| e.player().window.as_ref().map(|w| w.at)));
-                let kind = match place.expect("a window") {
+                let kind = match place? {
                     block::Screen::Inventory => ContainerKind::Inventory,
                     block::Screen::Workbench(_) => ContainerKind::Workbench,
                     block::Screen::Furnace(_) => ContainerKind::Furnace,
@@ -512,6 +533,7 @@ impl Live {
         let input = &mut self.app.input;
         match words[0] {
             "tick" => (0..n(1)).for_each(|_| self.tick()),
+            "leave" => self.leave(),
             "mouse" => input.push_button(n(1), n(2) == 1),
             "wheel" => input.push_wheel(n(1)),
             "key" => input.push_key(KeyEvent { code: n(1), down: n(2) == 1, ch: words.get(3).and_then(|w| w.chars().next()).unwrap_or('\0') }, false),
@@ -523,6 +545,11 @@ impl Live {
                 }
             }
             "point" if no_screen => {}
+            "if-over" => {
+                if self.app.screen_name() == "GameOver" {
+                    self.run(line, &words[1..]);
+                }
+            }
             "point" => {
                 if let Some((x, y)) = self.point(words[1], n(2)) {
                     self.app.input.move_pointer(x, y);
@@ -546,7 +573,7 @@ fn main() {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words.first() {
             None => {}
-            Some(&"case") => {
+            Some(&("case" | "home")) => {
                 let mut started = Live::start(line, &words, &dir);
                 started.with_game(|p| p.dump(true));
                 live = Some(started);

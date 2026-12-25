@@ -652,6 +652,8 @@ impl App {
     fn enter_world(&mut self, session: Box<dyn Session>) {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.session = Some(session);
+        // Digging lasts as long as the visit to the world, through deaths and portals.
+        self.digging = Digging::default();
         self.new_player();
         self.show_world();
         self.open_screen(None);
@@ -672,7 +674,6 @@ impl App {
     /// State that belongs to the player entity and starts over with a new one.
     fn new_player(&mut self) {
         self.move_keys.reset();
-        self.digging = Digging::default();
         self.pick = None;
     }
 

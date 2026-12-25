@@ -412,6 +412,8 @@ impl Remote {
                 if let Some(e) = self.world.entity_mut(id) {
                     let (yaw, pitch) = look.unwrap_or((e.yaw, e.pitch));
                     e.living.lerp = melon_core::entity::Lerp { steps: 3, x, y, z, yaw: yaw.into(), pitch: pitch.into() };
+                    // The game takes him for one of the others, whose place is at their feet.
+                    e.y_offset = 0.0;
                 }
             }
             ClientEvent::Collected { item, by } => self.show_pickup(&item, by),
@@ -425,6 +427,10 @@ impl Remote {
         let world = &mut self.world;
         match packet {
             Packet::Animation { entity_id, animation } => {
+                if (entity_id, animation) == (self.net.entity_id, 1) {
+                    // Every swing of his is reported, this one too.
+                    self.net.swing_arm();
+                }
                 world.with_entity(entity_id, |e, w| match animation {
                     1 if e.is_player() => player::swing_arm(e),
                     2 if e.is_living() => living::flash(e),
@@ -591,7 +597,7 @@ impl Remote {
 
 fn body(e: &Entity) -> Body {
     Body {
-        x: e.x, feet: e.aabb.min_y, eyes: e.y, z: e.z, motion: [e.motion_x, e.motion_y, e.motion_z],
+        x: e.x, feet: e.aabb.min_y, eyes: e.y, height: e.y_offset.into(), z: e.z, motion: [e.motion_x, e.motion_y, e.motion_z],
         yaw: e.yaw, pitch: e.pitch, on_ground: e.on_ground, sneaking: e.is_sneaking(), ticked: true,
     }
 }
@@ -1278,6 +1284,34 @@ mod tests {
         t.play((-1..=1).flat_map(|x| (-1..=1).map(move |z| Packet::PreChunk { chunk_x: x, chunk_z: z, load: true })).collect());
         t.client.world.schedule_tick(5, 5, 5, 8, 5);
         assert_eq!(t.client.world.scheduled_ticks().len(), 0);
+    }
+
+    #[test]
+    fn the_player_can_be_moved_like_everyone_else() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        t.told();
+        // Beta answers a swing with a swing.
+        t.play(vec![Packet::Animation { entity_id: OWN, animation: 1 }]);
+        assert!(t.client.e().unwrap().player().swinging);
+        t.client.step();
+        assert!(t.told().contains(&Packet::Animation { entity_id: OWN, animation: 1 }));
+        // His eyes sink to his feet, as for all others, and there they stay.
+        t.play(vec![Packet::EntityTeleport { entity_id: OWN, x: 320, y: 72 * 32, z: 320, yaw: 0, pitch: 0 }]);
+        (0..3).for_each(|_| t.client.step());
+        let e = t.client.e().unwrap();
+        assert_eq!((e.x, e.z, e.y - e.aabb.min_y), (10.0, 10.0, 0.0));
+        t.told();
+        t.play(vec![Packet::PlayerPositionLook { x: 8.5, y: 80.0, stance: 0.0, z: 8.5, yaw: 0.0, pitch: 0.0, on_ground: false }]);
+        assert!(t.told().iter().any(|p| matches!(p, Packet::PlayerPositionLook { y, stance, .. } if *y == 80.0 && *stance == 80.0)));
+        // The empty report glides to the last place as well.
+        t.play(vec![Packet::EntityTeleport { entity_id: OWN, x: 320, y: 72 * 32, z: 320, yaw: 0, pitch: 0 }]);
+        (0..3).for_each(|_| t.client.step());
+        t.place(20.5, 70.0, 20.5);
+        t.play(vec![Packet::Entity { entity_id: OWN }, player(51)]);
+        assert_eq!(t.client.e().unwrap().living.lerp.steps, 3);
+        t.play(vec![Packet::Entity { entity_id: 51 }]);
+        assert_eq!(t.client.world.entity(51).unwrap().living.lerp.steps, 3);
     }
 
     #[test]

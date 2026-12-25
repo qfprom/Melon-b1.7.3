@@ -36,8 +36,10 @@ const KEEP_ALIVE_TICKS: u32 = 20;
 pub struct Body {
     pub x: f64,
     pub feet: f64,
-    /// Eye position. It differs from `feet` plus [`EYE_HEIGHT`] while the player climbs a step.
+    /// Eye position. It differs from `feet` plus `height` while the player climbs a step.
     pub eyes: f64,
+    /// Eyes above the feet, [`EYE_HEIGHT`] for a player who stands on his own.
+    pub height: f64,
     pub z: f64,
     pub motion: [f64; 3],
     pub yaw: f32,
@@ -51,7 +53,7 @@ pub struct Body {
 impl Body {
     pub fn standing(x: f64, feet: f64, z: f64) -> Self {
         Self {
-            x, feet, eyes: feet + EYE_HEIGHT, z, motion: [0.0; 3], yaw: 0.0, pitch: 0.0, on_ground: false, sneaking: false,
+            x, feet, eyes: feet + EYE_HEIGHT, height: EYE_HEIGHT, z, motion: [0.0; 3], yaw: 0.0, pitch: 0.0, on_ground: false, sneaking: false,
             ticked: true,
         }
     }
@@ -819,7 +821,7 @@ impl NetClient {
             Packet::PlayerLook { yaw, pitch, .. } => (b.yaw, b.pitch) = (yaw, pitch),
             _ => {}
         }
-        b.feet = b.eyes - EYE_HEIGHT;
+        b.feet = b.eyes - b.height;
         b.motion = [0.0; 3];
         let (x, y, stance, z, yaw, pitch) = (b.x, b.feet, b.eyes, b.z, b.yaw, b.pitch);
         self.conn.send(match packet {
@@ -982,12 +984,12 @@ impl NetClient {
                 }
             }
             Packet::DestroyEntity { entity_id } => self.forget(entity_id),
-            Packet::EntityMove { entity_id, .. } | Packet::EntityLook { entity_id, .. } | Packet::EntityMoveLook { entity_id, .. } => {
+            Packet::Entity { entity_id } | Packet::EntityMove { entity_id, .. } | Packet::EntityLook { entity_id, .. } | Packet::EntityMoveLook { entity_id, .. } => {
                 let (step, look) = match packet {
                     Packet::EntityMove { dx, dy, dz, .. } => ([dx, dy, dz], None),
                     Packet::EntityMoveLook { dx, dy, dz, yaw, pitch, .. } => ([dx, dy, dz], Some((yaw, pitch))),
                     Packet::EntityLook { yaw, pitch, .. } => ([0; 3], Some((yaw, pitch))),
-                    _ => return,
+                    _ => ([0; 3], None),
                 };
                 if entity_id == own {
                     (0..3).for_each(|i| self.reported[i] = self.reported[i].wrapping_add(step[i] as i32));

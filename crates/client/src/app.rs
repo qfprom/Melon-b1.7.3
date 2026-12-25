@@ -903,6 +903,8 @@ impl App {
         if let Some(s) = &mut self.session {
             self.pick = s.pick(1.0);
             if !self.paused {
+                // Before the input of this tick, so a server hears of a new slot in the next one.
+                s.report_slot();
                 self.digging.settle();
                 self.parts.audio.tick_music();
             }

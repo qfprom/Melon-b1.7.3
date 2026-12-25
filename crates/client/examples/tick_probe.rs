@@ -46,6 +46,8 @@ struct Scripted {
     world: World,
     /// The player in the world, who has the things in hand.
     me: i32,
+    /// The slot in hand as the server knows it.
+    told_slot: usize,
 }
 
 impl Scripted {
@@ -113,6 +115,12 @@ impl Session for Scripted {
         let hardness = melon_core::blocks::def(self.block_id(x, y, z)).hardness;
         if hardness < 0.0 { 0.0 } else { 1.0 / hardness / 100.0 }
     }
+    fn report_slot(&mut self) {
+        let slot = self.inventory().selected;
+        if self.is_remote() && std::mem::replace(&mut self.told_slot, slot) != slot {
+            self.add(format!("slot {slot}"));
+        }
+    }
     fn hit_block(&mut self, x: i32, y: i32, z: i32, face: i32) {
         self.add(format!("hit {x} {y} {z} {face}"));
     }
@@ -164,7 +172,7 @@ impl SessionFactory for Factory {
         player.player_mut().local = true;
         world.spawn_entity(player);
         let me = world.entities.first().expect("the player").id;
-        Box::new(Ready(Some(Box::new(Scripted { stage: self.0.clone(), log: self.1.clone(), world, me }))))
+        Box::new(Ready(Some(Box::new(Scripted { stage: self.0.clone(), log: self.1.clone(), world, me, told_slot: 0 }))))
     }
 }
 impl Loader for Ready {

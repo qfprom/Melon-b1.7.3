@@ -472,6 +472,9 @@ fn main() {
         }
         println!("T");
         std::thread::sleep(Duration::from_millis(2));
+        if net.has_world() {
+            net.sync_slot();
+        }
         if net.is_waiting() {
             fresh |= net.wait(&mut world, &mut body).iter().any(enters);
         }

@@ -314,9 +314,6 @@ impl Remote {
         let body = self.e().map_or_else(|| Body::standing(0.0, 0.0, 0.0), body);
         let mut body = Body { ticked: matches!(reader, Reader::World { ticked: true }), ..body };
         let before = body;
-        if let Some(e) = self.world.entity(self.id()) {
-            self.net.select_slot(e.player().inventory.selected);
-        }
         let mut land = Land { world: &mut self.world, unloaded: &mut self.unloaded };
         let events = match reader {
             Reader::Screen => self.net.wait(&mut land, &mut body),

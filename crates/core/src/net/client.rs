@@ -363,7 +363,6 @@ impl NetClient {
     /// Report the player's step, then take in what the server sent.
     pub fn tick(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
         if matches!(self.stage, Stage::Loading | Stage::Playing) {
-            self.sync_slot();
             if body.ticked {
                 self.report_body(body);
             }
@@ -390,7 +389,6 @@ impl NetClient {
     /// server is given up in half the time.
     pub fn wait(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
         if self.stage == Stage::Loading {
-            self.sync_slot();
             self.waiting += 1;
             if self.waiting % KEEP_ALIVE_TICKS == 0 {
                 self.conn.send(Packet::KeepAlive {});
@@ -430,7 +428,8 @@ impl NetClient {
         self.events.push(ClientEvent::Disconnected { reason, kicked });
     }
 
-    /// Tell the server about a new hotbar slot. Happens by itself on every tick and before most actions.
+    /// Tell the server about a new hotbar slot. The game does this at the start of each tick, before the player's
+    /// input, and before most actions.
     pub fn sync_slot(&mut self) {
         if self.sent.slot != self.held {
             self.sent.slot = self.held;

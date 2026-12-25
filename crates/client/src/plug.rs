@@ -158,7 +158,7 @@ pub trait Session: std::any::Any {
     fn block_id(&self, x: i32, y: i32, z: i32) -> u8;
     /// Damage dealt to this block per tick; 1 or more breaks it at once.
     fn dig_speed(&self, x: i32, y: i32, z: i32) -> f32;
-    /// Digging goes on: a server has to know which slot is in the hand.
+    /// A server has to know which slot is in the hand. Called at the start of each tick and while digging goes on.
     fn report_slot(&mut self) {}
     /// The player starts to hit a block: put out fire on that face, or tell the server.
     fn hit_block(&mut self, x: i32, y: i32, z: i32, face: i32);

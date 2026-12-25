@@ -65,7 +65,6 @@ pub struct Game {
     pub ticks: u64,
     /// What the player does. The next tick takes the events; held buttons stay until changed.
     pub input: Input,
-    // SWARM-STUB: for the client, whose shell has its own order of input.
     /// The owner calls the player's actions itself, and `input` is not used.
     pub steered: bool,
     /// Totals for the statistics screen, over all worlds. Whoever owns the file loads and saves them.

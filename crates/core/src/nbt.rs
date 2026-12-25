@@ -4,6 +4,7 @@
 //! order a Java `HashMap` would give them, so uncompressed output is byte-equal to the game's.
 
 use crate::binio::ByteBuf;
+use crate::net::inflate::before_damage;
 use crate::{MelonError, Result};
 use std::io::{Read, Write};
 
@@ -361,6 +362,7 @@ pub fn gzip(data: &[u8]) -> Result<Vec<u8>> {
     Ok(enc.finish()?)
 }
 
+/// The whole content. Fails when the end is missing or the checksum is wrong.
 pub fn gunzip(data: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     flate2::read::GzDecoder::new(data).read_to_end(&mut out)?;
@@ -373,11 +375,26 @@ pub fn deflate(data: &[u8]) -> Result<Vec<u8>> {
     Ok(enc.finish()?)
 }
 
+/// The content, or as much of a damaged one as the game gets to see. It reads tags straight from the stream and
+/// stops at the last end tag, so damage after that does not matter: let the tag reader decide.
 pub fn inflate(data: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
-    flate2::read::ZlibDecoder::new(data).read_to_end(&mut out)?;
-    Ok(out)
+    match flate2::read::ZlibDecoder::new(data).read_to_end(&mut out) {
+        Ok(_) => Ok(out),
+        Err(e) => some_or(before_damage(data, false), e),
+    }
 }
+
+/// [`gunzip`] with the leniency of [`inflate`].
+pub fn gunzip_for_tags(data: &[u8]) -> Result<Vec<u8>> {
+    gunzip(data).or_else(|e| {
+        let decoder = flate2::bufread::GzDecoder::new(data);
+        if decoder.header().is_none() { return Err(e); }
+        some_or(before_damage(decoder.into_inner(), true), e)
+    })
+}
+
+fn some_or(out: Vec<u8>, e: impl Into<MelonError>) -> Result<Vec<u8>> { if out.is_empty() { Err(e.into()) } else { Ok(out) } }
 
 pub fn write_gzip(named: &NamedTag) -> Result<Vec<u8>> {
     let mut buf = ByteBuf::new();
@@ -386,12 +403,33 @@ pub fn write_gzip(named: &NamedTag) -> Result<Vec<u8>> {
 }
 
 pub fn read_gzip(data: &[u8]) -> Result<NamedTag> {
-    read_named(&mut ByteBuf::from_vec(gunzip(data)?))
+    read_named(&mut ByteBuf::from_vec(gunzip_for_tags(data)?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damage_after_the_last_tag_does_not_matter() {
+        let mut c = Compound::new();
+        c.put("s", "all of it");
+        let bytes = to_bytes(&c).unwrap();
+        let (zlib, gz) = (deflate(&bytes).unwrap(), gzip(&bytes).unwrap());
+        let read = |data: Result<Vec<u8>>| data.and_then(from_bytes).ok();
+        // Without its checksum, and with a wrong one.
+        assert_eq!(read(inflate(&zlib[..zlib.len() - 4])), Some(c.clone()));
+        assert_eq!(read_gzip(&gz[..gz.len() - 8]).unwrap().into_compound().unwrap(), c);
+        let mut wrong = gz.clone();
+        wrong[gz.len() - 8] ^= 1;
+        assert_eq!(read_gzip(&wrong).unwrap().into_compound().unwrap(), c);
+        assert!(gunzip(&wrong).is_err());
+        // The checksum of a zlib stream is looked at before the last tag is handed out.
+        let mut wrong = zlib.clone();
+        *wrong.last_mut().unwrap() ^= 1;
+        assert_eq!(read(inflate(&wrong)), None);
+        assert_eq!(read(inflate(&zlib[..zlib.len() / 2])), None);
+    }
 
     #[test]
     fn every_type_survives_a_round_trip() {

@@ -18,6 +18,8 @@ def key(name):
 USE = ["step 1 1", "down 1", "step 1 1", "up 1", "step 1 1"]
 # The figure in the inventory follows the pointer one frame late.
 AWAY = ["pointer 4 4", "frames 2 1"]
+# Into a cart, then a look at oneself in the inventory.
+CART = USE + ["step 20 0.5", "snap"] + key("E") + key("E") + ["step 10 0.5", "snap"]
 
 
 def film(pictures, ticks=1, partial=0.5):
@@ -332,6 +334,7 @@ def moving():
         return dict(world="workshop", at=in_room(ROOMS.index(name), **place), time=NOON) | level
     def land(place, up, yaw, pitch, **level):
         return dict(world="land", at=(place, up, yaw, pitch), time=NOON) | level
+    cart = dict(world="studio", at=in_room([m[0] for m in MOBS].index("minecart"), back=3.2, pitch=28), time=NOON)
     fuse = dict(world="studio", at=in_room([m[0] for m in MOBS].index("tnt_primed"), back=0.6, pitch=15), time=NOON)
     return [
         Scene("walk", ["step 1 0.5", "keydown W"] + film(8, 2), after=["keyup W"], **at("empty", pitch=20)),
@@ -356,6 +359,9 @@ def moving():
         # The distance changes, and the pig is gone for two pictures. The first of them shows no land either in the real
         # client, which draws it before it has made it anew. Ours has it at once.
         Scene("land_anew", ["step 1 0.5", "keydown F", "step 1 0.5"] + film(3), after=["keyup F"] + key("F") * 3, world="studio", at=in_room(0, back=2.4, pitch=20), time=NOON),
+        # Once a rider has seen himself, his arm stays as he holds it in the cart, also in the next world. So these are last.
+        Scene("cart_arm", CART, **cart),
+        Scene("cart_map", CART, items=[(0, 358, 1, 0)], **cart),
     ]
 
 

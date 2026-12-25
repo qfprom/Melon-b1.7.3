@@ -207,7 +207,7 @@ impl Figures {
         }
     }
 
-    /// All players share the armour models, the one on the inventory screen too.
+    /// All players share their models, the one on the inventory screen too.
     fn dress(&self, living: &mut Living) {
         if let Mob::Player(p) = &mut living.mob {
             p.armor_poses = self.armor_poses.clone();
@@ -343,6 +343,7 @@ impl Figures {
             light: sight.world.brightness(block(e.x), block(e.y), block(e.z)),
             entity_light: e.brightness(frame.session.world()),
             fishing: e.player().fishing_hook.is_some(),
+            riding: self.armor_poses.get().body_rides,
             map,
             ..Hand::default()
         };

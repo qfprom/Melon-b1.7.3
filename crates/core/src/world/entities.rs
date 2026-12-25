@@ -39,8 +39,15 @@ impl World {
     /// An ID of 0 asks the world to pick one.
     pub fn spawn_entity(&mut self, mut e: Entity) -> i32 {
         let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
+        if e.id == 0 && (e.is_player() || self.counts_as_loaded(cx, cz)) { e.id = self.take_entity_id(); }
+        self.spawn_numbered(e)
+    }
+
+    /// Add an entity that has its number from a server, where the first one is 0. Otherwise like
+    /// [`World::spawn_entity`].
+    pub fn spawn_numbered(&mut self, e: Entity) -> i32 {
+        let (cx, cz) = ((e.x / 16.0).floor() as i32, (e.z / 16.0).floor() as i32);
         if !e.is_player() && !self.counts_as_loaded(cx, cz) { return -1; }
-        if e.id == 0 { e.id = self.take_entity_id(); }
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
         // A player brings his chunk with him. What lives there is in the list before he is.
         if !self.remote && !self.has_chunk(cx, cz) { self.load_chunk(cx, cz); }
@@ -57,7 +64,7 @@ impl World {
     /// in a missing chunk sits out its first tick.
     pub fn bring_back(&mut self, e: Entity) {
         let home = ((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32);
-        let id = self.spawn_entity(e);
+        let id = self.spawn_numbered(e);
         self.entity_home.entry(id).or_insert(home);
     }
 

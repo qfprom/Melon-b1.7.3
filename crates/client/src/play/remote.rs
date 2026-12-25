@@ -257,7 +257,7 @@ impl Remote {
         e.place(f64::from(x) + 0.5, f64::from(y) + 1.0, f64::from(z) + 0.5, 0.0, 0.0);
         e.rise_clear(&self.world);
         e.yaw = -180.0;
-        self.world.spawn_entity(e);
+        self.world.spawn_numbered(e);
     }
 
     // --- one tick ---
@@ -486,7 +486,7 @@ impl Remote {
                 if let (EntityKind::Arrow(a), Report::Arrow { owner }) = (&mut e.kind, &r.kind) {
                     a.shooter = Some(*owner).filter(|&o| o == self.net.entity_id || self.net.entity(o).is_some());
                 }
-                self.world.spawn_entity(e);
+                self.world.spawn_numbered(e);
             }
             if let Some(e) = self.waiting.iter_mut().find(|e| e.id == id) {
                 inform(e, &self.world, r, news);
@@ -1096,6 +1096,20 @@ mod tests {
         assert!(out.iter().any(|e| matches!(e, WorldEvent::PickedUp(p) if p.id == 50 && p.by == OWN)));
         assert!(out.iter().any(|e| matches!(e, WorldEvent::Sound { name, .. } if name == "random.pop")));
         assert!(t.client.world.entity(50).is_none());
+    }
+
+    #[test]
+    fn a_server_counts_its_entities_from_zero() {
+        let mut t = Table::joined();
+        t.play(vec![item(0)]);
+        assert!(matches!(t.client.world.entity(0).map(|e| &e.kind), Some(EntityKind::Item(_))));
+        // Its chunk comes and goes, and it returns under its number.
+        t.play(vec![Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }, Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: false }]);
+        t.client.step();
+        t.client.step();
+        assert!(t.client.world.entity(0).is_some());
+        t.play(vec![Packet::DestroyEntity { entity_id: 0 }]);
+        assert!(t.client.world.entities.iter().all(is_local));
     }
 
     #[test]

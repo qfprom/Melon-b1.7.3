@@ -353,6 +353,9 @@ def moving():
         Scene("rain", film(6, 2), first=DARKEN["first"], rain=True, **land("top", 0, 200, 5)),
         Scene("dive", film(12, 2), **land("sea", 1.5, 0, 30)),
         Scene("clouds_drift", film(4, 20), **land("top", 45, 45, -10)),
+        # The distance changes, and the pig is gone for two pictures. The first of them shows no land either in the real
+        # client, which draws it before it has made it anew. Ours has it at once.
+        Scene("land_anew", ["step 1 0.5", "keydown F", "step 1 0.5"] + film(3), after=["keyup F"] + key("F") * 3, world="studio", at=in_room(0, back=2.4, pitch=20), time=NOON),
     ]
 
 

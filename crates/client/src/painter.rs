@@ -22,6 +22,24 @@ use std::path::{Path, PathBuf};
 const PICKUP_LIFT: f32 = -0.5;
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
+/// Beta draws no entities in the first two pictures after it starts the land anew: in a new world or dimension, and
+/// after a change of the graphics or the distance. With 3D glasses each eye is a picture.
+#[derive(Default)]
+struct Pause(u8);
+
+impl Pause {
+    fn start(&mut self) {
+        self.0 = 2;
+    }
+
+    /// Whether this picture has no entities.
+    fn skips(&mut self) -> bool {
+        let skips = self.0 > 0;
+        self.0 = self.0.saturating_sub(1);
+        skips
+    }
+}
+
 pub struct Painter {
     surface: Renderer,
     scene: Scene<Renderer>,
@@ -30,7 +48,9 @@ pub struct Painter {
     /// Items on their way to whoever took them, by a number of our own.
     taken: HashMap<u32, PickedUp>,
     next_taken: u32,
-    /// Entities drawn and entities in the world, for the debug screen.
+    pause: Pause,
+    /// Render distance of the last picture.
+    distance: i32,
     pub wait_for_chunks: bool,
     // SWARM-STUB: only the picture scripts set this.
     /// Particles of each world start from this seed, for scripts that compare pictures.
@@ -107,6 +127,8 @@ impl Painter {
             climates: Climates::new(0),
             taken: HashMap::new(),
             next_taken: 0,
+            pause: Pause::default(),
+            distance: options.render_distance,
             wait_for_chunks: false,
             fixed_seed: None,
         }
@@ -117,7 +139,10 @@ impl Painter {
     }
 
     fn draw_world(&mut self, w: &WorldFrame, options: &Options, models: &mut dyn EntityModels) {
-        let Self { surface, scene, climates, taken, .. } = self;
+        if std::mem::replace(&mut self.distance, options.render_distance) != options.render_distance {
+            self.pause.start();
+        }
+        let Self { surface, scene, climates, taken, pause, .. } = self;
         let world = w.session.world();
         let source = Source { world, climates };
         let viewer = viewer(w.session);
@@ -142,7 +167,9 @@ impl Painter {
             let sees = |b: [f64; 6]| frustum.sees(std::array::from_fn(|i| b[i] - eye[i % 3]));
             let sight = Sight { camera: eye, sees: &sees, world: &source, blocks: &blocks };
             let mut c = Canvas::under(look);
-            models.draw(stage, w, options, &sight, &mut c);
+            if stage != Stage::Entities || !pause.skips() {
+                models.draw(stage, w, options, &sight, &mut c);
+            }
             if stage == Stage::Entities {
                 for p in &pickups {
                     let Some((item, by)) = taken.get(&p.item).and_then(|i| Some((i, world.entity(i.by)?))) else { continue };
@@ -201,6 +228,7 @@ impl plug::Renderer for Painter {
 
     fn world_changed(&mut self) {
         self.scene.world_changed();
+        self.pause.start();
         if let Some(seed) = self.fixed_seed {
             self.scene.particles = Particles::new(seed);
         }
@@ -217,6 +245,7 @@ impl plug::Renderer for Painter {
 
     fn reload_chunks(&mut self) {
         self.scene.chunks.clear();
+        self.pause.start();
     }
 
     fn reload_textures(&mut self) {
@@ -329,5 +358,18 @@ impl plug::Renderer for Painter {
 
     fn pack_folder(&self) -> Option<PathBuf> {
         Some(self.packs.folder().into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_pictures_without_entities_follow_a_new_start() {
+        let mut pause = Pause::default();
+        assert!(!pause.skips());
+        pause.start();
+        assert_eq!([(); 4].map(|()| pause.skips()), [true, true, false, false]);
     }
 }

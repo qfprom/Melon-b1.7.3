@@ -169,6 +169,9 @@ impl Session for Local {
             self.closed = true;
             self.hands.records.borrow_mut().save();
         }
+        for event in &events {
+            if let Event::ChunkLoaded { cx, cz } = *event { self.game.world.want_chunk_tile_entities(cx, cz); }
+        }
         out.extend(events.into_iter().filter_map(convert));
         out.append(&mut self.hands.out);
     }

@@ -155,3 +155,9 @@ def things(lines):
     # Arrows stick to the side of a piston where the head will be. It goes out, and they fall through the gap it leaves.
     yield lines("arrow-at-piston", 97, CALM, *HALL, "give 0 261 1 0", "give 1 262 64 0", "block 0 0 3 33 4", "tick 5",
                 *(w for n in range(12) for w in (f"tp {-0.3 + n % 4 * 0.06:.2f} 0 0", f"look 0 {15 + n % 5}", "press r", "tick 12", "block 1 0 3 76 5", "tick 15", "block 1 0 3 0 0", "tick 10")))
+    # Blocks whose tile entity is missing get one when they are used.
+    row = ((61, -4), (23, -2), (54, 0), (84, 2), (25, 4), (54, 6), (54, 7), (52, -6))
+    yield lines("bare-blocks", 99, CALM, *HALL, "give 0 4 30 0", "give 1 2256 1 0", *(f"block {x} 0 2 {id} 0" for id, x in row), "tick 2", *(f"bare {x} 0 2" for _, x in row), "tick 5",
+                *(w for x in (-4, -2, 0, 4, 6) for w in (f"tp {x} 0 0", "look 0 40", "tick 1", "press r", "tick 2", "try-click 0 0 0", "tick 1", "close", "tick 3", f"tp {-x} 0 0")),
+                "tp 2 0 0", "select 1", "tick 1", "press r", "tick 5", "press r", "tick 20", "tp -2 0 0", *(f"bare {x} 0 2" for _, x in row), "tick 100",
+                *(w for _, x in row for w in (f"block {x} 0 3 76 5", "tick 6", f"block {x} 0 3 0 0", "tick 6")), "tick 20")

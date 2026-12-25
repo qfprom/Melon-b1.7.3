@@ -167,6 +167,7 @@ public class GameOracle {
             }
             case "bolt" -> { reset(); w.a(new c(w, x + i(p[1]), y + i(p[2]), z + i(p[3]))); }
             case "stock" -> ((lw) w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]))).a(i(p[4]), new iz(i(p[5]), i(p[6]), i(p[7])));
+            case "bare" -> { int X = x + i(p[1]), Z = z + i(p[3]); w.c.remove(w.c(X >> 4, Z >> 4).l.remove(new wf(X & 15, y + i(p[2]), Z & 15))); }
             case "dog" -> { reset(); gi e = new gi(w); e.d(true); e.a(p[4]); e.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, 0f, 0f); w.b(e); }
             case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "try-click" -> { if (mc.r instanceof id && i(p[1]) < me.e.e.size()) { p[0] = "click"; run(p, line); } }

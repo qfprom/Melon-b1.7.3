@@ -277,6 +277,7 @@ impl Probe {
                 let at = (x + i(p[1]), y + i(p[2]), z + i(p[3]));
                 game.world.tile_entities.get_mut(&at).and_then(TileEntity::storage_mut).expect("a container").set(i(p[4]) as usize, item(&p[5..]));
             }
+            "bare" => { game.world.remove_tile_entity(x + i(p[1]), y + i(p[2]), z + i(p[3])); }
             "dog" => {
                 let mut e = mobs::new_by_name("Wolf").unwrap();
                 if let EntityKind::Wolf(w) = &mut e.kind { (w.tamed, w.owner) = (true, p[4].into()); }

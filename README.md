@@ -89,8 +89,8 @@ picture. Left is the real Beta 1.7.3, right is our game, which the code calls Me
 So we do not ask the agents whether it is right. We feed the same inputs to the real Beta 1.7.3 jar and to our Rust, and
 compare what comes out: every block, every number, every random draw, every pixel. Any difference is a failure.
 
-The results below hold for the seeds and cases that were run. On 24 December, random seeds turned up differences all day. Each was
-fixed as it was found, and the search goes on.
+The results below hold for the seeds and cases that were run. On 24 December, random seeds turned up differences all day. Most
+are fixed, a few are still being looked into, and the search goes on.
 
 <!--
 Where the numbers come from. Harness = tools/test_<name>_parity.py, with its base seeds, on 2026-12-24.

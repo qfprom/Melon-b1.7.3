@@ -103,7 +103,7 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 - `options.txt` with a slider value above 33 million, which only a hand edit can put there: Java 8 may print one digit more than needed (`3.3773528E7`), Java 19 and later and ours print the shortest (`3.377353E7`). For 224,911 values from -1 to 1, and all slider positions, Java 8 and Java 25 print the same, and the harness compares ours with Java 25.
 - Lava that retreats while a chunk is populated reads such a random, so two Beta runs of one seed can differ (`worldgen.rs`).
 - Features across chunk borders depend on the order in which chunks load. Given the same order, both make the same land (`world/provider.rs`).
-- The collision box of a piston that another piston moves is whatever was last set on the shared block, by drawing too. We reproduce what game rules set, not what drawing sets (`block/pistons.rs`).
+- The collision box of a piston that another piston moves is whatever was last set on the shared block, by drawing too. We reproduce what game rules set, not what drawing sets (`block/pistons.rs`). Seen in the game `arrow-at-piston`: once a moving piston has been drawn, arrows that hit it later stop up to 0.14 blocks from where ours do. Without the drawing both games agree, so `tools/test_live_parity.py` leaves this game to `tools/test_game_parity.py` and says so.
 - `Math.sin` and `Math.cos` run as `StrictMath` in the whole-game harness. Another Java machine may give another last bit (`tools/test_game_parity.py`).
 
 ## 3. Open

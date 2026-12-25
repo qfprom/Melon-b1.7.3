@@ -85,6 +85,9 @@ def java_sources():
 # Places in the jar whose sounds were the same on both sides, and places that were reached without a sound.
 RECEIVED, SILENT = set(), set()
 
+# A known difference, see "whatever was last set on the shared block" in docs/KNOWN_DIFFERENCES.md. The core harness plays it.
+LEFT_OUT = {"arrow-at-piston": "Beta's drawing of a moving piston changes the box that arrows hit"}
+
 # In units of 1e-5: a little for f32 against f64, and one step of a colour byte.
 PLACE, TEXTURE, COLOR = 60, 3, 420
 
@@ -174,7 +177,8 @@ def use_live_probe():
 if __name__ == "__main__":
     use_live_probe()
     game.check = check
-    game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases(), *hands_cases.cases()]]
+    game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases(), *hands_cases.cases()] if c.split()[1] not in LEFT_OUT]
+    print(*(f"left out  {name}: {why}" for name, why in LEFT_OUT.items()), sep="\n")
     try:
         game.main("live")
     finally:

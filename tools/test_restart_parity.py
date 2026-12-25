@@ -22,6 +22,8 @@ from oracle_lib import ROOT
 WORK = os.path.join(ROOT, ".local", "restart-parity")
 LEAVE = ("tap 1", "tick 3", "point button 1", "mouse 0 1", "mouse 0 0", "leave")
 FOG = 33
+# Numbers of the statistics "times mined" and "times made", to which the item is added.
+MINED, MADE = 0x1000000, 0x1010000
 
 
 def cut(slot, id, meta=0):
@@ -30,18 +32,18 @@ def cut(slot, id, meta=0):
 
 
 def cases():
-    """Name, seed, and the script of each run of the program."""
+    """Name, seed, statistics that have to be there in the end, and the script of each run of the program."""
     # Shears, a piston and a trapdoor have no line in the jar's list of statistics, and neither has mined tall grass.
     shears = ("give 0 265 2 0", "inventory", "tick 2", "click 36 0 0", "click 2 1 0", "click 3 1 0", "tick 1", "click 0 0 0", "click 37 0 0", "close", "tick 2")
-    yield "shears", 301, [
+    yield "shears", 301, {MADE + 359, MINED + 31, MINED + 37}, [
         ("difficulty 0", *HALL, f"tap {FOG}", "tick 5", *shears, *cut(1, 31, 1), *cut(5, 31, 1), *cut(5, 37), "tick 60"),
         ("tick 20", f"tap {FOG}", "tick 2", *cut(1, 31, 2), *cut(5, 38), "tick 20"),
         ("tick 30",),
     ]
-    bench = ("give 3 58 1 0", "select 3", "look 0 40", "tick 2", "press r", "tick 4", "press r", "tick 4")
-    trapdoor = ("give 0 5 8 0", "tick 1", "click 37 0 0", *(f"click {n} 1 0" for n in (1, 2, 3, 4, 5, 6)), "tick 1", "click 0 0 0", "click 38 0 0")
-    yield "workbench", 302, [
-        ("difficulty 2", *HALL, "block 0 0 2 1 0", *bench, *trapdoor, "close", "tick 5", "move f 1", "tick 30", "move f 0", "health 20", f"tap {FOG}", "tick 130"),
+    bench = ("block 0 0 2 58 0", "select 3", "look 0 30", "tick 2", "press r", "tick 4")
+    trapdoor = ("give 0 5 6 0", "tick 1", "click 37 0 0", *(f"click {n} 1 0" for n in (1, 2, 3, 4, 5, 6)), "tick 1", "click 0 0 0", "click 38 0 0")
+    yield "workbench", 302, {MADE + 96}, [
+        ("difficulty 2", *HALL, *bench, *trapdoor, "close", "tick 5", "move f 1", "tick 30", "move f 0", "health 20", f"tap {FOG}", "tick 130"),
         ("difficulty 2", "tick 20", "press l", "tick 10", "drop", "tick 20", "health 0", "tick 30", "respawn", "tick 10"),
         ("difficulty 2", "tick 20", f"tap {FOG}", "tick 10"),
     ]
@@ -84,7 +86,7 @@ def compare(beta, melon):
 
 
 def check(case):
-    name, seed, runs = case
+    name, seed, wanted, runs = case
     folder = os.path.join(WORK, name)
     shutil.rmtree(folder, ignore_errors=True)
     homes = [os.path.join(folder, side) for side in ("beta", "melon")]
@@ -105,6 +107,9 @@ def check(case):
             problems += [f"run {n}{where}: {p}" for p in ([problem] if problem else compare(*saves))]
         if problems:
             break
+    counted = {n for n, _ in statistics(homes[0]).get("stats_player_unsent.dat", (None, []))[1]}
+    if missing := wanted - counted:
+        problems.append(f"the script did not do what it is for: Beta has no statistics {sorted(missing)}")
     return lines, problems
 
 
@@ -116,7 +121,7 @@ def main():
     game.build()
     failed = 0
     with ThreadPoolExecutor(2) as pool:
-        for (name, _, runs), (lines, problems) in zip(wanted, pool.map(check, wanted)):
+        for (name, _, _, runs), (lines, problems) in zip(wanted, pool.map(check, wanted)):
             failed += bool(problems)
             print(f"{'FAIL' if problems else 'ok  '} {name:12} {len(runs)} runs of the program, {lines} lines", flush=True)
             for p in problems[:8]:

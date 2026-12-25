@@ -249,6 +249,8 @@ pub struct NetClient {
     held: usize,
     own_window: OpenWindow,
     open: Option<OpenWindow>,
+    /// The inventory's screen is open, whatever window is in front.
+    shows_own: bool,
     predictions: Vec<Prediction>,
     sent: Sent,
     waiting: u32,
@@ -293,6 +295,7 @@ impl NetClient {
             held: 0,
             own_window: OpenWindow::new(0, WindowKind::Player),
             open: None,
+            shows_own: false,
             predictions: Vec::new(),
             sent: Sent { pos: [0.0; 4], look: [0.0; 2], sneaking: false, slot: 0 },
             waiting: 0,
@@ -344,9 +347,20 @@ impl NetClient {
         self.inventory[self.held] = item.filter(|i| i.count > 0);
     }
 
-    /// The window in front: the open container, or else the player's own.
+    /// The window that the screen shows: the open container, or else the player's own.
     pub fn window(&self) -> Window {
+        if self.shows_own { self.assemble(&self.own_window) } else { self.in_front() }
+    }
+
+    fn in_front(&self) -> Window {
         self.assemble(self.open.as_ref().unwrap_or(&self.own_window))
+    }
+
+    /// The player opened the inventory's screen. A portal closes the screen of a container without a word about its
+    /// window, which then stays in front: it takes the clicks, and the server hears that they went to the inventory.
+    /// This is a mistake of the game, and it lasts until the inventory is closed.
+    pub fn open_inventory(&mut self) {
+        self.shows_own = true;
     }
 
     pub fn has_open_window(&self) -> bool {
@@ -642,10 +656,11 @@ impl NetClient {
         if self.stage != Stage::Playing {
             return 0;
         }
-        let mut window = self.window();
+        let mut window = self.in_front();
+        let shows_own = self.shows_own;
         let front = self.front();
         front.next_action = front.next_action.wrapping_add(1);
-        let (window_id, action) = (front.id, front.next_action);
+        let (window_id, action) = (if shows_own { 0 } else { front.id }, front.next_action);
         let item = window.click(slot, button, shift, new_map);
         self.store(&window);
         self.conn.send(Packet::WindowClick { window_id, slot, button, action, shift, item });
@@ -658,6 +673,7 @@ impl NetClient {
         self.cursor = None;
         let window_id = self.front().id;
         self.open = None;
+        self.shows_own = false;
         self.act(Packet::CloseWindow { window_id });
     }
 
@@ -782,6 +798,7 @@ impl NetClient {
         self.held = 0;
         self.own_window = OpenWindow::new(0, WindowKind::Player);
         self.open = None;
+        self.shows_own = false;
         self.health = None;
         self.vehicle = None;
         self.reported = [0; 3];
@@ -867,6 +884,7 @@ impl NetClient {
             Packet::OpenWindow { window_id, kind, title, slots } => {
                 if let Some(kind) = WindowKind::from_wire(kind, slots) {
                     self.open = Some(OpenWindow::new(window_id, kind));
+                    self.shows_own = false;
                     self.events.push(ClientEvent::WindowOpened { kind, title });
                 }
             }

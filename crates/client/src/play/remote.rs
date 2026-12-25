@@ -892,6 +892,7 @@ impl Session for Remote {
     /// A window that gives way to another screen is not reported, and the server's own close is answered already.
     fn close_window(&mut self) {}
     fn opened_inventory(&mut self) {
+        self.net.open_inventory();
         self.hands.count(stats::OPEN_INVENTORY, 1);
     }
     fn sign_text(&self) -> Option<[String; 4]> {
@@ -1236,6 +1237,39 @@ mod tests {
             let swung = matches!(told[used + 1], Packet::Animation { entity_id: OWN, animation: 1 });
             assert_eq!(swung, swings, "{item}: {told:?}");
         }
+    }
+
+    #[test]
+    fn the_inventory_opens_over_a_window_that_a_portal_covered() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        let stone = Some(WireItem::new(1, 5, 0));
+        t.play(vec![
+            Packet::SetSlot { window_id: 0, slot: 36, item: Some(WireItem::new(4, 2, 0)) },
+            Packet::OpenWindow { window_id: 5, kind: 0, title: "Chest".into(), slots: 27 },
+            Packet::SetSlot { window_id: 5, slot: 1, item: stone },
+        ]);
+        // The portal closes the screen and tells nobody.
+        t.client.close_window();
+        t.told();
+        t.client.opened_inventory();
+        let window = t.client.window();
+        assert_eq!((window.slots.len(), window.slots[1]), (45, None));
+        assert_eq!(window.slots[36].as_ref().map(|s| s.id), Some(4));
+        // Beta still clicks into the chest, but says that it was the inventory.
+        t.client.click_window(1, 0, false);
+        t.client.step();
+        assert!(t.told().iter().any(|p| matches!(p, Packet::WindowClick { window_id: 0, slot: 1, item, .. } if *item == stone)));
+        assert_eq!(t.client.window().cursor.as_ref().map(|s| s.id), Some(1));
+        // Closing the inventory closes the chest, and then all is well.
+        t.client.leave_window();
+        t.client.step();
+        assert!(t.told().contains(&Packet::CloseWindow { window_id: 5 }));
+        t.client.opened_inventory();
+        t.client.click_window(36, 0, false);
+        assert_eq!(t.client.window().cursor.as_ref().map(|s| s.id), Some(4));
+        t.client.step();
+        assert!(t.told().iter().any(|p| matches!(p, Packet::WindowClick { window_id: 0, slot: 36, .. })));
     }
 
     #[test]

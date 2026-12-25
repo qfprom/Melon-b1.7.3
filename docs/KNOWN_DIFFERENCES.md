@@ -52,6 +52,8 @@ Finished save files have the same layout as Beta's. These risks are the same too
 - Half a surrogate pair in a text field becomes U+FFFD. Both draw nothing (`crates/client/src/gui/widgets.rs`).
 - "Advanced OpenGL" is kept, saved and rebuilds the chunks as in Beta, but does no occlusion queries, so it should cost only speed (`crates/client/src/render/scene.rs`). In Beta a query hides a chunk section whose box, 6 blocks larger on each side, has no visible pixel. With answers that are up to date the picture stays the same. Beta's answers come late, so sections can appear late there. A box around the camera shows no front side, so Beta can also hide a near section that is not among the 16 nearest; a small simulation puts that at 0.05 to 0.5 % of positions, and nobody has seen it in a game. The F3 count of hidden sections stays 0. **Read** in `n.java`.
 
+- Beta writes `stats_<user>_unsent.dat` again whenever a screen opens or closes, changed or not. Ours writes it only when a number changed, so our `.old` copy can be one change older. Beta reads the copy only when the file itself is gone (`crates/client/src/play/records.rs`).
+
 ### Our own additions
 - Everything behind the cargo feature `extras`, which is off by default, for now the FOV slider. See `docs/EXTRAS.md` on client-int.
 - The dedicated server's own choices are in section 2.

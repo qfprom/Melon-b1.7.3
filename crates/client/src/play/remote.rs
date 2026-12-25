@@ -314,15 +314,22 @@ impl Remote {
         let body = self.e().map_or_else(|| Body::standing(0.0, 0.0, 0.0), body);
         let mut body = Body { ticked: matches!(reader, Reader::World { ticked: true }), ..body };
         let before = body;
+        // What he did in this tick counts, even if a new world or a new life comes now.
+        let id = self.id();
+        self.hands.tally(&mut self.world, id, is_own_stat);
         let mut land = Land { world: &mut self.world, unloaded: &mut self.unloaded };
-        let events = match reader {
+        let mut events = match reader {
             Reader::Screen => self.net.wait(&mut land, &mut body),
             Reader::World { .. } => self.net.tick(&mut land, &mut body),
         };
+        // Who came with a new world comes after the player, and what was said before is about the old one.
+        let is_start = |e: &ClientEvent| matches!(e, ClientEvent::Joined { .. } | ClientEvent::Respawned { world_changed: true, .. });
+        let start = events.iter().rposition(is_start).map_or(0, |i| i + 1);
+        let news = events.split_off(start);
+        let is_weather = |e: &ClientEvent| matches!(e, ClientEvent::Rain(_) | ClientEvent::Effect(Packet::Lightning { .. }));
+        events.into_iter().filter(|e| !is_weather(e)).for_each(|event| self.hear(event, &body));
         self.meet();
-        for event in events {
-            self.hear(event, &body);
-        }
+        news.into_iter().for_each(|event| self.hear(event, &body));
         if body.motion != before.motion {
             let id = self.id();
             if let Some(e) = self.world.entity_mut(id) {
@@ -1155,6 +1162,32 @@ mod tests {
         assert!(!sits(&t));
         t.play(vec![Packet::EntityMetadata { entity_id: 51, metadata: vec![(0, MetaValue::Byte(4))] }]);
         assert!(sits(&t));
+    }
+
+    #[test]
+    fn what_comes_with_a_new_world_is_not_lost() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        t.play(vec![item(50)]);
+        t.client.with_player(|e, _| e.player_mut().stats.add(player::Stat::Jumps, 3));
+        t.play(vec![
+            Packet::GameState { reason: 1 },
+            Packet::Respawn { dimension: -1 },
+            player(51),
+            Packet::EntityEquipment { entity_id: 51, slot: 0, item_id: 276, damage: 0 },
+            Packet::EntityMetadata { entity_id: 51, metadata: vec![(0, MetaValue::Byte(2))] },
+            Packet::SpawnMob { entity_id: 52, kind: 90, x: 0, y: 80 * 32, z: 0, yaw: 0, pitch: 0, metadata: vec![(16, MetaValue::Byte(1))] },
+        ]);
+        t.client.step();
+        let world = &t.client.world;
+        // The player is there before anyone else.
+        assert_eq!(world.entities.iter().map(|e| e.id).collect::<Vec<_>>(), [OWN, 51, 52]);
+        let other = world.entity(51).unwrap();
+        assert!(other.is_sneaking());
+        assert_eq!(other.player().held().map(|s| s.id), Some(276));
+        assert!(matches!(&world.entity(52).unwrap().kind, EntityKind::Pig(p) if p.saddled));
+        assert!(!world.weather.raining);
+        assert_eq!(t.client.stats().get(&2010), Some(&3));
     }
 
     #[test]

@@ -80,7 +80,7 @@ public class Capture {
             }
             case "entities" -> {
                 StringBuilder s = new StringBuilder();
-                for (Object o : w.b) { sn e = (sn) o; s.append(jc.b(e)).append(' ').append(e.aM + " " + e.aN + " " + e.aO).append(';'); }
+                for (Object o : w.b) { sn e = (sn) o; s.append(jc.b(e)).append(' ').append(e.aM + " " + e.aN + " " + e.aO).append(e.aH == null ? "" : " on " + jc.b(e.aH)).append(';'); }
                 return s.toString();
             }
             // The next number of each source. A tick starts them anew, so looking changes nothing.
@@ -107,6 +107,19 @@ public class Capture {
             case "toast" -> mc.u.a((ny) ep.e.get(i(p[1])));
             // The angle at which dropped items start is random, in the order chunks load.
             case "hover" -> { for (Object e : w.b) if (e instanceof hl item) item.d = Float.parseFloat(p[1]); }
+            // Another player, as a server would report him: name, place, yaw, item in hand. He has no skin address, so nothing is downloaded.
+            case "stranger" -> {
+                xz s = new xz(w, p[1]);
+                s.bA = null;
+                s.b(d(p[2]), d(p[3]), d(p[4]), Float.parseFloat(p[5]), 0F);
+                if (i(p[6]) != 0) s.c.a[s.c.c] = new iz(i(p[6]), 1, 0);
+                w.b(s);
+                startDice();
+            }
+            // Beta saves nobody's seat, so riders sit down here.
+            case "ride" -> nearest(p[1]).i(nearest(p[2]));
+            // For scenes that are worth nothing without a rider.
+            case "riding" -> { if (nearest(p[1]).aH == null) throw new IllegalStateException(p[1] + " does not ride"); }
             case "open" -> mc.a(screen(p[1], rest));
             case "particle" -> { for (int n = 0; n < i(p[2]); n++) w.a(p[1], d(p[3]), d(p[4]), d(p[5]), d(p[6]), d(p[7]), d(p[8])); }
             case "crumbs" -> mc.j.a(i(p[1]), i(p[2]), i(p[3]), i(p[4]), i(p[5]));
@@ -294,6 +307,18 @@ public class Capture {
     }
 
     /** summon Name x y z yaw pitch [Tag=1b|1s|1i ...] [Item=id,count,damage] */
+    /** "me", "stranger", or the nearest entity with this name in save files. */
+    static sn nearest(String name) {
+        if (name.equals("me")) return mc.h;
+        sn best = null;
+        for (Object o : mc.f.b) {
+            sn e = (sn) o;
+            if (e != mc.h && name.equals(e instanceof gs ? "stranger" : jc.b(e)) && (best == null || e.g(mc.h) < best.g(mc.h))) best = e;
+        }
+        if (best == null) throw new IllegalArgumentException("nobody is called " + name);
+        return best;
+    }
+
     static void summon(String[] p) throws Exception {
         nu t = new nu();
         t.a("id", p[1]);

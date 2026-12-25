@@ -281,6 +281,8 @@ impl Behavior for PlayerBehavior {
     fn despawns(&self, _e: &Entity) -> bool { false }
 
     fn hurt(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>, mut damage: i32) -> bool {
+        // Blows on another player land, so an arrow is gone, but only the server knows what they do.
+        if e.living.puppet { return true; }
         if e.player().served.as_ref().is_some_and(|s| s.safe_ticks > 0 || !s.pvp && by.is_some_and(|a| {
             a.kind.is_player() || matches!(a.kind, EntityKind::Arrow(_)) && a.owner.as_ref().is_some_and(|o| o.kind.is_player())
         })) { return false; }
@@ -887,5 +889,22 @@ mod tests {
         let e = respawn(&mut world, &old);
         assert_eq!((e.x, e.aabb.min_y, e.z, e.player().spawn), (-7.5, 61.0, -7.5, None));
         assert!(world.drain_events().contains(&Event::Chat { text: "tile.bed.notValid".into() }));
+    }
+
+    #[test]
+    fn an_arrow_is_gone_once_it_hits_another_player_on_a_server() {
+        let mut world = stone_floor();
+        world.remote = true;
+        let mut other = new_player("Other");
+        (other.y_offset, other.no_clip, other.living.puppet) = (0.0, true, true);
+        other.place(4.5, 60.0, 4.5, 0.0, 0.0);
+        let other = world.spawn_entity(other);
+        let mut arrow = objects::arrow(3.0, 61.0, 4.5);
+        arrow.motion_x = 2.0;
+        let arrow = world.spawn_entity(arrow);
+        world.with_entity(arrow, |e, w| e.tick(w));
+        assert!(world.entity(arrow).is_none_or(|e| e.dead));
+        // His health comes from the server.
+        assert_eq!(world.entity(other).unwrap().living.health, 20);
     }
 }

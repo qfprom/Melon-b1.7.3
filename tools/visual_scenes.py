@@ -365,6 +365,26 @@ def moving():
     ]
 
 
+def riders():
+    """On a vehicle in first person, seen by oneself with F5, and seen by others. In a group of its own because of the arm, see `cart_arm`."""
+    def by(name, back=3.2, pitch=28, **level):
+        return dict(world="studio", at=in_room([m[0] for m in MOBS].index(name), back=back, pitch=pitch), time=NOON) | level
+    def other(name, vehicle, up, item=0):
+        x, z = corner([m[0] for m in MOBS].index(name))
+        return ["step 1 1", f"stranger Somebody {x + 5.5} {FLOOR + 1 + up} {z + 5.5} 150 {item}", f"ride stranger {vehicle}"]
+    out = []
+    # The first pictures are from the seat, the next from behind, and the last while W pushes the vehicle.
+    for name in ("minecart", "boat", "pig_saddled"):
+        out.append(Scene(f"ride_{name}", USE + ["step 10 0.5", "riding me", "snap"] + key("F5") + film(2, 3) + ["keydown W"] + film(3, 3) + ["riding me"],
+                         after=["keyup W"] + key("F5"), items=IRON + [(0, 276, 1, 0)], **by(name)))
+    out.append(Scene("ride_jockey", ["step 1 1", "ride Skeleton Spider"] + film(4, 3) + ["riding Skeleton"], **by("spider", back=1.4, pitch=20)))
+    for name, vehicle, item in (("minecart", "Minecart", 0), ("boat", "Boat", 276), ("pig_saddled", "Pig", 358)):
+        out.append(Scene(f"stranger_{name}", other(name, vehicle, 0.5, item) + film(4, 3) + ["riding stranger"], **by(name, back=1.8, pitch=20)))
+    x, z = corner(ROOMS.index("empty"))
+    out.append(Scene("stranger", ["step 1 1", f"stranger Somebody {x + 5.5} {FLOOR + 1} {z + 5.5} 150 0"] + film(2, 3), world="workshop", at=in_room(ROOMS.index("empty"), back=2.4, pitch=20), time=NOON))
+    return out
+
+
 def sizes(prefix):
     """A few scenes for other windows and GUI scales."""
     hand = dict(world="workshop", at=in_room(ROOMS.index("empty"), pitch=20), time=NOON, items=BAG + IRON)
@@ -392,6 +412,7 @@ GROUPS = [
     Group("particles", particles(), SHORT),
     Group("terrain", terrain(), NORMAL),
     Group("moving", moving(), SHORT),
+    Group("riders", riders(), SHORT),
     Group("full_hd", sizes("full_hd"), SHORT, size=(1920, 1080)),
     *(Group(f"scale_{n}", sizes(f"scale_{n}"), SHORT | {"guiScale": n}) for n in (1, 2, 3)),
     *(Group(f"full_hd_scale_{n}", sizes(f"full_hd_scale_{n}"), SHORT | {"guiScale": n}, size=(1920, 1080)) for n in (1, 2, 3)),

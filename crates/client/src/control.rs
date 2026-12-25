@@ -33,7 +33,7 @@
 //! shot <path>                save the last frame as PNG
 //! pointer 640 300            move the pointer; down 0, up 0: press and release a button
 //! keydown W, keyup W         press and release a key
-//! chat, record, toast, award, count, land, hover, open, particle, crumbs, leave: see `stepped_command`
+//! chat, record, toast, award, count, land, hover, open, particle, crumbs, stranger, ride, riding, leave: see `stepped_command`
 //! ```
 
 use crate::app::{App, Scripted};
@@ -199,10 +199,25 @@ impl Driver {
     }
 }
 
-/// Name and place of every entity in the world, in the order the game keeps them.
+/// Name and place of every entity in the world, and what it rides, in the order the game keeps them.
 fn entity_list(world: &World) -> String {
-    let one = |e: &Entity| format!("{} {} {} {};", e.kind.save_name().unwrap_or("null"), e.x, e.y, e.z);
+    let name = |e: &Entity| e.kind.save_name().unwrap_or("null").to_string();
+    let one = |e: &Entity| {
+        let seat = e.vehicle.and_then(|v| world.entity(v)).map_or(String::new(), |v| format!(" on {}", name(v)));
+        format!("{} {} {} {}{seat};", name(e), e.x, e.y, e.z)
+    };
     format!("ok {}", world.entities.iter().map(one).collect::<String>())
+}
+
+// SWARM-STUB: glue of the picture scripts.
+/// The number of "me", of "stranger", or of the nearest entity with this name in save files.
+fn nearest(world: &World, name: &str) -> Result<i32, String> {
+    let is_me = |e: &&Entity| matches!(&e.kind, EntityKind::Player(p) if p.local);
+    let me = world.entities.iter().find(is_me).ok_or("no player")?;
+    let far = |e: &Entity| (e.x - me.x).powi(2) + (e.y - me.y).powi(2) + (e.z - me.z).powi(2);
+    let called = |e: &&Entity| !is_me(e) && name == if e.is_player() { "stranger" } else { e.kind.save_name().unwrap_or("") };
+    let found = if name == "me" { Some(me) } else { world.entities.iter().filter(called).min_by(|a, b| far(a).total_cmp(&far(b))) };
+    found.map(|e| e.id).ok_or_else(|| format!("nobody is called {name}"))
 }
 
 // SWARM-STUB: glue of the picture scripts (tools/visual_parity.py).
@@ -270,6 +285,19 @@ fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Optio
                     other => return Err(format!("unknown screen {other}")),
                 };
                 app.show(Scripted::Screen(screen));
+            }
+            "stranger" => app.add_stranger(word_at(0)?, [real(1)?, real(2)?, real(3)?], real(4)? as f32, whole(5)?)?,
+            "ride" => {
+                let world = app.session().ok_or("no world")?.world_mut();
+                let (rider, vehicle) = (nearest(world, word_at(0)?)?, nearest(world, word_at(1)?)?);
+                world.with_entity(rider, |e, w| e.mount(w, Some(vehicle)));
+            }
+            "riding" => {
+                let world = app.session().ok_or("no world")?.world();
+                let rider = nearest(world, word_at(0)?)?;
+                if world.entity(rider).is_none_or(|e| e.vehicle.is_none()) {
+                    return Err(format!("{} does not ride", words[0]));
+                }
             }
             "particle" => {
                 let (pos, motion) = ([real(2)?, real(3)?, real(4)?], [real(5)?, real(6)?, real(7)?]);

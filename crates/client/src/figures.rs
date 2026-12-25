@@ -407,6 +407,10 @@ impl EntityModels for Figures {
         self.drawn
     }
 
+    fn normalizes(&self) -> bool {
+        self.normalize
+    }
+
     fn draw(&mut self, stage: Stage, frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {
         c.normalize = self.normalize;
         let view = view(frame, options, sight.camera);

@@ -207,6 +207,7 @@ public class SceneOracle {
         set(game, Minecraft.class, "z", kv.class, options);
         options.e = (int) num("distance", 0);
         options.j = flag("fancy");
+        cv.a = options.j;
         options.k = flag("smooth");
         options.f = flag("bob");
         options.A = flag("third");

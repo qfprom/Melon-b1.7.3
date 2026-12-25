@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 const ANCHOR_PERIOD: u64 = 30;
 const ANCHOR_RADIUS: i32 = 2;
 /// Random ticks reach 9 chunks, and populating a chunk needs one more around it.
-const MIN_LOAD_RADIUS: i32 = 10;
+pub const MIN_LOAD_RADIUS: i32 = 10;
 /// Chunks added and asked for per tick, so a tick stays short.
 const INSERTS_PER_TICK: usize = 4;
 const REQUESTS_IN_FLIGHT: usize = 32;

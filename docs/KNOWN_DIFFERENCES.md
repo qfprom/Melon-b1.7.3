@@ -44,7 +44,8 @@ Finished save files have the same layout as Beta's. These risks are the same too
 
 ### Timing that Beta ties to the machine
 - Chunks in view load nearest first, a few per tick, and are made on other threads. Beta loads them as they are drawn, so its order depends on frame times (`game.rs`, `stream_chunks`).
-- Light runs in 20 batches per tick. Beta runs one per drawn frame (`game.rs`, `LIGHT_BATCHES_PER_TICK`).
+- The chunk count on the debug screen: Melon loads the land up to 10 chunks away ahead of need. Beta loads a chunk when it draws or ticks it, so it shows a smaller number until the player has looked around. The scripts of the picture comparison load the same land on both sides.
+- Light runs in up to 20 batches per tick at any frame rate. Beta runs one per drawn frame, so after a large change (an explosion, new land) light arrives sooner there at a high frame rate. The picture scripts let light finish in each tick on both sides, so they do not measure this (`game.rs`, `LIGHT_BATCHES_PER_TICK`).
 - Tile entities of a chunk are listed in the order of Java 8 and later. Java 5 to 7 hash differently. Eight or more in one hash bucket may also differ (`world/tiles.rs`).
 
 ### Drawing and text
@@ -72,7 +73,10 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 - Kept as we know it: only the rider is told which vehicle he is in. For others he follows the vehicle by his own position.
 
 ### Beta differs from itself
-- Fog on large surfaces: Beta asks for the distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the one card measured, the distance is taken at the corners of a polygon. `render/draw.wgsl` does that on every card.
+- Fog on large surfaces: Beta asks for the distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the one card measured (NVIDIA GeForce RTX 5060 Laptop GPU, driver 621.14), the distance is taken at the corners of a polygon. `render/draw.wgsl` does that on every card.
+- Rows of pixels on an edge: when the player looks exactly north, east, south or west, a horizontal edge can run exactly through the middle of a row of pixels. Which face gets the row, and which texel at the border of its tile, depends on the last bit of an interpolation inside the graphics card, and OpenGL counts rows the other way. Most rows agree since the picture is drawn upside down. Three wrong rows, parts of them, remain in `land_noon` (0.07 % of the pixels) and one in `land_sunrise` (0.05 %). Drawing the right way up, with or without a correction for such edges, gave more wrong pixels over all scenes.
+- The matrix functions copy the ones of the same driver, bit by bit (`tools/test_gl_transform_parity.py`). Open: about one angle in 1500 is off in the last bit, and a turn about a slanted axis (the portal's spin, a cart on a slope) was not measured to the bit.
+- Fences and stairs in the hand: up to 0.3 % of the pixels are off by 1 in 255 where a colour falls on exactly half a step.
 - Randomness seeded by the clock. The harnesses give both sides the same seed (`world.rs`, `entity/unseeded.rs`).
 - Which sound gives up its channel when many start in one burst depends on when the thread of Paul's sound library wakes up. With both sides settled after each sound, all 250 crowds agree (`crates/client/src/audio/engine.rs`, `64d83b3`).
 - Beta's drawing can make chunks. A falling block or lit TNT is drawn in its first tick somewhere between 0, 0, 0 and its place, and the search for ground under its shadow loads or generates the chunk there if it is less than 256 blocks away. Which chunk it is depends on the moment of the frame, so two runs of Beta differ too. Ours never loads land to draw. The live harness stops Beta from doing it.

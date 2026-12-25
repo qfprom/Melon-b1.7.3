@@ -298,14 +298,15 @@ impl<C: Canvas> Scene<C> {
         r.set_fog( air.fog(env.dimension, far, false));
 
         let mesh = options.mesh();
+        self.chunks.enter(eye, &frustum, viewer.pos, far);
         if !self.wait_for_chunks {
-            self.chunks.look(eye, &frustum, far);
+            self.chunks.look(eye, &frustum);
         }
         if side != Some(Eye::Red) {
             self.chunks.update(r, w, &self.maps, viewer.pos, far, mesh, self.wait_for_chunks);
         }
         if self.wait_for_chunks {
-            self.chunks.look(eye, &frustum, far);
+            self.chunks.look(eye, &frustum);
         }
         self.chunks.draw(r, 0, eye, &world_state());
 

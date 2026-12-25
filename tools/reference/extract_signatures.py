@@ -1,9 +1,10 @@
 ﻿import json, os, subprocess, zipfile, sys
 from pathlib import Path
 
-ROOT = Path(r"C:\Users\liqui\Documents\GitHub\Melon b1.7.3")
-JAR = Path(r"C:\Users\liqui\AppData\Roaming\PrismLauncher\libraries\com\mojang\minecraft\b1.7.3\minecraft-b1.7.3-client.jar")
-JAVAP = r"C:\Program Files\Eclipse Adoptium\jdk-25.0.5.8-hotspot\bin\javap.exe"
+ROOT = Path(__file__).resolve().parents[2]
+JAR = Path(os.environ.get("MELON_BETA_JAR")
+           or Path(os.environ.get("APPDATA", "")) / "PrismLauncher/libraries/com/mojang/minecraft/b1.7.3/minecraft-b1.7.3-client.jar")
+JAVAP = "javap"
 OUT = ROOT / "docs/reference/index"
 SIG_OUT = OUT / "signatures"
 

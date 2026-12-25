@@ -1,6 +1,6 @@
 # Class Mapping (Beta 1.7.3 -> Rust)
 
-This is the authoritative mapping ledger from reference classes to Rust modules/types.
+Early notes from 2026-12-15, with guesses. The current ledger is [`port_ledger.tsv`](../port_ledger.tsv).
 
 Look up and add classes only as a chunk needs them. No full sweep. Entries below are [REPORTED]; role guesses are hypotheses.
 

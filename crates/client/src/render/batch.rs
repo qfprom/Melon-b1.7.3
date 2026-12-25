@@ -294,6 +294,8 @@ pub struct Renderer {
     quad_capacity: u32,
     textures: Vec<Texture>,
     texture_ids: HashMap<String, usize>,
+    /// Name and number of the texture asked for last.
+    last_texture: (String, usize),
     archives: Vec<Archive>,
     /// Textures that did not come from a file, as they were given.
     given: HashMap<String, Image>,
@@ -328,7 +330,12 @@ fn note(trouble: &Mutex<Option<String>>, error: String) {
 impl Renderer {
     /// Renders without any window; read the result with `read_image` or `save_png`.
     pub fn new_offscreen(width: u32, height: u32) -> Self {
-        Self::create(None, width, height).expect("offscreen renderer")
+        Self::try_offscreen(width, height).expect("offscreen renderer")
+    }
+
+    /// The same for a caller that can do without a graphics card.
+    pub fn try_offscreen(width: u32, height: u32) -> Result<Self, String> {
+        Self::create(None, width, height)
     }
 
     /// Renders into a winit window.
@@ -453,6 +460,7 @@ impl Renderer {
             quad_capacity: 4096,
             textures: Vec::new(),
             texture_ids: HashMap::new(),
+            last_texture: Default::default(),
             archives: Archive::open_default().into_iter().collect(),
             given: HashMap::new(),
             generation: 0,
@@ -632,6 +640,14 @@ impl Renderer {
     }
 
     fn texture(&mut self, name: &str) -> usize {
+        // One texture is often used many times in a row. A texture keeps its number for good.
+        if self.last_texture.0 != name {
+            self.last_texture = (name.into(), self.find_texture(name));
+        }
+        self.last_texture.1
+    }
+
+    fn find_texture(&mut self, name: &str) -> usize {
         let key = normalise(name);
         if let Some(&id) = self.texture_ids.get(&key) {
             return id;

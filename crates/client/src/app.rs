@@ -561,6 +561,16 @@ impl App {
             pick: self.pick, dig_progress, hide_hud, show_debug: self.show_debug,
         });
         self.parts.renderer.draw(&Frame { size, options: &self.options, world, gui: &layers }, self.parts.models.as_mut());
+        let land = self.parts.renderer.take_first_land();
+        if let Some(w) = self.session.as_mut().map(|s| s.world_mut()).filter(|w| !w.remote) {
+            for (cx, cz) in land {
+                for x in cx - 1..=cx + 1 {
+                    for z in cz - 1..=cz + 1 {
+                        w.load_chunk(x, z);
+                    }
+                }
+            }
+        }
     }
 
     /// Work that may keep the game waiting. What it reports goes on a loading screen at once.

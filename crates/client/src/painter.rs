@@ -291,6 +291,10 @@ impl plug::Renderer for Painter {
         self.scene.chunks.take_updates()
     }
 
+    fn take_first_land(&mut self) -> Vec<(i32, i32)> {
+        self.scene.chunks.take_first_land()
+    }
+
     fn debug_lines(&self) -> [String; 2] {
         let c = self.scene.chunks.counts();
         [

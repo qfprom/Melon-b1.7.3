@@ -58,12 +58,13 @@ def check(script, saves=(".", ".")):
     if ours.returncode:
         return len(beta), "probe crashed: " + ours.stderr.strip()[-600:], None
     n = next((k for k in range(max(len(beta), len(melon))) if beta[k:k + 1] != melon[k:k + 1]), None)
+    # The first read of a chunk that Beta would have made. It is a failure even if nothing differs yet.
+    missed = next((l for l in ours.stderr.splitlines() if "outside loaded chunks" in l), None)
     if n is None:
-        missed = [l for l in ours.stderr.splitlines() if "outside loaded chunks" in l]
-        return len(beta), missed and missed[0], None
+        return len(beta), missed, None
     tick = next((l.split()[1] for l in reversed(beta[:n + 1]) if l.startswith("t ")), "0")
     b, m = (side[n] if n < len(side) else "<end>" for side in (beta, melon))
-    return len(beta), f"tick {tick}, beta / melon: {describe(b, m)}", int(tick)
+    return len(beta), f"tick {tick}, beta / melon: {describe(b, m)}" + (f"; {missed}" if missed else ""), int(tick)
 
 
 def explain(script, tick, saves=(".", ".")):

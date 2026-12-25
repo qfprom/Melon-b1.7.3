@@ -38,7 +38,7 @@ How to work in this repo with the least wasted effort. Read this after `CLAUDE.m
   (`C:/Users/.../scratchpad/x.rs`), then splice with `head -n N file; cat new; tail -n +M file > tmp && cp tmp file`.
 - `python` works from **Bash** (PIL 13 installed). `python3` and PowerShell `python` do not.
 - Commit trailer is mandatory (see `ATTRIBUTION.md`). Never force-push.
-- The `world/` folder and `docs/reference/index/signatures/*` changes are not yours. Do not commit them.
+- Changes to `docs/reference/index/signatures/*` are not yours. Do not commit them.
 
 ## Verifying rendering and parity
 
@@ -50,7 +50,7 @@ How to work in this repo with the least wasted effort. Read this after `CLAUDE.m
   ```
   Then **open the PNG with the Read tool and look at it**. The user asked for this. Plain `CopyFromScreen`
   captures whatever is on top, so a terminal covered the frame and gave false statistics. Do not use it.
-- Real Beta 1.7.3 via Prism: `Start-Process "C:\Users\liqui\AppData\Local\Programs\PrismLauncher\prismlauncher.exe" -ArgumentList "-l","b1.7.3"`,
+- Real Beta 1.7.3 via Prism: `Start-Process "$env:LOCALAPPDATA\Programs\PrismLauncher\prismlauncher.exe" -ArgumentList "-l","b1.7.3"`,
   then `grab.ps1 -ProcName javaw -TitleLike "*b1.7.3*"`. Stop `javaw` and `prismlauncher` afterwards.
   Prism can get stuck on its own auto-update (it runs an installer). If no window appears in ~45 s, kill it and stop;
   do not wait longer. The fallback is to launch the Java command from the instance folder directly.
@@ -58,17 +58,11 @@ How to work in this repo with the least wasted effort. Read this after `CLAUDE.m
 
 ## Known traps
 
-- **Matrix order:** `mat_mul(a, b)` in `gpu.rs` produces `B·A` on the GPU. Camera = `mat_mul(view, proj)`.
-  A unit test (`view_centre_projects_to_ndc_centre_with_offset_eye`) guards it.
-- **Sky light:** opaque cells must be set to 0 and close the column. Setting them to 15 spreads light into
-  the shade (caught by `sky_light_spreads_into_overhang`).
-- **Block light across chunks is still open.** An attempt to seed from the 3×3 chunk neighbourhood made
-  `game::tests::attack_mob_drops_item` try to allocate 64 GB and abort the test binary. It was reverted. Debug it with
-  `cargo test -p melon-core --lib -- --test-threads=1` before retrying. Check the BFS for unbounded
-  growth and any `as usize` from a negative value.
-- DPI: the window is requested at 1280×720 physical pixels. A non-DPI-aware capture reads a scaled size and crops.
-  `grab.ps1` calls `SetProcessDPIAware` for this reason.
-- Two event loops in `main.rs` (around lines 149 and 260). The menu/play loop is the one starting at about line 260.
+- DPI: a capture that is not DPI-aware reads a scaled size and crops. `grab.ps1` calls `SetProcessDPIAware` for this reason.
+- A build without `--features extras` overwrites the same `melon-client.exe`.
+- The client reads and writes `%APPDATA%\.melon`, where the user's worlds are. In scripts always pass `--dir` with a folder
+  below `.local/`.
+- Parity harnesses share `.local/` of their worktree. Do not run two of the same kind there at once.
 
 ## Commit message style
 

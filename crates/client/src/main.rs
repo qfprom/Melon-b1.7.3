@@ -161,7 +161,7 @@ fn run(args: Args) -> Result<i32, String> {
     };
     let username = config.username.clone();
     let parts = |mut surface: Renderer, size: (i32, i32)| -> Result<Parts, String> {
-        show_splash(&mut surface, &options, size);
+        show_splash(&mut surface, &dir, &options, size);
         let audio = SoundManager::new(Box::new(Engine::new(args.no_audio)), Seeds::from_time(), &options);
         let mut resources = Resources::load(&surface).ok_or("the Beta 1.7.3 jar was not found, or has no font")?;
         Rc::make_mut(&mut resources.font).set_anaglyph(options.anaglyph);

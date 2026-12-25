@@ -38,6 +38,8 @@ def looks(name):
 
 BLOCKS, ITEMS = looks("BLOCKS"), looks("ITEMS")
 SOLID = set(BLOCKS)
+# Damage that no block has by itself, but a stack from an edited save can.
+PAST = [(i, d) for i in sorted({i for i, _ in BLOCKS + ITEMS if i < 256}) for d in (16, 17, 32, 1000)]
 STACKS = BLOCKS + [p for p in ITEMS if p not in SOLID]
 
 
@@ -408,7 +410,7 @@ def cases(seed, rounds):
         out += [g.creature(mob) for _ in range(rounds // 4)]
     out += [g.figure() for _ in range(rounds * 2)]
     # Every block and item once in each item form.
-    for i, d in STACKS:
+    for i, d in STACKS + PAST:
         stack = f"{i}:{d}"
         out += [g.item(stack), g.gui(stack)]
         if i != 358:

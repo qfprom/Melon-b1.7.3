@@ -3,7 +3,8 @@
 Script lines: `start REMOTE`, input (`button N DOWN`, `wheel AMOUNT`, `key CODE DOWN`), world state
 (`pick`, `pick ENTITY`, `pick X Y Z FACE`, `block X Y Z ID`, `item SLOT COUNT ID DAMAGE`, `wear AMOUNT` of
 what is in hand while the game is not paused; blocks never wear, so it skips them, `result USE AIR CONSUMED`, `player HEALTH ASLEEP`), focus
-(`active ON`, `unfocused MS`), `gap MS` since the last tick, and `tick`, which prints the calls made and
+(`active ON`, `unfocused MS`), `load HOW KEYS` (a new game by a `button`, by a double click while the list is
+`drawn`, or as `joined` server; the keys, code and state, are pressed while it loads), `gap MS` since the last tick, and `tick`, which prints the calls made and
 the state after it. Session, renderer and GUI are stand-ins on both sides, but the item on screen and its
 height come from the real hand; screens on our side are the stub menus. F3+S makes both sides
 read a folder of empty sound files again, which the first line names (`sounds FOLDER`)."""
@@ -11,6 +12,8 @@ import atexit, os, random, re, shutil, tempfile
 from client_oracle import Report, compile_oracles, run_jar, run_ours
 
 KEYS = [17, 30, 31, 32, 57, 42, 54, 16, 18, 20, 33, 1, 28, 59, 61, 62, 63, 65, 66, 87, 2, 3, 9, 10, 11]
+# Walking, sneaking, the menu, the inventory, dropping, F11, a slot.
+LOADING_KEYS = [17, 30, 57, 42, 1, 18, 16, 87, 3]
 # Instant, fast, unbreakable and clickable blocks.
 BLOCKS = [50, 18, 78, 20, 3, 7, 64]
 # Few kinds, so that neighbours are often equal, or the same tool in another state.
@@ -25,6 +28,12 @@ def item(rng, slot):
 def script(rng, games, ticks):
     out = []
     for game in range(games):
+        if game % 4 == 3:
+            pressed = rng.sample(LOADING_KEYS, rng.randrange(1, 4))
+            pressed = [(k, 1) for k in pressed] + [(k, 0) for k in pressed if rng.random() < 0.3]
+            out += [f"load {['button', 'drawn', 'joined'][game // 4 % 3]} " + " ".join(f"{k} {down}" for k, down in pressed)]
+            out += ["tick"] * 3 + [f"key {k} 0" for k, down in pressed if down and (k, 0) not in pressed] + ["tick"]
+            continue
         out += [f"start {game % 2}", "tick"]
         out += [f"block {x} 64 0 {rng.choice(BLOCKS)}" for x in range(4)]
         out += [item(rng, slot) for slot in range(9)]

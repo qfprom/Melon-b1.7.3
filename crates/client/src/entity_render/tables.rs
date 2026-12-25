@@ -218,6 +218,9 @@ pub const SIGN: &[BoxDef] = &[
     BoxDef { tex: [0, 14], mirror: false, origin: [-1.0, -2.0, -1.0], size: [2, 14, 2], inflate: 0.0, pivot: [0.0, 0.0, 0.0], rot: [0.0, 0.0, 0.0] },
 ];
 
+/// Blocks that look the same with every damage value from 15 on. For others the values repeat after sixteen.
+pub const LAST_LOOK: [i32; 7] = [17, 43, 44, 60, 86, 91, 92];
+
 /// Blocks drawn as boxes in item form. `metas` is a bit mask of the damage values the row covers.
 pub const BLOCKS: &[BlockLook] = &[
     BlockLook { id: 1, metas: 0xffff, shape: 0, cube: true, bounds: [0.0, 0.0, 0.0, 1.0, 1.0, 1.0], tex: [1, 1, 1, 1, 1, 1], color: 0xffffff },

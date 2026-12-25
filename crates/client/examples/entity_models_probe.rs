@@ -462,6 +462,7 @@ fn draw(kind: &str, a: &Args, font: &Font) -> (Canvas, String) {
                 entity_light: a.f("light"),
                 skin: "mob/char.png".into(),
                 fishing: a.on("fishing"),
+                riding: false,
                 map,
             };
             hand::draw(c_, v.partial, &h, font)

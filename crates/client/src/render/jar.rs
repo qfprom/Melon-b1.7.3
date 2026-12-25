@@ -110,21 +110,44 @@ impl Archive {
     }
 }
 
+/// Reads a PNG the way Java 8 shows it to Beta, which is not always what the file means. Grey with 8 or 16 bits comes
+/// out lighter, because Java takes it for linear light. A colour that the file declares transparent stays opaque.
 pub fn decode_png(bytes: &[u8]) -> Option<Image> {
     let mut decoder = png::Decoder::new(bytes);
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder.read_info().ok()?;
+    let (stored, depth) = (reader.info().color_type, reader.info().bit_depth);
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;
-    let px = &buf[..info.buffer_size()];
-    let rgba = match info.color_type {
-        png::ColorType::Rgba => px.to_vec(),
-        png::ColorType::Rgb => px.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => px.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
-        png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::Indexed => return None,
+    let wide = info.bit_depth == png::BitDepth::Sixteen;
+    let bytes_each = if wide { 2 } else { 1 };
+    let lightens = matches!(depth, png::BitDepth::Eight | png::BitDepth::Sixteen);
+    let grey = |v: &[u8]| match lightens {
+        true if wide => lighten(f64::from(u16::from_be_bytes([v[0], v[1]])) / 65535.0),
+        true => lighten(f64::from(v[0]) / 255.0),
+        false => v[0],
     };
+    let has_alpha = !matches!(stored, png::ColorType::Grayscale | png::ColorType::Rgb);
+    let mut rgba = Vec::with_capacity(info.width as usize * info.height as usize * 4);
+    for px in buf[..info.buffer_size()].chunks_exact(info.color_type.samples() * bytes_each) {
+        // The high byte of each value comes first.
+        let at = |i: usize| px[i * bytes_each];
+        let alpha = |i: usize| if has_alpha { at(i) } else { 255 };
+        rgba.extend(match info.color_type {
+            png::ColorType::Rgba => [at(0), at(1), at(2), alpha(3)],
+            png::ColorType::Rgb => [at(0), at(1), at(2), 255],
+            png::ColorType::GrayscaleAlpha => [grey(px), grey(px), grey(px), alpha(1)],
+            png::ColorType::Grayscale => [grey(px), grey(px), grey(px), 255],
+            png::ColorType::Indexed => return None,
+        });
+    }
     Some(Image { width: info.width, height: info.height, rgba })
+}
+
+/// Linear light from 0 to 1 as an sRGB byte.
+fn lighten(v: f64) -> u8 {
+    let v = if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    (v * 255.0).round() as u8
 }
 
 pub fn encode_png(img: &Image) -> Vec<u8> {
@@ -136,4 +159,33 @@ pub fn encode_png(img: &Image) -> Vec<u8> {
     w.write_image_data(&img.rgba).expect("png data");
     drop(w);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Values measured with Java 8, which is what the launcher runs Beta with.
+    #[test]
+    fn png_reads_as_in_java() {
+        use png::{BitDepth::*, ColorType::*};
+        let read = |color, depth, trns: &'static [u8], data: &[u8], width: u32| {
+            let mut out = Vec::new();
+            let mut enc = png::Encoder::new(&mut out, width, 1);
+            enc.set_color(color);
+            enc.set_depth(depth);
+            if !trns.is_empty() {
+                enc.set_trns(trns);
+            }
+            enc.write_header().unwrap().write_image_data(data).unwrap();
+            decode_png(&out).unwrap().rgba.chunks(4).map(|p| u32::from_be_bytes([p[3], p[0], p[1], p[2]])).collect::<Vec<_>>()
+        };
+        assert_eq!(read(Grayscale, Eight, &[], &[0, 1, 2, 5, 255], 5), [0xff000000, 0xff0d0d0d, 0xff161616, 0xff262626, 0xffffffff]);
+        assert_eq!(read(Grayscale, Sixteen, &[], &[0, 0x80, 2, 0x80], 2), [0xff060606, 0xff191919]);
+        assert_eq!(read(GrayscaleAlpha, Eight, &[], &[1, 128, 2, 0], 2), [0x800d0d0d, 0x00161616]);
+        assert_eq!(read(Grayscale, Four, &[], &[0x01, 0x8f], 4), [0xff000000, 0xff111111, 0xff888888, 0xffffffff]);
+        assert_eq!(read(Grayscale, Eight, &[0, 1], &[1], 1), [0xff0d0d0d]);
+        assert_eq!(read(Rgb, Eight, &[0, 1, 0, 2, 0, 3], &[1, 2, 3, 4, 5, 6], 2), [0xff010203, 0xff040506]);
+        assert_eq!(read(Rgb, Sixteen, &[], &[1, 0xff, 2, 0xff, 3, 0xff], 1), [0xff010203]);
+    }
 }

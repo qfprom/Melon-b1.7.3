@@ -28,12 +28,15 @@ impl SoundPool {
         SoundPool { numbered_variants, groups: HashMap::new(), entries: Vec::new(), rng: JavaRandom::new(seed) }
     }
 
-    /// Returns false when the name has no extension and cannot be used.
+    /// Returns false when the name cannot be used, because it has no extension or is nothing but a variant number.
     pub fn add(&mut self, file: &str, path: &Path) -> bool {
         let Some(dot) = file.find('.') else { return false };
         let mut name = &file[..dot];
         if self.numbered_variants {
             name = name.trim_end_matches(|c: char| c.is_ascii_digit());
+            if name.is_empty() {
+                return false;
+            }
         }
         self.groups.entry(name.replace('/', ".")).or_default().push(self.entries.len());
         self.entries.push(Entry { file: file.into(), path: path.into() });

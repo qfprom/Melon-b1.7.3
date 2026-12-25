@@ -1,7 +1,12 @@
-"""Regenerates crates/client/src/gui/tables.rs from numbers measured in the running jar classes."""
+"""Regenerates crates/client/src/gui/tables.rs from numbers measured in the running jar classes.
+
+`--check` compares instead of writing and exits nonzero when the committed table is stale.
+"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gui_oracle_lib as lib
+
+DEST = os.path.join(lib.ROOT, "crates", "client", "src", "gui", "tables.rs")
 
 # Damage values past 15 that GuiTables samples after 0..15.
 BEYOND = [16, 17, 31, 255, 1000]
@@ -62,7 +67,12 @@ def main():
         o += ["#[rustfmt::skip]", "pub const %s: (&[i32], &[(i32, i32)]) = (&[%s], &[%s]);" % (name, ", ".join(map(str, direct)), ", ".join("(%d, %d)" % a for a in alias))]
     o += ["", "/// Achievements in ID order.", "pub const ACHIEVEMENTS: &[Achievement] = &["] + ach + ["];", "/// min x, min y, max x, max y of the achievement map.", "pub const ACHIEVEMENT_BOUNDS: [i32; 4] = [%s];" % ", ".join(bounds)]
     o += ["", "/// LWJGL key names.", "#[rustfmt::skip]", "pub const KEY_NAMES: &[(i32, &str)] = &[%s];" % ", ".join('(%d, "%s")' % k for k in sorted(keys.items())), ""]
-    open(os.path.join(lib.ROOT, "crates", "client", "src", "gui", "tables.rs"), "w", encoding="utf-8", newline="\n").write("\n".join(o))
+    text = "\n".join(o)
+    if "--check" in sys.argv:
+        same = os.path.exists(DEST) and open(DEST, encoding="utf-8").read() == text
+        print("interface tables:", "match" if same else "STALE, rerun tools/gen_gui_tables.py")
+        sys.exit(0 if same else 1)
+    open(DEST, "w", encoding="utf-8", newline="\n").write(text)
 
 if __name__ == "__main__":
     main()

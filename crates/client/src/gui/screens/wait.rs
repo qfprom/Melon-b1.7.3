@@ -5,6 +5,7 @@ use super::super::font::Font;
 use super::super::icon::bar;
 use super::super::widgets::Button;
 use super::super::{Action, Buttons, Cx, Nav, Scaled, Screen};
+use crate::app::NOT_SAVED;
 use melon_core::net::connection::READ_TIMED_OUT;
 
 /// Waits for the server. [`super::super::View::connection`] turns "connecting" into "logging in".
@@ -79,12 +80,14 @@ pub struct Disconnected {
     title: String,
     reason: String,
     args: Vec<String>,
+    /// The reason in lines that fit, for messages of our own.
+    wraps: bool,
 }
 
 impl Disconnected {
     /// Language keys (or literal text), and the arguments of the reason.
     pub fn new(title: &str, reason: &str, args: &[&str]) -> Self {
-        Self { buttons: Buttons::default(), title: title.into(), reason: reason.into(), args: args.iter().map(|s| s.to_string()).collect() }
+        Self { buttons: Buttons::default(), title: title.into(), reason: reason.into(), args: args.iter().map(|s| s.to_string()).collect(), wraps: false }
     }
 
     /// For a reason as the connection gives it: a language key, or text for the player to read as it is.
@@ -92,7 +95,7 @@ impl Disconnected {
     pub fn because(title: &str, reason: &str) -> Self {
         const GENERIC: &str = "disconnect.genericReason";
         if title != "disconnect.lost" {
-            return Self::new(title, GENERIC, &[reason]);
+            return Self { wraps: title == NOT_SAVED, ..Self::new(title, GENERIC, &[reason]) };
         }
         match reason.strip_prefix(GENERIC).and_then(|r| r.strip_prefix(": ")) {
             Some(error) => Self::new(title, GENERIC, &[&format!("Internal exception: {}", java_exception(error))]),
@@ -120,9 +123,31 @@ impl Screen for Disconnected {
         let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
         // Without arguments the text is shown as it is, percent signs included.
         let reason = if args.is_empty() { cx.text(&self.reason) } else { cx.res.lang.format(&self.reason, &args) };
-        status(cx, c, &cx.text(&self.title), &reason);
+        if self.wraps {
+            status(cx, c, &cx.text(&self.title), "");
+            for (i, line) in lines_that_fit(&cx.res.font, &reason, cx.w - 20).iter().enumerate() {
+                cx.res.font.draw_centered(c, line, cx.w / 2, cx.h / 2 - 10 + i as i32 * 9, 0xffffff);
+            }
+        } else {
+            status(cx, c, &cx.text(&self.title), &reason);
+        }
         self.buttons.draw(cx, c, mx, my);
     }
+}
+
+/// Lines no wider than `width`, broken between words where that is possible. The path of a world can be one long word.
+fn lines_that_fit(font: &Font, text: &str, width: i32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for mut line in font.wrap(text, width) {
+        while font.width(line.trim_end()) > width {
+            let ends = line.char_indices().map(|(i, _)| i).skip(1);
+            let end = ends.take_while(|&i| font.width(&line[..i]) <= width).last().unwrap_or(line.len());
+            let rest = line.split_off(end);
+            lines.push(std::mem::replace(&mut line, rest));
+        }
+        lines.push(line);
+    }
+    lines
 }
 
 /// How Java prints a failure of the connection.
@@ -164,4 +189,28 @@ pub fn loading(font: &Font, s: Scaled, title: &str, text: &str, progress: i32) -
     font.draw_shadow(&mut c, title, (s.w - font.width(title)) / 2, s.h / 2 - 20, 0xffffff);
     font.draw_shadow(&mut c, text, (s.w - font.width(text)) / 2, s.h / 2 + 4, 0xffffff);
     c.layer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gui::{Gui, Lang, Resources, View};
+    use crate::render::jar::Image;
+    use std::rc::Rc;
+
+    #[test]
+    fn why_a_world_was_not_saved_fits_on_the_screen() {
+        // Every letter fills its 8 pixels.
+        let image = Image { width: 128, height: 128, rgba: vec![255; 128 * 128 * 4] };
+        let font = Rc::new(Font::new(&image, (' '..='~').collect()));
+        let res = Resources { font, lang: Lang::parse([&b"disconnect.genericReason=%s"[..]]), splashes: Vec::new() };
+        let mut gui = Gui::new(res, View::default(), 640, 480, 0);
+        let width = gui.scaled().w as f32;
+        let place = format!("C:\\Users\\Someone\\{}\\level.dat", "a_very_long_name".repeat(4));
+        gui.open(Disconnected::because(NOT_SAVED, &format!("There is not enough space on the disk to write {place} (os error 112)")));
+        let layer = gui.frame(0, 0.0).screen.expect("a screen");
+        let xs: Vec<f32> = layer.draws.iter().filter(|d| d.batch.texture.contains("font")).flat_map(|d| &d.batch.verts).map(|v| v.pos[0]).collect();
+        assert!(xs.len() > 6 * 80, "{} corners", xs.len());
+        assert!(xs.iter().all(|x| (0.0..=width).contains(x)), "{:?}", xs.iter().map(|x| *x as i32).filter(|x| !(0..=width as i32).contains(x)).collect::<Vec<_>>());
+    }
 }

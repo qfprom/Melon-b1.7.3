@@ -15,6 +15,7 @@ use super::tint::ColorMaps;
 use super::util::floor;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -111,6 +112,7 @@ impl Workers {
 }
 
 struct Section<M> {
+    corner: Corner,
     /// Counts changes; a mesh is current when its version equals this.
     version: u64,
     /// Version last handed to a mesher.
@@ -122,19 +124,25 @@ struct Section<M> {
     seen: bool,
     /// Known to hold nothing to draw.
     empty: bool,
+    /// Look of the blocks last handed to a mesher, and the options it got.
+    look: Option<(u64, Options)>,
     meshes: [Option<M>; 2],
 }
 
 impl<M> Section<M> {
-    fn new(seen: bool) -> Self {
-        Self { version: 1, asked: 0, drawn: 0, skylit: false, seen, empty: false, meshes: [None, None] }
+    fn new(corner: Corner, seen: bool) -> Self {
+        Self { corner, version: 1, asked: 0, drawn: 0, skylit: false, seen, empty: false, look: None, meshes: [None, None] }
     }
 }
 
 pub struct Chunks<C: Canvas> {
-    sections: HashMap<Corner, Section<C::Mesh>>,
-    /// Nearest first. Sections equally far keep the order they had before.
-    order: Vec<Corner>,
+    /// The grid, laid out as Beta's array: it wraps around as the viewer moves, so a section keeps its place
+    /// for as long as it is part of the grid.
+    sections: Vec<Section<C::Mesh>>,
+    /// Sections per side.
+    width: i32,
+    /// Places in `sections`, nearest first. Sections equally far keep the order they had before.
+    order: Vec<u32>,
     /// Where the viewer was when the grid was last moved.
     center: Option<[f64; 3]>,
     /// Views looked at so far, two per frame with the anaglyph option.
@@ -142,7 +150,7 @@ pub struct Chunks<C: Canvas> {
     /// Render distance, fancy and smooth of the current meshes.
     settings: Option<(u8, bool, bool)>,
     sky_dimming: u8,
-    colors: HashMap<(i32, i32), Box<[ColumnColor; 256]>>,
+    colors: HashMap<(i32, i32), Rc<[ColumnColor; 256]>>,
     workers: Workers,
     updates: u32,
     counts: Cell<Counts>,
@@ -161,7 +169,8 @@ pub struct Counts {
 impl<C: Canvas> Default for Chunks<C> {
     fn default() -> Self {
         Self {
-            sections: HashMap::new(),
+            sections: Vec::new(),
+            width: 0,
             order: Vec::new(),
             center: None,
             looks: 0,
@@ -181,7 +190,7 @@ fn distance2(corner: Corner, p: [f64; 3]) -> f64 {
 
 /// Stable sort in which differences below 1/1024 count as none. That is no proper order, which `sort_by` may
 /// answer with a panic.
-fn by_distance(mut list: Vec<(f64, Corner)>) -> Vec<(f64, Corner)> {
+fn by_distance(mut list: Vec<(f64, u32)>) -> Vec<(f64, u32)> {
     if list.len() < 2 {
         return list;
     }
@@ -208,6 +217,19 @@ impl<C: Canvas> Chunks<C> {
         self.center = None;
     }
 
+    fn place(&self, corner: Corner) -> usize {
+        let [x, y, z] = corner.map(|c| c.div_euclid(SIZE));
+        ((z.rem_euclid(self.width) * LAYERS + y) * self.width + x.rem_euclid(self.width)) as usize
+    }
+
+    fn section_mut(&mut self, corner: Corner) -> Option<&mut Section<C::Mesh>> {
+        if self.sections.is_empty() {
+            return None;
+        }
+        let place = self.place(corner);
+        self.sections.get_mut(place).filter(|s| s.corner == corner)
+    }
+
     fn reset(&mut self) {
         self.sections.clear();
         self.order.clear();
@@ -216,16 +238,13 @@ impl<C: Canvas> Chunks<C> {
 
     /// Notes which sections are in view. A section in view is looked at again only every 16th time, as in Beta, so
     /// it is still drawn for a moment after it left. That matters: `draw` orders its regions by first section.
-    pub fn look(&mut self, eye: [f64; 3], frustum: &Frustum, render_distance: u8) {
+    pub fn look(&mut self, eye: [f64; 3], frustum: &Frustum) {
         const MARGIN: f64 = 6.0;
-        let width = grid_width(render_distance);
-        for (corner, s) in &mut self.sections {
-            // Beta's place of a section in its array: the grid wraps around as the viewer moves
-            let [x, y, z] = corner.map(|c| c / SIZE);
-            let place = (z.rem_euclid(width) * LAYERS + y) * width + x.rem_euclid(width);
-            if s.empty || s.seen && (place as usize + self.looks) % 16 != 0 {
+        for (place, s) in self.sections.iter_mut().enumerate() {
+            if s.empty || s.seen && (place + self.looks) % 16 != 0 {
                 continue;
             }
+            let corner = s.corner;
             s.seen = frustum.sees(std::array::from_fn(|i| {
                 let low = f64::from(corner[i % 3]) - eye[i % 3];
                 if i < 3 { low - MARGIN } else { low + f64::from(SIZE) + MARGIN }
@@ -241,7 +260,7 @@ impl<C: Canvas> Chunks<C> {
         for x in low[0]..=high[0] {
             for y in low[1].max(0)..=high[1].min(LAYERS - 1) {
                 for z in low[2]..=high[2] {
-                    if let Some(s) = self.sections.get_mut(&[x * SIZE, y * SIZE, z * SIZE]) {
+                    if let Some(s) = self.section_mut([x * SIZE, y * SIZE, z * SIZE]) {
                         s.version += 1;
                     }
                 }
@@ -272,43 +291,43 @@ impl<C: Canvas> Chunks<C> {
         let (x0, z0) = (first(viewer[0]), first(viewer[2]));
         if self.order.is_empty() {
             let slots = (0..width).flat_map(|z| (0..LAYERS).flat_map(move |y| (0..width).map(move |x| [x, y, z])));
-            self.order = slots.map(|c| c.map(|v| v * SIZE)).collect();
+            self.width = width;
+            self.order = (0..(width * LAYERS * width) as u32).collect();
             // Beta starts with this grid at the origin and everything in view; what moves away from there loses the mark
-            self.sections = self.order.iter().map(|c| (*c, Section::new(true))).collect();
+            self.sections = slots.map(|c| Section::new(c.map(|v| v * SIZE), true)).collect();
         }
-        let mut old = std::mem::take(&mut self.sections);
-        for x in x0..x0 + width {
-            for y in 0..LAYERS {
-                for z in z0..z0 + width {
-                    let corner = [x * SIZE, y * SIZE, z * SIZE];
-                    let section = old.remove(&corner).unwrap_or_else(|| Section::new(false));
-                    self.sections.insert(corner, section);
-                }
+        for s in &mut self.sections {
+            let [x, y, z] = s.corner;
+            let inside = |c: i32, first: i32| (first + (c / SIZE - first).rem_euclid(width)) * SIZE;
+            let corner = [inside(x, x0), y, inside(z, z0)];
+            if corner != s.corner {
+                *s = Section::new(corner, false);
             }
         }
-        for c in &mut self.order {
-            c[0] = (x0 + (c[0] / SIZE - x0).rem_euclid(width)) * SIZE;
-            c[2] = (z0 + (c[2] / SIZE - z0).rem_euclid(width)) * SIZE;
-        }
-        let keyed = self.order.iter().map(|c| (distance2(*c, viewer), *c)).collect();
-        self.order = by_distance(keyed).into_iter().map(|(_, c)| c).collect();
+        let keyed = self.order.iter().map(|&i| (distance2(self.sections[i as usize].corner, viewer), i)).collect();
+        self.order = by_distance(keyed).into_iter().map(|(_, i)| i).collect();
         let reach = |c: i32, first: i32| c >= first - 1 && c <= first + width + 2;
         self.colors.retain(|&(cx, cz), _| reach(cx, x0) && reach(cz, z0));
     }
 
     fn snapshot(&mut self, w: &dyn WorldSource, maps: &ColorMaps, corner: Corner) -> Snapshot {
         let colors = &mut self.colors;
-        Snapshot::new(
+        // Neighbouring columns are mostly in the same chunk.
+        let mut last: Option<((i32, i32), Rc<[ColumnColor; 256]>)> = None;
+        Snapshot::from_columns(
             corner,
             [SIZE; 3],
             w.sky_dimming(),
             w.dimension().brightness_table(),
-            |x, y, z| w.cell(x, y, z),
+            |x, z, y0, out| w.column(x, z, y0, out),
             |x, z| {
                 let (cx, cz) = (x >> 4, z >> 4);
-                colors.entry((cx, cz)).or_insert_with(|| {
-                    Box::new(std::array::from_fn(|i| maps.column(w, cx * 16 + (i as i32 & 15), cz * 16 + (i as i32 >> 4))))
-                })[((z & 15) * 16 + (x & 15)) as usize]
+                if last.as_ref().is_none_or(|(at, _)| *at != (cx, cz)) {
+                    let color = |i| maps.column(w, cx * 16 + (i as i32 & 15), cz * 16 + (i as i32 >> 4));
+                    let chunk = colors.entry((cx, cz)).or_insert_with(|| Rc::new(std::array::from_fn(color)));
+                    last = Some(((cx, cz), chunk.clone()));
+                }
+                last.as_ref().map_or_else(ColumnColor::default, |(_, c)| c[((z & 15) * 16 + (x & 15)) as usize])
             },
         )
     }
@@ -332,7 +351,7 @@ impl<C: Canvas> Chunks<C> {
         }
         if w.sky_dimming() != self.sky_dimming {
             self.sky_dimming = w.sky_dimming();
-            self.sections.values_mut().filter(|s| s.skylit).for_each(|s| s.version += 1);
+            self.sections.iter_mut().filter(|s| s.skylit).for_each(|s| s.version += 1);
         }
         // a moved grid shows its new sections one frame later, unless the caller wants all of them now
         if wait || self.order.is_empty() {
@@ -342,15 +361,18 @@ impl<C: Canvas> Chunks<C> {
             self.workers.running -= 1;
             self.accept(r, built);
         }
+        // Sections that keep their mesh count against the limit too, as copying their blocks takes time.
+        let mut kept = 0;
         for i in 0..self.order.len() {
-            let corner = self.order[i];
-            let s = &self.sections[&corner];
+            let place = self.order[i] as usize;
+            let s = &mut self.sections[place];
             if s.asked == s.version {
                 continue;
             }
+            let corner = s.corner;
             if !w.chunk_loaded(corner[0] >> 4, corner[2] >> 4) {
-                let s = self.sections.get_mut(&corner).expect("section in order list");
                 s.empty = true;
+                s.look = None;
                 s.meshes = [None, None];
                 if s.drawn + 1 != s.version {
                     // what a worker still makes of the old blocks comes too late now
@@ -360,15 +382,22 @@ impl<C: Canvas> Chunks<C> {
                 continue;
             }
             let near = distance2(corner, viewer) <= NEAR;
-            if !near && !wait && self.workers.running >= self.workers.limit {
+            if !near && !wait && self.workers.running + kept >= self.workers.limit {
                 break;
             }
             let version = s.version;
             let blocks = self.snapshot(w, maps, corner);
             let skylit = blocks.has_skylight();
-            let s = self.sections.get_mut(&corner).expect("section in order list");
+            let look = (blocks.look(), options);
+            let s = &mut self.sections[place];
             s.asked = version;
             s.skylit = skylit;
+            // A mesh of the same blocks is there or on its way. It counts as an update, since Beta makes it anew.
+            if s.look.replace(look) == Some(look) {
+                self.updates += 1;
+                kept += 1;
+                continue;
+            }
             let job = Job { corner, version, blocks, options };
             if job.blocks.is_empty() {
                 self.accept(r, Built { corner, version, quads: Default::default() });
@@ -387,7 +416,7 @@ impl<C: Canvas> Chunks<C> {
     }
 
     fn accept(&mut self, r: &mut C, built: Built) {
-        let Some(s) = self.sections.get_mut(&built.corner) else { return };
+        let Some(s) = self.section_mut(built.corner) else { return };
         if built.version <= s.drawn {
             return;
         }
@@ -404,8 +433,9 @@ impl<C: Canvas> Chunks<C> {
         const GROW: f32 = 1.000001;
         let mut regions: Vec<([i32; 2], Vec<(Corner, &C::Mesh)>)> = Vec::new();
         let mut counts = Counts { all: self.order.len(), ..Counts::default() };
-        for corner in &self.order {
-            let section = &self.sections[corner];
+        for &place in &self.order {
+            let section = &self.sections[place as usize];
+            let corner = section.corner;
             let Some(mesh) = &section.meshes[pass] else {
                 counts.empty += 1;
                 continue;
@@ -417,8 +447,8 @@ impl<C: Canvas> Chunks<C> {
             counts.drawn += 1;
             let region = [corner[0].div_euclid(REGION), corner[2].div_euclid(REGION)];
             match regions.iter_mut().find(|(at, _)| *at == region) {
-                Some((_, list)) => list.push((*corner, mesh)),
-                None => regions.push((region, vec![(*corner, mesh)])),
+                Some((_, list)) => list.push((corner, mesh)),
+                None => regions.push((region, vec![(corner, mesh)])),
             }
         }
         if pass == 0 {
@@ -437,6 +467,54 @@ impl<C: Canvas> Chunks<C> {
                     .scale(GROW, GROW, GROW)
                     .translate(half, half, half);
                 r.mesh("terrain.png", mesh, &m.0, state);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::snapshot::{brightness_table, Cell as Block};
+
+    /// A box of random blocks, mostly liquid and air. `settled` turns flowing liquid into still.
+    fn random_job(seed: u64, settled: bool, change: Option<[i32; 3]>) -> Job {
+        let random = |x: i32, y: i32, z: i32| {
+            let mut v = seed ^ (x as u64) << 40 ^ (y as u64) << 20 ^ z as u64;
+            for _ in 0..3 {
+                v = (v ^ v >> 29).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            }
+            v ^ v >> 32
+        };
+        let block = |x, y, z| {
+            const IDS: [u8; 16] = [0, 0, 0, 8, 9, 8, 9, 10, 11, 10, 11, 1, 2, 18, 20, 79];
+            let v = random(x, y, z);
+            let id = IDS[v as usize & 15];
+            let id = if settled && matches!(id, 8 | 10) { id + 1 } else { id };
+            let meta = if matches!(id, 8..=11) { (v >> 4) as u8 & 15 } else { 0 };
+            let meta = if change == Some([x, y, z]) { meta ^ 1 } else { meta };
+            Block { id, meta, sky: (v >> 8) as u8 & 15, block: (v >> 12) as u8 & 15 }
+        };
+        let color = |x, z| ColumnColor { grass: [random(x, 0, z) as u8; 3], foliage: [random(x, 1, z) as u8; 3] };
+        let corner = [-16, 48, 32];
+        let blocks = Snapshot::new(corner, [SIZE; 3], 3, brightness_table(false), block, color);
+        let options = Options { fancy: seed & 1 == 0, smooth: seed & 2 == 0, anaglyph: false };
+        Job { corner, version: 1, blocks, options }
+    }
+
+    #[test]
+    fn settled_liquid_looks_like_flowing_liquid() {
+        for seed in 0..12 {
+            let (flowing, settled) = (random_job(seed, false, None), random_job(seed, true, None));
+            assert_eq!(flowing.blocks.look(), settled.blocks.look());
+            let (a, b) = (build(&flowing).quads, build(&settled).quads);
+            for (a, b) in a.iter().zip(&b) {
+                assert!(!a.is_empty());
+                assert!(bytemuck::cast_slice::<_, u8>(a) == bytemuck::cast_slice::<_, u8>(b), "seed {seed}");
+            }
+            // Any other difference shows, also in the blocks around the section.
+            for at in [[-16, 48, 32], [-19, 45, 29], [2, 66, 50]] {
+                assert_ne!(random_job(seed, false, Some(at)).blocks.look(), flowing.blocks.look());
             }
         }
     }

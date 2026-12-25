@@ -267,6 +267,9 @@ mod tests {
 
     #[test]
     fn deleting_outside_the_saves_folder_is_refused() {
-        for bad in ["", ".", "..", "../x", "a/b", "C:\\"] { assert!(delete_world(Path::new("saves"), bad).is_err(), "{bad}"); }
+        for bad in ["", ".", "..", "../x", "a/b"] { assert!(delete_world(Path::new("saves"), bad).is_err(), "{bad}"); }
+        // Elsewhere this is an ordinary name for a folder inside `saves`.
+        #[cfg(windows)]
+        assert!(delete_world(Path::new("saves"), "C:\\").is_err());
     }
 }

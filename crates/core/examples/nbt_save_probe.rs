@@ -105,12 +105,21 @@ fn main() -> Res<()> {
     Ok(())
 }
 
+/// What entering the world does to a loaded entity: full turns are taken out.
+fn enter(base: &mut EntityBase) { (base.yaw, base.pitch) = (base.yaw % 360.0, base.pitch % 360.0); }
+
 fn case(kind: &str, input: Vec<u8>) -> Res<String> {
     let c = nbt::from_bytes(input)?;
     let back = match kind {
         "nbt" => c,
         "entity" => match EntityRecord::from_nbt(&c)? {
-            Some(e) => e.to_nbt(),
+            Some(mut e) => {
+                let yaw = e.base.yaw;
+                enter(&mut e.base);
+                // A painting is turned to its wall after that.
+                if matches!(e.data, EntityData::Painting { .. }) { e.base.yaw = yaw; }
+                e.to_nbt()
+            }
             None => return Ok("NONE".into()),
         },
         "tile" => match TileEntityRecord::from_nbt(&c)? {
@@ -120,6 +129,7 @@ fn case(kind: &str, input: Vec<u8>) -> Res<String> {
         "player" => {
             let mut p = PlayerRecord::from_nbt(&c, is_known_item)?;
             p.wake();
+            enter(&mut p.base);
             p.to_nbt()
         }
         "level" => {
@@ -171,6 +181,7 @@ fn dump(world: &Path, out: &mut String) -> Res<()> {
     if let Some(tag) = &level.player {
         let mut player = PlayerRecord::from_nbt(tag, is_known_item)?;
         player.wake();
+        enter(&mut player.base);
         level.player = Some(player.to_nbt());
     }
     let root = level.to_nbt();
@@ -233,6 +244,7 @@ fn open(saves: &Path, name: &str, out: &mut String) -> Res<()> {
     writeln!(out, "new {new} seed {} time {} spawn {x},{y},{z} rain {},{}", level.seed, level.time, level.raining, level.rain_time)?;
     let mut player = PlayerRecord::from_nbt(level.player.as_ref().unwrap_or(&Compound::new()), is_known_item)?;
     player.wake();
+    enter(&mut player.base);
     writeln!(out, "player {}", hex(&nbt::to_bytes(&player.to_nbt())?))?;
     writeln!(out, "next map {}", MapStorage::open(storage.dir()).next_id("map")?)?;
     storage.save_level(&mut level, Some(&player))?;

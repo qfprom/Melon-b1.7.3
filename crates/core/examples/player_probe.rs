@@ -185,7 +185,14 @@ impl Probe {
 
     fn tick(&mut self) {
         let before: Vec<Entity> = self.world.entities.clone();
-        self.world.update_entities();
+        if let Some(turn) = self.world.update_entities() {
+            // The harness only notes the wish to travel, so the player finishes his turn right here.
+            let id = self.world.entities[turn].id;
+            self.world.with_entity(id, finish_tick);
+            let player = self.world.entities.remove(turn);
+            let player = self.world.finish_round(turn, player);
+            self.world.entities.insert(turn, player);
+        }
         for e in before {
             if self.world.entity(e.id).is_some() { continue; }
             let n = self.index(Some(e.id));

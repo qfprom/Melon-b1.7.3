@@ -88,7 +88,7 @@ impl Behavior for Mushroom {
         (0..128).contains(&p.y) && raw_light(w, p) < 13 && info(w.id_at(p.down())).opaque
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) {
-        if !self.can_stay(w, p, id) { uproot(w, p, id); }
+        if !w.look(|w| self.can_stay(w, p, id)) { uproot(w, p, id); }
     }
     fn update_tick(&self, w: &mut World, p: BlockPos, id: u8) {
         if w.rand.next_i32_bound(100) != 0 { return; }
@@ -96,7 +96,7 @@ impl Behavior for Mushroom {
         let dy = w.rand.next_i32_bound(2) - w.rand.next_i32_bound(2);
         let dz = w.rand.next_i32_bound(3) - 1;
         let to = p.offset(dx, dy, dz);
-        if w.id_at(to) == AIR && self.can_stay(w, to, id) {
+        if w.look(|w| w.id_at(to) == AIR && self.can_stay(w, to, id)) {
             // Two more draws whose result Beta never uses.
             w.rand.next_i32_bound(3);
             w.rand.next_i32_bound(3);
@@ -112,10 +112,10 @@ impl Rooted for Wheat {
 
 /// Growth speed from the farmland around the plant, halved when rows are planted side by side.
 fn wheat_growth(w: &World, p: BlockPos) -> f32 {
-    let wheat = |dx, dz| w.id_at(p.offset(dx, 0, dz)) == WHEAT;
-    let along_x = wheat(-1, 0) || wheat(1, 0);
-    let along_z = wheat(0, -1) || wheat(0, 1);
-    let diagonal = wheat(-1, -1) || wheat(1, -1) || wheat(1, 1) || wheat(-1, 1);
+    // All eight are looked at, in this order, because looking makes missing chunks.
+    let [north, south, west, east, corners @ ..] =
+        [(0, -1), (0, 1), (-1, 0), (1, 0), (-1, -1), (1, -1), (1, 1), (-1, 1)].map(|(dx, dz)| w.id_at(p.offset(dx, 0, dz)) == WHEAT);
+    let (along_x, along_z, diagonal) = (west || east, north || south, corners.contains(&true));
     let mut speed = 1.0f32;
     for dx in -1..=1 { for dz in -1..=1 {
         let ground = p.offset(dx, -1, dz);
@@ -135,7 +135,7 @@ impl Behavior for Wheat {
         if w.light_value(above.x, above.y, above.z) < 9 { return; }
         let stage = w.meta_at(p);
         if stage < 7 {
-            let odds = (100.0f32 / wheat_growth(w, p)) as i32;
+            let odds = (100.0f32 / w.look(|w| wheat_growth(w, p))) as i32;
             if w.rand.next_i32_bound(odds) == 0 { w.put_meta(p, stage + 1); }
         }
     }
@@ -166,7 +166,7 @@ impl Behavior for Cactus {
         SIDES.iter().all(|&s| !w.material_at(p.side(s)).is_solid()) && matches!(w.id_at(p.down()), CACTUS | SAND)
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) {
-        if !self.can_stay(w, p, id) { uproot(w, p, id); }
+        if !w.look(|w| self.can_stay(w, p, id)) { uproot(w, p, id); }
     }
     fn on_entity_collide(&self, w: &mut World, _: BlockPos, _: u8, e: &mut Entity) { glue::hurt(w, e, 1) }
 }
@@ -185,6 +185,6 @@ impl Behavior for Reeds {
     }
     fn can_stay(&self, w: &World, p: BlockPos, id: u8) -> bool { self.can_place_at(w, p, id) }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) {
-        if !self.can_stay(w, p, id) { uproot(w, p, id); }
+        if !w.look(|w| self.can_stay(w, p, id)) { uproot(w, p, id); }
     }
 }

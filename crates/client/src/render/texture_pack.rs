@@ -143,6 +143,7 @@ impl TexturePacks {
 mod tests {
     use super::*;
     use crate::render::jar::encode_png;
+    use std::io::Write;
 
     /// Minimal zip with stored (uncompressed) entries.
     fn zip(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
@@ -186,7 +187,16 @@ mod tests {
         let red = packs.list().iter().position(|p| p.name == "Red.ZIP").unwrap();
         assert_eq!(packs.list()[red].description, ["A line that is much longer than th", "Second"]);
 
-        let mut r = Renderer::new_offscreen(16, 16);
+        let mut r = match Renderer::try_offscreen(16, 16) {
+            Ok(r) => r,
+            Err(e) if e.starts_with("No graphics card") => {
+                // Written straight to the stream, because the test runner hides what a passing test prints.
+                let _ = writeln!(std::io::stderr(), "SKIPPED the second half of pack_overrides_jar_and_falls_back: {e}");
+                std::fs::remove_dir_all(root).unwrap();
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
         assert_eq!(packs.list()[red].icon_texture(&mut r), "texture-pack-icon/Red.ZIP");
         let jar = r.image("terrain.png");
         let clouds = r.image("environment/clouds.png");

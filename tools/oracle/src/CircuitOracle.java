@@ -134,7 +134,12 @@ public class CircuitOracle {
             return true;
         }
         boolean add(sn e) { return super.b(e); }
-        void drop(sn e, boolean counted) { b.remove(e); this.c(e.bG, e.bI).b(e); if (!counted) d.remove(e); }
+        /** Out of the entity list at once. Unless it is a body, it also gets off its vehicle and leaves the players. */
+        void drop(sn e, boolean body) {
+            if (!body) this.e(e);
+            b.remove(e);
+            this.c(e.bG, e.bI).b(e);
+        }
         public void d(int x, int y, int z, int a, int b) {
             event("act " + x + " " + y + " " + z + " " + a + " " + b);
             super.d(x, y, z, a, b);

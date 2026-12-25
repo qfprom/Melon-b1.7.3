@@ -641,12 +641,12 @@ pub(crate) fn plate_area(x: i32, y: i32, z: i32) -> Aabb {
 /// Stone plates feel living things, wooden ones feel everything.
 fn presses(id: u8, entity: &Entity) -> bool { id == WOODEN_PLATE || entity.is_living() }
 
-/// `moving` is the entity that steps on the plate: it is lifted out of the world while it moves, so the search
-/// does not see it.
+/// `moving` is the entity that steps on the plate. It is lifted out of the world while it moves, and what stands in
+/// for it there still has the box from before the move.
 fn update_plate(world: &mut World, x: i32, y: i32, z: i32, id: u8, moving: Option<&Entity>) {
     let was = world.block_meta(x, y, z) == 1;
     let area = plate_area(x, y, z);
-    let now = world.entities_in_aabb(&area).into_iter().filter_map(|e| world.entity(e))
+    let now = world.entities_in_aabb_except(&area, moving.map_or(-1, |e| e.id)).into_iter().filter_map(|e| world.entity(e))
         .chain(moving.filter(|e| e.bounding_box().intersects(&area)))
         .any(|e| presses(id, e));
     if now != was {

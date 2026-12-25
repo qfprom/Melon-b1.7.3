@@ -61,27 +61,30 @@ def main(label, *groups):
         sys.exit(f"{label}: probe does not build\n{build.stderr[-3000:]}")
     probe = os.path.join(ROOT, "target", "release", "examples", "player_probe" + (".exe" if os.name == "nt" else ""))
 
+    # One process for all cases, as in Beta: some things, such as the bounds of ladders, outlive a world.
+    run = subprocess.run([probe], input="".join(scripts), capture_output=True, text=True, timeout=1200)
+    played = split(run.stdout)
+    if run.returncode:
+        print(f"  probe crashed in {next(reversed(played), scripts[0].split()[1])}: {run.stderr.strip()[-300:]}")
+
     failed, compared = collections.Counter(), 0
     for script in scripts:
         name = script.split()[1]
         expect = beta.get(name, [])
         compared += len(expect)
-        run = subprocess.run([probe], input=script, capture_output=True, text=True, timeout=120)
-        ours = split(run.stdout).get(name, [])
+        ours = played.get(name, [])
         n = next((k for k in range(max(len(expect), len(ours))) if expect[k:k + 1] != ours[k:k + 1]), None)
         error = next((l for l in expect if l.startswith("ERROR")), None)
-        if n is None and not error and expect and run.returncode == 0:
+        if n is None and not error and expect:
             continue
         failed[name.split("-")[0]] += 1
         if error or not expect:
             print(f"  {name}: oracle: {error or 'no output'}")
-        if run.returncode:
-            print(f"  {name}: probe crashed: {run.stderr.strip()[-300:]}")
         if n is not None:
             b, o = (side[n] if n < len(side) else "<end>" for side in (expect, ours))
             print(f"  {name}: line {n} of {len(expect)}, beta / melon: {describe(b, o)}")
             if verbose:
                 print("    before:", expect[n - 1] if n else "-", "\n    beta:  ", b, "\n    melon: ", o)
     print(f"{label}: {len(scripts) - failed.total()}/{len(scripts)} cases, {compared} lines compared" + (f", failures {dict(failed)}" if failed else ""))
-    sys.exit(bool(failed))
+    sys.exit(bool(failed or run.returncode))
 

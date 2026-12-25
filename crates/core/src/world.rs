@@ -112,7 +112,6 @@ pub struct World {
     pub maps: MapStore,
     pub generator: Option<Arc<dyn Generator>>,
     pub store: Option<Box<dyn ChunkStore>>,
-    // SWARM-STUB: these two serve the client of a server.
     /// With `remote`: blocks that were changed here and not by the server, with what was there before. The
     /// connection takes them back unless the server confirms them.
     pub guesses: Vec<((i32, i32, i32), (u8, u8))>,
@@ -483,6 +482,7 @@ impl World {
     pub fn spawn_particle(&mut self, name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64) {
         self.events.push(Event::Particle { name, x, y, z, vx, vy, vz });
     }
+
     /// A block does something by itself: note block, piston.
     pub fn block_action(&mut self, x: i32, y: i32, z: i32, a: i32, b: i32) {
         self.events.push(Event::BlockAction { x, y, z, a, b });

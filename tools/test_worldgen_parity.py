@@ -23,7 +23,7 @@ STAGES = ["temps", "hums", "biomes", "snow_temps", "shape", "surface", "caves"]
 CHUNK = ["blocks", "meta", "heightmap", "sky", "light"]
 END = ["loaded", "rand", "ticks"]
 WORLD = ["populated", "blocks", "meta", "heightmap", "sky", "light", "tiles"]
-FIXED_SEEDS = [404, 1337, 0, -1, 3365863294776449022, -4172144997902289642]
+FIXED_SEEDS = [404, 1337, 0, -1, 1234567890123456789, -4172144997902289642]
 
 # Corners of areas that lie in one biome: seed, chunk x, chunk z.
 BIOME_AREAS = {

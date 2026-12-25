@@ -1,8 +1,8 @@
 //! Repeatable headless benchmark. See docs/PERFORMANCE.md for how to read and compare results.
 //!
-//!   cargo run --release -p melon-core --example perf_bench -- [scenario ...] [--runs N] [--ticks N] [--radius N] [--pace MS]
+//!   cargo run --release -p melon-core --example perf_bench -- [scenario ...] [--runs N] [--ticks N] [--radius N] [--pace MS] [--chunks N]
 //!
-//! Scenarios: gen fill save idle walk fly nether stream. All but `stream` do the same work every time and end with
+//! Scenarios: gen fill save idle walk fly trip nether stream. All but `stream` do the same work every time and end with
 //! `hash=`, a digest of the blocks, light, entities, events and random numbers they produced: a change that is
 //! only about speed must not change it. Counts (`allocs`, `cells`) do not depend on what else the PC is doing.
 use melon_core::dimension::Dimension;
@@ -174,7 +174,7 @@ fn new_game(seed: i64, source: Source) -> Game {
     game
 }
 
-struct Options { runs: usize, ticks: i32, radius: i32, pace: u64 }
+struct Options { runs: usize, ticks: i32, radius: i32, pace: u64, chunks: usize }
 
 /// Ticks `game` while `drive` steers it, and reports.
 fn play(name: &str, game: &mut Game, ticks: i32, mut drive: impl FnMut(&mut Game, i32)) {
@@ -326,6 +326,57 @@ fn scenario(name: &str, o: &Options) {
                 for (_, cx, cz) in missing.into_iter().take(4) { game.world.insert_generated(generator.generate(cx, cz)); }
             });
         }
+        // A long trip in one direction through a saved world, 20 blocks a second, with all chunks in range loaded
+        // as in "fly". Chunks are never dropped, so whatever looks at all of them gets slower and slower.
+        // Chunks enter between the measured ticks. Each line is about the last 400 ticks before it.
+        "trip" => {
+            let dir = std::env::temp_dir().join(format!("melon_trip_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            unseeded::reset(42);
+            melon_core::block::glue::seed_block_rand(42);
+            let live = LIVE.load(Relaxed);
+            let mut game = Game::open(&dir, "w", "w", 42).expect("a new save");
+            game.load_radius = 0;
+            if let Some(p) = game.player_mut() { p.rand = melon_core::java_random::JavaRandom::new(119); }
+            let (x0, z0) = game.player().map_or((0.0, 0.0), |p| (p.x, p.z));
+            let generator = game.world.generator.clone().unwrap();
+            let r = o.radius;
+            let (mut plain, mut saving) = (Times::default(), Times::default());
+            let mut digest = Digest(1);
+            let mut goals = [1000, 2000, 3000, 4500, 6000, 7500].into_iter().filter(|&g| g <= o.chunks).peekable();
+            let mut n = 0;
+            while let Some(&goal) = goals.peek() {
+                if let Some(p) = game.player_mut() {
+                    let (yaw, pitch) = (p.yaw, p.pitch);
+                    p.place(x0 + n as f64, 110.0, z0, yaw, pitch);
+                    (p.motion_x, p.motion_y, p.motion_z, p.fall_distance) = (0.0, 0.0, 0.0, 0.0);
+                    p.living.health = 20;
+                }
+                let (px, pz) = game.player_chunk();
+                let mut missing: Vec<_> = square(r).map(|(dx, dz)| (dx * dx + dz * dz, px + dx, pz + dz))
+                    .filter(|&(_, cx, cz)| !game.world.has_chunk(cx, cz)).collect();
+                missing.sort_unstable();
+                for (_, cx, cz) in missing.into_iter().take(4) { game.world.insert_generated(generator.generate(cx, cz)); }
+                let times = if (game.world.time + 1) % 40 == 0 { &mut saving } else { &mut plain };
+                times.measure(|| game.tick());
+                digest.events(&mut game.world);
+                n += 1;
+                for (t, keep) in [(&mut plain, 390), (&mut saving, 10)] {
+                    if t.0.len() > keep { t.0.remove(0); t.1.remove(0); }
+                }
+                if game.world.chunks.len() < goal { continue; }
+                goals.next();
+                plain.line("tick");
+                saving.line("autosave");
+                let w = &mut game.world;
+                println!("  {:<12} chunks={} tick={n} entities={} tiles={} due={} light queue={} memory={} MB", "", w.chunks.len(),
+                    w.entities.len(), w.tile_entities.iter().count(), w.scheduled_ticks().iter().count(), w.pending_light(), (LIVE.load(Relaxed) - live) >> 20);
+            }
+            digest.world(&mut game.world);
+            println!("  {:<12} hash={:016x}", "", digest.0);
+            drop(game);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
         "nether" => {
             let mut game = new_game(42, unsaved_terrain());
             game.travel();
@@ -363,7 +414,7 @@ fn scenario(name: &str, o: &Options) {
 }
 
 fn main() {
-    let mut o = Options { runs: 1, ticks: 1200, radius: 14, pace: 50 };
+    let mut o = Options { runs: 1, ticks: 1200, radius: 14, pace: 50, chunks: 6000 };
     let mut names = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -373,6 +424,7 @@ fn main() {
             "--ticks" => o.ticks = number() as i32,
             "--radius" => o.radius = number() as i32,
             "--pace" => o.pace = number(),
+            "--chunks" => o.chunks = number() as usize,
             _ => names.push(a),
         }
     }

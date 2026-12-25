@@ -291,16 +291,19 @@ impl World {
         if let Some(c) = self.chunks.edit(&((x / 16.0).floor() as i32, (z / 16.0).floor() as i32)) { c.had_entities = true; }
     }
 
-    /// The end of the turn of a player who has left for `new`. Beta files him here once more if his first step
-    /// there led into another section. Without a chunk at that place he belongs to none and loses a tick.
+    /// The end of the turn of a player who has left for `new`. If his first step there led into another section,
+    /// Beta files him under that one here, in the dimension he left. The lists of the new one stay as they are:
+    /// he can be found where he arrived, not where he is, until he crosses into a section again. Without a chunk
+    /// here at that place he belongs to none and loses a tick.
     pub fn file_departed_player(&mut self, id: i32, new: &mut World) {
         let Some(e) = new.entity(id) else { return };
         let now = ((e.x / 16.0).floor() as i32, layer(e.y), (e.z / 16.0).floor() as i32);
         if new.entity_home.get(&id) == Some(&now) { return; }
-        new.leave_section(id);
         if let Some(c) = self.chunks.edit(&(now.0, now.2)) {
             c.had_entities = true;
-            new.enter_section(id, now.0, now.1, now.2);
+            new.entity_home.insert(id, (now.0, now.1.clamp(0, 7), now.2));
+        } else {
+            new.entity_home.remove(&id);
         }
     }
 

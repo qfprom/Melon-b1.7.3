@@ -4,7 +4,7 @@
 use melon_core::block::{set_fancy_leaves, glue::seed_block_rand, Screen};
 use melon_core::entity::{mobs, unseeded, using, with_entity, Entity, EntityKind};
 use melon_core::game::{unsaved_terrain, Game};
-use melon_core::input::{Action, Button, MoveKey};
+use melon_core::input::{Action, Button, MoveKey, WindowAction};
 use melon_core::item::ItemStack;
 use melon_core::java_random::JavaRandom;
 use melon_core::stats::Stats;
@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 pub struct Probe {
     pub game: Option<Game>, pub seed: i64, pub count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom,
     difficulty: Option<u8>, pub hands: bool,
+    /// Dead since before the last tick, which is when the screen for respawning opens.
+    death_screen: bool,
     /// Do not print a new game before the client is in it.
     pub quiet: bool,
 }
@@ -62,6 +64,34 @@ impl Hash {
     fn new() -> Self { Self(0xcbf29ce484222325) }
     fn i(&mut self, x: i32) { self.0 = (self.0 ^ x as u32 as u64).wrapping_mul(0x100000001b3); }
     fn text(&mut self, s: &str) { for c in s.bytes() { self.i(c as i32); } }
+    /// The same as `text` with this number written out, but much quicker.
+    fn number(&mut self, n: i64) {
+        let (mut digits, mut at, mut left) = ([0; 20], 20, n.unsigned_abs());
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (left % 10) as u8;
+            left /= 10;
+            if left == 0 { break; }
+        }
+        if n < 0 { self.i(b'-' as i32); }
+        for &c in &digits[at..] { self.i(c as i32); }
+    }
+}
+
+/// Java's Arrays.hashCode, which takes bytes as signed. Sixteen bytes at a time, as whole worlds go through this.
+fn array_hash(bytes: &[u8]) -> i32 {
+    const POWERS: [i32; 17] = {
+        let mut p = [1i32; 17];
+        let mut n = 1;
+        while n < 17 { p[n] = p[n - 1].wrapping_mul(31); n += 1; }
+        p
+    };
+    let (parts, rest) = bytes.as_chunks::<16>();
+    let v = parts.iter().fold(1i32, |v, part| {
+        let sum = (0..16).fold(0i32, |sum, n| sum.wrapping_add((part[n] as i8 as i32).wrapping_mul(POWERS[15 - n])));
+        v.wrapping_mul(POWERS[16]).wrapping_add(sum)
+    });
+    rest.iter().fold(v, |v, &b| v.wrapping_mul(31).wrapping_add(b as i8 as i32))
 }
 
 pub fn reset(world: &mut World, seed: i64, count: i64, hands: bool) {
@@ -90,7 +120,7 @@ impl Probe {
         let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
         Self {
             game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(),
-            item_rand: JavaRandom::new(0), difficulty: None, hands: false, quiet: false,
+            item_rand: JavaRandom::new(0), difficulty: None, hands: false, death_screen: false, quiet: false,
         }
     }
 
@@ -134,9 +164,9 @@ impl Probe {
         }
         let (seed, count, hands) = (self.seed, self.count, self.hands);
         let game = self.game.as_mut().expect("case comes first");
-        // Things a random script tries: they happen only when they can.
+        // Things a random script tries: they happen only when they can. A tick begins between death and its screen.
         if let Some(what) = p[0].strip_prefix("try-") {
-            let can = game.world.entity_or_departed(game.player_id).is_some_and(|e| if what == "click" { e.player().window.is_some() } else { e.living.health <= 0 });
+            let can = game.world.entity_or_departed(game.player_id).is_some_and(|e| if what == "click" { e.player().window.as_ref().is_some_and(|w| i(p[1]) < w.slots.slot_count() as i32) } else { self.death_screen && e.living.health <= 0 });
             if can { self.run(&[&[what], &p[1..]].concat(), line); }
             return;
         }
@@ -167,7 +197,11 @@ impl Probe {
             }
             "select" => game.act(Action::Select(i(p[1]) as usize)),
             "drop" => game.act(Action::Drop),
-            "inventory" => game.act(Action::OpenInventory),
+            // The inventory key: an open window takes it and closes.
+            "inventory" => {
+                let open = game.player().is_some_and(|e| e.player().window.is_some());
+                game.act(if open { Action::Window(WindowAction::Close) } else { Action::OpenInventory });
+            }
             // The real client frees the mouse when the player dies, so only a script can turn a dead body.
             "turn" => if let Some(e) = me(game) { e.turn(d(p[1]) as f32, d(p[2]) as f32); },
             "click" => { with_entity(&mut game.world, id, |e, w| using::click_window(w, e, i(p[1]), i(p[2]) as u8, p[3] == "1")); }
@@ -176,7 +210,10 @@ impl Probe {
                 if let Some(TileEntity::Sign(t)) = game.world.tile_entities.get_mut(&at) { t.lines[i(p[1]) as usize] = p[2].into(); }
             }
             "close" => {
-                if let Some(e) = game.player_mut() { e.player_mut().editing_sign = None; }
+                if let Some(e) = me(game) {
+                    let sign = e.player_mut().editing_sign.take();
+                    if e.living.health <= 0 && (sign.is_some() || e.player().window.is_some()) { self.death_screen = true; }
+                }
                 with_entity(&mut game.world, id, |e, w| using::close_window(w, e));
             }
             "look" => if let Some(e) = me(game) { (e.yaw, e.pitch) = (d(p[1]) as f32, d(p[2]) as f32); },
@@ -270,6 +307,7 @@ impl Probe {
         self.count += 1;
         let game = self.game.as_mut().unwrap();
         reset(&mut game.world, self.seed, self.count, self.hands);
+        self.death_screen = game.world.entity_or_departed(game.player_id).is_some_and(|e| e.living.health <= 0 && e.player().editing_sign.is_none());
         game.tick();
         game.world.drain_events();
         let (missed, at) = game.world.missed_reads();
@@ -286,7 +324,7 @@ impl Probe {
         let w = &game.world;
         if self.hands {
             println!("t {}", self.count);
-            player(game);
+            player(game, detail);
             return near(game, detail);
         }
         let mut s = format!("t {} time {} rand {:x} cells {} cave {} dark {}", self.count, w.time, w.rand.seed_state(), w.tick_seed, w.cave_sound_wait, w.sky_darkening);
@@ -297,14 +335,23 @@ impl Probe {
             for l in &lines { h.text(l); if detail { println!("  {prefix}{l}"); } }
             format!(" {label}{} {:x}", lines.len(), h.0)
         };
-        s += &note("due ", "due ", w.scheduled_ticks().iter().map(|t| format!("{} {} {} {} {}", t.x, t.y, t.z, t.id, t.time)).collect());
+        // Far from settled land there can be a million of these, so they are not made into text first.
+        let mut due = Hash::new();
+        for t in w.scheduled_ticks().iter() {
+            for (n, v) in [t.x as i64, t.y as i64, t.z as i64, t.id as i64, t.time].into_iter().enumerate() {
+                if n > 0 { due.i(b' ' as i32); }
+                due.number(v);
+            }
+            if detail { println!("  due {} {} {} {} {}", t.x, t.y, t.z, t.id, t.time); }
+        }
+        write!(s, " due {} {:x}", w.scheduled_ticks().len(), due.0).unwrap();
         write!(s, " chunks {}", w.chunks.len()).unwrap();
         s += &note("entities ", "", w.entities.iter().map(|e| entity(w, e)).collect());
         let mut tiles: Vec<_> = w.tile_entities.iter().filter(|(_, t)| !matches!(t, TileEntity::Piston(_))).map(|(at, t)| tile(at, t)).collect();
         tiles.sort();
         s += &note("tiles ", "tile ", tiles);
         println!("{s}");
-        player(game);
+        player(game, detail);
         if land { self.land(detail); }
     }
 
@@ -321,8 +368,7 @@ impl Probe {
             let parts = [&c.blocks[..], c.data.as_raw(), c.sky_light.as_raw(), c.block_light.as_raw(), &c.height_map[..]];
             let mut s = format!("  chunk {} {} {}", c.x, c.z, c.populated as i32);
             for (h, part) in h.iter_mut().zip(parts) {
-                // Java's Arrays.hashCode, which takes bytes as signed.
-                let v = part.iter().fold(1i32, |v, &b| v.wrapping_mul(31).wrapping_add(b as i8 as i32));
+                let v = array_hash(part);
                 h.i(v);
                 write!(s, " {v:x}").unwrap();
             }
@@ -414,8 +460,8 @@ fn tile((x, y, z): (i32, i32, i32), t: &TileEntity) -> String {
     s
 }
 
-fn player(game: &Game) {
-    let Some(e) = game.player() else { return println!("  me nowhere") };
+fn player(game: &Game, detail: bool) {
+    let Some(e) = game.world.entity_or_departed(game.player_id) else { return println!("  me nowhere") };
     let p = e.player();
     let mut s = format!("  me {} dead {} held {} slots", e.living.health, e.dead as i32, p.inventory.selected);
     for t in p.inventory.slots.iter().chain(&p.inventory.armor) { write!(s, " {}", stack(*t)).unwrap(); }
@@ -435,6 +481,7 @@ fn player(game: &Game) {
         let mut s = format!("  map {} centre {} {} steps {} pixels {pixels:x} marks {}", t.damage, m.center_x, m.center_z, m.updates, m.markers.len());
         for k in &m.markers { write!(s, " {} {} {} {}", k.kind, k.x, k.z, k.turn).unwrap(); }
         println!("{s}");
+        if detail { for (z, row) in m.pixels.chunks(128).enumerate() { println!("  row {z} {}", row.iter().map(|b| format!("{b:02x}")).collect::<String>()); } }
     }
     s = "  eyes".into();
     for v in [e.x, e.y, e.z, e.prev_x, e.prev_y, e.prev_z] { write!(s, " {:x}", v.to_bits()).unwrap(); }

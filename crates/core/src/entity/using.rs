@@ -257,11 +257,12 @@ fn in_reach(e: &Entity, world: &World, at: Screen) -> bool {
     }
 }
 
-/// Once per tick: a window closes when its owner is gone or too far away.
+/// Once per tick: a window closes when what it belongs to is gone or too far away. The dead keep theirs until the
+/// next tick begins, see `input::run`.
 pub(super) fn check_window(e: &mut Entity, world: &mut World) {
     if world.remote { return; }
     let Some((at, lost)) = e.player().window.as_ref().map(|w| (w.at, w.lost.iter().any(Option::is_some))) else { return };
-    if lost || !e.is_alive() || !in_reach(e, world, at) { close_window(world, e); }
+    if lost || !in_reach(e, world, at) { close_window(world, e); }
 }
 
 /// Where clicks put what leaves the window.

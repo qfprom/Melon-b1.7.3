@@ -267,6 +267,40 @@ fn corrections_death_and_kicks() {
     assert_eq!(t.seats[a].net.tick(&mut World::new(), &mut Body::standing(0.0, 0.0, 0.0)), vec![]);
 }
 
+/// The server closes the window of somebody who dies, and what he had in the cursor or the grid falls out.
+#[test]
+fn death_closes_windows() {
+    let mut t = Table::new("death_windows", "");
+    let (a, b) = (t.enter("alice"), t.enter("bob"));
+    let lies = |s: &Seat, id: i16, count: i8| {
+        s.net.entities().filter(|e| matches!(&e.kind, EntityKind::Item(i) if (i.id, i.count) == (id, count))).count()
+    };
+    t.walk(a, 8.5, 10.0);
+    t.seats[a].net.use_on_block((8, 64, 12), 2);
+    t.until("chest", 20, |s| s[a].net.has_open_window() && s[a].net.window().slots[1].is_some());
+    // The first three seconds are safe.
+    t.ticks(60);
+    let held = t.seats[a].net.window().slots[1].expect("diamonds");
+    t.seats[a].net.click(1, 0, false);
+    // One of a stack into the grid.
+    let net = &mut t.seats[b].net;
+    let slot = (9..45).find(|&i| net.window().slots[i].is_some_and(|s| s.count > 2)).expect("a stack");
+    let stack = net.window().slots[slot].unwrap();
+    net.click(slot as i16, 0, false);
+    net.click(1, 1, false);
+    t.ticks(5);
+    assert!(t.seats[a].net.has_open_window());
+    assert_eq!((lies(&t.seats[b], held.id, held.count), lies(&t.seats[a], stack.id, 1)), (0, 0));
+
+    t.console.send("op bob".into()).unwrap();
+    t.ticks(2);
+    t.seats.iter_mut().for_each(|s| s.net.chat("/kill"));
+    t.until("both die", 20, |s| s.iter().all(|s| s.net.health.is_some_and(|h| h <= 0)));
+    t.until("the chest closes", 5, |s| !s[a].net.has_open_window());
+    t.until("the cursor falls", 5, |s| lies(&s[b], held.id, held.count) == 1);
+    t.until("the grid falls", 5, |s| lies(&s[a], stack.id, 1) == 1 && lies(&s[a], stack.id, stack.count - 1) == 1);
+}
+
 #[test]
 fn food_beds_and_the_portal() {
     let mut t = Table::new("beds", "spawn-monsters=false\n");

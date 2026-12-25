@@ -256,14 +256,13 @@ impl AudioBackend for Ears {
     fn set_listener(&mut self, _: Listener) {}
 }
 
-/// The real interface. It gives a player who respawns the generator that the script wants, notices the hint about
-/// the inventory, and counts how often the pause menu is drawn, because each time saves a few chunks.
+/// The real interface. It gives a player who respawns the generator that the script wants, and notices the hint
+/// about the inventory.
 struct Watched {
     menus: Menus,
     player_seed: Rc<Cell<i64>>,
     player: i32,
     hinted: Rc<Cell<bool>>,
-    pauses: Rc<Cell<u32>>,
 }
 
 impl Watched {
@@ -325,9 +324,6 @@ impl Gui for Watched {
         self.menus.inventory_hint(now);
     }
     fn draw(&mut self, frame: &GuiFrame, ctx: &mut GuiContext, out: &mut Vec<GuiLayer>) {
-        if self.menus.screen().is_some_and(|s| s.name == "Pause") {
-            self.pauses.set(self.pauses.get() + 1);
-        }
         self.menus.draw(frame, ctx, out);
     }
 }
@@ -382,7 +378,6 @@ struct Live {
     seen: Rc<RefCell<Option<Vec<String>>>>,
     dips: Rc<Cell<u32>>,
     hinted: Rc<Cell<bool>>,
-    pauses: Rc<Cell<u32>>,
     now: Rc<Cell<Now>>,
 }
 
@@ -420,12 +415,11 @@ impl Live {
         let seen = Rc::new(RefCell::new(None));
         let dips = Rc::new(Cell::new(0));
         let hinted = Rc::new(Cell::new(false));
-        let pauses = Rc::new(Cell::new(0));
         let resources = resources();
         let parts = Parts {
             models: Box::new(Watching { figures: Figures::new(resources.font.clone()), dips: dips.clone() }),
             renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0, splashes: Splashes::default() }),
-            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves"), 1_000_000), player_seed, player, hinted: hinted.clone(), pauses: pauses.clone() }),
+            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves"), 1_000_000), player_seed, player, hinted: hinted.clone() }),
             sessions: Box::new(Starter { game, records: records.clone() }),
             audio,
         };
@@ -439,7 +433,7 @@ impl Live {
         probe.game = Some(Game::from_world(World::new(), unsaved_terrain(), spawn_player));
         heard.borrow_mut().clear();
         hinted.set(false);
-        Self { app, probe, records, heard, seen, dips, hinted, pauses, now }
+        Self { app, probe, records, heard, seen, dips, hinted, now }
     }
 
     /// Let the script work on the game that the client plays.
@@ -506,9 +500,6 @@ impl Live {
         self.wait(FRAME_MS);
         for line in self.seen.borrow_mut().take().into_iter().flatten() {
             println!("{line}");
-        }
-        if let n @ 1.. = self.pauses.take() {
-            println!("  pause menu drawn {n}");
         }
     }
 

@@ -270,8 +270,8 @@ public class GameOracle {
     static void tick() throws Exception {
         pulse();
         for (int n = 0; n < 20 && mc.f.j(); n++) { } // The game's main loop spreads the light before it draws.
-        // Every frame of the pause menu saves a few chunks more, so both sides have to draw it equally often: twice per
-        // tick, and once more when the mouse was let go. Our side counts its own frames, and the counts are compared.
+        // Every frame of the pause menu saves a few chunks more, and SizeOnDisk has only what was saved up to there. So this
+        // side draws it as often as crates/client/examples/live_probe.rs: twice per tick, and once more when the mouse was let go.
         int frames = LIVE && mc.r instanceof oz ? released ? 3 : 2 : 0;
         for (int f = 0; f < frames; f++) {
             int n = (Integer) get(oz.class, mc.r, "a");
@@ -290,7 +290,6 @@ public class GameOracle {
         for (String l : heard) out.println("  sound " + l);
         heard.clear();
         seen.forEach(out::println);
-        if (frames > 0) out.println("  pause menu drawn " + frames);
     }
 
     // --- printing ---

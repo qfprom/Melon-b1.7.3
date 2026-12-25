@@ -42,7 +42,7 @@ Of the 48 rows, 34 are now ported, 7 deliberate and 7 still open.
 
 Paths without a folder are below `crates/core/src/`; `client/` means `crates/client/src/`, `server/` means `crates/server/src/`.
 
-1. **Arrows at a moving piston** (`sl`). Once a moving piston has been drawn, Beta pushes arrows stuck in it further than we do, by up to 1.375 blocks. In Beta, drawing it
+1. **Arrows at a moving piston** (`sl`). Once a moving piston has been drawn, Beta pushes arrows stuck in it further than we do, by up to 1.375 blocks; dropped items and the player as well. In Beta, drawing it
    changes the box that all pistons share. Described in `KNOWN_DIFFERENCES.md`, section 2, but not settled. Game `arrow-at-piston`.
    The box of a piston that is out is fixed: `8e996db`, `entity/objects/geom.rs`.
 2. **The cast of a fishing rod on our own server** (`cs`). Other players do not see the arm swing. The client reports the swing since `38b9182`, but using the rod has

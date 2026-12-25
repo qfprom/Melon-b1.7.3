@@ -131,7 +131,7 @@ script was for. Now each game also has to reach its goal, such as going through 
 
 Most of these differences are too small to see. 47 of the 412 pictures are identical in every pixel. In 364, at most 0.1 % of the
 pixels are clearly off, by more than 8 of 255. One is just above that: a single row of pixels in a boat, 0.11 %. In the game with the piston, some arrows are up to 1.4 blocks away
-from where they are in Beta.
+from where they are in Beta. Dropped items and the player are sometimes pushed less far as well. The fix comes with the next version.
 <!-- Same source as the row on pictures. 47 + 364 + 1 = 412. -->
 
 Beta has 583 classes that matter here. An audit has read every one of them against the jar: 554 are

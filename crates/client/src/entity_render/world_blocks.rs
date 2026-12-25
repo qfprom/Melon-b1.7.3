@@ -93,6 +93,9 @@ mod tests {
         fn selection_box(&self, _: i32, _: i32, _: i32) -> [f64; 6] {
             [0.0; 6]
         }
+        fn block_bounds(&self, _: i32, _: i32, _: i32) -> [f64; 6] {
+            [0.0; 6]
+        }
         fn ray_hit(&self, _: [f64; 3], _: [f64; 3]) -> Option<[f64; 3]> {
             None
         }

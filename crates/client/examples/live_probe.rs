@@ -7,11 +7,11 @@
 mod game_probe;
 
 use game_probe::{seed_of_player, Probe};
-use melon_client::app::{App, Config, Parts};
+use melon_client::app::{App, Config, HostRequest, Parts};
 use melon_client::audio::{self, AudioBackend, Listener, Seeds, SoundManager};
-use melon_client::entity_render::{world_blocks::WorldBlocks, Canvas};
+use melon_client::entity_render::{world_blocks::WorldBlocks, Canvas, Surroundings};
 use melon_client::figures::Figures;
-use melon_client::gui::{font::Font, lang, Lang, Resources};
+use melon_client::gui::{font::Font, lang, EntityView, Lang, Resources};
 use melon_client::input::KeyEvent;
 use melon_client::menus::Menus;
 use melon_client::options::Options;
@@ -21,8 +21,10 @@ use melon_client::play::{local::Local, records::Records};
 use melon_client::plug::*;
 use melon_client::render::batch::{Blend, Vertex};
 use melon_client::render::jar::Archive;
+use melon_client::render::particles::Particles;
 use melon_client::render::source::fluid_at_eyes;
 use melon_client::render::tint::ColorMaps;
+use melon_client::render::weather::Splashes;
 use melon_client::timer::Now;
 use melon_core::block;
 use melon_core::game::{spawn_player, unsaved_terrain, Game};
@@ -46,6 +48,7 @@ struct Onlooker {
     climates: Climates,
     maps: ColorMaps,
     ticks: i32,
+    splashes: Splashes,
 }
 
 /// Mean and mean distance from it, in units of 1e-5.
@@ -136,8 +139,16 @@ impl Renderer for Onlooker {
     fn block_changed(&mut self, _: i32, _: i32, _: i32) {}
     fn reload_chunks(&mut self) {}
     fn reload_textures(&mut self) {}
-    fn tick(&mut self, session: Option<&dyn Session>, _: &Options, _: &mut Vec<WorldEvent>) {
-        self.ticks += i32::from(session.is_some());
+    fn tick(&mut self, session: Option<&dyn Session>, options: &Options, events: &mut Vec<WorldEvent>) {
+        let Some(s) = session else { return };
+        self.ticks += 1;
+        self.climates.follow(s.world().seed);
+        let source = Source { world: s.world(), climates: &self.climates };
+        let mut drops = Particles::new(0);
+        if let Some(sound) = self.splashes.tick(&source, viewer(s).pos, self.ticks, options.fancy_graphics, &mut drops) {
+            let ([x, y, z], name) = (sound.pos, sound.name.into());
+            events.push(WorldEvent::Sound { name, x, y, z, volume: sound.volume, pitch: sound.pitch });
+        }
     }
     fn world_event(&mut self, _: &WorldEvent, _: &dyn Session) {}
     fn draw(&mut self, frame: &Frame, models: &mut dyn EntityModels) {
@@ -153,6 +164,40 @@ impl Renderer for Onlooker {
     }
     fn take_chunk_updates(&mut self) -> u32 {
         0
+    }
+}
+
+/// The real entity drawing, with a count of how often the hand was made to dip.
+struct Watching {
+    figures: Figures,
+    dips: Rc<Cell<u32>>,
+}
+
+impl EntityModels for Watching {
+    fn before_hand(&mut self, session: &mut dyn Session) {
+        self.figures.before_hand(session);
+    }
+    fn draw(&mut self, stage: Stage, world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas) {
+        self.figures.draw(stage, world, options, sight, out);
+    }
+    fn picked_up(&mut self, item: &PickedUp, at: [f64; 3], world: &WorldFrame, options: &Options, sight: &Sight, out: &mut Canvas) {
+        self.figures.picked_up(item, at, world, options, sight, out);
+    }
+    fn figure(&mut self, figure: &EntityView, world: &WorldFrame, options: &Options, light: &dyn Surroundings, out: &mut Canvas) {
+        self.figures.figure(figure, world, options, light, out);
+    }
+    fn take_textures(&mut self) -> Vec<(String, Image)> {
+        self.figures.take_textures()
+    }
+    fn hand(&mut self, action: HandAction) {
+        self.dips.set(self.dips.get() + 1);
+        self.figures.hand(action);
+    }
+    fn tick(&mut self, session: &dyn Session) {
+        self.figures.tick(session);
+    }
+    fn drawn(&self) -> usize {
+        self.figures.drawn()
     }
 }
 
@@ -319,6 +364,7 @@ struct Live {
     records: SharedRecords,
     heard: Rc<RefCell<Vec<String>>>,
     seen: Rc<RefCell<Option<Vec<String>>>>,
+    dips: Rc<Cell<u32>>,
     now: Rc<Cell<Now>>,
 }
 
@@ -334,6 +380,7 @@ impl Live {
         let seeds = Seeds { manager: 0, sounds: 0, records: 0, music: 0 };
         let player_seed = Rc::new(Cell::new(seed_of_player(probe.seed)));
         let player = game.borrow().as_ref().map_or(0, |g| g.player_id);
+        let username = game.borrow().as_ref().and_then(|g| g.player()).map_or("Player".into(), |e| e.player().name.clone());
         let heard = Rc::new(RefCell::new(Vec::new()));
         let mut audio = SoundManager::new(Box::new(Ears(heard.clone())), seeds, &options);
         for name in SOUNDS.split_whitespace() {
@@ -347,15 +394,16 @@ impl Live {
         let image = |name: &str| jar.image(name).expect("a picture in the jar");
         let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
         let seen = Rc::new(RefCell::new(None));
+        let dips = Rc::new(Cell::new(0));
         let resources = resources();
         let parts = Parts {
-            models: Box::new(Figures::new(resources.font.clone())),
-            renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0 }),
-            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves")), player_seed, player }),
+            models: Box::new(Watching { figures: Figures::new(resources.font.clone()), dips: dips.clone() }),
+            renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0, splashes: Splashes::default() }),
+            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves"), 1_000_000), player_seed, player }),
             sessions: Box::new(Starter { game, records: records.clone() }),
             audio,
         };
-        let config = Config { dir: dir.into(), resources: None, username: "Player".into(), size: SIZE, fullscreen: false, ignore_focus: true };
+        let config = Config { dir: dir.into(), resources: None, username, size: SIZE, fullscreen: false, ignore_focus: true };
         let now = Rc::new(Cell::new(Now { wall_ms: 1_000_000, mono_ns: 0 }));
         let clock = now.clone();
         let mut app = App::new(config, parts, Box::new(move || clock.get()));
@@ -364,7 +412,7 @@ impl Live {
         // Trades places with the session's game while the script looks at or changes that one.
         probe.game = Some(Game::from_world(World::new(), unsaved_terrain(), spawn_player));
         heard.borrow_mut().clear();
-        Self { app, probe, records, heard, seen, now }
+        Self { app, probe, records, heard, seen, dips, now }
     }
 
     /// Let the script work on the game that the client plays.
@@ -376,6 +424,7 @@ impl Live {
         let ours = self.probe.game.as_mut().unwrap();
         self.records.borrow_mut().swap(&mut ours.stats);
         if let Some(e) = ours.player_mut() {
+            e.player_mut().hand_dips = self.dips.get();
             let digging = &mut e.player_mut().digging;
             (digging.progress, digging.prev_progress) = (progress, prev_progress);
         }
@@ -390,6 +439,14 @@ impl Live {
         let t = self.now.get();
         self.now.set(Now { wall_ms: t.wall_ms + ms, mono_ns: t.mono_ns + ms * 1_000_000 });
         self.app.frame();
+        for request in self.app.take_requests() {
+            // Letting go of the pointer puts it in the middle of the window.
+            if let HostRequest::Grab(false) = request {
+                self.app.input.move_pointer(SIZE.0 / 2, SIZE.1 / 2 - 1);
+                // The figure in the inventory looks at where the pointer was a frame ago.
+                self.app.frame();
+            }
+        }
     }
 
     fn tick(&mut self) {
@@ -411,8 +468,8 @@ impl Live {
         }
     }
 
-    /// Window pixel over the middle of a slot or button of the open screen.
-    fn point(&mut self, what: &str, number: i32) -> (i32, i32) {
+    /// Window pixel over the middle of a slot or button of the open screen, if it has that one.
+    fn point(&mut self, what: &str, number: i32) -> Option<(i32, i32)> {
         let size = self.app.size();
         let (w, h) = (size.width, size.height);
         let (x, y) = match (what, number) {
@@ -427,7 +484,7 @@ impl Live {
                     block::Screen::LargeChest(..) => ContainerKind::Chest(6),
                 };
                 let height = if let ContainerKind::Chest(rows) = kind { 114 + rows * 18 } else { 166 };
-                let slot = kind.slots()[number as usize];
+                let slot = *kind.slots().get(number as usize)?;
                 ((w - 176) / 2 + slot.0 + 8, (h - height) / 2 + slot.1 + 8)
             }
             ("button", _) => {
@@ -446,20 +503,30 @@ impl Live {
             }
             _ => (1, 1),
         };
-        ((x * SIZE.0 + SIZE.0 / 2) / w, SIZE.1 - 1 - ((h - 1 - y) * SIZE.1 + SIZE.1 / 2) / h)
+        Some(((x * SIZE.0 + SIZE.0 / 2) / w, SIZE.1 - 1 - ((h - 1 - y) * SIZE.1 + SIZE.1 / 2) / h))
     }
 
     fn run(&mut self, line: &str, words: &[&str]) {
         let n = |i: usize| words[i].parse::<i32>().expect("a number");
+        let no_screen = self.app.screen_name().is_empty();
         let input = &mut self.app.input;
         match words[0] {
             "tick" => (0..n(1)).for_each(|_| self.tick()),
             "mouse" => input.push_button(n(1), n(2) == 1),
             "wheel" => input.push_wheel(n(1)),
-            "key" => input.push_key(KeyEvent { code: n(1), down: n(2) == 1, ch: '\0' }, false),
+            "key" => input.push_key(KeyEvent { code: n(1), down: n(2) == 1, ch: words.get(3).and_then(|w| w.chars().next()).unwrap_or('\0') }, false),
+            "escape" => {
+                if !no_screen {
+                    for down in [true, false] {
+                        input.push_key(KeyEvent { code: 1, down, ch: '\0' }, false);
+                    }
+                }
+            }
+            "point" if no_screen => {}
             "point" => {
-                let (x, y) = self.point(words[1], n(2));
-                self.app.input.move_pointer(x, y);
+                if let Some((x, y)) = self.point(words[1], n(2)) {
+                    self.app.input.move_pointer(x, y);
+                }
             }
             "turn" => {
                 input.add_motion(n(1).into(), n(2).into());

@@ -161,9 +161,9 @@ pub fn controls(input: MoveInput) -> Controls {
     }
 }
 
-pub fn pick(world: &World, id: i32, partial: f32) -> Option<Pick> {
+pub fn pick(world: &mut World, id: i32, partial: f32) -> Option<Pick> {
     // A dead body still aims after it has left the world.
-    Some(match player::aim(world.entity_or_departed(id)?, world, partial)? {
+    Some(match world.look(|w| player::aim(w.entity_or_departed(id)?, w, partial))? {
         Target::Block(b) => Pick::Block { x: b.x, y: b.y, z: b.z, face: b.face.into() },
         Target::Entity(id) => Pick::Entity(id),
     })
@@ -196,7 +196,7 @@ pub fn put_out_fire(world: &mut World, (x, y, z): At, face: i32) {
     let (x, y, z) = (x + dx, y + dy, z + dz);
     if world.block_id(x, y, z) == block::ids::FIRE {
         world.play_aux(1004, x, y, z, 0);
-        world.set_block_notify(x, y, z, 0, 0);
+        world.set_block_id_notify(x, y, z, 0);
     }
 }
 

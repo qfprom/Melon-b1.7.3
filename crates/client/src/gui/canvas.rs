@@ -42,7 +42,9 @@ impl Layer {
             }
             let state = State {
                 blend: d.batch.blend,
-                depth_test: d.batch.depth_test,
+                depth_test: d.batch.depth_test || d.batch.depth_write,
+                // See `target`: the canvas writes without a test only for `depth_always`.
+                depth_always: d.batch.depth_write && !d.batch.depth_test,
                 depth_write: d.batch.depth_write,
                 cull: d.cull,
                 alpha_ref: if d.alpha_test { 0.1 } else { -1.0 },

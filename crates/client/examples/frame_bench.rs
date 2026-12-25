@@ -72,7 +72,7 @@ fn main() {
     let records = Records::open(&dir, "Bench", &String::from_utf8_lossy(&surface.resource("achievement/map.txt").unwrap_or_default()));
     let parts = Parts {
         models: Box::new(Figures::new(resources.font.clone())),
-        gui: Box::new(Menus::new(resources, saves.clone())),
+        gui: Box::new(Menus::new(resources, saves.clone(), 0)),
         renderer: Box::new(Painter::new(surface, &dir, &options, 0)),
         sessions: Box::new(Worlds { saves, records: Rc::new(RefCell::new(records)) }),
         audio: SoundManager::new(Box::new(Engine::new(true)), Seeds::from_time(), &options),

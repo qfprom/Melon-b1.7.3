@@ -108,6 +108,16 @@ impl Probe {
                 let e = self.world.entity_mut(id).unwrap();
                 e.place(num(p[2]), num(p[3]), num(p[4]), e.yaw, e.pitch);
             }
+            "remote" => {
+                self.world.remote = true;
+                for e in &mut self.world.entities { e.living.puppet = e.kind.is_mob(); }
+            }
+            "status" => {
+                let id = self.ent(p[1]);
+                with_entity(&mut self.world, id, |e, w| e.behavior().on_status(e, w, int(p[2]) as i8));
+                self.dump(false);
+                self.flush();
+            }
             "bolt" => {
                 unseeded::new_random(); // the bolt's own source
                 let id = self.ent(p[1]);
@@ -339,6 +349,7 @@ impl Probe {
         if e.kind.is_mob() {
             write!(s, " hurt={}/{} die={} atk={} age={} body={} in={},{},{} jump={} look={} w={},{}", e.hurt_resist, l.hurt_time, l.death_time, l.attack_time,
                 l.idle_ticks, hf(l.body_yaw), hf(l.strafe), hf(l.forward), hf(l.turn), bit(l.jumping), self.idx(l.look_target), hf(e.width), hf(e.height)).unwrap();
+            write!(s, " hand={}", e.behavior().held_item(e).map_or("-".into(), |i| format!("{},{},{}", i.id, i.count, i.damage))).unwrap();
             if !matches!(e.kind, EntityKind::Slime(_) | EntityKind::Ghast(_)) {
                 write!(s, " tgt={} path=", self.idx(l.target)).unwrap();
                 match &l.path { None => s.push('-'), Some(p) => write!(s, "{}/{}", p.next, p.points.len()).unwrap() }

@@ -96,6 +96,10 @@ public class MobsOracle {
             }
             case "ride" -> ent(p[1]).i(p[2].equals("-1") ? null : ent(p[2]));
             case "move" -> { sn e = ent(p[1]); e.c(d(p[2]), d(p[3]), d(p[4]), e.aS, e.aT); }
+            // remote: from now on this is the world of a client on a server
+            case "remote" -> { world.B = true; for (Object o : world.b) if (o instanceof ls && !(o instanceof gs)) ((ls) o).V = true; }
+            // status <mob> <n>: what a server's packet does
+            case "status" -> { ent(p[1]).a((byte) i(p[2])); dump(false); flush(); }
             case "bolt" -> { int q = world.q; world.q = 0; c b = new c(world, 0, 0, 0); world.q = q; ent(p[1]).a(b); flush(); }
             case "path" -> { // path <mob> x y z range
                 dh r = world.a(ent(p[1]), i(p[2]), i(p[3]), i(p[4]), (float) d(p[5])); path(r); }
@@ -196,6 +200,8 @@ public class MobsOracle {
                 s.append(" hurt=").append(m.by).append('/').append(m.aa).append(" die=").append(m.ad).append(" atk=").append(m.ae).append(" age=").append(m.av)
                  .append(" body=").append(hx(m.H)).append(" in=").append(hx(m.aw)).append(',').append(hx(m.ax)).append(',').append(hx(m.ay)).append(" jump=").append(m.az ? 1 : 0)
                  .append(" look=").append(idx(m.Z())).append(" w=").append(hx(m.bg)).append(',').append(hx(m.bh));
+                iz hand = m.r_();
+                s.append(" hand=").append(hand == null ? "-" : hand.c + "," + hand.a + "," + hand.i());
                 if (e instanceof ii c) {
                     s.append(" tgt=").append(idx(c.d));
                     Field f = ii.class.getDeclaredField("a"); f.setAccessible(true);

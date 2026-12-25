@@ -6,12 +6,14 @@ use melon_client::figures::Figures;
 use melon_client::gui::Resources;
 use melon_client::crash;
 use melon_client::host::{self, Deadline, End};
+use melon_client::memory::Memory;
 use melon_client::menus::Menus;
 use melon_client::options::OptionsFile;
 use melon_client::painter::{show_splash, Painter};
 use melon_client::play::{records::Records, Worlds};
 use melon_client::plug::StartRequest;
 use melon_client::render::Renderer;
+use melon_client::stepped::Stepped;
 use melon_client::timer::Now;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -31,6 +33,7 @@ const USAGE: &str = "melon-client [username] [options]
   --control PORT       listen for commands on 127.0.0.1; 0 picks a port
   --offscreen          run without a window
   --deadline SECONDS   stop after this time (default 120 with --control or --offscreen)
+  --stepped SEED       time moves only by control commands, and randomness is fixed
   --smoke TICKS        run the game without graphics and print where the player ends up";
 
 const SCRIPTED_DEADLINE: u64 = 120;
@@ -50,6 +53,7 @@ struct Args {
     offscreen: bool,
     deadline: Option<u64>,
     smoke: Option<u64>,
+    stepped: Option<i64>,
 }
 
 impl Args {
@@ -105,6 +109,7 @@ fn parse_args(mut words: impl Iterator<Item = String>) -> Result<Args, String> {
             "--offscreen" => args.offscreen = true,
             "--deadline" => args.deadline = Some(number(&value()?)?),
             "--smoke" => args.smoke = Some(number(&value()?)?),
+            "--stepped" => args.stepped = Some(number(&value()?)?),
             "--help" => return Err(USAGE.into()),
             _ if word.starts_with("--") => return Err(format!("unknown option {word}\n{USAGE}")),
             _ if args.username.is_none() => args.username = Some(word),
@@ -132,9 +137,15 @@ fn run(args: Args) -> Result<i32, String> {
         smoke(ticks);
         return Ok(0);
     }
+    if args.stepped.is_some() && !(args.offscreen && args.control.is_some()) {
+        return Err("--stepped needs --offscreen and --control".into());
+    }
     let scripted = args.control.is_some() || args.offscreen;
     let limit = args.deadline.or(scripted.then_some(SCRIPTED_DEADLINE));
     let deadline = Deadline::start(limit.map(Duration::from_secs));
+
+    let stepped = args.stepped.map(Stepped::new);
+    let clock = || -> Box<dyn FnMut() -> Now> { stepped.as_ref().map_or(Box::new(Now::read), |s| Box::new(s.clock())) };
 
     let dir = args.dir.or_else(default_dir).ok_or("no home folder found, use --dir")?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -157,10 +168,16 @@ fn run(args: Args) -> Result<i32, String> {
         let guid_map = surface.resource("achievement/map.txt").unwrap_or_default();
         let records = Records::open(&dir, &username, &String::from_utf8_lossy(&guid_map));
         let saves = dir.join("saves");
-        let painter = Painter::new(surface, &dir, &options, Now::read().mono_ns);
+        let mut painter = Painter::new(surface, &dir, &options, args.stepped.unwrap_or(Now::read().mono_ns));
+        painter.fixed_seed = args.stepped;
+        let font = resources.font.clone();
+        let mut menus = Menus::new(resources, saves.clone(), clock()().wall_ms);
+        if args.stepped.is_some() {
+            menus.memory = || Memory { max: 1, total: 0, free: 0 };
+        }
         Ok(Parts {
-            models: Box::new(Figures::new(resources.font.clone())),
-            gui: Box::new(Menus::new(resources, saves.clone())),
+            models: Box::new(Figures::new(font)),
+            gui: Box::new(menus),
             renderer: Box::new(painter),
             sessions: Box::new(Worlds { saves, records: Rc::new(RefCell::new(records)) }),
             audio,
@@ -179,7 +196,8 @@ fn run(args: Args) -> Result<i32, String> {
 
     let end = if args.offscreen {
         let surface = Renderer::new_offscreen(size.0 as u32, size.1 as u32);
-        let mut app = App::new(config, parts(surface, size)?, Box::new(Now::read));
+        let mut app = App::new(config, parts(surface, size)?, clock());
+        app.stepped = stepped;
         prepare(&mut app)?;
         host::run_offscreen(&mut app, deadline)
     } else {

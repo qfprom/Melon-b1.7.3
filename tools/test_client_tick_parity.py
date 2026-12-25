@@ -2,19 +2,19 @@
 
 Script lines: `start REMOTE`, input (`button N DOWN`, `wheel AMOUNT`, `key CODE DOWN`), world state
 (`pick`, `pick ENTITY`, `pick X Y Z FACE`, `block X Y Z ID`, `item SLOT COUNT ID DAMAGE`, `wear AMOUNT` of
-what is in hand while the game is not paused, `result USE AIR CONSUMED`, `player HEALTH ASLEEP`), focus
+what is in hand while the game is not paused; blocks never wear, so it skips them, `result USE AIR CONSUMED`, `player HEALTH ASLEEP`), focus
 (`active ON`, `unfocused MS`), `gap MS` since the last tick, and `tick`, which prints the calls made and
 the state after it. Session, renderer and GUI are stand-ins on both sides, but the item on screen and its
-height come from the real hand; screens on our side are the stub menus. F3+S is left out: it starts a
-download thread in the jar."""
-import random, re
+height come from the real hand; screens on our side are the stub menus. F3+S makes both sides
+read a folder of empty sound files again, which the first line names (`sounds FOLDER`)."""
+import atexit, os, random, re, shutil, tempfile
 from client_oracle import Report, compile_oracles, run_jar, run_ours
 
 KEYS = [17, 30, 31, 32, 57, 42, 54, 16, 18, 20, 33, 1, 28, 59, 61, 62, 63, 65, 66, 87, 2, 3, 9, 10, 11]
 # Instant, fast, unbreakable and clickable blocks.
 BLOCKS = [50, 18, 78, 20, 3, 7, 64]
 # Few kinds, so that neighbours are often equal, or the same tool in another state.
-ITEMS = [(3, 0), (3, 0), (270, 0), (270, 0), (270, 1), (270, 2), (351, 0), (351, 4)]
+ITEMS = [(3, 0), (3, 0), (270, 0), (270, 0), (270, 1), (270, 2), (351, 0), (351, 4), (50, 0), (1, 0)]
 
 
 def item(rng, slot):
@@ -35,12 +35,10 @@ def script(rng, games, ticks):
                 for _ in range(3):
                     if rng.random() < busy:
                         code = rng.choice(KEYS)
-                        if code == 31 and 61 in keys or code == 61 and 31 in keys:
-                            continue
                         keys ^= {code}
                         out.append(f"key {code} {int(code in keys)}")
                     if rng.random() < busy:
-                        b = rng.choice([0, 0, 0, 1])
+                        b = rng.choice([0, 0, 0, 1, 2])
                         buttons ^= {b}
                         out.append(f"button {b} {int(b in buttons)}")
                 if rng.random() < 0.05:
@@ -74,7 +72,12 @@ def script(rng, games, ticks):
 
 compile_oracles()
 lines = script(random.Random(64), 200, 200)
-text = "\n".join(lines) + "\n"
+sounds = tempfile.mkdtemp(prefix="melon-sounds-")
+atexit.register(shutil.rmtree, sounds, ignore_errors=True)
+os.makedirs(os.path.join(sounds, "newsound/step"))
+for name in ("stone", "wood", "gravel", "grass", "sand", "cloth"):
+    open(os.path.join(sounds, f"newsound/step/{name}1.ogg"), "w").close()
+text = "\n".join([f"sounds {sounds}", *lines]) + "\n"
 ends = [i for i, l in enumerate(lines) if l == "tick"]
 
 

@@ -180,8 +180,12 @@ impl World {
 
     /// Save and drop every chunk more than `radius` chunks from all `centers`. At most `limit` at a time.
     pub fn unload_far_chunks(&mut self, centers: &[(i32, i32)], radius: i32, limit: usize) {
-        let near = |(x, z): (i32, i32)| centers.iter().any(|c| (x - c.0).abs() <= radius && (z - c.1).abs() <= radius);
-        let mut far: Vec<_> = self.chunks.keys().copied().filter(|&at| !near(at)).collect();
+        self.unload_chunks(limit, |(x, z)| centers.iter().any(|c| (x - c.0).abs() <= radius && (z - c.1).abs() <= radius));
+    }
+
+    /// Save and drop chunks that `keep` does not want, at most `limit` at a time.
+    pub fn unload_chunks(&mut self, limit: usize, keep: impl Fn((i32, i32)) -> bool) {
+        let mut far: Vec<_> = self.chunks.keys().copied().filter(|&at| !keep(at)).collect();
         far.sort_unstable();
         for (cx, cz) in far.into_iter().take(limit) {
             // A chunk that could not be saved stays, or what happened in it would be lost.
@@ -320,6 +324,15 @@ impl World {
         }
     }
 
+    /// Before a map is drawn: one without data gets a number of its own and starts at the spawn, as in its first tick.
+    pub fn number_map(&mut self, stack: &mut crate::item::ItemStack) {
+        self.read_map(stack.damage);
+        if self.maps.is_known(stack.damage) { return; }
+        let (x, _, z) = self.spawn;
+        self.maps.of(stack, (x, z), self.dimension);
+        self.keep_map_number();
+    }
+
     fn save_maps(&mut self) -> Result<()> {
         let Some(store) = &mut self.store else { return Ok(()) };
         let mut done = Ok(());
@@ -335,7 +348,19 @@ impl World {
     // --- climate and spawn ---
 
     pub fn climate(&self, x: i32, z: i32) -> Climate {
-        self.generator.as_ref().map_or(Climate { snows: false, rains: self.dimension != -1 }, |g| g.climate(x, z))
+        match (&self.generator, &self.distant_land) {
+            (Some(land), _) => land.climate(x, z),
+            (None, Some(land)) if self.dimension == 0 => land.climate(x, z),
+            // Other dimensions are dry everywhere.
+            (None, Some(_)) => Climate::default(),
+            (None, None) => Climate { snows: false, rains: self.dimension != -1 },
+        }
+    }
+
+    /// The seed a server gave. It says where rain falls, but makes no land: that comes from the server.
+    pub fn learn_seed(&mut self, seed: i64) {
+        self.seed = seed;
+        self.distant_land = Some(Arc::new(crate::game::Overworld::new(seed)));
     }
 
     /// The first block from y 63 upwards with air on top, loading the chunk if need be.

@@ -2,9 +2,7 @@
 
 Every way in which Melon knowingly differs from Beta 1.7.3, and everything that could not be checked.
 
-First read on 2026-12-24 at client-int `56d0d68`, core-int `ffa88d3` and server-int `ae6148e`. What core-int `122dd14` has
-fixed was moved to the last section, and so was what `swarm/gaps` `3043296` has fixed. Of the latter, core-int `122dd14` lacks
-`f7d849e`, `a63d3f6`, `cc65bcd`, `d79deb6`, `85e26f4` and `aca9121`.
+First read on 2026-12-24, brought up to date the same evening on `main` `6a5f6c9`. Not every older entry was read again then.
 
 - One line per entry: what differs, where, why. Paths without a folder are below `crates/core/src/`.
 - **Read** means found by comparing source code and never seen in a running game. **Ledger** means the entry comes from
@@ -22,6 +20,10 @@ fixed was moved to the last section, and so was what `swarm/gaps` `3043296` has 
 - Land of a dimension that cannot be saved on leaving stays in memory and is tried again at each full save. Beta loses its changes (`578b61a`).
 - `idcounts.dat` and `map_N.dat` are written to `<name>.tmp` and renamed. Beta writes in place, so a kill can leave half a file (`disk.rs`, `c0ea258`).
 - If `idcounts.dat` cannot be read, new maps count on from the highest `map_N.dat`. Beta starts at 0 and overwrites old maps (`c0ea258`).
+- A `Player` tag that cannot be read keeps the world from opening, with the reason on the screen and the file as it was. Beta opens the world without putting the player in it, and the next save writes `level.dat` without the tag, so his things are gone (`game.rs`, `open_watched`; Beta `fd.a(gs)`). **Read.**
+- `level.dat` keeps the last saved `Player` tag while the player is between two dimensions. Beta takes him out of the old world first and then saves it, so the file has no player until the first save in the new one, and a crash in between costs him his things (`save/live.rs`, `save_level`; Beta `Minecraft.m()`, `ei.a(List)`). **Read.**
+- A saved chunk without its `SkyLight` or `HeightMap` array, or with one of the wrong length, gets both made anew. Missing `BlockLight` and `Data` start at 0. Beta means to do the same, but takes the empty array for a present one and fails at the first look into it (`save/chunk.rs`; Beta `to.a(fd, nu)`, `wi.a()`). **Read.**
+- Entities and tile entities with an unknown ID, or with damaged fields, stay in the chunk's save as they were, though the game does not show them. Beta drops those with an unknown ID, so its next save of the chunk loses them, and one with damaged fields makes it generate the whole chunk anew (`save/chunk.rs`, `split_known`; Beta `jc.a(nu, fd)`, `ow.c`). **Read.**
 - Statistics: the current file is copied to `.old`, then the new one is renamed over it. Beta renames twice, with a moment without a current file (`save/stats.rs`, `c0ea258`).
 - The second portal search, for a small site, stops at y 0. Beta's (`ur`, method `c`) has no check for the bottom of the world, so in a column open to the void it never ends and the game hangs (`dimension/travel.rs`; from the bytecode, not run).
 - A rail that is popped while it is being placed leaves its cell as it is. Beta throws a `NullPointerException` in `pc.a` (`block/rails.rs`).
@@ -29,6 +31,9 @@ fixed was moved to the last section, and so was what `swarm/gaps` `3043296` has 
 - Names of slabs with damage above 3 and dye with damage above 15 are safe to ask for. Beta crashes. Not obtainable in play (`crates/client/src/gui/data.rs`).
 - Saves with a furnace whose fuel is no item, or a map larger than 128, load. Beta crashes, so the save harness leaves them out (`tools/oracle/src/SaveOracle.java`).
 - More than 256 values in one entity metadata list end the connection. There are only 32 indexes, and Beta reads until its memory is full (`net/wire.rs`, `META_LIMIT`).
+- An entity value of type 7, which does not exist, ends the connection. Beta puts an empty place in the list and crashes when it applies the list to an entity (`net/wire.rs`, `metadata`; Beta `ud.a`). **Read.**
+- A picture in a texture pack that cannot be read is taken from the jar. Beta shows its "missingtex" picture at the first load, keeps the old picture when the pack is switched, and crashes if the file is no picture at all (`crates/client/src/render/batch.rs`, `load_image`; Beta `ji.b`). **Read.**
+- A texture pack in use that changes on the disk is loaded when the player leaves the texture pack screen with "Done". Beta finds the changed file but never opens it, so everything looks like the default pack until another pack is chosen or the game starts again (`crates/client/src/render/texture_pack.rs`; Beta `ik.a()`, `vp.a`). **Read.**
 - A failure of the game or the graphics card saves the world and gives the reason. Beta shows a crash report window, which we do not have (`crates/client/src/crash.rs`, client-int `298ac91`).
 
 ### Weak points kept as in Beta
@@ -45,13 +50,13 @@ Finished save files have the same layout as Beta's. These risks are the same too
 ### Timing that Beta ties to the machine
 - Chunks in view load nearest first, a few per tick, and are made on other threads. Beta loads them as they are drawn, so its order depends on frame times (`game.rs`, `stream_chunks`).
 - Light runs in 20 batches per tick. Beta runs one per drawn frame (`game.rs`, `LIGHT_BATCHES_PER_TICK`).
+- The performance setting ("Max FPS", "Balanced", "Power saver") does not change how fast sections of land get their mesh, because other threads make them. Beta builds at least once per frame, and in the two slower modes it goes on in the time that is left of the frame (`crates/client/src/render/chunks.rs`; Beta `px.a(float, long)`). **Read.**
 - Tile entities of a chunk are listed in the order of Java 8 and later. Java 5 to 7 hash differently. Eight or more in one hash bucket may also differ (`world/tiles.rs`).
 
 ### Drawing and text
 - The TNT flash is blended additively. Beta uses the alpha of the frame buffer, which has none, so the picture is the same (`crates/client/src/entity_render/`).
 - Half a surrogate pair in a text field becomes U+FFFD. Both draw nothing (`crates/client/src/gui/widgets.rs`).
 - "Advanced OpenGL" is kept, saved and rebuilds the chunks as in Beta, but does no occlusion queries, so it should cost only speed (`crates/client/src/render/scene.rs`). In Beta a query hides a chunk section whose box, 6 blocks larger on each side, has no visible pixel. With answers that are up to date the picture stays the same. Beta's answers come late, so sections can appear late there. A box around the camera shows no front side, so Beta can also hide a near section that is not among the 16 nearest; a small simulation puts that at 0.05 to 0.5 % of positions, and nobody has seen it in a game. The F3 count of hidden sections stays 0. **Read** in `n.java`.
-
 - Beta writes `stats_<user>_unsent.dat` again whenever a screen opens or closes, changed or not. Ours writes it only when a number changed, so our `.old` copy can be one change older. Beta reads the copy only when the file itself is gone (`crates/client/src/play/records.rs`).
 
 ### Our own additions
@@ -72,6 +77,7 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 - Kept as we know it: each movement packet runs one tick of that player, up to 100 packets per server tick (`crates/server/src/session.rs`).
 - Kept as we know it: other players are not told of a death, so the body does not fall over for them (`crates/server/src/server.rs`).
 - Kept as we know it: only the rider is told which vehicle he is in. For others he follows the vehicle by his own position.
+- Own choice: a mob forgets its target when the target's chunk is unloaded. The shared class `ii` keeps hold of a target until it is dead, so a mob of the original should go on towards the place where the target was last. Single player is not concerned: neither game unloads chunks there (`entity/mobs/ai.rs`, `creature`).
 
 ### Beta differs from itself
 - Fog on large surfaces: Beta asks for the distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the one card measured, the distance is taken at the corners of a polygon. `render/draw.wgsl` does that on every card.
@@ -87,12 +93,25 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 
 ## 3. Open
 
-Short because every partial row of the ledger at `315d17c` is fixed or deliberate by now, not because all is proven equal. Section 4
-says what nobody has tested.
+The third audit (`docs/SWARM_AUDIT.md`, section 2) left ten rows of the ledger partial. Two of them are fixed on `main`: statistics
+without a line in the jar's map (`aabeedf`) and digging through a respawn (`ffa8e08`). The others are listed below. The audit
+also expects some dozens of small differences in rows marked ported that nobody read again, so this section is not complete.
+
+### Fixed on a branch, not yet on main
+All on `swarm/gaps`, but the last one, which is on `swarm/core-fuzz` and others as well.
+- A map crafted on a server always gets number 0 (`b991888`).
+- A block that a server places and removes within one tick can come back as a ghost. Packet 52 ends predictions before it sets the block (`c666bd0`).
+- Text that a server puts on a sign does not reach the open sign editor (`4823335`).
+- What a server brings in or moves is drawn in its place at once. Beta lets it slide there until the next tick (`b813507`).
+- A change of slot is reported to the server one tick early (`10c9041`).
+- Mob number 49, "Monster", is not shown when a server sends it (`00de960`).
+- Sections of land in view do not get their mesh before the others (`672aa6a`).
+- Particles pass through boats (`d67b590`).
+- A portal that closes a workbench drops what lies in its grid once, Beta twice (`b128ea7`).
+- After a journey Beta can file the player in the dimension he left. Until he crosses into another section, the new one looks for him where he arrived, so fireballs and explosions can miss him. Ours files him rightly on `main` and like Beta since `f81aa1a` (`world/entities.rs`, `file_departed_player`).
 
 ### World and blocks
 - If an Overworld feature loads a neighbouring chunk while it is being placed, the rest of the chunk could differ. Beta's generator goes on with its one random, which the neighbour has moved. Ours keeps a random per chunk (`worldgen.rs`, `populate`). It did not happen in 16 seeds of 17x17 chunks. The Nether is right in this (`74a3892`).
-- `finished_chunk` always loads 3x3 chunks, so borders differ from a real session. On client-int only tests and the old server (`net/adapter.rs`) still use it; server-int no longer has the latter (`game.rs`).
 
 ## 4. Never tested
 
@@ -131,7 +150,7 @@ stack put into the same slot as the same object, because our stacks are values. 
 | At most 4096 chunks stayed loaded; the furthest were dropped with their block ticks and riders | `65d61eb` |
 | Furnaces, note blocks, jukeboxes and dispensers did not always mark their chunk for saving | `a0b6b86` |
 | Redstone, rails and pistons ran their own rules on a joined client | `2907293` |
-| Blocks changed by ID used the setter for ID and metadata, except by items and growing trees, see section 3 | `77b7ec8` |
+| Blocks changed by ID used the setter for ID and metadata; for items and growing trees see `4e3fa15` below | `77b7ec8` |
 | Terrain made ahead of time could replace a saved chunk | `d414d05` |
 | `gen_level.rs` was a second terrain pipeline | `53e8107` |
 | Nothing opened the save conflict screen; failed saves were silent | `578b61a`, client side in merge `6240dc7` |
@@ -165,3 +184,4 @@ stack put into the same slot as the same object, because our stacks are values. 
 | A tick handled 100 waiting packets, Beta 101 | `85e26f4` |
 | `stats_<user>.dat` was not read | `aca9121` |
 | The item in hand dipped one tick early for an equal item, and not for the same tool with other damage | `d2b0397` |
+| The old server sent chunks from `finished_chunk`, which always loads 3x3 chunks, so borders differed from a real session. Only tests and `worldgen_probe` still use it | `5748ccf` |

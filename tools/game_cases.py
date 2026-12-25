@@ -27,6 +27,7 @@ Then:
     block <dx> <dy> <dz> <id> <meta>, fill <dx> <dy> <dz> <dx> <dy> <dz> <id>
     summon <mob> <dx> <dy> <dz>, dog <dx> <dy> <dz> <owner>, bolt <dx> <dy> <dz>
     stock <dx> <dy> <dz> <slot> <id> <count> <damage>, a stack in a container
+    bare <dx> <dy> <dz>           take the tile entity of a block away, as in a damaged save
     nether                        go to the Nether, without looking for a portal there
     settle                        forget the block ticks that wait. A new world has more than 100,000, and 1000 run in a tick,
                                   so without this redstone, fluids and fire near the player stand still for minutes.

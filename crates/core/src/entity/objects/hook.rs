@@ -6,6 +6,7 @@ use crate::entity::{floor, Entity, EntityKind, FishingHookData, ProjectileData};
 use crate::item::ItemStack;
 use crate::math_helper::sqrt_d;
 use crate::world::World;
+use crate::Vec3d;
 
 const RAW_FISH: i16 = 349;
 const FISHING_ROD: i16 = 346;
@@ -32,7 +33,7 @@ fn hook_mut(e: &mut Entity) -> &mut FishingHookData {
 
 pub(super) fn tick(e: &mut Entity, world: &mut World) {
     let held = fly(e, world);
-    let line = outcome(hook_mut(e));
+    let line = line(e, world);
     let Some(angler) = hook_mut(e).projectile.shooter.and_then(|id| world.player_or_departed_mut(id)) else { return };
     if angler.fishing_hook != Some(e.id) { return; }
     if held { angler.line = line } else { angler.fishing_hook = None }
@@ -130,28 +131,41 @@ pub struct Reeled {
     pub fish: bool,
 }
 
-fn outcome(h: &FishingHookData) -> Reeled {
-    let fish = h.hooked.is_none() && h.ticks_catchable > 0;
-    let wear = if h.projectile.in_ground { 2 } else if h.hooked.is_some() { 3 } else { fish as i32 };
-    Reeled { wear, fish }
+/// The far end of a line. The angler keeps it too, because a line stays out when its hook is gone.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Line {
+    dimension: i32,
+    at: Vec3d,
+    hooked: Option<i32>,
+    pub yields: Reeled,
 }
 
-/// Pull the hook back in: drags a hooked entity along, or throws the biting fish to the player.
-/// The caller forgets the player's hook.
+fn line(e: &mut Entity, world: &World) -> Line {
+    let (dimension, at, h) = (world.dimension, Vec3d::new(e.x, e.y, e.z), hook_mut(e));
+    let fish = h.hooked.is_none() && h.ticks_catchable > 0;
+    let wear = if h.projectile.in_ground { 2 } else if h.hooked.is_some() { 3 } else { fish as i32 };
+    Line { dimension, at, hooked: h.hooked, yields: Reeled { wear, fish } }
+}
+
+/// Pull the hook back in. The caller forgets the player's hook.
 pub fn reel_in(e: &mut Entity, world: &mut World) -> Reeled {
-    let h = hook_mut(e);
-    let (out, hooked) = (outcome(h), h.hooked);
-    let Some(angler) = h.projectile.shooter.and_then(|id| world.entity(id)) else { e.remove(world); return out };
-    let (dx, dy, dz) = (angler.x - e.x, angler.y - e.y, angler.z - e.z);
+    let line = line(e, world);
+    if let Some(angler) = hook_mut(e).projectile.shooter { wind_in(world, angler, &line); }
+    e.remove(world);
+    line.yields
+}
+
+/// Drags a hooked entity along, or throws the biting fish to the angler. In another dimension nobody sees it.
+pub fn wind_in(world: &mut World, angler: i32, line: &Line) {
+    let Some(angler) = world.entity(angler).filter(|_| line.dimension == world.dimension) else { return };
+    let (dx, dy, dz) = (angler.x - line.at.x, angler.y - line.at.y, angler.z - line.at.z);
     let far = sqrt_d(dx * dx + dy * dy + dz * dz) as f64;
     let pull = (dx * 0.1, dy * 0.1 + sqrt_d(far) as f64 * 0.08, dz * 0.1);
-    if let Some(id) = hooked {
+    if let Some(id) = line.hooked {
         if let Some(c) = world.entity_mut(id) { c.behavior().add_velocity(c, pull.0, pull.1, pull.2); }
-    } else if out.fish {
-        let mut fish = dropped_item(e.x, e.y, e.z, ItemStack::new(RAW_FISH, 1, 0));
+    } else if line.yields.fish {
+        let mut fish = dropped_item(line.at.x, line.at.y, line.at.z, ItemStack::new(RAW_FISH, 1, 0));
         (fish.motion_x, fish.motion_y, fish.motion_z) = pull;
         world.spawn_entity(fish);
     }
-    e.remove(world);
-    out
 }

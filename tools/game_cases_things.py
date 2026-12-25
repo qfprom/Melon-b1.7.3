@@ -154,3 +154,26 @@ def things(lines):
                 "press l", "tick 5", "block 1 0 2 76 5", "tick 5")
     yield lines("chests", 91, CALM, *HALL, "give 0 54 5 0", "give 1 17 40 1", "look 0 45", *use(0, 5), "look -25 45", *use(0, 5), "look 0 40", *use(3, 3), "click 55 0 0", "click 0 1 0", "click 30 0 0", "click 1 0 1", "tick 3", "close", "tick 3", "look 0 40", "press l", "hold l 1",
                 "tick 80", "hold l 0", "tick 40")
+    # The last bite removes the cake under the click, and the tool in the hand has nothing to break.
+    slice = ("health 10", "block 0 1 2 92 5", "tick 1", "press l", "tick 6")
+    yield lines("last-slice", 94, CALM, *HALL, "block 0 0 2 1 0", "look -9 10", *(f"give {n} {id} 1 0" for n, id in enumerate((270, 268, 290, 359, 261))),
+                *(w for n in range(5) for w in (f"select {n}", *slice)), "block 0 1 2 92 0", "health 10", "press l", "hold l 1", "tick 60", "hold l 0", "tick 10")
+    # A fish bites, the pond runs dry, and the hook lies on the ground until it is gone. Then the player winds the line in.
+    yield lines("fish-on-land", 95, CALM, "time 1000", *HALL, *pond, "rain 20000 0", "give 0 346 1 0", "look 0 25", "press r", "tick 500", "fill -3 -2 3 3 -1 8 0", "tick 1230", "press r", "tick 40")
+    # Stacks that were just picked up squash in the hotbar for five ticks, wherever the player puts them meanwhile.
+    juggle = [w for n in range(9) for w in ("click 36 0 0", f"click {37 + n % 2} 0 0", "tick 1", f"click {37 + n % 2} {n % 2} 0", "tick 1", "click 36 0 0", "click 38 0 1", "click 9 0 1", "tick 1")]
+    yield lines("squashed-stacks", 98, CALM, *HALL, "give 0 4 20 0", "give 1 270 1 5", "look 0 -90", *again(12, "drop", "tick 1"), "select 1", "drop", "inventory", "tick 27", *juggle, "close", "tick 9")
+    # Leaves push out redstone torches. The doors beside them close, which draws from the world between two draws for the tree.
+    doors = ["fill -3 1 3 -2 1 5 1", "fill 2 1 3 3 1 5 1"]
+    doors += [w for side in (1, -1) for z in (3, 5) for w in (f"block {3 * side} 2 {z} 71 0", f"block {3 * side} 3 {z} 71 8", f"block {2 * side} 2 {z} 76 5")]
+    grove = [w for kind in (0, 2, 0, 1, 0, 0, 2, 0) for w in ("fill -5 0 1 5 14 9 0", "tick 1", *doors, "block 0 -1 4 3 0", f"block 0 0 4 6 {kind}", "tick 5", "press r", "tick 5", "press r", "tick 12")]
+    yield lines("tree-over-torches", 96, CALM, *HALL, "give 0 351 64 15", "look 0 18", *grove)
+    # Arrows stick to the side of a piston where the head will be. It goes out, and they fall through the gap it leaves.
+    yield lines("arrow-at-piston", 97, CALM, *HALL, "give 0 261 1 0", "give 1 262 64 0", "block 0 0 3 33 4", "tick 5",
+                *(w for n in range(12) for w in (f"tp {-0.3 + n % 4 * 0.06:.2f} 0 0", f"look 0 {15 + n % 5}", "press r", "tick 12", "block 1 0 3 76 5", "tick 15", "block 1 0 3 0 0", "tick 10")))
+    # Blocks whose tile entity is missing get one when they are used.
+    row = ((61, -4), (23, -2), (54, 0), (84, 2), (25, 4), (54, 6), (54, 7), (52, -6))
+    yield lines("bare-blocks", 99, CALM, *HALL, "give 0 4 30 0", "give 1 2256 1 0", *(f"block {x} 0 2 {id} 0" for id, x in row), "tick 2", *(f"bare {x} 0 2" for _, x in row), "tick 5",
+                *(w for x in (-4, -2, 0, 4, 6) for w in (f"tp {x} 0 0", "look 0 40", "tick 1", "press r", "tick 2", "try-click 0 0 0", "tick 1", "close", "tick 3", f"tp {-x} 0 0")),
+                "tp 2 0 0", "select 1", "tick 1", "press r", "tick 5", "press r", "tick 20", "tp -2 0 0", *(f"bare {x} 0 2" for _, x in row), "tick 100",
+                *(w for _, x in row for w in (f"block {x} 0 3 76 5", "tick 6", f"block {x} 0 3 0 0", "tick 6")), "tick 20")

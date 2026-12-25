@@ -33,7 +33,7 @@ pub struct Hands {
 }
 
 pub fn shown(stack: Option<ItemStack>) -> Option<Stack> {
-    stack.map(|s| Stack::new(s.id.into(), s.count.into(), s.damage.into()))
+    stack.map(|s| Stack { pop: s.pop.into(), ..Stack::new(s.id.into(), s.count.into(), s.damage.into()) })
 }
 
 impl Hands {
@@ -156,17 +156,9 @@ pub fn show_window(world: &World, id: i32) -> Window {
     out
 }
 
-/// Slots of a window. Stacks still popping in the hotbar do so in the window as well.
+/// Slots of a window.
 pub fn show_slots(window: &Container, p: &player::PlayerData, storage: &dyn Storage) -> Vec<Option<Stack>> {
-    let own = window.own_slots();
-    let show = |i: usize| {
-        let mut stack = shown(window.get(i, &p.inventory, storage))?;
-        if i >= own {
-            stack.pop = p.inventory.pop[(i - own + 9) % 36].into();
-        }
-        Some(stack)
-    };
-    (0..window.slot_count()).map(show).collect()
+    (0..window.slot_count()).map(|i| shown(window.get(i, &p.inventory, storage))).collect()
 }
 
 // --- the player ---

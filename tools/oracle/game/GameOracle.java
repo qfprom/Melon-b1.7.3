@@ -128,6 +128,7 @@ public class GameOracle {
                 copy(new File(SAVES, "w").toPath(), new File(SAVES, "snap" + snapshots++).toPath());
                 out.println("quit");
             }
+            case "spoil" -> java.nio.file.Files.writeString(new File(SAVES, "w/" + p[1]).toPath(), "damaged");
             case "open" -> { reset(); enter("Loading level"); }
             case "tick" -> { for (int n = 0; n < i(p[1]); n++) tick(); }
             // The mouse and keyboard. They act in the next tick.
@@ -177,6 +178,7 @@ public class GameOracle {
             }
             case "bolt" -> { reset(); w.a(new c(w, x + i(p[1]), y + i(p[2]), z + i(p[3]))); }
             case "stock" -> ((lw) w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]))).a(i(p[4]), new iz(i(p[5]), i(p[6]), i(p[7])));
+            case "bare" -> { int X = x + i(p[1]), Z = z + i(p[3]); w.c.remove(w.c(X >> 4, Z >> 4).l.remove(new wf(X & 15, y + i(p[2]), Z & 15))); }
             case "dog" -> { reset(); gi e = new gi(w); e.d(true); e.a(p[4]); e.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, 0f, 0f); w.b(e); }
             case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
             case "try-click" -> { if (mc.r instanceof id && i(p[1]) < me.e.e.size()) { p[0] = "click"; run(p, line); } }
@@ -372,6 +374,10 @@ public class GameOracle {
         StringBuilder s = new StringBuilder("  me ").append(p.Y).append(" dead ").append(p.be ? 1 : 0).append(" held ").append(p.c.c).append(" slots");
         for (iz[] row : new iz[][]{p.c.a, p.c.b}) for (iz t : row) s.append(' ').append(stack(t));
         s.append(" cursor ").append(stack(p.c.i()));
+        // The stacks that still squash in the hotbar, by slot. 40 is the cursor.
+        List<String> pops = new ArrayList<>();
+        for (int n = 0; n <= 40; n++) { iz t = n < 36 ? p.c.a[n] : n < 40 ? p.c.b[n - 36] : p.c.i(); if (t != null && t.b > 0) pops.add(n + ":" + t.b); }
+        s.append(" pops ").append(String.join(",", pops));
         s.append(" window ").append(p.e == p.d ? mc.r instanceof ue ? "own" : "-" : "open " + p.e.e.size());
         s.append(" swing ").append(p.j ? 1 : 0).append(' ').append(p.k);
         s.append(" dips ").append(((Arm) mc.t.c).dips);
@@ -382,7 +388,7 @@ public class GameOracle {
         for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
         for (Map.Entry<Integer, Object> e : totals.entrySet()) if (e.getKey() < 1000 || e.getKey() > 1003) s.append(' ').append(e.getKey()).append(':').append(e.getValue());
         out.println(s);
-        for (iz t : p.c.a) if (t != null && t.c == 358 && mc.f.a(iu.class, "map_" + t.i()) instanceof iu m) {
+        for (iz t : p.c.a) if (t != null && t.c == 358 && ((Map<?, ?>) get(hc.class, mc.f.z, "b")).get("map_" + t.i()) instanceof iu m) {
             s = new StringBuilder("  map ").append(t.i()).append(" centre ").append(m.b).append(' ').append(m.c).append(" steps ").append(m.g);
             s.append(" pixels ").append(Integer.toHexString(Arrays.hashCode(m.f))).append(" marks ").append(m.i.size());
             for (Object o : m.i) { ax k = (ax) o; s.append(' ').append(k.a).append(' ').append(k.b).append(' ').append(k.c).append(' ').append(k.d); }

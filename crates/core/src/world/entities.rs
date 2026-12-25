@@ -368,6 +368,23 @@ impl World {
     pub fn tile_entity(&self, x: i32, y: i32, z: i32) -> Option<&TileEntity> { self.tile_entities.get(&(x, y, z)) }
     pub fn tile_entity_mut(&mut self, x: i32, y: i32, z: i32) -> Option<&mut TileEntity> { self.tile_entities.get_mut(&(x, y, z)) }
 
+    /// Somebody is about to use the block here. If its tile entity is missing, as in damaged and edited saves, it
+    /// gets one now, just as if the block had been placed.
+    pub fn want_tile_entity(&mut self, x: i32, y: i32, z: i32) {
+        let id = self.block_id(x, y, z);
+        if tables::has_tile_entity(id) && !self.tile_entities.contains_key(&(x, y, z)) { crate::block::on_placed(self, x, y, z, id); }
+    }
+
+    /// The same for all blocks of a chunk that is going to be drawn: drawing asks for each of them.
+    pub fn want_chunk_tile_entities(&mut self, cx: i32, cz: i32) {
+        let Some(chunk) = self.chunks.get(&(cx, cz)) else { return };
+        let wanting: Vec<usize> = (0..chunk.blocks.len()).filter(|&i| tables::has_tile_entity(chunk.blocks[i])).collect();
+        for i in wanting {
+            let [x, y, z] = [i >> 11, i & 127, i >> 7 & 15].map(|v| v as i32);
+            self.want_tile_entity(cx * 16 + x, y, cz * 16 + z);
+        }
+    }
+
     pub fn set_tile_entity(&mut self, x: i32, y: i32, z: i32, tile: TileEntity) { self.tile_entities.insert((x, y, z), tile); }
     pub fn remove_tile_entity(&mut self, x: i32, y: i32, z: i32) -> Option<TileEntity> { self.tile_entities.remove(&(x, y, z)) }
 

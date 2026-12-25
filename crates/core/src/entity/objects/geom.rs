@@ -3,7 +3,7 @@
 use crate::math_helper::{atan2, sqrt_d};
 use crate::physics::{Aabb, Vec3};
 use crate::world::World;
-use crate::Vec3d;
+use crate::{BlockPos, Vec3d};
 
 pub fn distance(a: Vec3d, b: Vec3d) -> f64 {
     let (dx, dy, dz) = (b.x - a.x, b.y - a.y, b.z - a.z);
@@ -16,18 +16,12 @@ pub fn clip(b: &Aabb, from: Vec3d, to: Vec3d) -> Option<Vec3d> {
     b.ray_hit(point(from), point(to)).map(|(_, p)| Vec3d::new(p.x, p.y, p.z))
 }
 
-/// The box that surrounds everything solid in one block, if there is anything solid.
+/// The box of a block as an arrow in it feels it. Pistons are shaped as for the crosshair: the body of one that is
+/// out ends below its head, and a head is the plate alone.
 pub fn solid_box(world: &World, x: i32, y: i32, z: i32) -> Option<Aabb> {
-    let (fx, fy, fz) = (x as f64, y as f64, z as f64);
-    let area = Aabb::new(fx - 0.5, fy - 0.5, fz - 0.5, fx + 1.5, fy + 2.0, fz + 1.5);
-    let mut parts = Vec::new();
-    crate::block::collision_boxes(world, x, y, z, &area, &mut parts);
-    parts.into_iter().reduce(|a, b| {
-        Aabb::new(
-            a.min_x.min(b.min_x), a.min_y.min(b.min_y), a.min_z.min(b.min_z),
-            a.max_x.max(b.max_x), a.max_y.max(b.max_y), a.max_z.max(b.max_z),
-        )
-    })
+    let (p, id) = (BlockPos::new(x, y, z), world.block_id(x, y, z));
+    crate::block::pistons::aimed_at(world, p, id);
+    crate::block::shape::single_collision_box(world, p, id)
 }
 
 /// Angle in degrees of the vector (`along`, `up`), as the flying objects compute it.

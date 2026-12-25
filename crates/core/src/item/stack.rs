@@ -1,16 +1,24 @@
 use super::registry::{def, ItemKind};
 
 /// A pile of one item. Empty slots are `None`, but a stack can briefly hold zero while it is being moved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct ItemStack {
     pub id: i16,
     pub count: i8,
     /// Wear for tools and armour, colour or variant for blocks and dyes, map number for maps.
     pub damage: i16,
+    /// Ticks left of the squash in the hotbar after the stack was picked up or grew. It goes where the stack goes,
+    /// stands still outside the player's 36 slots, and is not part of what a stack is.
+    pub pop: u8,
 }
 
+impl PartialEq for ItemStack {
+    fn eq(&self, other: &Self) -> bool { (self.id, self.count, self.damage) == (other.id, other.count, other.damage) }
+}
+impl Eq for ItemStack {}
+
 impl ItemStack {
-    pub const fn new(id: i16, count: i8, damage: i16) -> Self { Self { id, count, damage } }
+    pub const fn new(id: i16, count: i8, damage: i16) -> Self { Self { id, count, damage, pop: 0 } }
 
     pub const fn one(id: i16) -> Self { Self::new(id, 1, 0) }
 
@@ -44,7 +52,7 @@ impl ItemStack {
     /// Take `n` off this stack. The count can reach zero or below; the owner clears the slot.
     pub fn split(&mut self, n: i8) -> ItemStack {
         self.count = self.count.saturating_sub(n);
-        ItemStack { count: n, ..*self }
+        ItemStack { count: n, pop: 0, ..*self }
     }
 
     /// Take one item off and lose it. The owner clears the slot.

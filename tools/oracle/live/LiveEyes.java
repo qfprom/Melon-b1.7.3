@@ -78,6 +78,10 @@ public class LiveEyes implements GameOracle.Eyes {
     void draw(float partial, int pointerX, int pointerY, List<String> out) throws Exception {
         ls who = mc.i;
         StringBuilder s = new StringBuilder("  view eye");
+        // The world is drawn around the place since the last tick, but the camera backs away from the place since the last move.
+        for (double v : new double[]{who.bl + (who.aM - who.bl) * partial, who.bm + (who.aN - who.bm) * partial, who.bn + (who.aO - who.bn) * partial}) number(s, v);
+        out.add(s.toString());
+        s = new StringBuilder("  view moved-eye");
         for (double v : new double[]{who.aJ + (who.aM - who.aJ) * partial, who.aK + (who.aN - who.aK) * partial, who.aL + (who.aO - who.aL) * partial}) number(s, v);
         out.add(s.toString());
         fresh();

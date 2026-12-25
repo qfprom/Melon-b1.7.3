@@ -111,6 +111,7 @@ impl Onlooker {
         };
         let flat = |m: [[f32; 4]; 4]| m.concat().into_iter().map(f64::from).collect::<Vec<_>>();
         add("eye", &eye);
+        add("moved-eye", &viewer.moved_eye(partial));
         add("camera", &flat(viewer.view(Mat::identity(), &source, partial, self.ticks, options.view_bobbing, third)));
         add("fov", &[viewer.fov(partial, fluid_at_eyes(&source, viewer.pos)).into()]);
         add("hand", &flat(viewer.hand_view(Mat::identity(), partial, options.view_bobbing)));

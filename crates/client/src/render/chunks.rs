@@ -534,7 +534,34 @@ impl<C: Canvas> Chunks<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::batch::{Fog, Vertex};
+    use crate::render::canvas::Channels;
+    use crate::render::jar::Image;
+    use crate::render::mat::{perspective, Mat4};
     use crate::render::snapshot::{brightness_table, Cell as Block};
+    use crate::render::source::fake::Cells;
+
+    /// Draws nothing.
+    struct Blank;
+
+    impl Canvas for Blank {
+        type Mesh = ();
+
+        fn size(&self) -> (u32, u32) {
+            (1, 1)
+        }
+        fn set_camera(&mut self, _: &Mat4, _: &Mat4) {}
+        fn camera(&self) -> (Mat4, Mat4) {
+            (IDENTITY, IDENTITY)
+        }
+        fn clear_depth(&mut self) {}
+        fn set_channels(&mut self, _: Channels) {}
+        fn store(&mut self, _: &[PackedVertex]) {}
+        fn mesh(&mut self, _: &str, _: &(), _: &Mat4, _: &State) {}
+        fn set_fog(&mut self, _: Fog) {}
+        fn triangles(&mut self, _: &str, _: &[Vertex], _: &Mat4, _: &State) {}
+        fn lines(&mut self, _: &[([f32; 3], [f32; 4])], _: f32, _: &Mat4, _: &State) {}
+    }
 
     /// A box of random blocks, mostly liquid and air. `settled` turns flowing liquid into still.
     fn random_job(seed: u64, settled: bool, change: Option<[i32; 3]>) -> Job {
@@ -581,6 +608,33 @@ mod tests {
         let list = vec![(300.0, false, 1), (100.0, false, 2), (5000.0, true, 3), (900.0, true, 4), (256.0, true, 5), (400.0, false, 6)];
         let places: Vec<u32> = by_need(list).into_iter().map(|(_, place)| place).collect();
         assert_eq!(places, [2, 5, 4, 3, 1, 6]);
+    }
+
+    #[test]
+    fn an_update_asks_for_what_is_in_view_first() {
+        let white = Image { width: 1, height: 1, rgba: vec![255; 4] };
+        let maps = ColorMaps::new(&white, &white);
+        let world = Cells(|_, _, _| Block { id: 1, ..Block::default() });
+        let options = Options { fancy: true, smooth: false, anaglyph: false };
+        let viewer = [8.0, 64.0, 8.0];
+        let mut chunks = Chunks::<Blank>::default();
+        chunks.settings = Some((3, true, false));
+        chunks.follow(viewer, grid_width(3));
+        // He looks north. A section in view is looked at again only every 16th time.
+        let north = Frustum::new(&perspective(70.0, 1.0, 0.05, 512.0), &IDENTITY);
+        (0..16).for_each(|_| chunks.look(viewer, &north));
+
+        let far = |s: &&Section<()>| distance2(s.corner, viewer) > NEAR;
+        let in_view = chunks.sections.iter().filter(far).filter(|s| s.seen).count();
+        chunks.workers.limit = in_view / 2;
+        chunks.update(&mut Blank, &world, &maps, viewer, 3, options, false);
+        let (asked, left): (Vec<_>, Vec<_>) = chunks.sections.iter().filter(far).partition(|s| s.asked == s.version);
+        assert_eq!(asked.len(), in_view / 2);
+        assert!(asked.iter().all(|s| s.seen && s.corner[2] < 8));
+        // There was something nearer behind him.
+        let reach = asked.iter().map(|s| distance2(s.corner, viewer)).fold(0.0, f64::max);
+        assert!(left.iter().any(|s| !s.seen && distance2(s.corner, viewer) < reach));
+        assert!(chunks.sections.iter().filter(|s| !far(s)).all(|s| s.asked == s.version));
     }
 
     #[test]

@@ -44,9 +44,8 @@ impl BlockMesher for WorldBlocks<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::environment::Dimension;
     use crate::render::snapshot::Cell;
-    use crate::render::source::Climate;
+    use crate::render::source::fake::Cells;
 
     const POS: [i32; 3] = [21, 64, -7];
     const PISTON: i32 = 33;
@@ -54,58 +53,15 @@ mod tests {
     const UP: i32 = 1;
 
     /// Air under a dark sky, lit by blocks to the given level on the west side of x = 21.
-    struct Lit(u8);
-
-    impl WorldSource for Lit {
-        fn cell(&self, x: i32, _: i32, _: i32) -> Cell {
-            Cell { block: if x < POS[0] { self.0 } else { 0 }, ..Cell::default() }
-        }
-        fn chunk_loaded(&self, _: i32, _: i32) -> bool {
-            true
-        }
-        fn climate(&self, _: i32, _: i32) -> Climate {
-            Climate::default()
-        }
-        fn dimension(&self) -> Dimension {
-            Dimension::Overworld
-        }
-        fn time(&self) -> i64 {
-            0
-        }
-        fn rain(&self, _: f32) -> f32 {
-            0.0
-        }
-        fn thunder(&self, _: f32) -> f32 {
-            0.0
-        }
-        fn sky_flash(&self) -> i32 {
-            0
-        }
-        fn sky_dimming(&self) -> u8 {
-            0
-        }
-        fn spawn(&self) -> [i32; 3] {
-            [0; 3]
-        }
-        fn collision_boxes(&self, _: [f64; 6]) -> Vec<[f64; 6]> {
-            Vec::new()
-        }
-        fn selection_box(&self, _: i32, _: i32, _: i32) -> [f64; 6] {
-            [0.0; 6]
-        }
-        fn block_bounds(&self, _: i32, _: i32, _: i32) -> [f64; 6] {
-            [0.0; 6]
-        }
-        fn ray_hit(&self, _: [f64; 3], _: [f64; 3]) -> Option<[f64; 3]> {
-            None
-        }
+    fn lit(light: u8) -> Cells<impl Fn(i32, i32, i32) -> Cell> {
+        Cells(move |x, _, _| Cell { block: if x < POS[0] { light } else { 0 }, ..Cell::default() })
     }
 
     fn mesh(light: u8, id: i32, meta: i32, shape: MovingShape) -> Vec<Vertex> {
         let white = crate::render::jar::Image { width: 1, height: 1, rgba: vec![255; 4] };
         let maps = ColorMaps::new(&white, &white);
         let options = Options { fancy: true, smooth: false, anaglyph: false };
-        WorldBlocks { world: &Lit(light), maps: &maps, options }.mesh(POS, id, meta, shape)
+        WorldBlocks { world: &lit(light), maps: &maps, options }.mesh(POS, id, meta, shape)
     }
 
     /// Lowest and highest corner.

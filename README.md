@@ -104,7 +104,7 @@ Where the numbers come from. Harness = tools/test_<name>_parity.py, with its bas
 | Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, at e076974 --> | 2,423 setups | 0 |
 | Mobs <!-- mobs, at e076974 --> | 514 cases | 0 |
 | Clicks in chests, furnaces and other windows <!-- containers, at e076974 --> | 106,811 clicks | 0 |
-| Save files, read and written both ways <!-- nbt_save, at e076974 --> | 10,901 checks | 0 |
+| Save files, read and written both ways, damaged ones too <!-- nbt_save, at 3d4da49, in main since 5098b9c --> | 13,902 checks | 0 |
 | Menus and HUD, as draw calls <!-- gui, at e076974 --> | 1,250 cases | 0 |
 | World scenes, as draw calls <!-- scene, at e076974 --> | 320 scenes | 0 |
 | Whole games on the game core, every tick <!-- game, at e076974, 10,797,976 lines --> | 100 games | 0 |
@@ -130,9 +130,9 @@ The pictures are from a run before many fixes. 25 of the 368 are identical in ev
 pixels are clearly off, by more than 8 of 255. The other 85 are worse.
 <!-- refresh: same source as the row on pictures. 25 + 258 + 85 = 368. -->
 
-Beta has 583 classes that matter here. The last audit found 558 of them ported, 15 different on purpose, 10
-with small gaps, and none missing. It read 60 of the ported ones again and found small gaps in 8, so the others are being read again too.
-<!-- docs/SWARM_AUDIT.md at eb46926 (swarm/ledger), checked at 753e4d7. The other 95 of 678 are unused or Java plumbing.
+Beta has 583 classes that matter here. The last audit read every one of them against the jar: 520 are
+ported, 15 are different on purpose, 48 still have gaps, most of them small, and none is missing. The gaps are being fixed now.
+<!-- docs/SWARM_AUDIT.md at 919edf5 (swarm/ledger). The other 95 of 678 are unused or Java plumbing.
 refresh: when the ledger is next updated. -->
 
 These checks need the original jar, so they run on our PC and not on GitHub. The badge above only says that the code builds and

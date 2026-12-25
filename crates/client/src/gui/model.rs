@@ -131,6 +131,8 @@ pub struct View {
     pub player: Player,
     pub window: Window,
     pub worlds: Vec<World>,
+    /// Where they are. Without it, new worlds get a name that is not in `worlds`, for tests of the screens alone.
+    pub saves: Option<std::path::PathBuf>,
     pub packs: Vec<Pack>,
     pub pack: usize,
     /// Values by statistic ID, achievements included.

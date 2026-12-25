@@ -27,6 +27,8 @@ public class GameOracle {
     static Eyes eyes;
     /** Only the player and what is near him matters: see tools/hands_cases.py. */
     static boolean hands;
+    /** Print how many mobs of each kind there are after every tick. */
+    static boolean kinds;
 
     public static void main(String[] a) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false, "UTF-8");
@@ -57,10 +59,10 @@ public class GameOracle {
         dc me = mc == null ? null : mc.h;
         int x = me == null ? 0 : in.b(me.aM), y = me == null ? 0 : in.b(me.aW.b), z = me == null ? 0 : in.b(me.aO);
         switch (p[0]) {
-            // case <name> <seed> [hands] [name=<player>]
+            // case <name> <seed> [hands] [kinds] [sky] [name=<player>]
             case "case" -> {
                 out.println(line);
-                seed = Long.parseLong(p[2]); count = 0; hands = List.of(p).contains("hands");
+                seed = Long.parseLong(p[2]); count = 0; hands = List.of(p).contains("hands"); kinds = List.of(p).contains("kinds");
                 Mouse.events.clear(); Keyboard.events.clear(); Keyboard.down.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
                 for (String word : p) if (word.startsWith("name=")) mc.k = new gr(word.substring(5), "");
@@ -69,7 +71,7 @@ public class GameOracle {
                 uu.L.a(false);
                 Det.reset(seed);
                 blockRandoms(seed);
-                fd world = new fd(new NoSave(), "w", seed, (xa) null);
+                fd world = new fd(new NoSave(), "w", seed, List.of(p).contains("sky") ? xa.a(1) : null);
                 mc.a(world, "Generating level", null);
                 mc.a((da) null); // The loading screen closes and the mouse is caught.
                 uu.L.a(true); // The renderer does this when it gets the world, after the land around the spawn is made.
@@ -296,6 +298,16 @@ public class GameOracle {
         for (String l : tiles) { h.text(l); if (detail) out.println("  tile " + l); }
         s.append(" tiles ").append(tiles.size()).append(' ').append(h);
         out.println(s);
+        if (kinds) {
+            TreeMap<String, Integer> all = new TreeMap<>();
+            for (Object o : w.b) if (o instanceof ls && !(o instanceof gs)) {
+                all.merge(jc.b((sn) o), 1, Integer::sum);
+                if (((sn) o).aH instanceof ls) all.merge("rider", 1, Integer::sum);
+            }
+            StringBuilder k = new StringBuilder("  kinds");
+            all.forEach((name, number) -> k.append(' ').append(name).append(' ').append(number));
+            out.println(k);
+        }
         player();
         if (land) land(detail);
     }

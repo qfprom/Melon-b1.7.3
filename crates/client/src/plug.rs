@@ -209,6 +209,10 @@ pub trait Session: std::any::Any {
     fn close_window(&mut self) {}
     /// The player opened the inventory screen.
     fn opened_inventory(&mut self) {}
+    /// What the sign says that asked for a text.
+    fn sign_text(&self) -> Option<[String; 4]> {
+        None
+    }
     /// The text so far of the sign that asked for it.
     fn type_sign(&mut self, _lines: [String; 4]) {}
     /// The sign that asked for a text is finished.

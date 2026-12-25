@@ -391,6 +391,7 @@ impl Remote {
             }
             ClientEvent::Sign { at: (x, y, z), lines } => {
                 if let Some(TileEntity::Sign(sign)) = self.world.tile_entity_mut(x, y, z) {
+                    self.hands.sign_changed((x, y, z), &lines);
                     sign.lines = lines;
                 }
             }
@@ -877,6 +878,9 @@ impl Session for Remote {
     fn opened_inventory(&mut self) {
         self.hands.count(stats::OPEN_INVENTORY, 1);
     }
+    fn sign_text(&self) -> Option<[String; 4]> {
+        self.hands.sign_text()
+    }
     fn type_sign(&mut self, lines: [String; 4]) {
         self.hands.type_sign(&mut self.world, lines);
     }
@@ -1136,6 +1140,29 @@ mod tests {
         t.client.step();
         t.client.step();
         assert!(t.client.world.entity(50).is_some());
+    }
+
+    #[test]
+    fn the_server_writes_on_the_sign_that_the_player_writes() {
+        let mut t = Table::joined();
+        let sign = |text: &str| Packet::UpdateSign { x: 3, y: 70, z: 4, lines: [text.into(), String::new(), String::new(), String::new()] };
+        t.play(vec![
+            Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true },
+            Packet::BlockChange { x: 3, y: 70, z: 4, block_type: 63, block_metadata: 0 },
+        ]);
+        t.place(8.5, 70.0, 8.5);
+        assert!(t.client.sign_text().is_none());
+        t.client.with_player(|e, _| e.player_mut().editing_sign = Some((3, 70, 4)));
+        t.client.follow();
+        t.client.type_sign(["mine".into(), "too".into(), String::new(), String::new()]);
+        t.play(vec![sign("yours")]);
+        let lines = t.client.sign_text().unwrap();
+        assert_eq!(lines, ["yours", "", "", ""]);
+        t.told();
+        t.client.finish_sign(lines);
+        t.client.step();
+        assert!(t.told().contains(&sign("yours")));
+        assert!(t.client.sign_text().is_none());
     }
 
     #[test]

@@ -141,6 +141,8 @@ pub struct View {
     /// Local time minus UTC at a moment, both in milliseconds. `None` shows UTC.
     pub utc_offset: Option<fn(i64) -> i64>,
     pub clipboard: String,
+    /// What the sign says that is being written. The server can change it meanwhile. `None` leaves it to the screen.
+    pub sign: Option<[String; 4]>,
 }
 
 /// First achievement's statistic ID.

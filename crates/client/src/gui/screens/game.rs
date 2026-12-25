@@ -237,6 +237,13 @@ impl EditSign {
     pub fn new(lines: [String; 4], wall: bool, metadata: i32) -> Self {
         Self { buttons: Buttons::default(), lines, line: 0, ticks: 0, wall, metadata }
     }
+
+    /// Beta writes straight on the sign, so what a server puts there replaces the text, and typing goes on from it.
+    fn read(&mut self, cx: &Cx) {
+        if let Some(lines) = &cx.view.sign {
+            self.lines.clone_from(lines);
+        }
+    }
 }
 
 const SIGN: &str = "/item/sign.png";
@@ -281,11 +288,13 @@ impl Screen for EditSign {
         self.buttons.set([Button::new(0, cx.w / 2 - 100, cx.h / 4 + 120, "Done")]);
     }
     fn click(&mut self, cx: &mut Cx, _id: i32) {
+        self.read(cx);
         cx.act(Action::SignDone(self.lines.clone()));
         cx.nav(Nav::Close);
     }
     fn on_close(&mut self, cx: &mut Cx) {
         if cx.view.remote {
+            self.read(cx);
             cx.act(Action::SendSign(self.lines.clone()));
         }
     }
@@ -293,6 +302,7 @@ impl Screen for EditSign {
         self.ticks += 1;
     }
     fn key(&mut self, cx: &mut Cx, ch: char, code: i32) {
+        self.read(cx);
         match code {
             200 => self.line = (self.line + 3) % 4,
             208 | 28 => self.line = (self.line + 1) % 4,
@@ -307,6 +317,7 @@ impl Screen for EditSign {
     }
 
     fn draw(&mut self, cx: &mut Cx, c: &mut Canvas, mx: i32, my: i32, _partial: f32) {
+        self.read(cx);
         cx.background(c);
         let font = &cx.res.font;
         font.draw_centered(c, "Edit sign message:", cx.w / 2, 40, 0xffffff);

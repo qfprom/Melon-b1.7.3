@@ -16,7 +16,8 @@ now joined on `swarm/client-int`: game core, client and server.
 ## Open
 
 - **The live client.** `tools/test_live_parity.py` plays whole games through mouse and keyboard and compares what is drawn in
-  every tick. 172 of 172 games are equal at `eb4b3d3`.
+  every tick. 172 of 172 games are equal at `eb4b3d3`, but its two
+  portal games never travelled: `portal.travel` is not played in single player (open in main, fix goes into round 3).
 - **Pictures.** `tools/visual_parity.py` compares pixels. A few scenes are clearly off.
 - **Gates P1 to P3** in `docs/ROADMAP.md` were never run on the new code.
 - The rest: `docs/KNOWN_DIFFERENCES.md` and section 2 of `docs/SWARM_AUDIT.md`.

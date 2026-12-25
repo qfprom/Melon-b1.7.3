@@ -32,6 +32,7 @@ pub struct Painter {
     next_taken: u32,
     /// Entities drawn and entities in the world, for the debug screen.
     pub wait_for_chunks: bool,
+    // SWARM-STUB: only the picture scripts set this.
     /// Particles of each world start from this seed, for scripts that compare pictures.
     pub fixed_seed: Option<i64>,
 }

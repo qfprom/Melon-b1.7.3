@@ -4,8 +4,10 @@
 //! ticks, frames and random draws in the same way, and compares the pictures.
 
 use crate::timer::Now;
-use melon_core::entity::unseeded;
+use melon_core::block::glue::seed_block_rand;
+use melon_core::entity::{unseeded, EntityKind};
 use melon_core::java_random::JavaRandom;
+use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -56,19 +58,45 @@ impl Stepped {
         self.reseed();
     }
 
+    fn tick_seed(&self) -> i64 {
+        self.seed.wrapping_mul(31).wrapping_add(self.ticks)
+    }
+
     /// Also for threads that start later, such as the one that loads a world.
     pub fn reseed(&self) {
-        unseeded::start_from(self.start());
+        unseeded::start_from(self.tick_seed());
+        seed_block_rand(self.tick_seed());
     }
 
-    /// The world's own random numbers start over with each tick too.
+    /// The two games load different chunks at different times, which draws from the world as well.
     pub fn reseed_world(&self, world: &mut World) {
-        world.rand = JavaRandom::new(self.start() ^ 0x77);
-        world.tick_seed = self.start() as i32;
+        let seed = self.tick_seed();
+        (world.rand, world.tick_seed) = (JavaRandom::new(seed ^ 0x77), seed as i32);
+        let is_dispenser = |t: &TileEntity| matches!(t, TileEntity::Dispenser(_));
+        let dispensers: Vec<_> = world.tile_entities.iter().filter(|(_, t)| is_dispenser(t)).map(|(at, _)| at).collect();
+        for at in dispensers {
+            if let Some(TileEntity::Dispenser(d)) = world.tile_entities.get_mut(&at) {
+                d.rand = JavaRandom::new(seed);
+            }
+        }
     }
 
-    fn start(&self) -> i64 {
-        self.seed.wrapping_mul(31).wrapping_add(self.ticks)
+    /// What a new world and its player draw from.
+    pub fn enter(&self, world: &mut World) {
+        self.reseed_world(world);
+        world.cave_sound_wait = 6000;
+        // Entities got theirs in the order the chunks were loaded, so each starts from its place instead.
+        for e in &mut world.entities {
+            let place = |c: f64| (c * 32.0).floor() as i64;
+            let own = if e.is_player() { 77 } else { place(e.x) * 341_873 + place(e.z) * 132_897 };
+            e.rand = JavaRandom::new(self.seed.wrapping_add(own));
+            // These two have drawn a pace from it already.
+            match &mut e.kind {
+                EntityKind::Slime(s) => s.jump_delay = 10,
+                EntityKind::Squid(s) => s.phase_speed = 0.15,
+                _ => {}
+            }
+        }
     }
 }
 

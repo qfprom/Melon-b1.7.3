@@ -364,6 +364,10 @@ impl App {
                 self.tick();
             }
         }
+        // How far light spreads in a tick depends on the frame rate in Beta. For scripts it always finishes.
+        if let (Some(_), Some(s)) = (&self.stepped, &mut self.session) {
+            while s.world_mut().update_lighting() {}
+        }
         let tick_time = (self.clock)().mono_ns - tick_start;
 
         let player = self.session.as_ref().map(|s| s.player());
@@ -390,6 +394,8 @@ impl App {
 
     // ------------------------------------------------------------------ stepped time
 
+    // SWARM-STUB: this section is glue of the picture scripts (tools/visual_parity.py).
+
     /// Carry out commands, then the next frame that one of them asked for.
     fn stepped_frame(&mut self) {
         self.run_driver();
@@ -404,6 +410,21 @@ impl App {
             }
         }
         self.still_frame(turn.ticks, turn.partial);
+    }
+
+    /// The same land around the player in both games, so that distant mobs live and vanish alike.
+    pub fn load_land(&mut self, radius: i32) -> Result<(), String> {
+        let (Some(stepped), Some(s)) = (&self.stepped, &mut self.session) else { return Err("no world".into()) };
+        let [x, _, z] = s.player().pos.map(|c| c.floor() as i32 >> 4);
+        let world = s.world_mut();
+        for cx in x - radius..=x + radius {
+            for cz in z - radius..=z + radius {
+                world.load_chunk(cx, cz);
+            }
+        }
+        while world.update_lighting() {}
+        stepped.enter(world);
+        Ok(())
     }
 
     /// The real client draws an unknown number of frames while chunks load. A script counts them.
@@ -657,6 +678,9 @@ impl App {
     fn enter_world(&mut self, session: Box<dyn Session>) {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.session = Some(session);
+        if let (Some(stepped), Some(s)) = (&self.stepped, &mut self.session) {
+            stepped.enter(s.world_mut());
+        }
         self.new_player();
         self.show_world();
         self.open_screen(None);

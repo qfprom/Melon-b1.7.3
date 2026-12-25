@@ -35,6 +35,9 @@ public class Capture {
         set(Minecraft.class, null, "af", home);
         mc = new Game();
         mc.k = new gr("Player", "");
+        // The first window and the achievement map each make a picture of items, which takes a random number. Not during a scene.
+        Class.forName("id");
+        Class.forName("dv");
         // Our title screen draws its splash number from this seed.
         ((Random) get(fu.class, null, "a")).setSeed(CaptureRt.START ^ 0x5DEECE66L);
         mc.a();
@@ -80,6 +83,8 @@ public class Capture {
                 for (Object o : w.b) { sn e = (sn) o; s.append(jc.b(e)).append(' ').append(e.aM + " " + e.aN + " " + e.aO).append(';'); }
                 return s.toString();
             }
+            // The next number of each source. A tick starts them anew, so looking changes nothing.
+            case "dice" -> { return CaptureRt.seed() + " " + Double.doubleToLongBits(CaptureRt.random()) + " " + w.r.nextLong(); }
             case "chunks" -> {
                 StringBuilder s = new StringBuilder();
                 for (Object o : (List<?>) get(ok.class, get(fd.class, w, "v"), "f")) { lm c = (lm) o; s.append(c.j).append(' ').append(c.k).append(';'); }
@@ -117,6 +122,13 @@ public class Capture {
                 for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) w.a(x * 16, 64, z * 16);
                 light();
             }
+            // The same land around the player in both games, so that distant mobs live and vanish alike.
+            case "land" -> {
+                int cx = (int) Math.floor(mc.h.aM) >> 4, cz = (int) Math.floor(mc.h.aO) >> 4, r = i(p[1]);
+                for (int x = cx - r; x <= cx + r; x++) for (int z = cz - r; z <= cz + r; z++) w.c(x, z);
+                light();
+                startDice();
+            }
             case "id" -> { return w.a(i(p[1]), i(p[2]), i(p[3])) + " " + w.e(i(p[1]), i(p[2]), i(p[3])); }
             case "snow" -> { return snow(i(p[1])); }
             // Without neighbour updates, so that things stay as they are put.
@@ -148,12 +160,35 @@ public class Capture {
         // Particles of an earlier world leave no trace.
         CaptureRt.resetParticles(seed);
         set(dn.class, mc.j, "d", new Random(CaptureRt.particleSeed()));
+        startDice();
+    }
+
+    static void startDice() throws Exception {
+        // What the world and the player draw from starts from the clock. Ours starts like this.
+        reseedWorld(seed * 31 + CaptureRt.ticks);
+        set(fd.class, mc.f, "Q", 6000);
+        // Entities got theirs in the order the chunks were loaded, so each starts from its place instead.
+        for (sn e : new ArrayList<sn>(mc.f.b)) {
+            if (e != mc.h) set(sn.class, e, "bs", new Random(seed + (long) Math.floor(e.aM * 32) * 341873 + (long) Math.floor(e.aO * 32) * 132897));
+            // These two have drawn a pace from it already.
+            if (e instanceof uw) set(uw.class, e, "c", 10);
+            if (e instanceof xt) set(xt.class, e, "l", 0.15F);
+        }
+        set(sn.class, mc.h, "bs", new Random(seed + 77));
     }
 
     static void reseed() throws Exception {
         long s = seed * 31 + CaptureRt.ticks;
         CaptureRt.resetWorld(s);
         for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
+        if (mc != null && mc.f != null) reseedWorld(s);
+    }
+
+    /** Mobs appear where the world's own numbers say. The two games load chunks at different times, which draws from them too. */
+    static void reseedWorld(long s) throws Exception {
+        mc.f.r = new Random(s ^ 0x77);
+        mc.f.g = (int) s;
+        for (Object t : mc.f.c) if (t instanceof az) set(az.class, t, "b", new Random(s));
     }
 
     static da screen(String name, String rest) {
@@ -172,14 +207,13 @@ public class Capture {
 
     static void tick() throws Exception {
         CaptureRt.ticks++;
+        // The loop around the tick counts too, and a held button clicks again by that count. At 6000 it would ask a server for the login.
+        int v = (int) get(Minecraft.class, mc, "V") + 1;
+        set(Minecraft.class, mc, "V", v == 6000 ? 6001 : v);
         reseed();
-        // The world has randomness of its own. Mobs appear where it says, for example.
-        if (mc.f != null) {
-            long s = seed * 31 + CaptureRt.ticks;
-            mc.f.r = new Random(s ^ 0x77);
-            mc.f.g = (int) s;
-        }
         mc.k();
+        // The game spreads light while it draws, so how far it gets in a tick depends on the frame rate. Here it always finishes.
+        if (mc.f != null) light();
     }
 
     /** One turn of the game's own loop, without its timer and its sleep. */

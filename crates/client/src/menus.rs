@@ -26,6 +26,7 @@ pub struct Menus {
     is_ready: bool,
     /// The next frame is the first of the pause menu.
     new_pause: bool,
+    // SWARM-STUB: only the picture scripts change this.
     /// What the debug screen says about memory.
     pub memory: fn() -> memory::Memory,
 }

@@ -19,6 +19,7 @@
 //! command /give 1 64         send chat or a command
 //! entities                   name and place of each entity in the world
 //! chunks                     chunks in memory
+//! dice                       the next number of each random source, for scripts in stepped time
 //! panic                      fail, to test that the world is saved
 //! quit
 //! ```
@@ -32,14 +33,14 @@
 //! shot <path>                save the last frame as PNG
 //! pointer 640 300            move the pointer; down 0, up 0: press and release a button
 //! keydown W, keyup W         press and release a key
-//! chat, record, toast, award, count, hover, open, particle, crumbs, leave: see `stepped_command`
+//! chat, record, toast, award, count, land, hover, open, particle, crumbs, leave: see `stepped_command`
 //! ```
 
 use crate::app::{App, Scripted};
 use crate::gui::model::ACHIEVEMENT_BASE;
 use crate::input::{key_by_name, KeyEvent};
 use crate::plug::{Screen, StartRequest, WorldEvent};
-use melon_core::entity::{Entity, EntityKind};
+use melon_core::entity::{unseeded, Entity, EntityKind};
 use melon_core::world::World;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -139,6 +140,9 @@ impl Driver {
         let answer = match word {
             "state" => Ok(app.state_json()),
             "entities" => app.session().ok_or_else(|| "no world".into()).map(|s| entity_list(s.world())),
+            "dice" => app.session().ok_or_else(|| "no world".into()).map(|s| {
+                format!("ok {} {} {}", unseeded::new_seed(), unseeded::math_random().to_bits(), s.world_mut().rand.next_long())
+            }),
             "chunks" => app.session().ok_or_else(|| "no world".into()).map(|s| {
                 let mut all: Vec<_> = s.world().chunks.keys().copied().collect();
                 all.sort_unstable();
@@ -201,6 +205,7 @@ fn entity_list(world: &World) -> String {
     format!("ok {}", world.entities.iter().map(one).collect::<String>())
 }
 
+// SWARM-STUB: glue of the picture scripts (tools/visual_parity.py).
 /// Commands of stepped time, or `None` for all others. The real client knows the same ones
 /// (tools/oracle/capture/Capture.java).
 fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Option<JobKind>, String>> {
@@ -241,6 +246,7 @@ fn stepped_command(word: &str, rest: &str, app: &mut App) -> Option<Result<Optio
                 let (stat, amount) = (whole(0)?, whole(1)?);
                 app.session().ok_or("no world")?.count(stat, amount);
             }
+            "land" => app.load_land(whole(0)?)?,
             // Dropped items start at a random angle, drawn in the order chunks load. That order is not Beta's,
             // so a script gives all of them the same angle.
             "hover" => {

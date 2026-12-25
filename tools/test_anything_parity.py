@@ -59,6 +59,9 @@ def fixed():
     # Without a sky, blocks set by ID alone move the height map and the light above it; others do not.
     c = Case("nether_heights", (-9, 60, -9, 9, 77, 9)).add("nether").add("init", 1, 64, -1, 13, 0).add("full")
     out.append(c.add("set", 2, 64, -1, 46, 0).add("tick", 8))
+    # Lit TNT from a save draws no direction, so the torch that drops next hops as if it had not come back.
+    c = Case("saved_tnt", (-9, 0, -9, 9, 17, 9)).fill(0, 3, 0, 9, 3, 9).add("init", 5, 4, 1, 46, 0).add("full").add("set", 6, 4, 1, 76, 5).add("tick", 2)
+    out.append(c.add("unload", 0, 0).add("load", 0, 0).add("set", 2, 8, 2, 50, 0).add("tick", 2))
     return out
 
 

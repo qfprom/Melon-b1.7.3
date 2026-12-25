@@ -1,7 +1,8 @@
 //! Objects to and from their save records.
 
+use super::block_like::still_tnt;
 use super::item::still_item;
-use super::{arrow, boat, falling_block, minecart, painting_with, primed_tnt, thrown_snowball};
+use super::{arrow, boat, falling_block, minecart, painting_with, thrown_snowball};
 use super::{CHEST_CART, FURNACE_CART};
 use crate::entity::{Entity, EntityKind, ProjectileData};
 use crate::item::ItemStack;
@@ -69,11 +70,7 @@ pub fn from_record(record: &EntityRecord) -> Option<Entity> {
             e.kind = EntityKind::Snowball(unstuck(stuck));
             e
         }
-        EntityData::PrimedTnt { fuse } => {
-            let mut e = primed_tnt(x, y, z);
-            if let EntityKind::PrimedTnt(t) = &mut e.kind { t.fuse = *fuse as i32; }
-            e
-        }
+        EntityData::PrimedTnt { fuse } => still_tnt(x, y, z, *fuse as i32),
         EntityData::FallingSand { tile } => {
             // Beta sizes a falling block only when it leaves the grid. One from a save has the size of any
             // new entity, stands on its position and does not keep others from building.

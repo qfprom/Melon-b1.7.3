@@ -11,13 +11,18 @@ pub const FUSE: i32 = 80;
 /// TNT that was just lit at (x,y,z), hopping a little in a random direction.
 pub fn primed_tnt(x: f64, y: f64, z: f64) -> Entity {
     use std::f32::consts::PI;
-    let mut e = centered(EntityKind::PrimedTnt(PrimedTntData { fuse: FUSE }), 0.98, 0.98, x, y, z);
+    let mut e = still_tnt(x, y, z, FUSE);
     // Beta turns the angle into radians twice, so the hop always points nearly the same way.
     let angle = (unseeded::math_random() * PI as f64 * 2.0) as f32 * PI / 180.0;
     e.motion_x = (-sin(angle) * 0.02) as f64;
     e.motion_y = 0.2f32 as f64;
     e.motion_z = (-cos(angle) * 0.02) as f64;
     e
+}
+
+/// Lit TNT without the hop, as from a save. It must not draw a direction: that would shift every later unseeded number.
+pub(super) fn still_tnt(x: f64, y: f64, z: f64, fuse: i32) -> Entity {
+    centered(EntityKind::PrimedTnt(PrimedTntData { fuse }), 0.98, 0.98, x, y, z)
 }
 
 pub fn falling_block(x: f64, y: f64, z: f64, block: u8) -> Entity {

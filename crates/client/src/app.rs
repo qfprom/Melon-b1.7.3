@@ -597,6 +597,7 @@ impl App {
                 WorldEvent::Sound { name, x, y, z, volume, pitch } => {
                     self.parts.audio.play_in_world(&name, [x, y, z], volume, pitch, ears)
                 }
+                WorldEvent::Interface { name, pitch } => self.parts.audio.play_interface(&name, 1.0, pitch),
                 WorldEvent::Translated(key) => self.parts.gui.chat_translated(&key),
                 WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
                 _ => {}

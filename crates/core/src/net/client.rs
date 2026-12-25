@@ -75,6 +75,8 @@ pub struct RemoteEntity {
     pub serial: u32,
     news: News,
     pub kind: EntityKind,
+    /// Where it came in, in 1/32 block.
+    pub start: [i32; 3],
     /// Position in 1/32 block. Relative moves add to this one, never to `pos`.
     pub reported: [i32; 3],
     pub pos: [f64; 3],
@@ -100,7 +102,7 @@ impl RemoteEntity {
     fn new(id: i32, kind: EntityKind, reported: [i32; 3], yaw: f32, pitch: f32) -> Self {
         let pos = reported.map(|v| v as f64 / 32.0);
         Self {
-            id, serial: 0, news: News { equipment: true, ..News::default() }, kind, reported, pos, last_pos: pos, yaw, pitch, last_yaw: yaw, last_pitch: pitch, motion: [0.0; 3],
+            id, serial: 0, news: News { equipment: true, ..News::default() }, kind, start: reported, reported, pos, last_pos: pos, yaw, pitch, last_yaw: yaw, last_pitch: pitch, motion: [0.0; 3],
             metadata: BTreeMap::new(), equipment: [None; 5], vehicle: None, target: pos, target_yaw: yaw,
             target_pitch: pitch, steps: 0,
         }
@@ -361,7 +363,6 @@ impl NetClient {
     /// Report the player's step, then take in what the server sent.
     pub fn tick(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
         if matches!(self.stage, Stage::Loading | Stage::Playing) {
-            self.sync_slot();
             if body.ticked {
                 self.report_body(body);
             }
@@ -388,7 +389,6 @@ impl NetClient {
     /// server is given up in half the time.
     pub fn wait(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
         if self.stage == Stage::Loading {
-            self.sync_slot();
             self.waiting += 1;
             if self.waiting % KEEP_ALIVE_TICKS == 0 {
                 self.conn.send(Packet::KeepAlive {});
@@ -428,7 +428,8 @@ impl NetClient {
         self.events.push(ClientEvent::Disconnected { reason, kicked });
     }
 
-    /// Tell the server about a new hotbar slot. Happens by itself on every tick and before most actions.
+    /// Tell the server about a new hotbar slot. The game does this at the start of each tick, before the player's
+    /// input, and before most actions.
     pub fn sync_slot(&mut self) {
         if self.sent.slot != self.held {
             self.sent.slot = self.held;
@@ -496,14 +497,19 @@ impl NetClient {
         });
     }
 
+    /// What a block changes when it turns back is a guess again, and that one counts from this tick on.
     fn expire_predictions(&mut self, world: &mut impl ClientWorld) {
-        self.predictions.retain_mut(|p| {
+        let mut i = 0;
+        while let Some(p) = self.predictions.get_mut(i) {
             p.ticks_left -= 1;
-            if p.ticks_left == 0 {
-                world.set_block(p.at.0, p.at.1, p.at.2, p.before.0, p.before.1);
+            if p.ticks_left > 0 {
+                i += 1;
+                continue;
             }
-            p.ticks_left > 0
-        });
+            let Prediction { at, before, .. } = self.predictions.remove(i);
+            world.set_block(at.0, at.1, at.2, before.0, before.1);
+            self.await_guesses(world);
+        }
     }
 
     // Actions
@@ -631,8 +637,8 @@ impl NetClient {
     }
 
     /// Click into the window in front. The result shows at once, and the server checks it.
-    /// Returns how many stacks this threw out of the window.
-    pub fn click(&mut self, slot: i16, button: i8, shift: bool) -> usize {
+    /// Returns how many stacks this threw out of the window. `new_map` numbers a map that the click makes.
+    pub fn click(&mut self, slot: i16, button: i8, shift: bool, new_map: impl FnMut() -> i16) -> usize {
         if self.stage != Stage::Playing {
             return 0;
         }
@@ -640,7 +646,7 @@ impl NetClient {
         let front = self.front();
         front.next_action = front.next_action.wrapping_add(1);
         let (window_id, action) = (front.id, front.next_action);
-        let item = window.click(slot, button, shift);
+        let item = window.click(slot, button, shift, new_map);
         self.store(&window);
         self.conn.send(Packet::WindowClick { window_id, slot, button, action, shift, item });
         window.dropped.len()
@@ -827,14 +833,17 @@ impl NetClient {
                 for r in records {
                     let (x, y, z) = r.position();
                     let at = (chunk_x.wrapping_mul(16).wrapping_add(x), y, chunk_z.wrapping_mul(16).wrapping_add(z));
-                    self.confirm(at, at);
+                    // The other way round than for a single block, so what the block makes of itself stays for good.
                     world.set_block(at.0, at.1, at.2, r.block, r.meta);
+                    self.await_guesses(world);
+                    self.confirm(at, at);
                 }
             }
             Packet::BlockChange { x, y, z, block_type, block_metadata } => {
                 let at = (x, y as i32, z);
                 self.confirm(at, at);
                 world.set_block(x, y as i32, z, block_type, block_metadata);
+                self.await_guesses(world);
             }
             Packet::Explosion { x, y, z, ref destroyed, .. } => {
                 // The blocks count as predicted: the server confirms them one by one.

@@ -68,7 +68,7 @@ pub trait WorldSource {
     /// How much time and weather dim skylight, 0 to 11.
     fn sky_dimming(&self) -> u8;
     fn spawn(&self) -> [i32; 3];
-    /// Collision boxes (min corner, max corner) of blocks touching a box.
+    /// Collision boxes (min corner, max corner) of blocks and boats touching a box.
     fn collision_boxes(&self, area: [f64; 6]) -> Vec<[f64; 6]>;
     /// Outline of a block in world coordinates.
     fn selection_box(&self, x: i32, y: i32, z: i32) -> [f64; 6];

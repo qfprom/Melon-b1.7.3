@@ -225,6 +225,14 @@ fn by_distance(mut list: Vec<(f64, u32)>) -> Vec<(f64, u32)> {
     out
 }
 
+/// Which of the sections that need a new mesh get it first, from their distance, whether they are in view, and place:
+/// those around the viewer, then all that are in view, then what is behind him, each from near to far.
+fn by_need(mut list: Vec<(f64, bool, u32)>) -> Vec<(f64, u32)> {
+    let group = |&(distance, seen, _): &(f64, bool, u32)| if distance <= NEAR { 0 } else { 2 - i32::from(seen) };
+    list.sort_by(|a, b| group(a).cmp(&group(b)).then(a.0.total_cmp(&b.0)));
+    list.into_iter().map(|(distance, _, place)| (distance, place)).collect()
+}
+
 /// The box around a section, as seen from `eye`, that decides whether it is in view.
 fn bounds(corner: Corner, eye: [f64; 3]) -> [f64; 6] {
     const MARGIN: f64 = 6.0;
@@ -433,12 +441,10 @@ impl<C: Canvas> Chunks<C> {
         }
         // Sections that keep their mesh count against the limit too, as copying their blocks takes time.
         let mut kept = 0;
-        for i in 0..self.order.len() {
-            let place = self.order[i] as usize;
+        let stale = self.order.iter().map(|&i| (i, &self.sections[i as usize])).filter(|(_, s)| s.asked != s.version);
+        for (distance, place) in by_need(stale.map(|(i, s)| (distance2(s.corner, viewer), s.seen, i)).collect()) {
+            let place = place as usize;
             let s = &mut self.sections[place];
-            if s.asked == s.version {
-                continue;
-            }
             let corner = s.corner;
             if !w.chunk_loaded(corner[0] >> 4, corner[2] >> 4) {
                 s.empty = true;
@@ -451,7 +457,7 @@ impl<C: Canvas> Chunks<C> {
                 }
                 continue;
             }
-            let near = distance2(corner, viewer) <= NEAR;
+            let near = distance <= NEAR;
             if !near && !wait && self.workers.running + kept >= self.workers.limit {
                 break;
             }
@@ -600,6 +606,13 @@ mod tests {
         let around = first_sections([40.0, 72.0, 40.0], 17, 0, all);
         assert_eq!(around[0], (2, 2));
         assert!(around.iter().all(|&(x, z)| (1..=3).contains(&x) && (1..=3).contains(&z)));
+    }
+
+    #[test]
+    fn what_is_in_view_is_built_before_what_is_behind() {
+        let list = vec![(300.0, false, 1), (100.0, false, 2), (5000.0, true, 3), (900.0, true, 4), (256.0, true, 5), (400.0, false, 6)];
+        let places: Vec<u32> = by_need(list).into_iter().map(|(_, place)| place).collect();
+        assert_eq!(places, [2, 5, 4, 3, 1, 6]);
     }
 
     #[test]

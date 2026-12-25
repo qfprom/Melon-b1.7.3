@@ -314,9 +314,6 @@ impl Remote {
         let body = self.e().map_or_else(|| Body::standing(0.0, 0.0, 0.0), body);
         let mut body = Body { ticked: matches!(reader, Reader::World { ticked: true }), ..body };
         let before = body;
-        if let Some(e) = self.world.entity(self.id()) {
-            self.net.select_slot(e.player().inventory.selected);
-        }
         let mut land = Land { world: &mut self.world, unloaded: &mut self.unloaded };
         let events = match reader {
             Reader::Screen => self.net.wait(&mut land, &mut body),
@@ -351,7 +348,10 @@ impl Remote {
             }
             ClientEvent::Placed { first } => {
                 if let Some(e) = self.world.entity_mut(id) {
+                    // The picture still slides there from where he was, until his next turn.
+                    let drawn_from = e.drawn_from;
                     e.place_exactly(body.x, body.eyes, body.z, body.yaw, body.pitch);
+                    e.drawn_from = drawn_from;
                     (e.motion_x, e.motion_y, e.motion_z) = (0.0, 0.0, 0.0);
                 }
                 if first && std::mem::replace(&mut self.placed, true) {
@@ -391,6 +391,7 @@ impl Remote {
             }
             ClientEvent::Sign { at: (x, y, z), lines } => {
                 if let Some(TileEntity::Sign(sign)) = self.world.tile_entity_mut(x, y, z) {
+                    self.hands.sign_changed((x, y, z), &lines);
                     sign.lines = lines;
                 }
             }
@@ -453,7 +454,11 @@ impl Remote {
         let here = if self.known.get(&item.id) == Some(&item.serial) {
             world.entity(item.id).or_else(|| self.waiting.iter().find(|e| e.id == item.id)).cloned()
         } else {
-            arrival(item)
+            arrival(item).map(|mut e| {
+                let [x, y, z] = item.pos;
+                e.set_position(x, y, z);
+                e
+            })
         };
         let Some(e) = here else { return };
         let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
@@ -608,21 +613,25 @@ fn container(kind: WindowKind) -> ContainerKind {
     }
 }
 
-/// An entity that the server just told us about.
+/// An entity that the server just told us about, where it came in.
 fn arrival(r: &RemoteEntity) -> Option<Entity> {
-    let [x, y, z] = r.reported.map(|v| f64::from(v) / 32.0);
+    let [x, y, z] = r.start.map(|v| f64::from(v) / 32.0);
     let mut e = match &r.kind {
         Report::Player { name } => {
             let mut e = player::new_player(name);
             // Beta keeps the position of other players at their feet.
             (e.y_offset, e.step_height, e.no_clip, e.living.puppet) = (0.0, 0.0, true, true);
             e.place_exactly(x, y, z, r.yaw, r.pitch);
+            // Beta forgets to divide by 32 here, so until his first turn he flies in from far away.
+            e.drawn_from = r.start.map(f64::from);
             e
         }
         Report::Mob(kind) => {
             let mut e = mobs::new_by_network_id(*kind)?;
             e.living.puppet = true;
             e.place_exactly(x, y, z, r.yaw, r.pitch);
+            // Mobs fly in from the middle of the world, as most things do.
+            e.drawn_from = [0.0; 3];
             e
         }
         Report::Item(item) => objects::dropped_item(x, y, z, core(*item)),
@@ -852,7 +861,10 @@ impl Session for Remote {
         Window { slots, cursor: shown(window.cursor), burn, burn_max, cook, ..Window::default() }
     }
     fn click_window(&mut self, slot: i32, button: i32, shift: bool) {
-        for _ in 0..self.net.click(slot as i16, button as i8, shift) {
+        // Beta's client counts the maps of its connection by itself, from 0, whatever the server calls them.
+        let (x, z) = self.e().map_or((0.0, 0.0), |e| (e.x, e.z));
+        let World { maps, dimension, .. } = &mut self.world;
+        for _ in 0..self.net.click(slot as i16, button as i8, shift, || maps.craft(x, z, *dimension)) {
             self.hands.count(stats::DROP, 1);
         }
         self.receive_inventory();
@@ -865,6 +877,9 @@ impl Session for Remote {
     fn close_window(&mut self) {}
     fn opened_inventory(&mut self) {
         self.hands.count(stats::OPEN_INVENTORY, 1);
+    }
+    fn sign_text(&self) -> Option<[String; 4]> {
+        self.hands.sign_text()
     }
     fn type_sign(&mut self, lines: [String; 4]) {
         self.hands.type_sign(&mut self.world, lines);
@@ -1137,6 +1152,29 @@ mod tests {
         t.client.step();
         t.client.step();
         assert!(t.client.world.entity(50).is_some());
+    }
+
+    #[test]
+    fn the_server_writes_on_the_sign_that_the_player_writes() {
+        let mut t = Table::joined();
+        let sign = |text: &str| Packet::UpdateSign { x: 3, y: 70, z: 4, lines: [text.into(), String::new(), String::new(), String::new()] };
+        t.play(vec![
+            Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true },
+            Packet::BlockChange { x: 3, y: 70, z: 4, block_type: 63, block_metadata: 0 },
+        ]);
+        t.place(8.5, 70.0, 8.5);
+        assert!(t.client.sign_text().is_none());
+        t.client.with_player(|e, _| e.player_mut().editing_sign = Some((3, 70, 4)));
+        t.client.follow();
+        t.client.type_sign(["mine".into(), "too".into(), String::new(), String::new()]);
+        t.play(vec![sign("yours")]);
+        let lines = t.client.sign_text().unwrap();
+        assert_eq!(lines, ["yours", "", "", ""]);
+        t.told();
+        t.client.finish_sign(lines);
+        t.client.step();
+        assert!(t.told().contains(&sign("yours")));
+        assert!(t.client.sign_text().is_none());
     }
 
     #[test]

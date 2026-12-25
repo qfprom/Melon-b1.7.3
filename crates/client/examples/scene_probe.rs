@@ -391,6 +391,7 @@ fn viewer(args: &Args, w: &TestWorld) -> Viewer {
     Viewer {
         pos: [p[3], p[4], p[5]],
         prev_pos: [p[0], p[1], p[2]],
+        drawn_from: nums(args, "drawn").try_into().unwrap_or([p[0], p[1], p[2]]),
         yaw: f("sn.aS"),
         prev_yaw: f("sn.aU"),
         pitch: f("sn.aT"),

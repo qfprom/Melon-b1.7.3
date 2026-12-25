@@ -144,12 +144,14 @@ impl Menus {
                 view.remote = s.is_remote();
                 view.player = player(s);
                 view.window = s.window();
+                view.sign = s.sign_text();
                 if shows_stats {
                     view.stats = s.stats();
                 }
             }
             None => {
                 view.remote = false;
+                view.sign = None;
                 view.player = gui::Player::default();
             }
         }

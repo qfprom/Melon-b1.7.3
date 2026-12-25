@@ -242,9 +242,9 @@ impl Probe {
             chunk.populated = true;
             self.world.insert_loaded(ChunkBundle { chunk, entities: Vec::new(), tile_entities: Vec::new(), needs_sky_light });
         };
-        for x in -10..11 { for z in -10..11 {
+        for x in -11..12 { for z in -11..12 {
             if old.contains_key(&(ox + x, oz + z)) { continue; }
-            // Empty and bright, and there because random ticks reach nine chunks out.
+            // Empty and bright, and there because random ticks reach nine chunks out, from a player up to two chunks off.
             let mut chunk = Chunk::new(ox + x, oz + z);
             chunk.sky_light = NibbleArray::from_raw(vec![255; 16384]);
             chunk.height_map.fill(0);

@@ -241,7 +241,7 @@ enum Source {
 }
 
 enum Command {
-    Draw { key: PipelineKey, texture: usize, uniform: u32, source: Source },
+    Draw { key: PipelineKey, texture: usize, uniform: u32, far_half: bool, source: Source },
     ClearDepth,
 }
 
@@ -800,6 +800,12 @@ impl Renderer {
         self.push_draw(Layout::Clip, white, uniform, &state, Source::Stream { offset, count: out.len() as u32 });
     }
 
+    /// Whether the viewport maps the depths of the next draw, see `placed` in draw.wgsl. Only with perspective: menus
+    /// are flat, there the near half of the depths holds as much as the far half.
+    fn far_half(&self) -> bool {
+        self.exact_depth && self.projection[2][3] != 0.0
+    }
+
     fn push_uniform(&mut self, transform: &Mat4, state: &State) -> u32 {
         let model_view = mul(&self.view, transform);
         let radial = if self.radial_fog { 1.0 } else { 0.0 };
@@ -815,7 +821,7 @@ impl Renderer {
             color: state.color,
             fog_color: [fog_color[0], fog_color[1], fog_color[2], 1.0],
             fog,
-            misc: [state.alpha_ref, state.uv_offset[0], state.uv_offset[1], f32::from(u8::from(self.exact_depth))],
+            misc: [state.alpha_ref, state.uv_offset[0], state.uv_offset[1], f32::from(u8::from(self.far_half()))],
         };
         let at = self.uniform_data.len();
         self.uniform_data.extend_from_slice(bytemuck::bytes_of(&u));
@@ -840,7 +846,7 @@ impl Renderer {
             let p = draw_pipeline(&self.device, &self.pipeline_layout, &self.shader, key, self.exact_depth);
             self.pipelines.insert(key, p);
         }
-        self.commands.push(Command::Draw { key, texture, uniform, source });
+        self.commands.push(Command::Draw { key, texture, uniform, far_half: self.far_half(), source });
     }
 
     /// Submits everything recorded since `begin_frame` and presents it when there is a window.
@@ -884,12 +890,10 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
-            if self.exact_depth {
-                pass.set_viewport(0.0, 0.0, self.size.0 as f32, self.size.1 as f32, 0.5, 1.0);
-            }
             let mut bound: (Option<PipelineKey>, Option<usize>) = (None, None);
+            let mut nearest = 0.0;
             for command in segment.iter() {
-                let Command::Draw { key, texture, uniform, source } = command else { continue };
+                let Command::Draw { key, texture, uniform, far_half, source } = command else { continue };
                 if bound.0 != Some(*key) {
                     pass.set_pipeline(&self.pipelines[key]);
                     bound.0 = Some(*key);
@@ -897,6 +901,11 @@ impl Renderer {
                 if bound.1 != Some(*texture) {
                     pass.set_bind_group(1, &self.textures[*texture].bind, &[]);
                     bound.1 = Some(*texture);
+                }
+                let from = if *far_half { 0.5 } else { 0.0 };
+                if nearest != from {
+                    pass.set_viewport(0.0, 0.0, self.size.0 as f32, self.size.1 as f32, from, 1.0);
+                    nearest = from;
                 }
                 pass.set_bind_group(0, &self.uniform_bind, &[*uniform]);
                 match source {

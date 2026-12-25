@@ -37,12 +37,29 @@ def main():
         g = {}
         for r in items:
             sub = r.get("meta", r.get("dmg"))
+            if sub > 15:
+                continue
             g.setdefault((r["id"],) + key(r), [0, r])[0] |= 1 << sub
         return g.values()
 
+    def shown_as(items, key, fine=lambda r: False):
+        """Blocks whose larger damage values look like 15 instead of repeating the first sixteen, checked against all samples."""
+        look = {(r["id"], r.get("meta", r.get("dmg"))): r for r in items}
+        beyond = [(i, d) for i, d in look if d > 15 and not fine(look[i, d])]
+        last = {i for i, d in beyond if key(look[i, d]) != key(look[i, d & 15])}
+        assert all(key(look[i, d]) == key(look[i, 15]) for i, d in beyond if i in last), last
+        return last
+
+    solid = [r for r in kind("block") if r["solid3d"]]
+    unused_tile = lambda r: r["id"] == 35 and r["meta"] % 16 == 0
+    assert all(set(r["tex"]) == {226} for r in solid if r["meta"] > 15 and unused_tile(r))
+    # Item 351 is the dye, which goes on to other icons, see item.rs.
+    last = shown_as(solid, lambda r: (r["tex"], r["color"]), unused_tile) | shown_as([r for r in kind("item") if r["id"] != 351], lambda r: (r["icon"], r["color"]))
+    out.append("\n/// Blocks that look the same with every damage value from 15 on. For others the values repeat after sixteen.")
+    out.append(f"pub const LAST_LOOK: [i32; {len(last)}] = {arr(sorted(last))};")
     out.append("\n/// Blocks drawn as boxes in item form. `metas` is a bit mask of the damage values the row covers.")
     out.append("pub const BLOCKS: &[BlockLook] = &[")
-    for mask, r in grouped([r for r in kind("block") if r["solid3d"]], lambda r: (tuple(r["tex"]), r["color"], tuple(r["bounds"]))):
+    for mask, r in grouped(solid, lambda r: (tuple(r["tex"]), r["color"], tuple(r["bounds"]))):
         out.append(f"    BlockLook {{ id: {r['id']}, metas: {mask:#06x}, shape: {r['type']}, cube: {str(r['cube']).lower()}, bounds: {arr(r['bounds'], f)}, "
                    f"tex: {arr(r['tex'])}, color: {r['color']:#08x} }},")
     out.append("];\n\n/// Icon index, tint and holding style of every item.\npub const ITEMS: &[ItemLook] = &[")

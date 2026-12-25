@@ -287,6 +287,9 @@ impl Gui for Watched {
     fn resize(&mut self, ctx: &mut GuiContext) {
         self.menus.resize(ctx);
     }
+    fn read_input(&mut self, begins: bool) {
+        self.menus.read_input(begins);
+    }
     fn key(&mut self, ch: char, code: i32, ctx: &mut GuiContext) {
         self.menus.key(ch, code, ctx);
     }

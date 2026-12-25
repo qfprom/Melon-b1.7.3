@@ -964,7 +964,13 @@ impl App {
     }
 
     fn screen_input(&mut self) {
+        self.parts.gui.read_input(true);
+        // Once a world loads, what is left of the input is stale, see `drop_keys`.
+        let is_stale = |app: &Self| app.loader.as_ref().is_some_and(|(_, p)| p.joining.is_none());
         while let Some(e) = self.input.next_mouse() {
+            if is_stale(self) {
+                continue;
+            }
             let (x, y) = self.size().to_gui(e.x, e.y);
             self.with_gui(|gui, ctx| {
                 if e.down {
@@ -980,10 +986,11 @@ impl App {
             }
             if e.code == key::F11 {
                 self.toggle_fullscreen();
-            } else {
+            } else if !is_stale(self) {
                 self.with_gui(|gui, ctx| gui.key(e.ch, e.code, ctx));
             }
         }
+        self.parts.gui.read_input(false);
     }
 
     fn game_input(&mut self) {

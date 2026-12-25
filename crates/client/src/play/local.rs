@@ -314,7 +314,7 @@ impl Session for Local {
     }
     fn finish_sign(&mut self, lines: [String; 4]) {
         self.type_sign(lines);
-        let Some(at) = self.hands.sign.take() else { return };
+        let Some(at) = self.hands.finish_sign() else { return };
         if let Some(chunk) = self.game.world.chunks.get_mut(&(at.0 >> 4, at.2 >> 4)) {
             chunk.modified = true;
         }

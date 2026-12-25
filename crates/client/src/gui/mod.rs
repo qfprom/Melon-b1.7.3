@@ -29,6 +29,7 @@ use crate::render::Renderer;
 use font::Font;
 use hud::Hud;
 use melon_core::java_random::JavaRandom;
+use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 use toast::Toast;
 use widgets::Button;
@@ -262,6 +263,9 @@ pub struct Frame {
     pub toast: Option<Layer>,
 }
 
+/// Shared, so that a screen can finish reading its input after it was closed.
+type Shared = Rc<RefCell<Box<dyn Screen>>>;
+
 pub struct Gui {
     pub res: Resources,
     pub view: View,
@@ -272,7 +276,9 @@ pub struct Gui {
     window: (i32, i32),
     scaled: Scaled,
     /// Bottom to top; the last one is showing.
-    screens: Vec<Box<dyn Screen>>,
+    screens: Vec<Shared>,
+    /// The screens as they were when the reading of input began, see [`Gui::read_input`].
+    readers: Option<Vec<Shared>>,
     now: i64,
     mouse: (i32, i32),
     mouse_down: bool,
@@ -292,6 +298,7 @@ impl Gui {
             clipboard: Some(clipboard::read),
             window: (width, height),
             screens: Vec::new(),
+            readers: None,
             now,
             mouse: (0, 0),
             mouse_down: false,
@@ -304,8 +311,8 @@ impl Gui {
     pub fn scaled(&self) -> Scaled {
         self.scaled
     }
-    pub fn screen(&self) -> Option<&dyn Screen> {
-        self.screens.last().map(|s| s.as_ref())
+    pub fn screen(&self) -> Option<Ref<'_, Box<dyn Screen>>> {
+        self.screens.last().map(|s| s.borrow())
     }
     pub fn pauses_game(&self) -> bool {
         self.screen().is_some_and(|s| s.pauses_game())
@@ -327,8 +334,7 @@ impl Gui {
     /// Shows one screen in place of all others.
     pub fn open(&mut self, screen: impl Screen + 'static) {
         self.leave();
-        self.screens.clear();
-        self.enter(Box::new(screen));
+        self.replace(Box::new(screen));
     }
     /// Shows a screen on top of the current one, which returns when it is done.
     pub fn push(&mut self, screen: impl Screen + 'static) {
@@ -342,8 +348,14 @@ impl Gui {
         self.navigate(Nav::Close);
     }
 
-    fn with_top(&mut self, f: impl FnOnce(&mut dyn Screen, &mut Cx)) -> Vec<Step> {
-        let Some(top) = self.screens.last_mut() else { return Vec::new() };
+    /// In Beta one screen reads all the input of a tick, even after some of it has closed the screen or opened another
+    /// over it. Between these two calls input goes to the screen that is open now.
+    pub fn read_input(&mut self, begins: bool) {
+        self.readers = begins.then(|| self.screens.clone());
+    }
+
+    fn with_top(&mut self, screens: &[Shared], f: impl FnOnce(&mut dyn Screen, &mut Cx)) -> Vec<Step> {
+        let Some(top) = screens.last() else { return Vec::new() };
         let mut cx = Cx {
             res: &self.res,
             view: &mut self.view,
@@ -356,17 +368,26 @@ impl Gui {
             random: &mut self.random,
             steps: Vec::new(),
         };
-        f(top.as_mut(), &mut cx);
+        f(top.borrow_mut().as_mut(), &mut cx);
         cx.steps
     }
 
     fn dispatch(&mut self, f: impl FnOnce(&mut dyn Screen, &mut Cx)) {
-        let steps = self.with_top(f);
-        self.run(steps);
+        self.dispatch_to(self.screens.clone(), f);
+    }
+
+    fn dispatch_input(&mut self, f: impl FnOnce(&mut dyn Screen, &mut Cx)) {
+        self.dispatch_to(self.readers.as_ref().unwrap_or(&self.screens).clone(), f);
+    }
+
+    fn dispatch_to(&mut self, screens: Vec<Shared>, f: impl FnOnce(&mut dyn Screen, &mut Cx)) {
+        let steps = self.with_top(&screens, f);
+        self.run(steps, &screens);
         self.scaled = Scaled::new(self.view.options.gui_scale, self.window.0, self.window.1);
     }
 
-    fn run(&mut self, steps: Vec<Step>) {
+    /// `from` ends with the screen that asks for the steps. The way leads on from there, whatever is showing by now.
+    fn run(&mut self, steps: Vec<Step>, from: &[Shared]) {
         for step in steps {
             match step {
                 Step::Act(a) => {
@@ -377,7 +398,11 @@ impl Gui {
                     }
                     self.actions.push(a);
                 }
-                Step::Nav(n) => self.navigate(n),
+                Step::Nav(n) => {
+                    self.leave();
+                    self.screens = from.to_vec();
+                    self.go(n);
+                }
             }
         }
     }
@@ -386,8 +411,13 @@ impl Gui {
         self.dispatch(|s, cx| s.on_close(cx));
     }
 
-    fn enter(&mut self, screen: Box<dyn Screen>) {
-        let name = screen.name();
+    fn replace(&mut self, screen: Box<dyn Screen>) {
+        self.screens.clear();
+        self.enter(Rc::new(RefCell::new(screen)));
+    }
+
+    fn enter(&mut self, screen: Shared) {
+        let name = screen.borrow().name();
         if name == "title" {
             self.hud.clear_chat();
         }
@@ -398,20 +428,22 @@ impl Gui {
 
     fn navigate(&mut self, nav: Nav) {
         self.scaled = Scaled::new(self.view.options.gui_scale, self.window.0, self.window.1);
+        self.leave();
+        self.go(nav);
+    }
+
+    /// The screen that was showing has been told that it closes.
+    fn go(&mut self, nav: Nav) {
+        self.scaled = Scaled::new(self.view.options.gui_scale, self.window.0, self.window.1);
         match nav {
-            Nav::Open(s) => {
-                self.leave();
-                self.enter(s);
-            }
-            Nav::Back | Nav::Answer(..) if self.screens.len() < 2 => self.navigate(Nav::Close),
+            Nav::Open(s) => self.enter(Rc::new(RefCell::new(s))),
+            Nav::Back | Nav::Answer(..) if self.screens.len() < 2 => self.go(Nav::Close),
             Nav::Back => {
-                self.leave();
                 self.screens.pop();
                 let below = self.screens.pop().unwrap();
                 self.enter(below);
             }
             Nav::Answer(yes, index) => {
-                self.leave();
                 self.screens.pop();
                 self.dispatch(|s, cx| s.answered(cx, yes, index));
                 let below = self.screens.pop().unwrap();
@@ -420,18 +452,17 @@ impl Gui {
             Nav::Title => {
                 let n = self.res.splashes.len().max(1);
                 let splash = self.res.splashes.get(self.random.next_i32_bound(n as i32) as usize).cloned();
-                self.open(screens::Title::new(&splash.unwrap_or_else(|| "missingno".into())));
+                self.replace(Box::new(screens::Title::new(&splash.unwrap_or_else(|| "missingno".into()))));
             }
             Nav::Resume => {
-                self.navigate(Nav::Close);
+                self.go(Nav::Close);
                 if self.view.in_world && self.view.player.health <= 0 {
                     self.actions.push(Action::Closed);
                 }
             }
-            Nav::Close if !self.view.in_world => self.navigate(Nav::Title),
-            Nav::Close if self.view.player.health <= 0 => self.open(screens::Death::default()),
+            Nav::Close if !self.view.in_world => self.go(Nav::Title),
+            Nav::Close if self.view.player.health <= 0 => self.replace(Box::new(screens::Death::default())),
             Nav::Close => {
-                self.leave();
                 self.screens.clear();
                 self.actions.push(Action::Closed);
             }
@@ -472,17 +503,17 @@ impl Gui {
     }
     /// Click in GUI pixels.
     pub fn press(&mut self, mx: i32, my: i32, button: i32) {
-        self.dispatch(|s, cx| s.mouse_down(cx, mx, my, button));
+        self.dispatch_input(|s, cx| s.mouse_down(cx, mx, my, button));
     }
     pub fn release(&mut self, mx: i32, my: i32, button: i32) {
-        self.dispatch(|s, _| s.mouse_up(mx, my, button));
+        self.dispatch_input(|s, _| s.mouse_up(mx, my, button));
     }
     /// Key press or repeat: the character it types (0 for none) and its LWJGL code.
     pub fn key(&mut self, ch: char, code: i32) {
         if let (widgets::PASTE, Some(read)) = (ch, self.clipboard) {
             self.view.clipboard = read().unwrap_or_default();
         }
-        self.dispatch(|s, cx| s.key(cx, ch, code));
+        self.dispatch_input(|s, cx| s.key(cx, ch, code));
     }
     pub fn set_shift(&mut self, down: bool) {
         self.shift = down;
@@ -546,5 +577,67 @@ impl Gui {
     /// Full-window progress screen shown while a world loads or saves. `progress` is 0..100, negative for no bar.
     pub fn loading_layer(&self, title: &str, text: &str, progress: i32) -> Layer {
         screens::loading(&self.res.font, self.scaled, title, text, progress)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::jar::Image;
+    use screens::{EditSign, Pause};
+
+    const ENTER: i32 = 28;
+
+    fn gui() -> Gui {
+        let image = Image { width: 128, height: 128, rgba: vec![255; 128 * 128 * 4] };
+        let res = Resources { font: Rc::new(Font::new(&image, (' '..='~').collect())), lang: Lang::default(), splashes: Vec::new() };
+        let player = Player { health: 20, ..Player::default() };
+        let mut gui = Gui::new(res, View { in_world: true, player, ..View::default() }, 640, 480, 0);
+        gui.clipboard = None;
+        gui
+    }
+
+    /// Clicks where a button of the open screen is, this many times.
+    fn press(gui: &mut Gui, id: i32, times: i32) {
+        let place = gui.screens.last().unwrap().borrow_mut().buttons().list.iter().find(|b| b.id == id).map(|b| (b.x + 1, b.y + 1));
+        let (x, y) = place.expect("the button");
+        (0..times).for_each(|_| gui.press(x, y, 0));
+    }
+
+    fn typed(gui: &mut Gui) -> Vec<String> {
+        gui.take_actions().into_iter().filter_map(|a| if let Action::SignTyped(l) = a { Some(l.concat()) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_closed_screen_reads_the_rest_of_the_input() {
+        let mut gui = gui();
+        gui.open(EditSign::new(Default::default(), false, 0));
+        gui.read_input(true);
+        press(&mut gui, 0, 1);
+        assert!(gui.screen().is_none());
+        gui.key('a', 30);
+        gui.key('\0', ENTER);
+        gui.key('b', 48);
+        gui.read_input(false);
+        assert_eq!(typed(&mut gui), ["a", "a", "ab"]);
+        gui.key('c', 46);
+        assert!(typed(&mut gui).is_empty() && gui.screen().is_none());
+    }
+
+    #[test]
+    fn a_second_click_in_the_same_tick_does_not_reach_the_next_screen() {
+        const OPTIONS: i32 = 0;
+        const DONE: i32 = 200;
+        let names = |gui: &Gui| gui.screens.iter().map(|s| s.borrow().name()).collect::<Vec<_>>();
+        let mut gui = gui();
+        gui.open(Pause::default());
+        gui.read_input(true);
+        press(&mut gui, OPTIONS, 2);
+        gui.read_input(false);
+        assert_eq!(names(&gui), ["pause", "options"]);
+        gui.read_input(true);
+        press(&mut gui, DONE, 3);
+        gui.read_input(false);
+        assert_eq!(names(&gui), ["pause"]);
     }
 }

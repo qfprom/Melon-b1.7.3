@@ -433,6 +433,8 @@ pub trait Gui {
     fn screen(&self) -> Option<ScreenInfo>;
     /// The GUI size changed; lay the open screen out again.
     fn resize(&mut self, ctx: &mut GuiContext);
+    /// Around the input of a tick: the screen that is open at the start gets all of it, also what comes after it closed.
+    fn read_input(&mut self, begins: bool);
     fn key(&mut self, ch: char, code: i32, ctx: &mut GuiContext);
     fn mouse_down(&mut self, x: i32, y: i32, button: i32, ctx: &mut GuiContext);
     /// Button released, or the pointer moved (`button` is -1).

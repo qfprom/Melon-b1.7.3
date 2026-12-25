@@ -915,7 +915,7 @@ impl Session for Remote {
     }
     fn finish_sign(&mut self, lines: [String; 4]) {
         self.type_sign(lines.clone());
-        if let Some(at) = self.hands.sign.take() {
+        if let Some(at) = self.hands.finish_sign() {
             self.net.write_sign(at, lines);
         }
     }

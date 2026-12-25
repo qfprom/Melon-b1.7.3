@@ -313,6 +313,10 @@ impl plug::Gui for Menus {
         self.run(ctx, |gui| gui.resize(w, h));
     }
 
+    fn read_input(&mut self, begins: bool) {
+        self.gui.read_input(begins);
+    }
+
     fn key(&mut self, ch: char, code: i32, ctx: &mut GuiContext) {
         self.run(ctx, |gui| gui.key(ch, code));
     }

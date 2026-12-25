@@ -22,7 +22,9 @@ pub struct Hands {
     /// The window whose screen the shell shows.
     shown: Option<Place>,
     /// Sign whose text is being written.
-    pub sign: Option<At>,
+    sign: Option<At>,
+    /// The sign written last. Letters that come in the same tick as the click on "Done" still go on it.
+    last_sign: Option<At>,
     /// The text of that sign.
     lines: [String; 4],
     pub records: SharedRecords,
@@ -36,7 +38,7 @@ pub fn shown(stack: Option<ItemStack>) -> Option<Stack> {
 
 impl Hands {
     pub fn new(records: SharedRecords) -> Self {
-        Self { shown: None, sign: None, lines: Default::default(), records, out: Vec::new() }
+        Self { shown: None, sign: None, last_sign: None, lines: Default::default(), records, out: Vec::new() }
     }
 
     pub fn count(&mut self, stat: i32, amount: i32) {
@@ -77,7 +79,7 @@ impl Hands {
         if let Some(TileEntity::Sign(sign)) = world.tile_entities.get(&at) {
             let (x, y, z) = at;
             let (wall, meta) = (world.block_id(x, y, z) == block::ids::WALL_SIGN, world.block_meta(x, y, z).into());
-            self.sign = Some(at);
+            (self.sign, self.last_sign) = (Some(at), Some(at));
             self.lines.clone_from(&sign.lines);
             self.out.push(WorldEvent::Open(Screen::Sign { lines: sign.lines.clone(), wall, meta }));
         }
@@ -86,9 +88,14 @@ impl Hands {
     /// Put the text so far on the sign that the player writes.
     pub fn type_sign(&mut self, world: &mut World, lines: [String; 4]) {
         self.lines.clone_from(&lines);
-        if let Some(TileEntity::Sign(sign)) = self.sign.and_then(|at| world.tile_entities.get_mut(&at)) {
+        if let Some(TileEntity::Sign(sign)) = self.last_sign.and_then(|at| world.tile_entities.get_mut(&at)) {
             sign.lines = lines;
         }
+    }
+
+    /// The text is finished. `None` when it already was.
+    pub fn finish_sign(&mut self) -> Option<At> {
+        self.sign.take()
     }
 
     pub fn sign_text(&self) -> Option<[String; 4]> {

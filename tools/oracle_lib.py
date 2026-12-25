@@ -1,5 +1,15 @@
-"""Shared helpers for tools/test_*_parity.py harnesses."""
-import glob, hashlib, json, os, subprocess, tempfile, time
+"""Shared helpers for tools/test_*_parity.py harnesses.
+
+MELON_SEED=<n> gives every harness other random cases, MELON_SCALE=<n> gives it n times as many.
+"""
+import glob, hashlib, json, os, random, subprocess, tempfile, time
+
+SEED = int(os.environ.get("MELON_SEED", "0"))
+SCALE = int(os.environ.get("MELON_SCALE", "1"))
+
+def rng(base):
+    """A generator of cases. Seed 0 is the usual run."""
+    return random.Random(f"{base} {SEED}" if SEED else base)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JAR = os.environ.get("MELON_BETA_JAR") or os.path.join(

@@ -81,9 +81,9 @@ pub fn new_mob(kind: EntityKind) -> Entity {
 
 /// A new mob by the number it has in packets.
 pub fn new_by_network_id(id: u8) -> Option<Entity> {
-    const NAMES: [&str; 14] = [
+    const NAMES: [&str; 15] = [
         "Creeper", "Skeleton", "Spider", "Giant", "Zombie", "Slime", "Ghast", "PigZombie", "Pig", "Sheep", "Cow", "Chicken",
-        "Squid", "Wolf",
+        "Squid", "Wolf", "Monster",
     ];
     NAMES.into_iter().filter_map(EntityKind::from_save_name).find(|k| k.type_id() == id).map(new_mob)
 }

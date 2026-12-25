@@ -54,6 +54,8 @@ pub struct ItemData {
     pub health: i32,
     /// Random phase of the bobbing animation.
     pub hover_start: f32,
+    /// Another item that lies there with the very same stack, see `using::portal_shuts_window`. Not saved.
+    pub twin: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -339,7 +341,7 @@ impl EntityKind {
 
 impl ItemData {
     pub fn new(stack: ItemStack) -> Self {
-        Self { stack, age: 0, pickup_delay: 0, health: 5, hover_start: 0.0 }
+        Self { stack, age: 0, pickup_delay: 0, health: 5, hover_start: 0.0, twin: None }
     }
 }
 

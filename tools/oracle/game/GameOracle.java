@@ -25,6 +25,8 @@ public class GameOracle {
     static Eyes eyes;
     /** Only the player and what is near him matters: see tools/hands_cases.py. */
     static boolean hands;
+    /** Print how many mobs of each kind there are after every tick. */
+    static boolean kinds;
 
     public static void main(String[] a) throws Exception {
         out = new PrintStream(new BufferedOutputStream(new FileOutputStream(FileDescriptor.out), 1 << 16), false, "UTF-8");
@@ -55,10 +57,10 @@ public class GameOracle {
         dc me = mc == null ? null : mc.h;
         int x = me == null ? 0 : in.b(me.aM), y = me == null ? 0 : in.b(me.aW.b), z = me == null ? 0 : in.b(me.aO);
         switch (p[0]) {
-            // case <name> <seed> [hands] [name=<player>]
+            // case <name> <seed> [hands] [kinds] [sky] [name=<player>]
             case "case" -> {
                 out.println(line);
-                seed = Long.parseLong(p[2]); count = 0; hands = List.of(p).contains("hands");
+                seed = Long.parseLong(p[2]); count = 0; hands = List.of(p).contains("hands"); kinds = List.of(p).contains("kinds");
                 Mouse.events.clear(); Keyboard.events.clear(); Keyboard.down.clear(); Arrays.fill(Mouse.down, false);
                 mc = new Mc();
                 for (String word : p) if (word.startsWith("name=")) mc.k = new gr(word.substring(5), "");
@@ -67,7 +69,7 @@ public class GameOracle {
                 uu.L.a(false);
                 Det.reset(seed);
                 blockRandoms(seed);
-                fd world = new fd(new NoSave(), "w", seed, (xa) null);
+                fd world = new fd(new NoSave(), "w", seed, List.of(p).contains("sky") ? xa.a(1) : null);
                 mc.a(world, "Generating level", null);
                 mc.a((da) null); // The loading screen closes and the mouse is caught.
                 uu.L.a(true); // The renderer does this when it gets the world, after the land around the spawn is made.
@@ -141,7 +143,7 @@ public class GameOracle {
             case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
             // Windows: click <slot> <button> <shift>, close
             case "click" -> { reset(); mc.c.a(me.e.f, i(p[1]), i(p[2]), p[3].equals("1"), me); }
-            case "close" -> { reset(); me.r(); }
+            case "close" -> { reset(); if (mc.r != null && !(mc.r instanceof ch)) me.r(); }
             // The sign that is being edited: write <line> <text>
             case "write" -> { for (int n = 0; n < i(p[1]); n++) ((yc) mc.r).a((char) 0, 208); for (char c : p[2].toCharArray()) ((yc) mc.r).a(c, 0); for (int n = 0; n < i(p[1]); n++) ((yc) mc.r).a((char) 0, 200); }
             // Changes from outside. Places are relative to the block the feet are in.
@@ -171,8 +173,8 @@ public class GameOracle {
             case "stock" -> ((lw) w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]))).a(i(p[4]), new iz(i(p[5]), i(p[6]), i(p[7])));
             case "dog" -> { reset(); gi e = new gi(w); e.d(true); e.a(p[4]); e.c(x + d(p[1]) + 0.5, y + d(p[2]), z + d(p[3]) + 0.5, 0f, 0f); w.b(e); }
             case "hurt" -> { reset(); me.a((sn) null, i(p[1])); }
-            case "try-click" -> { if (mc.r instanceof id) { p[0] = "click"; run(p, line); } }
-            case "try-respawn" -> { if (me.Y <= 0) { p[0] = "respawn"; run(p, line); } }
+            case "try-click" -> { if (mc.r instanceof id && i(p[1]) < me.e.e.size()) { p[0] = "click"; run(p, line); } }
+            case "try-respawn" -> { if (mc.r instanceof ch && me.Y <= 0) { p[0] = "respawn"; run(p, line); } }
             case "respawn" -> { reset(); mc.a(false, 0); mc.a((da) null); set(sn.class, mc.h, "bs", new Random(seed + 77)); dump(true); }
             case "revive" -> { if (me.Y <= 0) run(new String[]{"respawn"}, "respawn"); }
             default -> throw new IllegalArgumentException(p[0]);
@@ -296,6 +298,16 @@ public class GameOracle {
         for (String l : tiles) { h.text(l); if (detail) out.println("  tile " + l); }
         s.append(" tiles ").append(tiles.size()).append(' ').append(h);
         out.println(s);
+        if (kinds) {
+            TreeMap<String, Integer> all = new TreeMap<>();
+            for (Object o : w.b) if (o instanceof ls && !(o instanceof gs)) {
+                all.merge(jc.b((sn) o), 1, Integer::sum);
+                if (((sn) o).aH instanceof ls) all.merge("rider", 1, Integer::sum);
+            }
+            StringBuilder k = new StringBuilder("  kinds");
+            all.forEach((name, number) -> k.append(' ').append(name).append(' ').append(number));
+            out.println(k);
+        }
         player();
         if (land) land(detail);
     }
@@ -362,6 +374,7 @@ public class GameOracle {
             s.append(" pixels ").append(Integer.toHexString(Arrays.hashCode(m.f))).append(" marks ").append(m.i.size());
             for (Object o : m.i) { ax k = (ax) o; s.append(' ').append(k.a).append(' ').append(k.b).append(' ').append(k.c).append(' ').append(k.d); }
             out.println(s);
+            if (from <= count && count <= to) for (int z = 0; z < 128; z++) out.println("  row " + z + " " + HexFormat.of().formatHex(m.f, z * 128, z * 128 + 128));
         }
         // What the camera looks out of. It stays with a body that has left the world.
         ls eyes = mc.i == null ? p : mc.i;

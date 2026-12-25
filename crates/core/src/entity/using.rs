@@ -131,6 +131,20 @@ pub fn close_window(world: &mut World, e: &mut Entity) {
     e.player_mut().inventory = inventory;
 }
 
+/// A portal takes the window away from the local player. Beta empties the grid of a workbench twice then, onto two
+/// items that share each stack: what is picked up from one is gone from the other. Saving them makes two real ones.
+pub(super) fn portal_shuts_window(world: &mut World, e: &mut Entity) {
+    let Some(mut window) = e.player_mut().window.take_if(|w| matches!(w.at, Screen::Workbench(_))) else { return close_window(world, e) };
+    if let Some(held) = e.player_mut().inventory.held.take() { throw_item(e, world, held, false); }
+    let grid: Vec<ItemStack> = window.slots.grid.iter_mut().filter_map(Option::take).collect();
+    let [first, second] = [(); 2].map(|()| grid.iter().map(|&stack| throw_item(e, world, stack, false)).collect::<Vec<_>>());
+    for (a, b) in first.into_iter().zip(second) {
+        for (id, other) in [(a, b), (b, a)] {
+            if let Some(EntityKind::Item(item)) = world.entity_mut(id).map(|e| &mut e.kind) { item.twin = Some(other); }
+        }
+    }
+}
+
 /// Click a slot of the open window. Returns what the slot held before, which a client reports to its server.
 pub fn click_window(world: &mut World, e: &mut Entity, slot: i32, button: u8, shift: bool) -> Option<ItemStack> {
     let mut window = e.player_mut().window.take()?;
@@ -257,11 +271,12 @@ fn in_reach(e: &Entity, world: &World, at: Screen) -> bool {
     }
 }
 
-/// Once per tick: a window closes when its owner is gone or too far away.
+/// Once per tick: a window closes when what it belongs to is gone or too far away. The dead keep theirs until the
+/// next tick begins, see `input::run`.
 pub(super) fn check_window(e: &mut Entity, world: &mut World) {
     if world.remote { return; }
     let Some((at, lost)) = e.player().window.as_ref().map(|w| (w.at, w.lost.iter().any(Option::is_some))) else { return };
-    if lost || !e.is_alive() || !in_reach(e, world, at) { close_window(world, e); }
+    if lost || !in_reach(e, world, at) { close_window(world, e); }
 }
 
 /// Where clicks put what leaves the window.

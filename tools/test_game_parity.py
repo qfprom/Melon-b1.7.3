@@ -92,6 +92,11 @@ def options(scripts):
     return [w for s in scripts if not wanted or any(re.search(w, s.split()[1]) for w in wanted) for w in other_worlds(s, more)]
 
 
+def remark(script):
+    """More to say about a game that was played. Other harnesses replace this."""
+    return ""
+
+
 def main(name="game"):
     verbose = "-v" in sys.argv
     scripts = options(cases())
@@ -104,7 +109,7 @@ def main(name="game"):
         for script, (lines, problem, tick) in zip(scripts, pool.map(check, scripts)):
             failed += bool(problem)
             total += lines
-            print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + (f"  {problem}" if problem else ""), flush=True)
+            print(f"{'FAIL' if problem else 'ok  '} {script.split()[1]:22} {lines:6} lines" + remark(script) + (f"  {problem}" if problem else ""), flush=True)
             if verbose and tick is not None:
                 explain(script, tick)
     print(f"{name}: {len(scripts) - failed}/{len(scripts)} games identical, {total} lines compared")

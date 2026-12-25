@@ -1,6 +1,8 @@
 """Scripts for tools/test_game_parity.py: whole games, played the same way in the real client and in Melon.
 
-A script starts with `case <name> <seed> [name=<player>]`, which makes a new world with that seed and enters it. Then:
+A script starts with `case <name> <seed> [sky] [kinds] [name=<player>]`, which makes a new world with that seed and enters it:
+in the Sky dimension with `sky`, which Beta can make but never leads to. With `kinds` the mobs of each kind are counted after every tick.
+Then:
 
     tick <n>                      let the game run; the state is compared after every tick
     press l|r|m                   click the left, right or middle button in the next tick
@@ -10,7 +12,7 @@ A script starts with `case <name> <seed> [name=<player>]`, which makes a new wor
     turn <dx> <dy>                move the mouse
     drop, inventory               the Q and E keys
     click <slot> <button> <shift> click in the open window
-    try-click <slot> <button> <shift>, try-respawn    the same, but only with a window open or when dead
+    try-click <slot> <button> <shift>, try-respawn    the same, but only with such a slot or the death screen in view
     close                         close the window
     write <line> <text>           type into the sign that is being edited
     respawn                       the button of the game over screen
@@ -156,6 +158,14 @@ def cases():
                 "look -90 30", "press r", "tick 8", "select 0", "look 25 30", "press r", "tick 5", "look 40 10", "press r", "tick 5",
                 "look -90 20", "move f 1", "tick 40", "move f 0", "move b 1", "tick 40")
 
+    # A portal shuts a workbench: the grid falls out twice, and both items share one stack. The second time only a part fits.
+    for name, seed, clicks, pockets in (("portal-workbench", 56, ("click 37 0 0", "click 1 1 0", "click 2 1 0"), ()),
+                                        ("portal-workbench-full", 57, ("click 37 0 0", "click 1 0 0"), ("give 0 17 62 0", *(f"give {n} 1 64 0" for n in range(1, 36))))):
+        yield lines(name, seed, "difficulty 0", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "block 0 0 -2 58 0", "give 0 17 5 0",
+                    "give 1 257 1 30", "look 180 30", "tick 20", "press r", "tick 3", "click 38 0 0", "click 5 0 0", *clicks, "tick 2", "look 180 80", "tp 0 0 1",
+                    "tick 3", "tp 0 0 -1", *pockets, "tick 47", "move b 1", "tick 6", "move b 0", "tick 5", "move f 1", "tick 6", "move f 0", "tick 40")
+    yield lines("portal-inventory", 58, "difficulty 0", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "give 0 17 5 0", "tick 20",
+                "inventory", "tick 3", "click 36 0 0", "click 1 1 0", "tick 2", "tp 0 0 1", "tick 3", "tp 0 0 -1", "tick 60")
     yield from random_games(lines, HALL)
 
 def live_cases():

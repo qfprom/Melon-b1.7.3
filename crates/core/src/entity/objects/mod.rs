@@ -152,7 +152,10 @@ pub fn touched_by_player(e: &mut Entity, world: &mut World, player: i32, take: &
     let (picked, emptied) = match &mut e.kind {
         EntityKind::Item(i) => {
             let before = i.stack.count;
-            if i.pickup_delay != 0 || !take(&mut i.stack) { return 0; }
+            if i.pickup_delay != 0 { return 0; }
+            let taken = take(&mut i.stack);
+            if let Some(EntityKind::Item(twin)) = i.twin.and_then(|id| world.entity_mut(id)).map(|e| &mut e.kind) { twin.stack = i.stack; }
+            if !taken { return 0; }
             (before as i32, i.stack.count <= 0)
         }
         EntityKind::Arrow(a) => {

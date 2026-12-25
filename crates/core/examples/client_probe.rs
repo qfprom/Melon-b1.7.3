@@ -379,7 +379,7 @@ fn main() {
                         let slot = if s.chance(12) { -999 } else { s.below(len) as i16 };
                         let (button, shift) = (s.below(2) as i8, slot >= 0 && s.chance(4));
                         println!("A click {slot} {button} {shift}");
-                        net.click(slot, button, shift);
+                        net.click(slot, button, shift, || 0);
                     }
                     3 if s.chance(4) => {
                         println!("A close");
@@ -472,6 +472,9 @@ fn main() {
         }
         println!("T");
         std::thread::sleep(Duration::from_millis(2));
+        if net.has_world() {
+            net.sync_slot();
+        }
         if net.is_waiting() {
             fresh |= net.wait(&mut world, &mut body).iter().any(enters);
         }

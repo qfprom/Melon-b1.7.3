@@ -14,7 +14,7 @@ Commands, one per line (see MobsOracle.run for the authority):
   save mob / reload mob
 Entities are numbered in the order they appear.
 """
-import random
+from oracle_lib import SCALE, SEED, rng as seeded
 
 NIGHT, NOON = 18000, 6000
 WALKERS = ["Pig", "Sheep", "Cow", "Chicken", "Wolf", "Zombie", "Skeleton", "Spider", "Creeper", "PigZombie"]
@@ -23,6 +23,7 @@ STONE, GRASS, WATER, LAVA, GLOW = 1, 2, 9, 11, 89
 
 
 def case(name, *lines, seed=1, time=NIGHT, difficulty=2, radius=3, height=20, build=(), nether=0):
+    seed += SEED * 1000003
     return "\n".join([f"case {name}", f"world {seed} {time} {difficulty} {radius} {height} {nether}", *build, f"go {seed * 31 + 7}", *lines]) + "\n"
 
 
@@ -50,6 +51,42 @@ def rough(rng, y=20, span=12, n=60, extra=()):
     return out
 
 
+# Blocks that treat what stands in or on them in some way of their own, or have an odd shape.
+CLUTTER = [(1, 0), (2, 0), (12, 0), (18, 0), (20, 0), (26, 0), (30, 0), (39, 0), (44, 0), (50, 5), (51, 0), (53, 0), (53, 3), (59, 7), (60, 7), (64, 0), (64, 4), (65, 2),
+           (66, 1), (70, 0), (72, 0), (78, 0), (78, 5), (79, 0), (81, 0), (83, 0), (85, 0), (87, 0), (88, 0), (89, 0), (90, 0), (92, 0), (96, 0), (96, 4), (8, 3), (9, 0), (10, 2), (11, 0)]
+HANDS = [0, 0, 280, 268, 276, 319, 325, 329, 351, 352, 359, 297]
+
+
+def wild(name, r):
+    """Any mobs, anywhere, among any blocks, by day, at night, in storms and in the Nether, being hit, fed, ridden and moved."""
+    y, nether, players = r.choice((5, 20, 20, 62, 110, 124)), int(r.random() < 0.2), r.choice((1, 1, 2))
+    ox, oz = (0, 0) if r.random() < 0.5 else (r.randint(-24, 24), r.randint(-24, 24))
+    top = min(127, y + 3)
+    build = []
+    for _ in range(r.choice((0, 30, 90))):
+        x, z, (block, meta) = ox + r.randint(-11, 11), oz + r.randint(-11, 11), r.choice(CLUTTER)
+        at = min(top, y + r.choice((-1, 0, 0, 0, 1, 2)))
+        build.append(f"fill {x} {at} {z} {x + r.choice((0, 0, 1, 3))} {at} {z + r.choice((0, 0, 1, 3))} {block} {meta}")
+    place = lambda up=0: f"{ox + r.uniform(-9, 9):.3f} {y + up} {oz + r.uniform(-9, 9):.3f}"
+    lines = [f"player {place(r.choice((0, 1)))} Steve"] + [f"player {place()} Alex"] * (players - 1)
+    mobs = r.randint(1, 14)
+    for _ in range(mobs):
+        kind = r.choice(ALL)
+        options = {"Wolf": ["", "tame=Steve health=20", "tame=Alex sit=1", "angry=1"], "Slime": ["size=1", "size=2", "size=4"], "Creeper": ["", "powered=1"],
+                   "Pig": ["", "saddle=1"], "Sheep": [f"color={r.randrange(16)}"], "Chicken": ["", "egg=30"]}.get(kind, [""])
+        lines.append(f"mob {kind} {place(r.choice((0, 0, 0, 1, 4)))} {r.uniform(-180, 180):.2f} {r.choice(options)}".rstrip())
+    lines.append("state")  # numbers everybody, before a peaceful tick removes the monsters
+    if r.random() < 0.3:
+        lines.append("storm")
+    for _ in range(r.randint(2, 9)):
+        lines.append(f"tick {r.choice((1, 5, 20, 60))}")
+        who = players + r.randrange(mobs)
+        lines.append(r.choice((f"hit {who} {r.randint(0, 9)} {r.randrange(players + mobs)}", f"hit {who} {r.randint(1, 30)} -1", f"use {who} {r.choice(HANDS)} 1 0",
+                               f"move {r.randrange(players)} {place()}", f"bolt {who}", f"ride {who} {r.choice((-1, 0))}")))
+    return case(name, *lines, f"tick {r.choice((40, 150))}", seed=r.randrange(1 << 30), time=r.choice((NOON, NIGHT, 12500, 23500)), difficulty=r.randrange(4),
+                radius=5, height=y, nether=nether, build=build)
+
+
 def cases():
     out = []
     add = lambda *a, **k: out.append(case(*a, **k))
@@ -62,7 +99,7 @@ def cases():
         add(f"idle-{kind}", f"player 40 20 0", f"mob {kind} 0.5 20 0.5 30", "tick 400", seed=i + 1)
         add(f"near-{kind}", f"player 6.5 20 3.5", f"mob {kind} 0.5 20 0.5 30", "tick 300", seed=i + 101)
         add(f"day-{kind}", f"player 9.5 20 3.5", f"mob {kind} 0.5 20 0.5 30", "tick 300", seed=i + 201, time=NOON)
-        rng = random.Random(i)
+        rng = seeded(i)
         add(f"rough-{kind}", f"player 8.5 24 -7.5", f"mob {kind} 0.5 20 0.5 30", "tick 400", seed=i + 301, build=rough(rng))
         add(f"far-{kind}", "player 100 20 0", f"mob {kind} 0.5 20 0.5 0 age=590", "tick 1500", seed=i + 401)
         add(f"gone-{kind}", "player 140 20 0", f"mob {kind} 0.5 20 0.5 0", "tick 3", seed=i + 501, radius=9)
@@ -125,7 +162,7 @@ def cases():
 
     # Paths over fuzzed terrain, without letting time pass.
     for i in range(80):
-        rng = random.Random(1000 + i)
+        rng = seeded(1000 + i)
         kind = ALL[i % len(ALL)]
         lines = ["player 30 20 0", f"mob {kind} 0.5 20 0.5 0 ground=1", f"mob Pig {rng.randint(-10, 10) + 0.5} 21 {rng.randint(-10, 10) + 0.5} 0"]
         lines += [f"path 1 {rng.randint(-14, 14)} {rng.randint(17, 24)} {rng.randint(-14, 14)} {rng.choice([10, 16, 32])}" for _ in range(20)]
@@ -134,13 +171,13 @@ def cases():
 
     # Spawning.
     for i in range(12):
-        rng = random.Random(2000 + i)
+        rng = seeded(2000 + i)
         build = [f"fill {x} {y} {z} {x + 9} {y + 2} {z + 9} 0 0" for x, y, z in ((rng.randint(-150, 140), rng.randint(5, 50), rng.randint(-150, 140)) for _ in range(250))]
         build += [f"fill {x} {50} {z} {x + 20} {62} {z + 20} {WATER} 0" for x, z in ((rng.randint(-150, 130), rng.randint(-150, 130)) for _ in range(12))]
         out.append(case(f"spawn-{i}", "player 3 64 3", *(["player 40 64 -30 Alex"] if i % 3 == 2 else []), f"spawn 1 {i % 2} 25", "clear", "spawn 1 1 10",
                         seed=i * 977 + 5, radius=12, height=63, difficulty=i % 4, time=NIGHT if i % 4 else NOON, build=build))
     for i in range(4):
-        rng = random.Random(2500 + i)
+        rng = seeded(2500 + i)
         build = [f"fill {x} {y} {z} {x + 14} {y + 6} {z + 14} 0 0" for x, y, z in ((rng.randint(-150, 135), rng.randint(5, 50), rng.randint(-150, 135)) for _ in range(200))]
         out.append(case(f"spawn-nether-{i}", "player 3 64 3", "spawn 1 1 30", "clear", "spawn 1 0 10", seed=i * 977 + 7, radius=12, height=63, difficulty=i, build=build, nether=1))
         out.append(case(f"spawn-storm-{i}", "player 3 64 3", "storm", "spawn 1 1 30", seed=i * 977 + 9, radius=12, height=63, time=NOON, build=build))
@@ -152,7 +189,7 @@ def cases():
                         "player 3 64 3", "spawn 1 1 1", "order", "spawn 1 1 25", "order", seed=i * 977 + 11, radius=12, height=63, difficulty=2, build=holes))
     # Where the size of the table matters: far out, and after more players than before.
     for i in range(4):
-        rng = random.Random(3900 + i)
+        rng = seeded(3900 + i)
         lines = []
         for n in range(30):
             places = [(rng.choice([0, 8192, -8192, 16384, 40000, 1000000]) + rng.randint(-300, 300), rng.choice([0, 0, 8192, -30000]) + rng.randint(-300, 300))
@@ -160,7 +197,7 @@ def cases():
             lines.append("visit " + " ".join(f"{x} {z}" for x, z in places))
         out.append(case(f"spawn-order-{i}", "player 3 64 3", *lines, seed=i + 5))
     for i in range(20):
-        rng = random.Random(3000 + i)
+        rng = seeded(3000 + i)
         out.append(case(f"ambush-{i}", "player 0.5 20 0.5", *["ambush"] * 5, "tick 20", seed=i + 1, build=rough(rng, n=25) + ["fill -1 20 0 -1 20 0 26 0"]))
     # What a spawner counts as its own kind: pigmen are zombies, and most hostiles are monsters.
     for kind, other in [("Zombie", "PigZombie"), ("PigZombie", "Zombie"), ("Monster", "Spider"), ("Monster", "Slime"), ("Mob", "Pig")]:
@@ -171,4 +208,5 @@ def cases():
         add(f"nether-{kind}", "player 6.5 20 3.5", f"mob {kind} 0.5 20 0.5 30", "tick 200", seed=i + 201, nether=1)
         add(f"canspawn-{kind}", "player 40 20 0", *[f"mob {kind} {x}.5 {y} 0.5 0" for x in range(-12, 13, 6) for y in (3, 10, 20)], *[f"canspawn {k}" for k in range(1, 16)],
             seed=i + 161, time=NIGHT if i % 2 else NOON, build=["fill -14 10 -3 14 12 3 0 0", f"fill -14 3 -3 14 3 3 {WATER} 0", f"fill 6 13 0 6 13 0 {GLOW} 0"])
+    out += [wild(f"wild-{i}", seeded(5000 + i)) for i in range(80 * SCALE)]
     return out

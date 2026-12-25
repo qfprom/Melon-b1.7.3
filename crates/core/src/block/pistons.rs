@@ -223,8 +223,9 @@ fn check_power(world: &mut World, x: i32, y: i32, z: i32) {
 
 /// The piston action arrived: move the blocks.
 pub fn on_block_action(world: &mut World, x: i32, y: i32, z: i32, id: u8, action: i32, facing: i32) {
-    if !is_piston(id) { return; }
-    let facing = (facing & 7) as u8;
+    // A server may name any side. Beta's tables end after six, and so does the game then.
+    if !is_piston(id) || !(0..6).contains(&facing) { return; }
+    let facing = facing as u8;
     set_busy(id, true);
     if action == EXTEND {
         if extend(world, (x, y, z), id, facing) {

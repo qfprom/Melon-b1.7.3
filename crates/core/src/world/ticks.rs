@@ -56,7 +56,8 @@ impl World {
     /// Ask for `block::update_tick` in `delay` ticks. Ignored if this block ID already waits here or
     /// if the surroundings are not loaded.
     pub fn schedule_tick(&mut self, x: i32, y: i32, z: i32, id: u8, delay: i32) {
-        if !self.tickable(x, y, z) { return; }
+        // Nothing ticks in the world of a server, so nobody would ever take these out again.
+        if self.remote || !self.tickable(x, y, z) { return; }
         if self.immediate_ticks {
             self.run_scheduled(ScheduledTick { x, y, z, id, time: 0 });
         } else {

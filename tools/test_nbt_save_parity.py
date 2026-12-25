@@ -2,9 +2,11 @@
 
   cases    the jar loads and saves random NBT trees, every entity, every tile entity, the player,
            level data and maps; Melon does the same from the same bytes; output must be byte-equal
+  damaged  compressed tags with a cut end, a wrong checksum or a wrong bit, read by both
   region   the same writes through both region file classes; files must be byte-equal but for timestamps
   worlds   a jar-made world read by Melon, Melon's copy of it loaded by the jar, and a live load and
            save, after which the jar must still find every entity and tile entity
+  moved    a world whose region files were renamed by hand
   convert  an old-format world converted by both
   menu     world list, rename, delete, folder names, seeds, map ids
   stats    statistics files read and written by both
@@ -12,9 +14,9 @@
 Exits 1 on any mismatch. Usage: python tools/test_nbt_save_parity.py [--rounds N] [--saves DIR] [--stats DIR]
 The folders hold real worlds and statistics files to check as well. Worlds are copied first; nothing in them is written.
 """
-import argparse, os, random, re, shutil, subprocess, sys
+import argparse, gzip, os, random, re, shutil, subprocess, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from oracle_lib import JAR, OUT, ROOT
+from oracle_lib import JAR, OUT, ROOT, SCALE, SEED
 
 WORK = os.path.join(ROOT, ".local", "save-parity")
 PROBE = os.path.join(ROOT, "target", "debug", "examples", "nbt_save_probe" + (".exe" if os.name == "nt" else ""))
@@ -64,11 +66,47 @@ def hexed(text):
 
 
 def cases(rounds):
-    lines = [line.split() for line in jar("cases", folder("cases"), 7, rounds)]
+    lines = [line.split() for line in jar("cases", folder("cases"), 7 + SEED, rounds)]
     ours = melon("cases", stdin="".join(f"{kind} {given}\n" for kind, given, _ in lines))
     for kind in dict.fromkeys(line[0] for line in lines):
         picked = [i for i, line in enumerate(lines) if line[0] == kind]
         check(f"cases {kind}", [lines[i][2] for i in picked], [ours[i] if i < len(ours) else "" for i in picked])
+
+
+# Half of a surrogate pair. Java keeps it in a text, Melon has U+FFFD in its place.
+HALF = re.compile(rb"(\xed[\xa0-\xaf][\x80-\xbf]\xed[\xb0-\xbf][\x80-\xbf])|\xed[\xa0-\xbf][\x80-\xbf]")
+
+
+def without_halves(line):
+    return line if line == "ERR" else HALF.sub(lambda m: m[1] or b"\xef\xbf\xbd", bytes.fromhex(line)).hex()
+
+
+def damaged(rounds):
+    """Compressed tags with a cut end, a wrong checksum or a wrong bit. The game keeps what it reads before the damage."""
+    r = random.Random(3)
+    given = [bytes.fromhex(line.split()[1]) for line in jar("cases", folder("damaged"), 11, 12) if line.split()[1] != "-"]
+    lines = []
+    for i in range(rounds * 20):
+        # A long and random text, so that the end falls anywhere in the pieces that Java hands to its decoder.
+        name, text = b"\x08\x00\x03pad", bytes(r.randrange(32, 127) for _ in range(r.randrange(2000)))
+        data = r.choice(given)
+        data = data[:3] + name + len(text).to_bytes(2, "big") + text + data[3:] if data[:3] == b"\x0a\0\0" else data
+        kind, tail = (("zlib", 4), ("gzip", 8))[i % 2]
+        packed = bytearray(zlib.compress(data) if kind == "zlib" else gzip.compress(data))
+        how = i // 2 % 3
+        if how == 0:
+            del packed[len(packed) - r.randrange(1, tail + 6):]
+        elif how == 1:
+            packed[-r.randrange(1, tail + 1)] ^= 1 << r.randrange(8)
+        else:
+            packed[-r.randrange(1, min(len(packed), 600))] ^= 1 << r.randrange(8)
+        lines.append(f"{kind} {packed.hex()}")
+    text = "\n".join(lines) + "\n"
+    beta = jar("damaged", stdin=text)
+    ours = melon("cases", stdin=text)
+    check("damaged streams", [o if o == without_halves(b) else b for b, o in zip(beta, ours, strict=True)], ours)
+    kept = [sum(b != "ERR" for b in beta[i::6]) for i in range(6)]
+    check("damaged streams: some are kept and some are not", ["True"], [str(kept[0] > 0 and kept[1] > 0 and "ERR" in beta)])
 
 
 def region(seed):
@@ -129,8 +167,25 @@ def resaved(name, saves, world):
 def worlds(count):
     saves = folder("worlds")
     for i in range(count):
-        jar("make-world", saves, f"jar{i}", i, "false")
+        jar("make-world", saves, f"jar{i}", i + SEED * 100, "false")
         resaved(f"world {i}", saves, f"jar{i}")
+
+
+def moved():
+    """Region files renamed by hand, so that every chunk in them claims another place."""
+    saves = folder("moved")
+    jar("make-world", saves, "moved", 5, "false")
+    region = os.path.join(saves, "moved", "region")
+    old = sorted(os.listdir(region))
+    for name in old:
+        _, x, z, end = name.split(".")
+        os.rename(os.path.join(region, name), os.path.join(region, f"r.{int(x) + 7}.{int(z) - 5}.{end}"))
+    new = sorted(os.listdir(region))
+    resaved("moved chunks", saves, "moved")
+    check("moved chunks: melon saves them in their new place", new, sorted(os.listdir(os.path.join(saves, "moved.live", "region"))))
+    # Beta writes them back to the old place, over whatever is there.
+    jar("resave", saves, "moved")
+    check("moved chunks: the jar does not", sorted(old + new), sorted(os.listdir(region)))
 
 
 def real_worlds(source):
@@ -207,7 +262,7 @@ def menu():
 def stats():
     guids = os.path.join(folder("stats"), "guids.txt")
     open(guids, "w").write("\n".join(jar("guids")) + "\n")
-    rows = [line.split() for line in jar("stats", 5, 200)]
+    rows = [line.split() for line in jar("stats", 5 + SEED, 200)]
     ours = [line.split() for line in melon("stats", guids, stdin="".join(f"{u} {t}\n" for u, t, _ in rows))]
     check("stats: values", [r[2] for r in rows], [o[0] for o in ours])
     # Melon keeps the order it read, so writing gives the same file again.
@@ -232,7 +287,7 @@ def real_stats(source):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--rounds", type=int, default=150)
+    parser.add_argument("--rounds", type=int, default=150 * SCALE)
     parser.add_argument("--saves")
     parser.add_argument("--stats")
     options = parser.parse_args()
@@ -241,8 +296,8 @@ def main():
     subprocess.run(["javac", "-nowarn", "-cp", JAR, "-d", OUT, os.path.join(ROOT, "tools", "oracle", "src", "SaveOracle.java")],
                    check=True, capture_output=True, timeout=120)
     subprocess.run(["cargo", "build", "-q", "-p", "melon-core", "--example", "nbt_save_probe"], cwd=ROOT, check=True, capture_output=True, timeout=900)
-    steps = [("cases", lambda: cases(options.rounds)), ("region", lambda: [region(seed) for seed in range(3)]), ("worlds", lambda: worlds(3)),
-             ("convert", convert), ("menu", menu), ("stats", stats)]
+    steps = [("cases", lambda: cases(options.rounds)), ("damaged", lambda: damaged(options.rounds)), ("region", lambda: [region(seed) for seed in range(SEED * 100, SEED * 100 + 3 * SCALE)]), ("worlds", lambda: worlds(3)),
+             ("moved", moved), ("convert", convert), ("menu", menu), ("stats", stats)]
     if options.saves:
         steps.append(("real worlds", lambda: real_worlds(options.saves)))
     if options.stats:

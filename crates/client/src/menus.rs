@@ -100,7 +100,7 @@ fn player(session: &dyn Session) -> gui::Player {
 impl Menus {
     /// `now` starts the randomness of the title screen.
     pub fn new(res: Resources, saves: PathBuf, now: i64) -> Self {
-        let view = View { logged_in: true, utc_offset: Some(crate::screenshot::utc_offset), ..View::default() };
+        let view = View { logged_in: true, utc_offset: Some(crate::screenshot::utc_offset), saves: Some(saves.clone()), ..View::default() };
         Self { gui: gui::Gui::new(res, view, 854, 480, now), saves, is_ready: false, new_pause: true, memory: memory::read }
     }
 
@@ -144,12 +144,14 @@ impl Menus {
                 view.remote = s.is_remote();
                 view.player = player(s);
                 view.window = s.window();
+                view.sign = s.sign_text();
                 if shows_stats {
                     view.stats = s.stats();
                 }
             }
             None => {
                 view.remote = false;
+                view.sign = None;
                 view.player = gui::Player::default();
             }
         }

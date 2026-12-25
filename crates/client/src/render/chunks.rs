@@ -28,6 +28,8 @@ const NEAR: f64 = 256.0;
 type Corner = [i32; 3];
 
 struct Job {
+    /// Times the grid had been reset when this was asked for. What comes from before the last time is of no use.
+    epoch: u64,
     corner: Corner,
     version: u64,
     blocks: Snapshot,
@@ -35,6 +37,7 @@ struct Job {
 }
 
 struct Built {
+    epoch: u64,
     corner: Corner,
     version: u64,
     /// Solid and translucent quads.
@@ -76,7 +79,7 @@ fn build(job: &Job) -> Built {
     if job.options.smooth && !job.options.fancy {
         quads[1] = flat_shaded(&quads[1]);
     }
-    Built { corner: job.corner, version: job.version, quads }
+    Built { epoch: job.epoch, corner: job.corner, version: job.version, quads }
 }
 
 struct Workers {
@@ -113,7 +116,7 @@ impl Workers {
 
 struct Section<M> {
     corner: Corner,
-    /// Counts changes; a mesh is current when its version equals this.
+    /// Number of the last change, from `Chunks::versions`; a mesh is current when its version equals this.
     version: u64,
     /// Version last handed to a mesher.
     asked: u64,
@@ -130,8 +133,9 @@ struct Section<M> {
 }
 
 impl<M> Section<M> {
-    fn new(corner: Corner, seen: bool) -> Self {
-        Self { corner, version: 1, asked: 0, drawn: 0, skylit: false, seen, empty: false, look: None, meshes: [None, None] }
+    fn new(corner: Corner, seen: bool, version: u64) -> Self {
+        let before = version - 1;
+        Self { corner, version, asked: before, drawn: before, skylit: false, seen, empty: false, look: None, meshes: [None, None] }
     }
 }
 
@@ -141,6 +145,11 @@ pub struct Chunks<C: Canvas> {
     sections: Vec<Section<C::Mesh>>,
     /// Sections per side.
     width: i32,
+    /// Last version given to any section. It never goes back, so what a mesher still makes for a section that has left
+    /// the grid is older than whatever has come to its corner since.
+    versions: u64,
+    /// Times the grid was reset.
+    epoch: u64,
     /// Places in `sections`, nearest first. Sections equally far keep the order they had before.
     order: Vec<u32>,
     /// Where the viewer was when the grid was last moved.
@@ -173,6 +182,8 @@ impl<C: Canvas> Default for Chunks<C> {
         Self {
             sections: Vec::new(),
             width: 0,
+            versions: 0,
+            epoch: 0,
             order: Vec::new(),
             center: None,
             looks: 0,
@@ -185,6 +196,12 @@ impl<C: Canvas> Default for Chunks<C> {
             counts: Cell::default(),
         }
     }
+}
+
+/// A version that no section has had.
+fn next(versions: &mut u64) -> u64 {
+    *versions += 1;
+    *versions
 }
 
 fn distance2(corner: Corner, p: [f64; 3]) -> f64 {
@@ -206,6 +223,14 @@ fn by_distance(mut list: Vec<(f64, u32)>) -> Vec<(f64, u32)> {
     out.extend(left);
     out.extend(right);
     out
+}
+
+/// Which of the sections that need a new mesh get it first, from their distance, whether they are in view, and place:
+/// those around the viewer, then all that are in view, then what is behind him, each from near to far.
+fn by_need(mut list: Vec<(f64, bool, u32)>) -> Vec<(f64, u32)> {
+    let group = |&(distance, seen, _): &(f64, bool, u32)| if distance <= NEAR { 0 } else { 2 - i32::from(seen) };
+    list.sort_by(|a, b| group(a).cmp(&group(b)).then(a.0.total_cmp(&b.0)));
+    list.into_iter().map(|(distance, _, place)| (distance, place)).collect()
 }
 
 /// The box around a section, as seen from `eye`, that decides whether it is in view.
@@ -271,7 +296,9 @@ impl<C: Canvas> Chunks<C> {
         self.sections.get_mut(place).filter(|s| s.corner == corner)
     }
 
+    /// Meshers may still work for the old grid. `accept` drops what they make.
     fn reset(&mut self) {
+        self.epoch += 1;
         self.sections.clear();
         self.order.clear();
         self.colors.clear();
@@ -309,8 +336,9 @@ impl<C: Canvas> Chunks<C> {
         for x in low[0]..=high[0] {
             for y in low[1].max(0)..=high[1].min(LAYERS - 1) {
                 for z in low[2]..=high[2] {
+                    let version = next(&mut self.versions);
                     if let Some(s) = self.section_mut([x * SIZE, y * SIZE, z * SIZE]) {
-                        s.version += 1;
+                        s.version = version;
                     }
                 }
             }
@@ -343,14 +371,15 @@ impl<C: Canvas> Chunks<C> {
             self.width = width;
             self.order = (0..(width * LAYERS * width) as u32).collect();
             // Beta starts with this grid at the origin and everything in view; what moves away from there loses the mark
-            self.sections = slots.map(|c| Section::new(c.map(|v| v * SIZE), true)).collect();
+            let versions = &mut self.versions;
+            self.sections = slots.map(|c| Section::new(c.map(|v| v * SIZE), true, next(versions))).collect();
         }
         for s in &mut self.sections {
             let [x, y, z] = s.corner;
             let inside = |c: i32, first: i32| (first + (c / SIZE - first).rem_euclid(width)) * SIZE;
             let corner = [inside(x, x0), y, inside(z, z0)];
             if corner != s.corner {
-                *s = Section::new(corner, false);
+                *s = Section::new(corner, false, next(&mut self.versions));
             }
         }
         let keyed = self.order.iter().map(|&i| (distance2(self.sections[i as usize].corner, viewer), i)).collect();
@@ -400,7 +429,7 @@ impl<C: Canvas> Chunks<C> {
         }
         if w.sky_dimming() != self.sky_dimming {
             self.sky_dimming = w.sky_dimming();
-            self.sections.iter_mut().filter(|s| s.skylit).for_each(|s| s.version += 1);
+            self.sections.iter_mut().filter(|s| s.skylit).for_each(|s| s.version = next(&mut self.versions));
         }
         // a moved grid shows its new sections one frame later, unless the caller wants all of them now
         if wait || self.order.is_empty() {
@@ -412,12 +441,10 @@ impl<C: Canvas> Chunks<C> {
         }
         // Sections that keep their mesh count against the limit too, as copying their blocks takes time.
         let mut kept = 0;
-        for i in 0..self.order.len() {
-            let place = self.order[i] as usize;
+        let stale = self.order.iter().map(|&i| (i, &self.sections[i as usize])).filter(|(_, s)| s.asked != s.version);
+        for (distance, place) in by_need(stale.map(|(i, s)| (distance2(s.corner, viewer), s.seen, i)).collect()) {
+            let place = place as usize;
             let s = &mut self.sections[place];
-            if s.asked == s.version {
-                continue;
-            }
             let corner = s.corner;
             if !w.chunk_loaded(corner[0] >> 4, corner[2] >> 4) {
                 s.empty = true;
@@ -425,12 +452,12 @@ impl<C: Canvas> Chunks<C> {
                 s.meshes = [None, None];
                 if s.drawn + 1 != s.version {
                     // what a worker still makes of the old blocks comes too late now
-                    s.version += 1;
+                    s.version = next(&mut self.versions);
                     s.drawn = s.version - 1;
                 }
                 continue;
             }
-            let near = distance2(corner, viewer) <= NEAR;
+            let near = distance <= NEAR;
             if !near && !wait && self.workers.running + kept >= self.workers.limit {
                 break;
             }
@@ -447,9 +474,10 @@ impl<C: Canvas> Chunks<C> {
                 kept += 1;
                 continue;
             }
-            let job = Job { corner, version, blocks, options };
+            let epoch = self.epoch;
+            let job = Job { epoch, corner, version, blocks, options };
             if job.blocks.is_empty() {
-                self.accept(r, Built { corner, version, quads: Default::default() });
+                self.accept(r, Built { epoch, corner, version, quads: Default::default() });
             } else if near {
                 self.accept(r, build(&job));
             } else if self.workers.jobs.send(job).is_ok() {
@@ -465,6 +493,9 @@ impl<C: Canvas> Chunks<C> {
     }
 
     fn accept(&mut self, r: &mut C, built: Built) {
+        if built.epoch != self.epoch {
+            return;
+        }
         let Some(s) = self.section_mut(built.corner) else { return };
         if built.version <= s.drawn {
             return;
@@ -528,7 +559,14 @@ impl<C: Canvas> Chunks<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::batch::{Fog, Vertex};
+    use crate::render::canvas::Channels;
+    use crate::render::environment::Dimension;
+    use crate::render::jar::Image;
+    use crate::render::mat::Mat4;
     use crate::render::snapshot::{brightness_table, Cell as Block};
+    use crate::render::source::Climate;
+    use std::time::{Duration, Instant};
 
     /// A box of random blocks, mostly liquid and air. `settled` turns flowing liquid into still.
     fn random_job(seed: u64, settled: bool, change: Option<[i32; 3]>) -> Job {
@@ -552,7 +590,7 @@ mod tests {
         let corner = [-16, 48, 32];
         let blocks = Snapshot::new(corner, [SIZE; 3], 3, brightness_table(false), block, color);
         let options = Options { fancy: seed & 1 == 0, smooth: seed & 2 == 0, anaglyph: false };
-        Job { corner, version: 1, blocks, options }
+        Job { epoch: 0, corner, version: 1, blocks, options }
     }
 
     #[test]
@@ -571,6 +609,13 @@ mod tests {
     }
 
     #[test]
+    fn what_is_in_view_is_built_before_what_is_behind() {
+        let list = vec![(300.0, false, 1), (100.0, false, 2), (5000.0, true, 3), (900.0, true, 4), (256.0, true, 5), (400.0, false, 6)];
+        let places: Vec<u32> = by_need(list).into_iter().map(|(_, place)| place).collect();
+        assert_eq!(places, [2, 5, 4, 3, 1, 6]);
+    }
+
+    #[test]
     fn settled_liquid_looks_like_flowing_liquid() {
         for seed in 0..12 {
             let (flowing, settled) = (random_job(seed, false, None), random_job(seed, true, None));
@@ -585,5 +630,141 @@ mod tests {
                 assert_ne!(random_job(seed, false, Some(at)).blocks.look(), flowing.blocks.look());
             }
         }
+    }
+
+    /// Keeps the quads it gets.
+    struct Paper;
+
+    impl Canvas for Paper {
+        type Mesh = Vec<PackedVertex>;
+
+        fn store(&mut self, quads: &[PackedVertex]) -> Self::Mesh {
+            quads.to_vec()
+        }
+        fn size(&self) -> (u32, u32) {
+            unreachable!()
+        }
+        fn set_camera(&mut self, _: &Mat4, _: &Mat4) {}
+        fn camera(&self) -> (Mat4, Mat4) {
+            unreachable!()
+        }
+        fn clear_depth(&mut self) {}
+        fn set_channels(&mut self, _: Channels) {}
+        fn mesh(&mut self, _: &str, _: &Self::Mesh, _: &Mat4, _: &State) {}
+        fn set_fog(&mut self, _: Fog) {}
+        fn triangles(&mut self, _: &str, _: &[Vertex], _: &Mat4, _: &State) {}
+        fn lines(&mut self, _: &[([f32; 3], [f32; 4])], _: f32, _: &Mat4, _: &State) {}
+    }
+
+    /// Level land of one block.
+    struct Land(u8);
+
+    impl WorldSource for Land {
+        fn cell(&self, _: i32, y: i32, _: i32) -> Block {
+            if y < 60 { Block { id: self.0, ..Block::default() } } else { Block { sky: 15, ..Block::default() } }
+        }
+        fn chunk_loaded(&self, _: i32, _: i32) -> bool {
+            true
+        }
+        fn climate(&self, _: i32, _: i32) -> Climate {
+            Climate::default()
+        }
+        fn dimension(&self) -> Dimension {
+            Dimension::Overworld
+        }
+        fn sky_dimming(&self) -> u8 {
+            0
+        }
+        fn time(&self) -> i64 {
+            unreachable!()
+        }
+        fn rain(&self, _: f32) -> f32 {
+            unreachable!()
+        }
+        fn thunder(&self, _: f32) -> f32 {
+            unreachable!()
+        }
+        fn sky_flash(&self) -> i32 {
+            unreachable!()
+        }
+        fn spawn(&self) -> [i32; 3] {
+            unreachable!()
+        }
+        fn collision_boxes(&self, _: [f64; 6]) -> Vec<[f64; 6]> {
+            unreachable!()
+        }
+        fn selection_box(&self, _: i32, _: i32, _: i32) -> [f64; 6] {
+            unreachable!()
+        }
+        fn block_bounds(&self, _: i32, _: i32, _: i32) -> [f64; 6] {
+            unreachable!()
+        }
+        fn ray_hit(&self, _: [f64; 3], _: [f64; 3]) -> Option<[f64; 3]> {
+            unreachable!()
+        }
+    }
+
+    const STONE: Land = Land(1);
+    const DIRT: Land = Land(3);
+    const VIEWER: [f64; 3] = [8.0, 70.0, 8.0];
+    /// The smallest grid.
+    const TINY: u8 = 3;
+    /// In that grid around the viewer, holds the surface of the land, and is too far off to be built at once.
+    const FAR: Corner = [32, 48, 0];
+
+    fn update(chunks: &mut Chunks<Paper>, land: &Land, wait: bool) {
+        let white = Image { width: 1, height: 1, rgba: vec![255; 4] };
+        let options = Options { fancy: true, smooth: false, anaglyph: false };
+        chunks.update(&mut Paper, land, &ColorMaps::new(&white, &white), VIEWER, TINY, options, wait);
+    }
+
+    /// A grid that is current, but for one far section that a mesher has just been asked for once more.
+    fn waiting_for_far_section() -> Chunks<Paper> {
+        let mut chunks = Chunks::default();
+        update(&mut chunks, &STONE, true);
+        let s = chunks.section_mut(FAR).expect("a section of the grid");
+        // Or the mesh would be kept, as nothing has changed.
+        s.look = None;
+        chunks.mark(FAR.map(|c| c + 5), FAR.map(|c| c + 5));
+        update(&mut chunks, &STONE, false);
+        assert_eq!(chunks.workers.running, 1);
+        chunks
+    }
+
+    /// Lets the frames go by until all is built, and compares with a grid that has never seen anything but dirt.
+    fn assert_becomes_dirt(mut chunks: Chunks<Paper>) {
+        let start = Instant::now();
+        loop {
+            update(&mut chunks, &DIRT, false);
+            if chunks.workers.running == 0 && chunks.sections.iter().all(|s| s.asked == s.version) {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "{} jobs never came back", chunks.workers.running);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let mut fresh = Chunks::default();
+        update(&mut fresh, &DIRT, true);
+        assert!(fresh.section_mut(FAR).is_some_and(|s| s.meshes[0].is_some()));
+        for s in &fresh.sections {
+            let ours = chunks.section_mut(s.corner).expect("the same grid");
+            assert!(ours.meshes == s.meshes, "another mesh at {:?}", s.corner);
+        }
+    }
+
+    #[test]
+    fn late_meshes_of_the_last_world_are_dropped() {
+        let mut chunks = waiting_for_far_section();
+        chunks.clear();
+        assert_becomes_dirt(chunks);
+    }
+
+    #[test]
+    fn late_meshes_of_a_section_that_left_and_came_back_are_dropped() {
+        let mut chunks = waiting_for_far_section();
+        let width = chunks.width;
+        chunks.follow([5000.0, 70.0, 8.0], width);
+        assert!(chunks.section_mut(FAR).is_none());
+        chunks.follow(VIEWER, width);
+        assert_becomes_dirt(chunks);
     }
 }

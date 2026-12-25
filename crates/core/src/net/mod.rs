@@ -6,7 +6,7 @@ pub mod client;
 pub mod codec;
 pub mod connection;
 pub mod entity;
-mod inflate;
+pub(crate) mod inflate;
 pub mod region;
 pub mod window;
 pub mod wire;

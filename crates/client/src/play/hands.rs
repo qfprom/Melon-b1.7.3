@@ -23,6 +23,8 @@ pub struct Hands {
     shown: Option<Place>,
     /// Sign whose text is being written.
     pub sign: Option<At>,
+    /// The text of that sign.
+    lines: [String; 4],
     pub records: SharedRecords,
     /// Things to tell the shell, in order.
     pub out: Vec<WorldEvent>,
@@ -34,7 +36,7 @@ pub fn shown(stack: Option<ItemStack>) -> Option<Stack> {
 
 impl Hands {
     pub fn new(records: SharedRecords) -> Self {
-        Self { shown: None, sign: None, records, out: Vec::new() }
+        Self { shown: None, sign: None, lines: Default::default(), records, out: Vec::new() }
     }
 
     pub fn count(&mut self, stat: i32, amount: i32) {
@@ -48,14 +50,20 @@ impl Hands {
         self.follow_if(world, id, |_| true);
     }
 
-    /// The same, with only the statistics that `counts` lets through.
-    pub fn follow_if(&mut self, world: &mut World, id: i32, counts: impl Fn(i32) -> bool) {
+    /// Pass on the statistics that `counts` lets through.
+    pub fn tally(&mut self, world: &mut World, id: i32, counts: impl Fn(i32) -> bool) {
         let Some(e) = world.entity_mut(id) else { return };
-        let p = e.player_mut();
-        let (stats, sign, open) = (p.stats.take(), p.editing_sign.take(), p.window.as_ref().map(|w| w.at));
-        for (stat, amount) in stats.into_iter().filter(|(stat, _)| counts(*stat)) {
+        for (stat, amount) in e.player_mut().stats.take().into_iter().filter(|(stat, _)| counts(*stat)) {
             self.count(stat, amount);
         }
+    }
+
+    /// The same, with only the statistics that `counts` lets through.
+    pub fn follow_if(&mut self, world: &mut World, id: i32, counts: impl Fn(i32) -> bool) {
+        self.tally(world, id, counts);
+        let Some(e) = world.entity_mut(id) else { return };
+        let p = e.player_mut();
+        let (sign, open) = (p.editing_sign.take(), p.window.as_ref().map(|w| w.at));
         if open != self.shown {
             self.shown = open;
             self.out.push(open.map_or(WorldEvent::CloseScreen, |at| WorldEvent::Open(window_screen(at))));
@@ -70,14 +78,27 @@ impl Hands {
             let (x, y, z) = at;
             let (wall, meta) = (world.block_id(x, y, z) == block::ids::WALL_SIGN, world.block_meta(x, y, z).into());
             self.sign = Some(at);
+            self.lines.clone_from(&sign.lines);
             self.out.push(WorldEvent::Open(Screen::Sign { lines: sign.lines.clone(), wall, meta }));
         }
     }
 
     /// Put the text so far on the sign that the player writes.
-    pub fn type_sign(&self, world: &mut World, lines: [String; 4]) {
+    pub fn type_sign(&mut self, world: &mut World, lines: [String; 4]) {
+        self.lines.clone_from(&lines);
         if let Some(TileEntity::Sign(sign)) = self.sign.and_then(|at| world.tile_entities.get_mut(&at)) {
             sign.lines = lines;
+        }
+    }
+
+    pub fn sign_text(&self) -> Option<[String; 4]> {
+        self.sign.map(|_| self.lines.clone())
+    }
+
+    /// The server wrote on a sign, maybe the one that the player writes.
+    pub fn sign_changed(&mut self, at: At, lines: &[String; 4]) {
+        if self.sign == Some(at) {
+            self.lines.clone_from(lines);
         }
     }
 
@@ -147,6 +168,7 @@ pub fn view(world: &World, e: &Entity) -> PlayerView {
     PlayerView {
         pos: [e.x, e.y, e.z],
         prev_pos: [e.prev_x, e.prev_y, e.prev_z],
+        drawn_from: e.drawn_from,
         angles: ViewAngles { yaw: e.yaw, pitch: e.pitch, prev_yaw: e.prev_yaw, prev_pitch: e.prev_pitch },
         health: e.living.health,
         sleeping: e.player().sleeping,

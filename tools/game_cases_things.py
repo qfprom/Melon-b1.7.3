@@ -45,6 +45,8 @@ def things(lines):
                 "press r", "tick 2", "write 3 x", "close", "tick 2", "look -30 0", "press r", "tick 20", "close", "tick 2", "fill -6 0 3 6 5 3 0", "tick 40", "block 1 -1 2 0 0", "tick 20")
     yield lines("maps", 49, CALM, "give 0 358 1 0", "give 1 358 1 5", "tick 60", "move f 1", "tick 60", "turn 500 0", "tick 60", "select 1", "tick 60", "turn 800 0", "move f 0", "tp 200 40 100", "tick 40",
                 "select 0", "tick 40", "health 0", "tick 30", "respawn", "tick 20")
+    # Blocks right under the top of the world show as the bottom of the world.
+    yield lines("maps-of-the-top", 93, CALM, "give 0 358 1 0", "goto 0 100 0", "tick 1", "goto 0 126 0", "fill -20 1 -20 20 1 20 5", "goto 0 128 0", "tick 40")
     yield lines("compass-and-clock", 50, CALM, "give 0 345 1 0", "give 1 347 1 0", "give 9 347 1 0", "move f 1", "tick 40", "select 1", "time 11800", "tick 200", "press r", "tick 5")
 
     pond = ("fill -4 -3 2 4 -2 9 1", "fill -3 -2 3 3 -1 8 9", "tick 10")
@@ -84,6 +86,18 @@ def things(lines):
     # A ring of repeaters that turns a dispenser on and off.
     clock = ("block 3 0 5 1 0", "block 4 0 5 76 1", "block 5 0 5 55 0", "block 5 0 6 94 2", "block 5 0 7 55 0", "block 4 0 7 93 7", "block 3 0 7 55 0", "block 3 0 6 93 4")
     yield lines("redstone-clock", 63, CALM, *HALL, *clock, "tick 200", "block 5 0 4 23 2", "tick 100", "block 6 0 5 25 0", "tick 100", "block 4 0 5 0 0", "tick 40")
+    # Plates laid behind the heels of somebody who just steps off their place.
+    steps = []
+    for n in range(12):
+        steps += ["to 0 0", "tick 2", "move f 1", "tick 4", "move f 0", "move b 1", f"tick {n}", "press r", "tick 1", "move b 0", "tick 25", "block 0 0 -1 0 0", "block 0 0 0 0 0", "tick 1"]
+    yield lines("plate-behind", 97, CALM, *HALL, "goto 0 100 0", "fill -2 -1 -3 2 -1 3 1", "tick 5", "give 0 72 64 0", "look 180 58", *steps)
+    # A window stays open for one more tick when its owner dies, and may still be clicked.
+    for n, (block, slot) in enumerate(((None, 36), (58, 37), (54, 54))):
+        opening = ("inventory",) if block is None else (f"block 0 0 2 {block} 0", "look 0 30", "tick 1", "press r")
+        yield lines(f"death-at-window-{n}", 94 + n, CALM, *HALL, "give 0 4 9 0", "give 1 5 9 0", *opening, "tick 2", f"click {slot} 0 0", "click 1 1 0", "click 2 1 0", "hurt 30",
+                    f"click {slot + 1} 1 0", "tick 1", "tick 1", "respawn", "tick 20")
+    # The held button repeats and opens the window while he walks and sneaks.
+    yield lines("window-from-held-button", 92, CALM, *HALL, "block 0 0 6 54 0", "give 0 280 1 0", "look 0 30", "press r", "hold r 1", "move s 1", "move f 1", *again(12, "tick 5", "close"), "hold r 0", "tick 5")
     yield lines("dispenser-fires", 64, CALM, *HALL, "block 0 1 4 23 2", "block 0 0 4 1 0", "give 0 262 30 0", "give 1 344 9 0", "give 2 332 9 0", "give 3 1 9 0", "look 0 0", "tick 2", "press r", "tick 2",
                 "click 36 0 0", "click 0 0 0", "click 37 0 0", "click 4 0 0", "click 38 0 0", "click 8 0 0", "click 39 0 0", "click 2 0 0", "tick 2", "close",
                 *again(14, "block 1 1 4 76 5", "tick 9", "block 1 1 4 0 0", "health 20", "tick 9"))

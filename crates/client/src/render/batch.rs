@@ -206,6 +206,8 @@ enum Layout {
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 struct PipelineKey {
+    /// The viewport maps the depths, see `placed` in draw.wgsl.
+    far_half: bool,
     layout: Layout,
     blend: Blend,
     depth_test: bool,
@@ -241,7 +243,7 @@ enum Source {
 }
 
 enum Command {
-    Draw { key: PipelineKey, texture: usize, uniform: u32, far_half: bool, source: Source },
+    Draw { key: PipelineKey, texture: usize, uniform: u32, source: Source },
     ClearDepth,
 }
 
@@ -722,10 +724,16 @@ impl Renderer {
             return;
         }
         let texture = self.texture(texture);
-        let uniform = self.push_uniform(transform, state);
-        let offset = self.stream_data.len() as u64;
+        let mut offset = self.stream_data.len() as u64;
         self.stream_data.extend_from_slice(bytemuck::cast_slice(verts));
-        self.push_draw(Layout::Full, texture, uniform, state, Source::Stream { offset, count: verts.len() as u32 });
+        let mut uniforms = [None; 2];
+        for (count, far_half) in self.runs(verts, transform) {
+            let known = uniforms[usize::from(far_half)];
+            let uniform = known.unwrap_or_else(|| self.push_uniform(transform, state, far_half));
+            uniforms[usize::from(far_half)] = Some(uniform);
+            self.push_draw(Layout::Full, texture, uniform, state, far_half, Source::Stream { offset, count });
+            offset += u64::from(count) * size_of::<Vertex>() as u64;
+        }
     }
 
     /// Uploads quads (four vertices each, GL order).
@@ -751,8 +759,9 @@ impl Renderer {
             return;
         }
         let texture = self.texture(texture);
-        let uniform = self.push_uniform(transform, state);
-        self.push_draw(Layout::Packed, texture, uniform, state, Source::Quads { vertices: mesh.clone() });
+        let far_half = self.far_half();
+        let uniform = self.push_uniform(transform, state, far_half);
+        self.push_draw(Layout::Packed, texture, uniform, state, far_half, Source::Quads { vertices: mesh.clone() });
     }
 
     /// `GL_LINES` with a pixel width. Each pair of points is one segment. GL widens aliased lines along the
@@ -810,10 +819,11 @@ impl Renderer {
         }
         let white = self.texture("");
         let state = State { cull: false, fog: false, ..*state };
-        let uniform = self.push_uniform(&IDENTITY, &state);
+        let far_half = self.far_half();
+        let uniform = self.push_uniform(&IDENTITY, &state, far_half);
         let offset = self.stream_data.len() as u64;
         self.stream_data.extend_from_slice(bytemuck::cast_slice(&out));
-        self.push_draw(Layout::Clip, white, uniform, &state, Source::Stream { offset, count: out.len() as u32 });
+        self.push_draw(Layout::Clip, white, uniform, &state, far_half, Source::Stream { offset, count: out.len() as u32 });
     }
 
     /// Whether the viewport maps the depths of the next draw, see `placed` in draw.wgsl. Only with perspective: menus
@@ -822,7 +832,28 @@ impl Renderer {
         self.exact_depth && self.projection[2][3] != 0.0
     }
 
-    fn push_uniform(&mut self, transform: &Mat4, state: &State) -> u32 {
+    /// The same for each of these triangles, as runs of (vertices, answer). When a triangle reaches behind the near
+    /// plane, the card has to cut it as OpenGL does, and works out the depths of the rest from the new corners. It only
+    /// does so without the mapping.
+    fn runs(&self, verts: &[Vertex], transform: &Mat4) -> Vec<(u32, bool)> {
+        if !self.far_half() {
+            return vec![(verts.len() as u32, false)];
+        }
+        let m = mul(&self.projection, &mul(&self.view, transform));
+        let row = [0, 1, 2, 3].map(|c| m[c][2] + m[c][3]);
+        let before = |v: &Vertex| v.pos[0] * row[0] + v.pos[1] * row[1] + v.pos[2] * row[2] + row[3] >= 0.0;
+        let mut runs: Vec<(u32, bool)> = Vec::new();
+        for triangle in verts.chunks(3) {
+            let whole = triangle.iter().all(before);
+            match runs.last_mut() {
+                Some((count, same)) if *same == whole => *count += triangle.len() as u32,
+                _ => runs.push((triangle.len() as u32, whole)),
+            }
+        }
+        runs
+    }
+
+    fn push_uniform(&mut self, transform: &Mat4, state: &State, far_half: bool) -> u32 {
         let model_view = mul(&self.view, transform);
         let radial = if self.radial_fog { 1.0 } else { 0.0 };
         let (fog_color, fog) = match self.fog {
@@ -837,7 +868,7 @@ impl Renderer {
             color: state.color,
             fog_color: [fog_color[0], fog_color[1], fog_color[2], 1.0],
             fog,
-            misc: [state.alpha_ref, state.uv_offset[0], state.uv_offset[1], f32::from(u8::from(self.far_half()))],
+            misc: [state.alpha_ref, state.uv_offset[0], state.uv_offset[1], f32::from(u8::from(far_half))],
         };
         let at = self.uniform_data.len();
         self.uniform_data.extend_from_slice(bytemuck::bytes_of(&u));
@@ -845,8 +876,9 @@ impl Renderer {
         at as u32
     }
 
-    fn push_draw(&mut self, layout: Layout, texture: usize, uniform: u32, state: &State, source: Source) {
+    fn push_draw(&mut self, layout: Layout, texture: usize, uniform: u32, state: &State, far_half: bool, source: Source) {
         let key = PipelineKey {
+            far_half,
             layout,
             blend: state.blend,
             depth_test: state.depth_test && !state.depth_always,
@@ -859,10 +891,10 @@ impl Renderer {
             offset: state.offset,
         };
         if !self.pipelines.contains_key(&key) {
-            let p = draw_pipeline(&self.device, &self.pipeline_layout, &self.shader, key, self.exact_depth);
+            let p = draw_pipeline(&self.device, &self.pipeline_layout, &self.shader, key);
             self.pipelines.insert(key, p);
         }
-        self.commands.push(Command::Draw { key, texture, uniform, far_half: self.far_half(), source });
+        self.commands.push(Command::Draw { key, texture, uniform, source });
     }
 
     /// Submits everything recorded since `begin_frame` and presents it when there is a window.
@@ -909,7 +941,7 @@ impl Renderer {
             let mut bound: (Option<PipelineKey>, Option<usize>) = (None, None);
             let mut nearest = 0.0;
             for command in segment.iter() {
-                let Command::Draw { key, texture, uniform, far_half, source } = command else { continue };
+                let Command::Draw { key, texture, uniform, source } = command else { continue };
                 if bound.0 != Some(*key) {
                     pass.set_pipeline(&self.pipelines[key]);
                     bound.0 = Some(*key);
@@ -918,7 +950,7 @@ impl Renderer {
                     pass.set_bind_group(1, &self.textures[*texture].bind, &[]);
                     bound.1 = Some(*texture);
                 }
-                let from = if *far_half { 0.5 } else { 0.0 };
+                let from = if key.far_half { 0.5 } else { 0.0 };
                 if nearest != from {
                     pass.set_viewport(0.0, 0.0, self.size.0 as f32, self.size.1 as f32, from, 1.0);
                     nearest = from;
@@ -1152,7 +1184,6 @@ fn draw_pipeline(
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     key: PipelineKey,
-    exact_depth: bool,
 ) -> wgpu::RenderPipeline {
     let full = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4];
     let packed = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Unorm8x4];
@@ -1194,7 +1225,7 @@ fn draw_pipeline(
             // Upside down, faces turn the other way.
             front_face: wgpu::FrontFace::Cw,
             cull_mode: key.cull.then_some(wgpu::Face::Back),
-            unclipped_depth: exact_depth,
+            unclipped_depth: key.far_half,
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {

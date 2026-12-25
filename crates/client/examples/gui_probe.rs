@@ -139,6 +139,7 @@ fn view(p: &Params, kind: &str) -> View {
     let default = Pack { name: "Default".into(), lines: ["The default look of Minecraft".into(), String::new()], icon: "#".into() };
     let packs = list(p, "packs", '!').into_iter().map(fields).map(|f| Pack { name: f[0].clone(), lines: [f[1].clone(), f[2].clone()], icon: format!("pack:{}", f[0]) });
     View {
+        sign: None,
         options: o,
         in_world: flag(p, "world", true),
         remote: flag(p, "remote", false),
@@ -168,6 +169,7 @@ fn view(p: &Params, kind: &str) -> View {
             yaw: num(p, "yaw", 0.0),
         },
         window: Window { slots, cursor, burn: num(p, "burn", 0), burn_max: num(p, "burnmax", 0), cook: num(p, "cook", 0) },
+        saves: None,
         worlds: list(p, "worlds", '!')
             .into_iter()
             .map(|w| {
@@ -624,6 +626,7 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
                 }
             }
             "X" => g.close(),
+            "Q" => g.view.sign = Some(std::array::from_fn(|i| decode(a[i + 1]))),
             _ => panic!("{ev}"),
         }
         loop {
@@ -634,6 +637,11 @@ fn run(line: &str, r: &mut Renderer, res: &mut Option<Resources>, oracle: Output
             for act in actions {
                 match act {
                     Action::Opened(_) => grabbed = false,
+                    // The session passes the text on to the sign.
+                    Action::SignTyped(lines) if g.view.sign.is_some() => {
+                        g.view.sign = Some(lines);
+                        continue;
+                    }
                     // The death screen is open again already.
                     Action::Closed if g.view.in_world && g.view.player.health <= 0 => continue,
                     // Taking the mouse closes whatever is open, as `App::capture_mouse` does.

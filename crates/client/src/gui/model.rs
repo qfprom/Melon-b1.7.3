@@ -129,6 +129,8 @@ pub struct View {
     pub player: Player,
     pub window: Window,
     pub worlds: Vec<World>,
+    /// Where they are. Without it, new worlds get a name that is not in `worlds`, for tests of the screens alone.
+    pub saves: Option<std::path::PathBuf>,
     pub packs: Vec<Pack>,
     pub pack: usize,
     /// Values by statistic ID, achievements included.
@@ -141,6 +143,8 @@ pub struct View {
     /// Local time minus UTC at a moment, both in milliseconds. `None` shows UTC.
     pub utc_offset: Option<fn(i64) -> i64>,
     pub clipboard: String,
+    /// What the sign says that is being written. The server can change it meanwhile. `None` leaves it to the screen.
+    pub sign: Option<[String; 4]>,
 }
 
 /// First achievement's statistic ID.

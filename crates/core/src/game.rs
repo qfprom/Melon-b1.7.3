@@ -65,7 +65,6 @@ pub struct Game {
     pub ticks: u64,
     /// What the player does. The next tick takes the events; held buttons stay until changed.
     pub input: Input,
-    // SWARM-STUB: for the client, whose shell has its own order of input.
     /// The owner calls the player's actions itself, and `input` is not used.
     pub steered: bool,
     /// Totals for the statistics screen, over all worlds. Whoever owns the file loads and saves them.
@@ -705,6 +704,20 @@ mod tests {
         assert_eq!(game.world.rules(), Dimension::Overworld);
         assert_eq!(game.world.block_id(3, 70, 3), 4);
         assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+    }
+
+    #[test]
+    fn rain_darkens_the_sky_only_after_the_first_tick_in_a_dimension() {
+        let mut game = Game::with_source(5, flat());
+        game.world.time = 6000;
+        let w = &mut game.world.weather;
+        (w.raining, w.rain_time, w.thundering, w.thunder_time) = (true, 9000, true, 9000);
+        game.travel();
+        game.travel();
+        assert!(game.world.weather.is_thundering());
+        assert_eq!(game.world.sky_darkening, 0);
+        game.tick();
+        assert!(game.world.sky_darkening > 3);
     }
 
     #[test]

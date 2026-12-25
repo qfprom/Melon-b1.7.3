@@ -597,6 +597,7 @@ impl App {
                 WorldEvent::Sound { name, x, y, z, volume, pitch } => {
                     self.parts.audio.play_in_world(&name, [x, y, z], volume, pitch, ears)
                 }
+                WorldEvent::Interface { name, pitch } => self.parts.audio.play_interface(&name, 1.0, pitch),
                 WorldEvent::Translated(key) => self.parts.gui.chat_translated(&key),
                 WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
                 _ => {}
@@ -904,6 +905,8 @@ impl App {
         if let Some(s) = &mut self.session {
             self.pick = s.pick(1.0);
             if !self.paused {
+                // Before the input of this tick, so a server hears of a new slot in the next one.
+                s.report_slot();
                 self.digging.settle();
                 self.parts.audio.tick_music();
             }

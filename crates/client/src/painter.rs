@@ -54,6 +54,7 @@ pub fn viewer(session: &dyn Session) -> Viewer {
     let base = Viewer {
         pos: v.pos,
         prev_pos: v.prev_pos,
+        drawn_from: v.drawn_from,
         yaw: v.angles.yaw,
         prev_yaw: v.angles.prev_yaw,
         pitch: v.angles.pitch,

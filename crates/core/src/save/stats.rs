@@ -67,6 +67,11 @@ fn checksum(stats: &[(i32, i32)], guid: impl Fn(i32) -> Option<String>) -> Strin
     if hex.is_empty() { "0".into() } else { hex.into() }
 }
 
+/// A file that cannot be moved stays where it is, as in the game. New statistics can still be saved.
+fn rename(from: &Path, to: &Path) {
+    if let Err(e) = fs::rename(from, to) { crate::log_warn!("stats", "{} stays where it is: {e}", from.display()); }
+}
+
 /// The statistics files of one user.
 pub struct StatsStorage {
     dir: PathBuf,
@@ -83,14 +88,14 @@ impl StatsStorage {
         for entry in fs::read_dir(game_dir)? {
             let path = entry?.path();
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
-            if name.starts_with("stats_") && name.ends_with(".dat") && !dir.join(name).exists() { fs::rename(&path, dir.join(name))?; }
+            if name.starts_with("stats_") && name.ends_with(".dat") && !dir.join(name).exists() { rename(&path, &dir.join(name)); }
         }
         let storage = Self { dir, user: user.to_string() };
         let lower = user.to_lowercase();
         if lower != user {
             for suffix in ["_unsent.dat", ".dat", "_unsent.old", ".old", "_unsent.tmp", ".tmp"] {
                 let (from, to) = (storage.dir.join(format!("stats_{user}{suffix}")), storage.file(suffix));
-                if from.is_file() && !to.exists() { fs::rename(from, to)?; }
+                if from.is_file() && !to.exists() { rename(&from, &to); }
             }
         }
         Ok(storage)
@@ -331,6 +336,26 @@ mod tests {
         let mut names: Vec<_> = fs::read_dir(game.join("stats")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         names.sort();
         assert_eq!(names, ["stats_bob_unsent.dat", "stats_bob_unsent.old"]);
+        fs::remove_dir_all(&game).unwrap();
+    }
+
+    /// Windows does not move a file that a program holds open.
+    #[cfg(windows)]
+    #[test]
+    fn an_old_file_that_cannot_be_moved_does_not_stop_the_new_one() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let game = std::env::temp_dir().join(format!("melon_stats_held_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&game);
+        fs::create_dir_all(&game).unwrap();
+        let guid = |id: i32| Some(format!("g{id}"));
+        let old = game.join("stats_bob_unsent.dat");
+        fs::write(&old, "old").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&old).unwrap();
+        let storage = StatsStorage::open(&game, "bob").unwrap();
+        storage.save(&[(1, 3)], guid).unwrap();
+        assert_eq!(storage.load(guid), Some(vec![(1, 3)]));
+        drop(held);
+        assert_eq!(fs::read(&old).unwrap(), b"old");
         fs::remove_dir_all(&game).unwrap();
     }
 }

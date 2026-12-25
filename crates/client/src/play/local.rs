@@ -306,6 +306,9 @@ impl Session for Local {
         let id = self.id();
         self.hands.open_inventory(&mut self.game.world, id);
     }
+    fn sign_text(&self) -> Option<[String; 4]> {
+        self.hands.sign_text()
+    }
     fn type_sign(&mut self, lines: [String; 4]) {
         self.hands.type_sign(&mut self.game.world, lines);
     }

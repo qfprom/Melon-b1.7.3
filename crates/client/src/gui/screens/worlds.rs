@@ -3,8 +3,9 @@
 use super::super::canvas::Canvas;
 use super::super::lang::{float_text, java_trim, short_date};
 use super::super::widgets::{Button, Rows, ScrollList, TextField};
-use super::super::{Action, Buttons, Cx, Nav, Screen};
+use super::super::{Action, Buttons, Cx, Nav, Screen, View};
 use super::Confirm;
+use melon_core::save::{folder_for_name, free_folder};
 
 struct WorldRows {
     selected: i32,
@@ -147,14 +148,15 @@ pub struct CreateWorld {
 impl CreateWorld {
     fn update_folder(&mut self, cx: &Cx) {
         let Some([name, _]) = &self.fields else { return };
-        let illegal = ['/', '\n', '\r', '\t', '\0', '\x0c', '`', '?', '*', '\\', '<', '>', '|', '"', ':'];
-        self.folder = java_trim(&name.text).replace(illegal, "_");
-        if self.folder.is_empty() {
-            self.folder = "World".into();
-        }
-        while cx.view.worlds.iter().any(|w| w.folder == self.folder) {
-            self.folder.push('-');
-        }
+        self.folder = new_folder(cx.view, &name.text);
+    }
+}
+
+/// Folder for a new world. The disk is asked, because it may take `world` or `World.` for `World`.
+fn new_folder(view: &View, name: &str) -> String {
+    match &view.saves {
+        Some(saves) => folder_for_name(saves, name),
+        None => free_folder(name, |folder| view.worlds.iter().any(|w| w.folder == folder)),
     }
 }
 
@@ -302,5 +304,30 @@ impl Screen for RenameWorld {
         font.draw_shadow(c, &cx.text("selectWorld.enterName"), cx.w / 2 - 100, 47, 0xa0a0a0);
         self.field.iter().for_each(|f| f.draw(cx, c));
         self.buttons.draw(cx, c, mx, my);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gui::model::World;
+    use melon_core::save::{open_world, LevelRecord};
+
+    /// On Windows these names lead into the same folder. Taking one of them would open the old world and rename it.
+    #[test]
+    fn a_new_world_never_lands_in_an_old_one() {
+        let saves = std::env::temp_dir().join(format!("melon-new-world-{}", std::process::id()));
+        let (storage, mut level, _) = open_world(&saves, "World", "World", 1).unwrap();
+        storage.save_level(&mut level, None).unwrap();
+        let listed = World { folder: "World".into(), name: "World".into(), last_played: 0, size: 0, convert: false };
+        let view = View { saves: Some(saves.clone()), worlds: vec![listed], ..View::default() };
+        for name in ["World", "world", "World.", "WORLD..", " World ", "World .", "World. ."] {
+            let folder = new_folder(&view, name);
+            assert!(LevelRecord::read(&saves.join(&folder)).is_none(), "{name:?} opens {folder:?}");
+        }
+        // A space can only end up last where a forbidden character is not: those turn into `_`, which stays.
+        assert_eq!(new_folder(&view, "World ?"), "World _");
+        assert_eq!(new_folder(&view, "Other"), "Other");
+        std::fs::remove_dir_all(&saves).unwrap();
     }
 }

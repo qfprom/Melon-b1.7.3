@@ -466,6 +466,10 @@ fn player(game: &Game, detail: bool) {
     let mut s = format!("  me {} dead {} held {} slots", e.living.health, e.dead as i32, p.inventory.selected);
     for t in p.inventory.slots.iter().chain(&p.inventory.armor) { write!(s, " {}", stack(*t)).unwrap(); }
     write!(s, " cursor {}", stack(p.inventory.held)).unwrap();
+    // The stacks that still squash in the hotbar, by slot. 40 is the cursor.
+    let all = p.inventory.slots.iter().chain(&p.inventory.armor).chain([&p.inventory.held]);
+    let pops: Vec<_> = all.enumerate().filter_map(|(n, t)| t.filter(|t| t.pop > 0).map(|t| format!("{n}:{}", t.pop))).collect();
+    write!(s, " pops {}", pops.join(",")).unwrap();
     s += &match &p.window {
         None => " window -".into(),
         Some(w) if w.at == Screen::Inventory => " window own".into(),

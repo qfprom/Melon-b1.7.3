@@ -653,7 +653,7 @@ mod tests {
     #[test]
     fn a_window_takes_the_mouse_until_it_closes() {
         let mut game = looking_down();
-        game.player_mut().unwrap().player_mut().inventory.slots[0] = Some(ItemStack { id: 1, count: 4, damage: 0 });
+        game.player_mut().unwrap().player_mut().inventory.slots[0] = Some(ItemStack::new(1, 4, 0));
         game.act(Action::OpenInventory);
         game.tick();
         assert!(game.player().unwrap().player().window.is_some());

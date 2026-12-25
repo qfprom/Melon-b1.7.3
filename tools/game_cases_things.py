@@ -144,3 +144,6 @@ def things(lines):
                 *(w for n in range(5) for w in (f"select {n}", *slice)), "block 0 1 2 92 0", "health 10", "press l", "hold l 1", "tick 60", "hold l 0", "tick 10")
     # A fish bites, the pond runs dry, and the hook lies on the ground until it is gone. Then the player winds the line in.
     yield lines("fish-on-land", 95, CALM, "time 1000", *HALL, *pond, "rain 20000 0", "give 0 346 1 0", "look 0 25", "press r", "tick 500", "fill -3 -2 3 3 -1 8 0", "tick 1230", "press r", "tick 40")
+    # Stacks that were just picked up squash in the hotbar for five ticks, wherever the player puts them meanwhile.
+    juggle = [w for n in range(9) for w in ("click 36 0 0", f"click {37 + n % 2} 0 0", "tick 1", f"click {37 + n % 2} {n % 2} 0", "tick 1", "click 36 0 0", "click 38 0 1", "click 9 0 1", "tick 1")]
+    yield lines("squashed-stacks", 98, CALM, *HALL, "give 0 4 20 0", "give 1 270 1 5", "look 0 -90", *again(12, "drop", "tick 1"), "select 1", "drop", "inventory", "tick 27", *juggle, "close", "tick 9")

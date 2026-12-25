@@ -14,15 +14,13 @@ pub struct Inventory {
     pub armor: [Option<ItemStack>; ARMOR_SLOTS],
     pub held: Option<ItemStack>,
     pub selected: usize,
-    /// Ticks left of the "pop" animation after a stack grew, per main slot.
-    pub pop: [u8; MAIN_SLOTS],
     /// Set by any slot change; the owner clears it.
     pub changed: bool,
 }
 
 impl Default for Inventory {
     fn default() -> Self {
-        Self { slots: [None; MAIN_SLOTS], armor: [None; ARMOR_SLOTS], held: None, selected: 0, pop: [0; MAIN_SLOTS], changed: false }
+        Self { slots: [None; MAIN_SLOTS], armor: [None; ARMOR_SLOTS], held: None, selected: 0, changed: false }
     }
 }
 
@@ -78,15 +76,14 @@ impl Inventory {
         if moved == 0 { return; }
         stack.count -= moved;
         target.count += moved;
-        self.pop[slot] = POP_TICKS;
+        target.pop = POP_TICKS;
     }
 
     /// Pick up `stack`. What does not fit stays in it. Returns true only when all of it was stored.
     pub fn add_stack(&mut self, stack: &mut ItemStack) -> bool {
         if stack.is_worn() {
             let Some(slot) = self.first_empty() else { return false };
-            self.slots[slot] = Some(*stack);
-            self.pop[slot] = POP_TICKS;
+            self.slots[slot] = Some(ItemStack { pop: POP_TICKS, ..*stack });
             stack.count = 0;
             return true;
         }
@@ -158,9 +155,7 @@ impl Inventory {
 
     /// Advance the pop animations by one tick.
     pub fn tick(&mut self) {
-        for (slot, pop) in self.pop.iter_mut().enumerate() {
-            if self.slots[slot].is_some() { *pop = pop.saturating_sub(1); }
-        }
+        for stack in self.slots.iter_mut().flatten() { stack.pop = stack.pop.saturating_sub(1); }
     }
 }
 

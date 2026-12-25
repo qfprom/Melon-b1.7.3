@@ -306,6 +306,10 @@ public class GameOracle {
         StringBuilder s = new StringBuilder("  me ").append(p.Y).append(" dead ").append(p.be ? 1 : 0).append(" held ").append(p.c.c).append(" slots");
         for (iz[] row : new iz[][]{p.c.a, p.c.b}) for (iz t : row) s.append(' ').append(stack(t));
         s.append(" cursor ").append(stack(p.c.i()));
+        // The stacks that still squash in the hotbar, by slot. 40 is the cursor.
+        List<String> pops = new ArrayList<>();
+        for (int n = 0; n <= 40; n++) { iz t = n < 36 ? p.c.a[n] : n < 40 ? p.c.b[n - 36] : p.c.i(); if (t != null && t.b > 0) pops.add(n + ":" + t.b); }
+        s.append(" pops ").append(String.join(",", pops));
         s.append(" window ").append(p.e == p.d ? mc.r instanceof ue ? "own" : "-" : "open " + p.e.e.size());
         s.append(" swing ").append(p.j ? 1 : 0).append(' ').append(p.k);
         s.append(" dips ").append(((Arm) mc.t.c).dips);

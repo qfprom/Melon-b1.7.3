@@ -86,7 +86,7 @@ fn player(session: &dyn Session) -> gui::Player {
         in_water: e.eyes_in_water(world),
         score: p.score,
         sleep_timer: p.sleep_timer,
-        hotbar: std::array::from_fn(|i| shown(inventory.slots[i]).map(|s| gui::Stack { pop: inventory.pop[i].into(), ..s })),
+        hotbar: std::array::from_fn(|i| shown(inventory.slots[i])),
         selected: inventory.selected as i32,
         wears_pumpkin: inventory.armor[HELMET].is_some_and(|s| s.id == PUMPKIN),
         brightness: e.brightness(world),

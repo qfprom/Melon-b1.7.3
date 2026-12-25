@@ -206,9 +206,12 @@ pub fn region_path(dimension_dir: &Path, cx: i32, cz: i32) -> PathBuf {
 }
 
 /// Open region files, by path. All calls take world chunk coordinates and a dimension folder.
+///
+/// A file that could not be opened stays in here as `None`, as in the game: its chunks are made anew, but none of
+/// them can be saved. Trying again would let the new land take the place of the old, which is still in the file.
 #[derive(Default)]
 pub struct RegionCache {
-    open: HashMap<PathBuf, RegionFile>,
+    open: HashMap<PathBuf, Option<RegionFile>>,
 }
 
 impl RegionCache {
@@ -217,10 +220,14 @@ impl RegionCache {
     pub fn region(&mut self, dimension_dir: &Path, cx: i32, cz: i32) -> Result<&mut RegionFile> {
         let path = region_path(dimension_dir, cx, cz);
         if !self.open.contains_key(&path) {
-            if self.open.len() >= MAX_OPEN { self.close_all(); }
-            self.open.insert(path.clone(), RegionFile::open(&path)?);
+            // Beta fails here if one of the files is broken, so that one is never opened again either.
+            if self.open.len() >= MAX_OPEN { self.open.retain(|_, file| file.is_none()); }
+            let file = RegionFile::open(&path);
+            if let Err(e) = &file { crate::log_warn!("save", "{} cannot be opened: {e}", path.display()); }
+            self.open.insert(path.clone(), file.ok());
         }
-        Ok(self.open.get_mut(&path).expect("just inserted"))
+        let broken = || MelonError::Message(format!("{} could not be opened before", path.display()));
+        self.open.get_mut(&path).and_then(Option::as_mut).ok_or_else(broken)
     }
     pub fn read(&mut self, dimension_dir: &Path, cx: i32, cz: i32) -> Result<Option<Vec<u8>>> {
         self.region(dimension_dir, cx, cz)?.read_chunk(cx & 31, cz & 31)
@@ -308,6 +315,29 @@ mod tests {
         let r = RegionFile::open(&path).unwrap();
         assert_eq!(r.read_chunk(3, 0).unwrap().unwrap(), b"kept");
         assert_eq!(fs::metadata(&path).unwrap().len() % 4096, 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn new_land_never_replaces_a_file_that_did_not_open() {
+        let dir = temp("locked");
+        let (path, aside) = (region_path(&dir, 0, 0), dir.join("aside"));
+        RegionCache::new().write(&dir, 0, 0, b"old").unwrap();
+        // A folder in its place stands for whatever keeps the file from opening for a moment.
+        fs::rename(&path, &aside).unwrap();
+        fs::create_dir(&path).unwrap();
+        let mut cache = RegionCache::new();
+        assert!(cache.read(&dir, 0, 0).is_err());
+        fs::remove_dir(&path).unwrap();
+        fs::rename(&aside, &path).unwrap();
+
+        assert!(cache.write(&dir, 0, 0, b"new").is_err());
+        // Other files go on, and making room for them does not bring the broken one back.
+        for region in 1..=MAX_OPEN as i32 { cache.write(&dir, region * 32, 0, b"far").unwrap(); }
+        assert!(cache.write(&dir, 0, 0, b"new").is_err());
+        assert_eq!(RegionCache::new().read(&dir, 0, 0).unwrap().unwrap(), b"old");
+        cache.close_all();
+        assert_eq!(cache.read(&dir, 0, 0).unwrap().unwrap(), b"old");
         fs::remove_dir_all(dir).unwrap();
     }
 }

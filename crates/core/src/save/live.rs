@@ -185,8 +185,9 @@ impl World {
         self.spawn = (level.spawn[0], level.spawn[1], level.spawn[2]);
         let w = &mut self.weather;
         (w.raining, w.rain_time, w.thundering, w.thunder_time) = (level.raining, level.rain_time, level.thundering, level.thunder_time);
-        w.resume();
+        // The rain counts from the first tick on only, as in Beta.
         self.refresh_sky_darkening();
+        self.weather.resume();
     }
 }
 
@@ -421,6 +422,24 @@ mod tests {
         assert!(world.chunks[&(-1, 2)].modified);
         world.unload_far_chunks(&[(500, 500)], 1, 100);
         assert!(world.has_chunk(-1, 2), "unsaved work must not be dropped");
+        fs::remove_dir_all(saves).unwrap();
+    }
+
+    /// Beta works out the darkness of the sky before the weather starts again. The first tick still runs with a clear sky.
+    #[test]
+    fn saved_rain_darkens_the_sky_after_the_first_tick() {
+        let saves = temp("rain");
+        let mut game = Game::open(&saves, "w", "w", 7).unwrap();
+        game.world.time = 6000;
+        let w = &mut game.world.weather;
+        (w.raining, w.rain_time, w.thundering, w.thunder_time) = (true, 9000, true, 9000);
+        assert!(game.save());
+        drop(game);
+        let mut game = Game::open(&saves, "w", "w", 7).unwrap();
+        assert!(game.world.weather.is_thundering());
+        assert_eq!(game.world.sky_darkening, 0);
+        game.tick();
+        assert!(game.world.sky_darkening > 3);
         fs::remove_dir_all(saves).unwrap();
     }
 

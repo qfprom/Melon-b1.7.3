@@ -216,8 +216,9 @@ impl World {
         self.weather = Weather::default();
         let (now, then) = (&mut self.weather, &from.weather);
         (now.raining, now.rain_time, now.thundering, now.thunder_time) = (then.raining, then.rain_time, then.thundering, then.thunder_time);
-        self.weather.resume();
+        // The rain counts from the first tick on only, as in Beta.
         self.refresh_sky_darkening();
+        self.weather.resume();
     }
 
     /// Number new entities after those of another dimension.

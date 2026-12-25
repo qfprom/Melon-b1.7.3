@@ -213,6 +213,7 @@ impl Probe {
                 e.place(x as f64 + d(p[2]) + 0.5, y as f64 + d(p[3]), z as f64 + d(p[4]) + 0.5, 0.0, 0.0);
                 game.world.spawn_entity(e);
             }
+            "settle" => game.world.forget_scheduled_ticks(),
             "time" => game.world.time = p[1].parse().unwrap(),
             "rain" => {
                 let w = &mut game.world.weather;

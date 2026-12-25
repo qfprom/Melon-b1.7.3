@@ -40,6 +40,10 @@ public class LiveEyes implements GameOracle.Eyes {
         Object warm = th.a; warm = ll.a;
     }
 
+    public void before() throws Exception { Facts.before(mc); }
+    public void after() throws Exception { Facts.after(mc); Facts.tell(GameOracle.out); }
+    public void place(String kind) { Facts.sound(kind); }
+
     static void name(Textures t, String next) throws Exception { GameOracle.set(EntityModelOracle.FakeTextures.class, t, "nextUpload", next); }
 
     void call(Class<?> c, Object o, String method, Object... a) throws Exception {

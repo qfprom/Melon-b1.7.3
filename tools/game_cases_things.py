@@ -4,7 +4,7 @@ The words of a script are explained in tools/game_cases.py.
 """
 
 # The cleared stone floor of game_cases.HALL. The player stands on it, facing +z (yaw 0); -90 is +x, 90 is -x.
-HALL = ("fill -9 20 -9 9 26 9 0", "fill -9 19 -9 9 19 9 1", "tp 0 20 0", "tick 5")
+HALL = ("fill -9 20 -9 9 26 9 0", "fill -9 19 -9 9 19 9 1", "tp 0 20 0", "tick 5", "settle")
 CALM = "difficulty 0"
 
 
@@ -20,9 +20,10 @@ def things(lines):
     yield lines("buckets", 41, CALM, *HALL, "give 0 326 1 0", "give 1 327 1 0", "give 2 325 1 0", "look 0 45", "tick 2", *use(0, 40), *use(0, 40),
                 "look 90 45", *use(1, 60), "look 70 40", *use(0, 60), "look 90 45", *use(1, 30), "look 180 50", *use(2, 5), *use(0, 30), *use(1, 60),
                 "health 20", "select 0", "look 0 80", "press r", "tick 60", "press r", "tick 40")
-    yield lines("water-and-lava", 42, CALM, *HALL, "fill -9 20 -9 9 20 9 0", "block 4 0 0 9 0", "tick 30", "block -4 0 0 11 0", "tick 100", "block -4 0 3 10 0",
+    yield lines("water-and-lava", 42, CALM, *HALL, "fill -9 20 -9 9 20 9 0", "block 4 0 0 8 0", "tick 30", "block -4 0 0 10 0", "tick 100", "block -4 0 3 10 0",
                 "tick 60", "fill 1 0 -3 1 0 3 0", "tick 60", "block 4 0 0 0 0", "tick 200")
-    yield lines("milk-and-wool", 43, CALM, *HALL, "give 0 325 1 0", "give 1 359 1 0", "give 2 351 9 1", "give 3 296 5 0", "give 4 335 1 0", "summon Cow 0 0 2", "look 0 20", "tick 1",
+    # Beta uses the bucket again in the same click, and drinks the milk if it sees a block less than 5 away. So look up a little.
+    yield lines("milk-and-wool", 43, CALM, *HALL, "give 0 325 1 0", "give 1 359 1 0", "give 2 351 9 1", "give 3 296 5 0", "give 4 335 1 0", "summon Cow 0 0 2", "look 0 15", "tick 1",
                 *use(0, 3), *use(4, 3), "press l", "tick 12", "press l", "tick 12", "press l", "tick 12", "press l", "tick 30", *use(0, 5),
                 "summon Sheep 1 0 1", "look -45 25", "tick 1", *use(2, 2), *use(1, 3), *use(1, 30), "press l", "tick 60")
     yield lines("saddle", 44, CALM, *HALL, "give 0 329 2 0", "summon Pig 1 0 0", "look -90 35", "tick 1", *use(0, 2), *use(1, 100), "move f 1", "tick 40", "move f 0", "turn 600 0",
@@ -57,7 +58,7 @@ def things(lines):
     yield lines("farm-to-bread", 53, CALM, "time 1000", *HALL, *field, "give 0 293 1 0", "give 1 295 30 0", "give 2 351 64 15", "tick 2", *sow, "tick 400",
                 *[w for yaw, pitch in ((-35, 48), (35, 48), (-25, 36), (25, 36)) for w in (f"look {yaw} {pitch}", *use(2, 3), "press l", "tick 6")],
                 "give 5 296 9 0", "block 0 1 2 58 0", "look 0 0", "select 4", "press r", "tick 3", "click 42 0 0", "click 1 1 0", "click 2 1 0", "click 3 1 0", "click 0 0 1", "tick 3",
-                "close", "health 10", "tick 5", "look 0 -60", "select 5", "press r", "tick 5", "move f 1", "move j 1", "tick 60")
+                "close", "health 10", "tick 5", "look 0 -60", "select 8", "press r", "tick 5", "move f 1", "move j 1", "tick 60")
     yield lines("bonemeal", 54, CALM, "time 1000", *HALL, "fill -9 -1 -9 9 -1 9 2", "give 0 351 64 15", "give 1 6 5 0", "give 2 6 5 1", "give 3 6 5 2", "look 0 45", "press r", "tick 3",
                 "look 90 40", *use(1, 3), *use(0, 3), *use(0, 3), *use(0, 20), "look -90 40", *use(2, 3), *use(0, 3), *use(0, 3), "look 180 40", *use(3, 3), *use(0, 3), *use(0, 60))
     yield lines("food", 55, CALM, *HALL, *(f"give {n} {id} 3 0" for n, id in enumerate((260, 282, 297, 319, 320, 322, 349, 350, 357))), "health 1", *[w for n in range(9) for w in use(n, 12)],
@@ -95,6 +96,9 @@ def things(lines):
         dig = []
         for n, id in enumerate(blocks[k % 2::2] if kind != "iron" else blocks):
             dig += [f"select {(n + k) % 5}", f"block 0 1 1 {id} 0", "tick 1", "press l", "hold l 1", f"tick {14 + 6 * (n % 5)}", "hold l 0", "tick 2"]
+        # Now each tool on what it is for, until it is through.
+        for n, id in enumerate((1, 5, 3, 30, 12)):
+            dig += [f"select {n}", f"block 0 1 1 {id} 0", "tick 1", "press l", "hold l 1", "tick 45", "hold l 0", "tick 2"]
         yield lines(f"mining-{kind}", 66 + k, CALM, *HALL, "block 0 0 1 1 0", *(f"give {n} {id} 1 0" for n, id in enumerate(items)), "give 5 359 1 0", "look 0 10", *dig, "tick 20")
     yield lines("tools-break", 71, CALM, *HALL, "block 0 0 1 1 0", "give 0 285 1 30", "give 1 290 1 58", "give 2 268 1 57", "give 3 359 1 237", "give 4 346 1 63", "look 0 10",
                 *again(4, "block 0 1 1 3 0", "tick 1", "press l", "hold l 1", "tick 16", "hold l 0", "tick 2"), "fill -2 -1 2 2 -1 4 2", "look 0 45", *use(1, 3), "look 20 45", *use(1, 3), "look -20 45", *use(1, 3),
@@ -112,7 +116,7 @@ def things(lines):
             script += ["give 0 4 3 0", "tp 0 30 0", f"tick {fallen}", "hurt 40", "tick 25", "respawn", "tick 3"]
         yield lines(f"death-in-fall-{first}", 81 + first, CALM, *HALL, *script)
     yield lines("falls", 85, CALM, *HALL, *[w for n in range(1, 25) for w in ("health 20", f"tp 0 {n} 0", "tick 30")])
-    yield lines("soft-landings", 86, CALM, *HALL, "fill -1 -1 -1 1 -1 1 9", "tp 0 12 0", "tick 40", "tp 0 6 0", "move s 1", "tick 40", "move s 0", "fill 0 0 0 0 9 0 65", "health 20", "tp 0 12 0", "tick 60", "health 20", "move f 1", "tick 40", "move f 0", "health 20",
+    yield lines("soft-landings", 86, CALM, *HALL, "fill -1 -1 -1 1 -1 1 9", "tp 0 12 0", "tick 40", "tp 0 6 0", "move s 1", "tick 40", "move s 0", "fill 0 0 1 0 9 1 1", *(f"block 0 {y} 0 65 2" for y in range(10)), "health 20", "tp 0 12 0", "tick 60", "health 20", "move f 1", "tick 40", "move f 0", "health 20",
                 "fill -1 -1 -1 1 9 1 0", "fill -1 -2 -1 1 -2 1 30", "tp 0 9 0", "tick 40", "health 20", "tick 30")
     yield lines("hazards", 87, CALM, *HALL, "block 0 0 0 51 0", "tick 40", "health 20", "block 1 0 0 81 0", "block 1 -1 0 12 0", "move r 1", "move l 1", "tick 30", "move r 0", "tick 20", "move l 0", "health 20",
                 "tp 0 0 0", "fill 0 0 0 0 2 0 12", "tick 80", "health 20", "fill -1 0 -1 1 3 1 9", "tick 340", "health 20", "fill -1 0 -1 1 3 1 0", "block 0 0 0 11 0", "tick 60", "tick 40", "respawn", "tick 20")

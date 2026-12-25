@@ -21,7 +21,7 @@ public class GameOracle {
     /** What reached the sound system since the last tick, only when LIVE. */
     static final List<String> heard = new ArrayList<>();
     /** Looks at the world after each tick, only when LIVE: tools/oracle/live/LiveEyes.java. */
-    interface Eyes { void enter(Minecraft mc) throws Exception; void look(float partial, int x, int y, List<String> out) throws Exception; }
+    interface Eyes { void enter(Minecraft mc) throws Exception; void look(float partial, int x, int y, List<String> out) throws Exception; void before() throws Exception; void after() throws Exception; void place(String kind); }
     static Eyes eyes;
     /** Only the player and what is near him matters: see tools/hands_cases.py. */
     static boolean hands;
@@ -156,6 +156,8 @@ public class GameOracle {
             case "block" -> { reset(); w.b(x + i(p[1]), y + i(p[2]), z + i(p[3]), i(p[4]), i(p[5])); }
             case "fill" -> { reset(); for (int X = i(p[1]); X <= i(p[4]); X++) for (int Y = i(p[2]); Y <= i(p[5]); Y++) for (int Z = i(p[3]); Z <= i(p[6]); Z++) w.b(x + X, y + Y, z + Z, i(p[7]), 0); }
             case "summon" -> { reset(); sn e = jc.a(p[1], w); e.c(x + d(p[2]) + 0.5, y + d(p[3]), z + d(p[4]) + 0.5, 0f, 0f); w.b(e); }
+            // Forget all block ticks that wait. Making the land leaves so many that new ones wait for hundreds of ticks.
+            case "settle" -> { ((TreeSet<?>) get(fd.class, w, "E")).clear(); ((Set<?>) get(fd.class, w, "F")).clear(); }
             case "time" -> ((ei) get(fd.class, w, "x")).a(Long.parseLong(p[1]));
             case "rain" -> { ei g = (ei) get(fd.class, w, "x"); g.b(true); g.f(i(p[1])); g.a(p[2].equals("1")); g.e(i(p[1])); }
             case "difficulty" -> mc.z.y = i(p[1]);
@@ -239,10 +241,12 @@ public class GameOracle {
     static void pulse() throws Exception {
         count++;
         reset();
+        if (LIVE) eyes.before();
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
         // Beta drops mouse events that come over 200 ms of real time after the last tick; a script has no real time.
         if (!LIVE || count > 1) set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
         mc.k();
+        if (LIVE) eyes.after();
     }
 
     static void tick() throws Exception {
@@ -470,13 +474,15 @@ public class GameOracle {
     static class Quiet extends yo {
         public void a() { } public void b() { } public void c() { }
         public void a(ls who, float partial) { }
-        public void a(String n, float x, float y, float z, float v, float p) { if (n != null) hear("record " + n, x, y, z); }
+        public void a(String n, float x, float y, float z, float v, float p) { if (n != null) hear("record " + n, x, y, z); else silent(); }
         public void b(String n, float x, float y, float z, float v, float p) {
             // Which of the two door sounds it is, chance decides.
             if (n != null && v > 0) hear(n.startsWith("random.door_") ? "random.door" : n, x, y, z, v > 1 ? 16 * v : 16, p, Math.min(v, 1));
         }
         public void a(String n, float v, float p) { hear("interface " + n, p, Math.min(v, 1) * 0.25f); }
-        static void hear(String n, float... v) { if (LIVE) { StringBuilder s = new StringBuilder(n); floats(s, v); heard.add(s.toString()); } }
+        static void hear(String n, float... v) { if (LIVE) { StringBuilder s = new StringBuilder(n); floats(s, v); heard.add(s.toString()); eyes.place("sound"); } }
+        /** A record stops, or there is only smoke: the game was there, but there is nothing to compare. */
+        static void silent() { if (LIVE) eyes.place("silent"); }
     }
     static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { pointer[0] = mc.d / 2; pointer[1] = mc.e / 2; } public void c() { } }
     static class Pictures extends ji { Pictures() { super(null, null); } public int b(String n) { return 0; } public void a() { } }
@@ -492,7 +498,7 @@ public class GameOracle {
             if (w != null) w.a((pm) this);
         }
         public void d() { }
-        public void a(gs who, int kind, int x, int y, int z, int data) { if (LIVE || kind != 2001) super.a(who, kind, x, y, z, data); }
+        public void a(gs who, int kind, int x, int y, int z, int data) { if (kind == 2000) Quiet.silent(); if (LIVE || kind != 2001) super.a(who, kind, x, y, z, data); }
         public void a(int x, int y, int z) { }
         public void b(int x0, int y0, int z0, int x1, int y1, int z1) { }
         public void a(String s, int x, int y, int z) { if (LIVE) super.a(s, x, y, z); }

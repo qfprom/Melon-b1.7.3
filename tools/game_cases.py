@@ -26,6 +26,8 @@ A script starts with `case <name> <seed> [name=<player>]`, which makes a new wor
     summon <mob> <dx> <dy> <dz>, dog <dx> <dy> <dz> <owner>, bolt <dx> <dy> <dz>
     stock <dx> <dy> <dz> <slot> <id> <count> <damage>, a stack in a container
     nether                        go to the Nether, without looking for a portal there
+    settle                        forget the block ticks that wait. A new world has more than 100,000, and 1000 run in a tick,
+                                  so without this redstone, fluids and fire near the player stand still for minutes.
     time <t>, rain <ticks> <thunder 0|1>, difficulty <0..3>
 
 Places are relative to the block the player's feet are in.
@@ -35,12 +37,19 @@ from game_cases_random import random_games
 from game_cases_things import things
 
 
-def lines(name, seed, *script):
-    return "\n".join([f"case {name} {seed}", *script]) + "\n"
+def lines(name, seed, *script, same_tick=False):
+    """A script. A tick looks at the mouse before the keyboard, so a click in the tick in which the slot changes still uses
+    the old item. Unless that is wanted (`same_tick`), a tick goes in between."""
+    out = [f"case {name} {seed}"]
+    for word in script:
+        if not same_tick and word.startswith(("press", "hold")) and out[-1].startswith("select"):
+            out.append("tick 1")
+        out.append(word)
+    return "\n".join(out) + "\n"
 
 
 # A cleared stone floor above the ground: little of the landscape matters on it.
-HALL = ("fill -9 20 -9 9 26 9 0", "fill -9 19 -9 9 19 9 1", "tp 0 20 0", "tick 5")
+HALL = ("fill -9 20 -9 9 26 9 0", "fill -9 19 -9 9 19 9 1", "tp 0 20 0", "tick 5", "settle")
 # A portal in the hall, some blocks in front of the player, with a wall behind it, and the way into it.
 PORTAL = ("fill -1 0 4 2 4 4 1", "fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0")
 STEP = ("fill -1 0 2 2 0 2 1", "look 0 0")
@@ -59,15 +68,15 @@ def cases():
     yield lines("storm", 5, "time 6000", "rain 600 1", "tick 700")
 
     yield lines("dig-down", 11, "difficulty 0", "look 0 90", "tick 5", "press l", "hold l 1", "tick 300", "hold l 0", "tick 60")
-    yield lines("click-timing", 12, "difficulty 0", *HALL, "look 0 90", "give 0 1 64 0", "press r", "tick 1", "hold r 1", "tick 23", "hold r 0",
+    yield lines("click-timing", 12, "difficulty 0", *HALL, "look 0 50", "give 0 3 64 0", "press r", "tick 1", "hold r 1", "tick 23", "hold r 0",
                 "look 0 -90", "tick 3", "press l", "tick 3", "look 0 60", "press l", "hold l 1", "tick 40", "hold l 0", "tick 2",
                 "press l", "press l", "tick 4", "press l", "tick 30")
     yield lines("tools", 13, "difficulty 0", *HALL, "fill 0 0 1 0 1 3 1", "look 0 20", "give 0 278 1 0", "give 1 270 1 58", "tick 10",
-                "press l", "hold l 1", "tick 60", "hold l 0", "wheel -1", "tick 5", "press l", "hold l 1", "tick 120", "hold l 0", "tick 40")
+                "press l", "hold l 1", "tick 60", "hold l 0", "fill 0 0 1 0 1 3 1", "wheel -1", "tick 5", "press l", "hold l 1", "tick 120", "hold l 0", "tick 40")
     yield lines("windows", 14, "difficulty 0", *HALL, "block 0 0 2 58 0", "block 1 0 2 54 0", "block -1 0 2 61 0", "look 0 30",
-                "give 0 17 5 0", "give 1 263 8 0", "tick 5", "inventory", "tick 3", "click 36 0 0", "click 1 1 0", "tick 2", "click 0 0 1", "tick 2",
+                "give 0 17 5 0", "give 1 263 8 0", "give 2 15 3 0", "tick 5", "inventory", "tick 3", "click 36 0 0", "click 1 1 0", "tick 2", "click 0 0 1", "tick 2",
                 "close", "tick 5", "press r", "tick 3", "click 37 0 0", "click 5 1 0", "tick 3", "close", "tick 30",
-                "look 27 30", "tick 3", "press r", "tick 3", "click 31 0 1", "click 32 0 1", "tick 40", "close", "tick 10",
+                "look 27 30", "tick 3", "press r", "tick 3", "click 30 0 1", "click 31 0 0", "click 1 0 0", "click 32 0 0", "click 0 0 0", "tick 40", "close", "tick 10",
                 "look -27 30", "tick 3", "press r", "tick 3", "click 54 0 1", "tick 3", "close", "drop", "tick 40")
     yield lines("bed", 15, "difficulty 0", *HALL, "block 0 0 2 26 0", "block 0 0 3 26 8", "time 13500", "look 0 40", "tick 5", "press r", "tick 160",
                 "health 0", "tick 30", "respawn", "tick 40")
@@ -119,7 +128,7 @@ def cases():
     yield lines("armour", 31, "time 14000", *HALL, "wear 0 301", "wear 1 300", "wear 2 299", "wear 3 298", "give 0 276 1 0",
                 "summon Zombie 3 0 0", "summon Spider -3 0 0", "look -90 10", "press l", "tick 6", "press l", "tick 6", "press l", "tick 200")
     yield lines("farm", 32, "difficulty 0", *HALL, "summon Pig 2 0 0", "summon Cow -2 0 0", "summon Sheep 0 0 3", "summon Chicken 3 0 3", "tick 400")
-    yield lines("explosion", 33, "difficulty 0", "block 2 0 0 46 0", "block 3 0 0 46 0", "block 2 1 0 51 0", "tick 200")
+    yield lines("explosion", 33, "difficulty 0", "settle", "block 2 0 0 46 0", "block 3 0 0 46 0", "block 2 1 0 51 0", "tick 200")
     yield lines("fluids", 34, "difficulty 0", *HALL, "block 2 0 0 8 0", "block -5 0 0 10 0", "tick 250")
 
     yield from things(lines)
@@ -135,7 +144,7 @@ def cases():
                 *("block 0 0 2 51 0", "tick 7", "press l", "tick 6") * 4, "block 2 -1 0 87 0", "block 2 0 0 51 0", "look -90 39", "tick 2",
                 "press l", "hold l 1", "tick 30", "hold l 0", "tick 5")
     # Making a world leaves far more scheduled ticks than the 1000 a tick runs, so the dispenser has to wait its turn.
-    yield lines("dispenser", 44, "difficulty 0", *HALL, "tick 250", "block 0 0 3 23 0", "give 0 262 3 0", "give 1 4 2 0", "give 2 344 2 0",
+    yield lines("dispenser", 44, "difficulty 0", *HALL[:-1], "tick 250", "block 0 0 3 23 0", "give 0 262 3 0", "give 1 4 2 0", "give 2 344 2 0",
                 "look 0 20", "tick 3", "press r", "tick 3", *(f"click {a} 0 0" for n in range(3) for a in (36 + n, n)), "close", "tick 5",
                 *("block 1 0 3 76 5", "tick 8", "block 1 0 3 0 0", "tick 6") * 9, "tick 40")
     # Two walls with ladders of different facing. The crosshair and arrows use the shape of the ladder that was touched last.
@@ -186,7 +195,7 @@ def live_cases():
     yield lines("riding", 49, "difficulty 0", *HALL, "fill 0 0 1 0 0 8 66", "block 0 0 0 66 0", "summon Minecart 0 0 1", "look 0 40", "tick 5", "press r", "tick 5",
                 "move f 1", "tick 40", "press r", "tick 20", "move f 0", "tick 10")
     yield lines("map", 50, "difficulty 0", "give 0 358 1 0", "look 0 50", "tick 30", "move f 1", "tick 40", "move f 0", "look 0 0", "tick 10", "press l", "tick 10")
-    yield lines("fishing", 51, "difficulty 0", *HALL, "give 0 346 1 0", "look 0 10", "tick 10", "press r", "tick 40", f"tap {f5}", "tick 5", "press r", "tick 20")
+    yield lines("fishing-line", 51, "difficulty 0", *HALL, "give 0 346 1 0", "look 0 10", "tick 10", "press r", "tick 40", f"tap {f5}", "tick 5", "press r", "tick 20")
     yield lines("portal", 52, "difficulty 0", *HALL, *PORTAL, *STEP, *THROUGH, "tick 20")
     # Into land that is not there yet: by a jump, by a respawn far from the bed, and through a portal. The way back needs a save: see
     # tools/test_restart_parity.py.

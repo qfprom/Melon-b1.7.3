@@ -15,7 +15,7 @@ import glob, os, re, sys
 import test_game_parity as game
 from game_cases import cases, live_cases
 from oracle_lib import ROOT
-import hands_cases
+import hands_cases, live_goals
 
 KEYS = {**dict(zip("fblrjs", (17, 31, 30, 32, 57, 42))), "drop": 16, "inventory": 18, "escape": 1}
 
@@ -79,8 +79,11 @@ def as_events(script):
 def java_sources():
     """The game's stand-ins, with the recording GL11 of the entity drawing instead of the empty one."""
     of = lambda pattern: glob.glob(os.path.join(ROOT, "tools/oracle", pattern), recursive=True)
-    return [p for p in of("game/*.java") if os.path.basename(p) != "GL11.java"] + of("models/**/*.java") + of("live/**/*.java")
+    return [p for p in of("game/*.java") if os.path.basename(p) != "GL11.java"] + of("models/**/*.java") + of("live/**/*.java") + of("trace/*.java")
 
+
+# Places in the jar whose sounds were the same on both sides, and places that were reached without a sound.
+RECEIVED, SILENT = set(), set()
 
 # In units of 1e-5: a little for f32 against f64, and one step of a colour byte.
 PLACE, TEXTURE, COLOR = 60, 3, 420
@@ -114,6 +117,8 @@ def check(script, saves=(".", ".")):
         return len(beta), "oracle failed: " + " ".join(l for l in beta if l.startswith("ERROR")) + java.stderr[-1500:], None
     if ours.returncode:
         return len(beta), "probe crashed: " + ours.stderr.strip()[-600:], None
+    facts, all_of_beta = [l.split(" ", 4)[4] for l in beta if l.startswith("  did ")], beta
+    beta = [l for l in beta if not l.startswith("  did ")]
     problems, ticks = [], []
     sides = [by_tick(side) for side in (beta, melon)]
     for what, same in (("state", str.__eq__), ("sound", str.__eq__), ("view", sees_same)):
@@ -131,8 +136,20 @@ def check(script, saves=(".", ".")):
             told = game.describe(a, b) if what == "state" else f"{a.strip()} / {b.strip()}"
             problems.append(f"\n     {what} in {len(wrong)} ticks, first {tick}: {told}")
             ticks.append(tick)
+        elif what == "sound":
+            RECEIVED.update(fact[6:] for fact in facts if fact.startswith("sound "))
+            SILENT.update(fact[7:] for fact in facts if fact.startswith("silent "))
+    if script.startswith("case ") and (short := live_goals.missed(script, all_of_beta)):
+        problems.append("\n     Beta did not do what the script is for: " + ", ".join(short))
     missed = [l for l in ours.stderr.splitlines() if "outside loaded chunks" in l]
     return len(beta), "".join(problems) or (missed and missed[0]), min(ticks, default=None)
+
+
+def never_received():
+    """Places of tools/sound_events.tsv whose sound no game of this run let our client hear in the same tick as Beta."""
+    with open(os.path.join(ROOT, "tools", "sound_events.tsv"), encoding="utf8") as f:
+        rows = [line.rstrip("\n").split("\t") for line in f if not line.startswith("#")][1:]
+    return [f"{place} ({'reached, but it makes no sound' if place in SILENT else sound})" for place, sound, *_ in rows if place not in RECEIVED]
 
 
 def by_tick(side):
@@ -158,4 +175,7 @@ if __name__ == "__main__":
     use_live_probe()
     game.check = check
     game.cases = lambda: [as_events(c) for c in [*cases(), *live_cases(), *hands_cases.cases()]]
-    game.main("live")
+    try:
+        game.main("live")
+    finally:
+        print("live: places of tools/sound_events.tsv that no game compares:", "; ".join(never_received()) or "none")

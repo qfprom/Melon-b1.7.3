@@ -24,7 +24,7 @@ import java.util.jar.JarFile;
  */
 public class SoundTrace {
     /** Descriptor of a call that makes a sound, and how to describe it: which argument is the name or number. */
-    private static String kind(String owner, String name, String type) {
+    public static String kind(String owner, String name, String type) {
         boolean world = owner.equals("fd") || owner.equals("mm");
         return switch (type) {
             case "(Lsn;Ljava/lang/String;FF)V" -> world ? "at entity" : null;

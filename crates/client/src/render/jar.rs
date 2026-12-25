@@ -34,6 +34,16 @@ pub fn jar_path() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// Whether the game's own files are there. The error is for the player.
+pub fn check() -> Result<(), String> {
+    const NEEDED: [&str; 2] = ["font.txt", "font/default.png"];
+    const WHERE: &str = "Melon takes pictures and texts from the original game. Install Beta 1.7.3 in Prism Launcher and start it once, \
+        or set MELON_BETA_JAR to the path of its client jar.";
+    let path = jar_path().ok_or_else(|| format!("Minecraft Beta 1.7.3 was not found.\n\n{WHERE}"))?;
+    let is_complete = Archive::open(&path).is_some_and(|jar| NEEDED.iter().all(|name| jar.read(name).is_some()));
+    is_complete.then_some(()).ok_or_else(|| format!("{} is damaged or is not Minecraft Beta 1.7.3.\n\n{WHERE}", path.display()))
+}
+
 struct Entry {
     method: u16,
     packed: usize,

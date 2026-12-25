@@ -12,7 +12,7 @@ use melon_client::options::OptionsFile;
 use melon_client::painter::{show_splash, Painter};
 use melon_client::play::{records::Records, Worlds};
 use melon_client::plug::StartRequest;
-use melon_client::render::Renderer;
+use melon_client::render::{jar, Renderer};
 use melon_client::stepped::Stepped;
 use melon_client::timer::Now;
 use std::cell::RefCell;
@@ -141,6 +141,7 @@ fn run(args: Args) -> Result<i32, String> {
         return Err("--stepped needs --offscreen and --control".into());
     }
     let scripted = args.control.is_some() || args.offscreen;
+    jar::check()?;
     let limit = args.deadline.or(scripted.then_some(SCRIPTED_DEADLINE));
     let deadline = Deadline::start(limit.map(Duration::from_secs));
 
@@ -163,7 +164,7 @@ fn run(args: Args) -> Result<i32, String> {
     let parts = |mut surface: Renderer, size: (i32, i32)| -> Result<Parts, String> {
         show_splash(&mut surface, &dir, &options, size);
         let audio = SoundManager::new(Box::new(Engine::new(args.no_audio)), Seeds::from_time(), &options);
-        let mut resources = Resources::load(&surface).ok_or("the Beta 1.7.3 jar was not found, or has no font")?;
+        let mut resources = Resources::load(&surface).ok_or("The font of Minecraft Beta 1.7.3 could not be read.")?;
         Rc::make_mut(&mut resources.font).set_anaglyph(options.anaglyph);
         let guid_map = surface.resource("achievement/map.txt").unwrap_or_default();
         let records = Records::open(&dir, &username, &String::from_utf8_lossy(&guid_map));

@@ -54,8 +54,12 @@ pub enum End {
 /// Save everything after the last frame. `crash` is the error that ended the game, if one did.
 fn finish(app: &mut App, end: End) -> End {
     let is_crash = matches!(end, End::Failed(_));
-    let result = crash::guard(|| if is_crash { app.crash() } else { app.shutdown() });
-    let trouble = match result {
+    told(end, crash::guard(|| if is_crash { app.crash() } else { app.shutdown() }))
+}
+
+/// How a run ended once it is known whether the world was saved.
+fn told(end: End, saved: Result<Result<(), Unsaved>, String>) -> End {
+    let trouble = match saved {
         Ok(Ok(())) => return end,
         Ok(Err(Unsaved::Conflict)) => format!("{NOT_SAVED}, because another program has it open."),
         Ok(Err(Unsaved::Failed(e))) | Err(e) => format!("{NOT_SAVED}.\n{e}"),
@@ -197,5 +201,23 @@ fn show_folder(folder: &std::path::Path) {
     let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
     if let Err(e) = std::process::Command::new(program).arg(folder).spawn() {
         eprintln!("cannot open {}: {e}", folder.display());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_player_reads_why_it_ended_and_what_became_of_his_world() {
+        let failed = |e: &str| End::Failed(e.into());
+        let full = || Ok(Err(Unsaved::Failed("no space".into())));
+        assert_eq!(told(End::Quit, Ok(Ok(()))), End::Quit);
+        assert_eq!(told(End::Quit, full()), failed("The world could not be saved.\nno space"));
+        assert_eq!(told(End::Quit, Ok(Err(Unsaved::Conflict))), failed("The world could not be saved, because another program has it open."));
+        let crash = || unexpected("index out of bounds\na.rs:1:2".into());
+        assert_eq!(told(crash(), Ok(Ok(()))), failed("Unexpected error\n\nindex out of bounds\na.rs:1:2"));
+        assert_eq!(told(crash(), full()), failed("Unexpected error\n\nindex out of bounds\na.rs:1:2\n\nThe world could not be saved.\nno space"));
+        assert_eq!(told(crash(), Err("again\nb.rs:3:4".into())), failed("Unexpected error\n\nindex out of bounds\na.rs:1:2\n\nThe world could not be saved.\nagain\nb.rs:3:4"));
     }
 }

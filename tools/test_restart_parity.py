@@ -17,6 +17,7 @@ import test_game_parity as game
 import test_live_parity as live
 import test_session_parity as session
 from game_cases import HALL
+from journey_cases import BACK, INTO, PORTAL
 from oracle_lib import ROOT
 
 WORK = os.path.join(ROOT, ".local", "restart-parity")
@@ -46,6 +47,14 @@ def cases():
         ("difficulty 2", *HALL, *bench, *trapdoor, "close", "tick 5", "move f 1", "tick 30", "move f 0", "health 20", f"tap {FOG}", "tick 130"),
         ("difficulty 2", "tick 20", "press l", "tick 10", "drop", "tick 20", "health 0", "tick 30", "respawn", "tick 10"),
         ("difficulty 2", "tick 20", f"tap {FOG}", "tick 10"),
+    ]
+    # Loaded in rain, and in and out of the Nether in rain: Beta works out the darkness of the sky before the rain goes on,
+    # so in the first tick mobs appear as under a clear sky.
+    rain = ("time 6000", "rain 9000 1", "tick 130")
+    yield "thunder", 303, set(), [("difficulty 3", *rain), ("difficulty 3", "health 20", "tick 40"), ("difficulty 3", "health 20", "tick 25")]
+    yield "rain-portal", 304, set(), [
+        ("difficulty 3", *HALL, *rain, "health 20", *PORTAL, *INTO, "health 20", *BACK, "move f 0", "move b 0", "health 20", "tick 10"),
+        ("difficulty 3", "health 20", "tick 40"),
     ]
 
 

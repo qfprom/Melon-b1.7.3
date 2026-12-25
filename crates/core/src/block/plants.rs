@@ -28,7 +28,7 @@ trait Rooted: Behavior {
         (raw_light(w, p) >= 8 || w.can_see_sky(p.x, p.y, p.z)) && self.soil(w.id_at(p.down()))
     }
     fn check(&self, w: &mut World, p: BlockPos, id: u8) {
-        if !self.thrives(w, p) { uproot(w, p, id); }
+        if !w.look(|w| self.thrives(w, p)) { uproot(w, p, id); }
     }
 }
 
@@ -65,7 +65,7 @@ impl Behavior for Sapling {
         if w.remote { return; }
         self.check(w, p, id);
         let above = p.up();
-        if w.light_value(above.x, above.y, above.z) >= 9 && w.rand.next_i32_bound(30) == 0 {
+        if w.look(|w| w.light_value(above.x, above.y, above.z)) >= 9 && w.rand.next_i32_bound(30) == 0 {
             let meta = w.meta_at(p);
             // The first success only marks the sapling as ready.
             if meta & 8 == 0 { w.put_meta(p, meta | 8) } else { grow_sapling(w, p) }
@@ -132,7 +132,7 @@ impl Behavior for Wheat {
     fn update_tick(&self, w: &mut World, p: BlockPos, id: u8) {
         self.check(w, p, id);
         let above = p.up();
-        if w.light_value(above.x, above.y, above.z) < 9 { return; }
+        if w.look(|w| w.light_value(above.x, above.y, above.z)) < 9 { return; }
         let stage = w.meta_at(p);
         if stage < 7 {
             let odds = (100.0f32 / w.look(|w| wheat_growth(w, p))) as i32;

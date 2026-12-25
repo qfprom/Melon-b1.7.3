@@ -137,6 +137,9 @@ class Gen:
         for _ in range(r.randint(0, 7)):
             now += r.randint(1, 400)
             kind = r.random()
+            if screen == "sign" and r.random() < .3:
+                # The server writes on it.
+                ev += ["Q:" + ":".join(esc(r.choice(["", self.name(15)])) for _ in range(4)), self.draw(screen, w, h, now)]
             if lists and kind < .55 or kind < .3:
                 x, y = r.choice(self.spots(screen, w, h))
                 if lists and r.random() < .3:

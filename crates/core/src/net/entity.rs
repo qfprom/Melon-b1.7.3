@@ -114,8 +114,8 @@ fn kind_of(e: &Entity) -> Option<EntityKind> {
         Live::PrimedTnt(_) => EntityKind::PrimedTnt,
         Live::Minecart(c) => EntityKind::Minecart(c.cart_type as u8),
         Live::Boat(_) => EntityKind::Boat,
-        // The two base classes have no number that a client knows.
-        Live::None | Live::Lightning(_) | Live::Mob | Live::Monster => return None,
+        // A client knows the number 48 of this base class, but cannot make one.
+        Live::None | Live::Lightning(_) | Live::Mob => return None,
         mob => EntityKind::Mob(mob.type_id()),
     })
 }
@@ -217,6 +217,19 @@ impl EntityView {
             EntityKind::Egg => plain(62),
             EntityKind::FallingBlock(block) => plain(if *block == 13 { 71 } else { 70 }),
             EntityKind::FishingHook => plain(90),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_client_can_make_each_mob_that_the_server_tells_it_of() {
+        for id in (49..=57).chain(90..=95) {
+            let mob = crate::entity::mobs::new_by_network_id(id).expect("a mob");
+            assert_eq!(kind_of(&mob), Some(EntityKind::Mob(id)));
         }
     }
 }

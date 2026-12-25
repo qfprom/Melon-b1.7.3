@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 const ANCHOR_PERIOD: u64 = 30;
 const ANCHOR_RADIUS: i32 = 2;
 /// Random ticks reach 9 chunks, and populating a chunk needs one more around it.
-const MIN_LOAD_RADIUS: i32 = 10;
+pub const MIN_LOAD_RADIUS: i32 = 10;
 /// Chunks added and asked for per tick, so a tick stays short.
 const INSERTS_PER_TICK: usize = 4;
 const REQUESTS_IN_FLIGHT: usize = 32;
@@ -105,6 +105,7 @@ impl Game {
 
     fn start_watched(mut world: World, source: Source, progress: &mut dyn FnMut(f32)) -> Self {
         world.find_spawn();
+        world.refresh_sky_darkening();
         Self::enter_new(world, source, spawn_player, stats::CREATE_WORLD, progress)
     }
 
@@ -148,7 +149,6 @@ impl Game {
 
     /// Show a world for the first time: load the land around its spawn point, then bring in the player.
     fn enter_new(mut world: World, source: Source, player: impl FnOnce(&mut World) -> Entity, how: stats::StatId, progress: &mut dyn FnMut(f32)) -> Self {
-        world.refresh_sky_darkening();
         if let Some(store) = &world.store { world.maps.last_id = store.last_map(); }
         let mut workers = start_workers(&world);
         let centre = (world.spawn.0 >> 4, world.spawn.2 >> 4);
@@ -707,6 +707,20 @@ mod tests {
         assert_eq!(game.world.rules(), Dimension::Overworld);
         assert_eq!(game.world.block_id(3, 70, 3), 4);
         assert_eq!(game.world.entities.iter().filter(|e| e.is_player()).count(), 1);
+    }
+
+    #[test]
+    fn rain_darkens_the_sky_only_after_the_first_tick_in_a_dimension() {
+        let mut game = Game::with_source(5, flat());
+        game.world.time = 6000;
+        let w = &mut game.world.weather;
+        (w.raining, w.rain_time, w.thundering, w.thunder_time) = (true, 9000, true, 9000);
+        game.travel();
+        game.travel();
+        assert!(game.world.weather.is_thundering());
+        assert_eq!(game.world.sky_darkening, 0);
+        game.tick();
+        assert!(game.world.sky_darkening > 3);
     }
 
     #[test]

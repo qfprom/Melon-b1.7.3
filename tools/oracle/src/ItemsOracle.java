@@ -434,6 +434,9 @@ class ItemsWorld extends fd {
 
     void put(int x, int y, int z, int id, int meta) { cells.put(List.of(x, y, z), new int[] {id, meta}); }
 
+    /** A repeater placed next to power asks for a tick. That is the block's business; an item asking is logged. */
+    public void c(int x, int y, int z, int id, int delay) { item(caller(), "schedule", x, y, z, id, delay); }
+
     public int a(int x, int y, int z) {
         int[] c = cells.get(List.of(x, y, z));
         return c != null ? c[0] : y <= floor ? base : 0;

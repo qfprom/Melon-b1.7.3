@@ -7,11 +7,11 @@ raw cases:    damaged bytes. We must accept and reject the same input and read t
 Exit 0 when everything matches. Usage: python tools/test_protocol_parity.py [seed] [cases] [damaged]
 """
 import collections, json, sys
-from oracle_lib import run_oracle, run_probe
+from oracle_lib import SCALE, SEED, run_oracle, run_probe
 
 
 def main():
-    seed, cases, damaged = (sys.argv[1:] + ["1", "60", "60"][len(sys.argv) - 1:])[:3]
+    seed, cases, damaged = (sys.argv[1:] + [str(1 + SEED), str(60 * SCALE), str(60 * SCALE)][len(sys.argv) - 1:])[:3]
     beta = [json.loads(l) for l in run_oracle("ProtocolOracle", f"{seed} {cases} {damaged}\n")]
     registry, beta = beta[0], beta[1:]
     bad = []

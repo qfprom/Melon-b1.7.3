@@ -13,7 +13,7 @@ use crate::render::particles::Pickup;
 use melon_core::block;
 use melon_core::entity::kind::EntityKind;
 use melon_core::entity::objects::minecart::{track_point, track_point_ahead};
-use melon_core::entity::{mobs, Entity, PlayerData};
+use melon_core::entity::{mobs, Entity, PlayerData, FLAG_RIDING};
 use melon_core::item::ItemStack;
 use melon_core::tile_entity::TileEntity;
 use melon_core::world::World;
@@ -152,7 +152,7 @@ pub fn creature(e: &Entity, world: &World) -> Option<Living> {
         hurt_time: l.hurt_time,
         death_time: l.death_time,
         light: e.brightness(world),
-        riding: e.vehicle.is_some(),
+        riding: e.vehicle.is_some() || e.flag(FLAG_RIDING),
         burning: e.is_burning(),
         width: e.width,
         height: e.height,
@@ -405,6 +405,10 @@ fn caged(name: &str, world: &World) -> Option<(Entity, Living)> {
 impl EntityModels for Figures {
     fn drawn(&self) -> usize {
         self.drawn
+    }
+
+    fn normalizes(&self) -> bool {
+        self.normalize
     }
 
     fn draw(&mut self, stage: Stage, frame: &WorldFrame, options: &Options, sight: &Sight, c: &mut Canvas) {

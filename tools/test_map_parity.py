@@ -5,10 +5,10 @@ made-up land. After each tick the centre, scale, markers, unsent rows per player
 Further cases send map packets to a client and draw maps there, known or not, and compare its numbering and maps.
 Exit 0 when everything matches. Usage: python tools/test_map_parity.py
 """
-import random
 from items_cases import compare
+from oracle_lib import SCALE, rng
 
-rng = random.Random(0x3A9)
+rng = rng(0x3A9)
 
 def map_case(kind):
     dimension = rng.choice((0, 0, 0, -1))
@@ -49,5 +49,5 @@ def packet_case():
         return f"p{number}.{bytes(data).hex()}"
     return f"mapnet {rng.choice((0, -1))} {','.join(step() for _ in range(rng.randint(5, 25)))}"
 
-cases = [map_case(kind) for kind in ["have"] * 100 + ["craft"] * 30 + ["make"] * 20] + [packet_case() for _ in range(60)]
+cases = [map_case(kind) for kind in (["have"] * 100 + ["craft"] * 30 + ["make"] * 20) * SCALE] + [packet_case() for _ in range(60 * SCALE)]
 compare("map", cases, f"{sum(c.count(',') + 1 for c in cases)} steps", 210)

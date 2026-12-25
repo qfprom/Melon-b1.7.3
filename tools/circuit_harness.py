@@ -5,16 +5,18 @@ the real jar and in Melon, and every output line must be equal: all changed cell
 every tick, the world's random state, items, sounds and note/piston actions in order, positions of test
 entities, power queries and fluid currents.
 
-Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink (reduce the first failure),
---remote (the world of a client that joined a server, `World.remote` against Beta's `World.B`).
+Options for the test_*.py files: --cases N, --seed N, --only NAME, --shrink N (reduce failures), --batch N,
+--remote (the world of a client that joined a server, `World.remote` against Beta's `World.B`), --moved.
 """
-import argparse, hashlib, json, os, random, subprocess, sys
+import argparse, hashlib, json, os, random, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import oracle_lib as lib
 
 STONE, LEVER, BUTTON = 1, 69, 77
-# A popped rail, and a piston and a furnace waking each other without end. See docs/KNOWN_DIFFERENCES.md.
-BETA_CRASHES = ("NullPointerException < pc.a < vo.<init>", "StackOverflowError")
+# A popped rail, a piston and a furnace waking each other without end, and a chest, furnace, dispenser or jukebox that lost
+# its tile entity because its chunk came back within a tick. See docs/KNOWN_DIFFERENCES.md.
+BETA_CRASHES = ("NullPointerException < pc.a < vo.<init>", "StackOverflowError",
+                *(f"NullPointerException < {store}.b < lm.a" for store in ("e", "tc", "xq")), "NullPointerException < fo.b_ < fo.b < lm.a")
 
 
 class Case:
@@ -48,7 +50,7 @@ def run_oracle(text):
     cached = os.path.join(lib.CACHE, f"circuits-{digest.hexdigest()[:20]}.txt")
     if not os.path.exists(cached):
         lib.compile_oracles()
-        r = subprocess.run(["java", "-Xss16m", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
+        r = subprocess.run(["java", "-Xmx1g", "-Xss16m", "-XX:-OmitStackTraceInFastThrow", "-Dstrict=true", "-cp", lib.JAR + os.pathsep + lib.OUT, "DetLoader", "CircuitOracle"],
                            input=text, capture_output=True, text=True, timeout=900, check=True)
         os.makedirs(lib.CACHE, exist_ok=True)
         lib._write_atomic(cached, r.stdout)
@@ -105,36 +107,77 @@ def first_difference(beta, ours):
     return None
 
 
-def shrink(case):
-    """Remove commands while the case still fails. Tries every removal of one size in a single run."""
+def until(lines, last):
+    """The script up to tick `last`."""
+    out, tick = [], 0
+    for line in lines:
+        ticks = sum(int(l[5:]) for l in line.split("\n") if l.startswith("tick "))
+        if tick + ticks > last and "\n" not in line and ticks:
+            return out + [f"tick {last - tick}"] * (last > tick)
+        out.append(line)
+        tick += ticks
+    return out
+
+
+def shrink(case, batch):
+    """Remove commands and shorten waits while the case still fails. Tries many changes in a single run."""
     def failures(scripts):
-        batch = []
-        for n, lines in enumerate(scripts):
-            c = Case(f"try{n}", case.box)
-            c.lines = lines
-            batch.append(c)
-        beta, ours = (split(o) for o in run_both(batch))
-        return [first_difference(beta.get(c.name, []), ours.get(c.name, [])) for c in batch]
-    lines, size = case.lines, max(1, len(case.lines) // 2)
+        found = []
+        for i in range(0, len(scripts), batch):
+            tries = []
+            for n, lines in enumerate(scripts[i:i + batch]):
+                c = Case(f"try{n}", case.box)
+                c.lines = lines
+                tries.append(c)
+            beta, ours = (split(o) for o in run_both(tries))
+            for c in tries:
+                b = beta.get(c.name, [])
+                # Where the game breaks down there is nothing left to learn, so do not go looking for that.
+                found.append(None if not b or "crash" in b[-1] else first_difference(b, ours.get(c.name, [])))
+        return found
+    kept = os.path.join(lib.ROOT, ".local", f"shrink-{case.name}-{hashlib.sha256(case.script().encode()).hexdigest()[:8]}.txt")
+    lines = case.lines
+    if os.path.exists(kept):  # go on where a run that was cut short left off
+        with open(kept) as f:
+            smaller = f.read().split("\n\n")
+        if failures([smaller])[0]:
+            lines = smaller
+    why = failures([lines])[0]
+    found = re.match(r"tick (\d+):", why[1]) if why else None
+    if found:
+        early = until(lines, int(found[1]))
+        if failures([early])[0]:
+            lines = early
+    size = max(1, len(lines) // 2)
+    keep = ("box", "full", "nether", "origin")
+    without = lambda gone: [l for k, l in enumerate(lines) if k not in gone or l.startswith(keep)]
     while True:
-        starts = range(1, len(lines), size)
-        found = failures([lines[:i] + lines[i + size:] for i in starts]) if len(lines) > 1 else []
-        droppable = [i for i, f in zip(starts, found) if f]
-        if not droppable:
+        print(f"  {case.name}: down to {len(lines)} lines, kept in {kept}", flush=True)
+        with open(kept, "w") as f:
+            f.write("\n\n".join(lines))
+        spans = [range(i, i + size) for i in range(1, len(lines), size)]
+        spans = [s for s in spans if len(without(s)) < len(lines)]
+        dropped = [s for s, f in zip(spans, failures([without(s) for s in spans])) if f]
+        if not dropped:
             if size == 1:
                 break
             size //= 2
             continue
         # Drop as many of them together as still fails, or else just the first.
-        for share in (1, 2, 4, len(droppable)):
-            picked = droppable[:max(1, len(droppable) // share)]
-            gone = {k for i in picked for k in range(i, i + size)}
-            shorter = [l for k, l in enumerate(lines) if k not in gone]
+        for share in (1, 2, 4, len(dropped)):
+            picked = dropped[:max(1, len(dropped) // share)]
+            shorter = without({k for s in picked for k in s})
             if len(picked) == 1 or failures([shorter])[0]:
                 lines = shorter
                 break
-    print("smallest failing script:")
-    print("\n".join("  " + l for l in lines))
+    while True:
+        tries = [lines[:i] + [f"tick {n}"] + lines[i + 1:] for i, l in enumerate(lines) if l.startswith("tick ") and "\n" not in l
+                 for n in sorted({int(l[5:]) // 2, int(l[5:]) - 1} - {0, int(l[5:])})]
+        lines, before = next((t for t, f in zip(tries, failures(tries)) if f), lines), lines
+        if lines == before:
+            break
+    print(f"smallest failing script of {case.name}:")
+    print("\n".join("  " + l.replace("\n", "; ") for l in lines))
     print("  -> " + failures([lines])[0][1])
 
 
@@ -145,41 +188,75 @@ def joined(case, when, at):
     return c
 
 
+# Where a command's position starts, and how many of them it has.
+PLACES = {**dict.fromkeys(("init", "raw", "set", "place", "use", "hit", "dig", "btick", "put", "spawner", "display", "touch"), (1, 1)),
+          "box": (1, 2), "ray": (1, 2), "ent": (3, 1)}
+
+
+def moved(case, rng):
+    """The case far out, across other chunk borders, or against the bottom or the top of the world."""
+    low, high = case.box[1], case.box[4]
+    chunks = any("unload" in l for l in case.lines)
+    away = lambda: rng.choice((0, 0, 1, -1, 77, -4097, 62500, -784426, 1874000, -1874000)) * 16 + (0 if chunks else rng.randint(0, 15))
+    # Floors lie one or two above the box's bottom: at 0, 1 or 2, or with only a few cells left above them.
+    by = (away(), rng.choice((0, -low, -low - 1, 127 - high, 122 - low, 125 - low)), away())
+    c = Case(f"{case.name}_at_{by[0]}_{by[1]}_{by[2]}", case.box)
+    c.lines = [f"origin {by[0] >> 4} {by[2] >> 4}"]
+    for line in "\n".join(case.lines).split("\n"):
+        p = line.split()
+        if p[0] in ("load", "unload"):
+            p[1:] = int(p[1]) + (by[0] >> 4), int(p[2]) + (by[2] >> 4)
+        first, count = PLACES.get(p[0], (0, 0))
+        if p[0] == "ent" and p[2] == "none":
+            count = 0
+        for n in range(count * 3):
+            old = p[first + n]
+            p[first + n] = repr(float(old) + by[n % 3]) if "." in old else str(int(old) + by[n % 3])
+        # `init` writes to memory without asking whether there is such a cell.
+        if p[0] != "init" or 0 <= int(p[2]) < 128:
+            c.lines.append(" ".join(map(str, p)))
+    return c
+
+
 def main(title, fixed, fuzz, count, batch=100):
     """`fixed()` returns hand-made cases, `fuzz(rng, name)` one random case. `batch` cases share one run."""
     p = argparse.ArgumentParser()
     p.add_argument("--cases", type=int, default=count)
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--only")
-    p.add_argument("--shrink", action="store_true")
+    p.add_argument("--batch", type=int, default=batch, help="cases per process; the smaller, the less memory")
+    p.add_argument("--only", action="append", help="case name; may be repeated")
+    p.add_argument("--shrink", type=int, nargs="?", const=1, default=0, metavar="N", help="cut the N shortest failing cases down")
     p.add_argument("--remote", action="store_true", help="every case in a client's world: joined at the start, and halfway")
+    p.add_argument("--moved", action="store_true", help="every case far out, across chunk borders, or at the bottom or top of the world")
     a = p.parse_args()
     cases = fixed() + [fuzz(random.Random(f"{title}-{a.seed}-{i}"), f"fuzz{i}") for i in range(a.cases)]
+    if a.moved:
+        cases = [moved(c, random.Random(f"{a.seed} {c.name}")) for c in cases]
     if a.remote:
         cases = [v for c in cases for v in (joined(c, "start", 1), joined(c, "halfway", len(c.lines) // 2))]
     if a.only:
-        cases = [c for c in cases if c.name == a.only]
+        cases = [c for c in cases if c.name in a.only]
     assert cases and len({c.name for c in cases}) == len(cases)
-    beta, ours, bad, ticks, cells, crashes = {}, {}, [], 0, 0, []
-    for i in range(0, len(cases), batch):
-        b, m = run_both(cases[i:i + batch])
-        beta.update(split(b))
-        ours.update(split(m))
-    for c in cases:
-        b, m = beta.get(c.name, []), ours.get(c.name, [])
-        ticks += len(b)
-        if b and "crash" in b[-1]:
-            crashes.append(c.name)
-        cells += sum(len(l.get("d", [])) for l in b)
-        # A case with no output has compared nothing, so it counts as a failure.
-        diff = first_difference(b, m) if b else (0, "no output")
-        if diff:
-            bad.append((c, diff[1]))
+    bad, ticks, cells, crashes = [], 0, 0, []
+    for i in range(0, len(cases), a.batch):
+        batch = cases[i:i + a.batch]
+        beta, ours = (split(o) for o in run_both(batch))
+        for c in batch:
+            b, m = beta.get(c.name, []), ours.get(c.name, [])
+            ticks += len(b)
+            if b and "crash" in b[-1]:
+                crashes.append(c.name)
+            cells += sum(len(l.get("d", [])) for l in b)
+            # A case with no output has compared nothing, so it counts as a failure.
+            diff = first_difference(b, m) if b else (0, "no output")
+            if diff:
+                bad.append(c)
+                if len(bad) <= 15:  # at once, so that a long run cut short still tells what it found
+                    print(f"  {c.name}: {diff[1]}", flush=True)
     print(f"{title}: {len(cases)} cases, {ticks} reports, {cells} cell changes compared, {len(bad)} cases differ")
     if crashes:
         print(f"  Beta itself crashed in {len(crashes)} cases, compared up to there: {crashes[:20]}")
-    for c, why in bad[:15]:
-        print(f"  {c.name}: {why}")
     if a.shrink and bad:
-        shrink(min((c for c, _ in bad), key=lambda c: len(c.lines)))
+        for c in sorted(bad, key=lambda c: len(c.lines))[:a.shrink]:
+            shrink(c, a.batch)
     sys.exit(1 if bad else 0)

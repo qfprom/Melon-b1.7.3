@@ -127,7 +127,7 @@ impl Track {
                 _ => {}
             }
         }
-        let meta = self.meta_for(world, self.slope(world, shape));
+        let meta = world.look(|w| self.meta_for(w, self.slope(w, shape)));
         let (x, y, z) = self.at;
         world.set_meta_notify(x, y, z, meta);
     }
@@ -135,7 +135,7 @@ impl Track {
     /// Choose the shape from the rails around, then let those rails join.
     /// With three or four candidates a powered switch turns the other way.
     fn settle(&mut self, world: &mut World, powered: bool, force: bool) {
-        let [n, s, w, e] = [NORTH, SOUTH, WEST, EAST].map(|d| self.can_join(world, d));
+        let [n, s, w, e] = world.look(|world| [NORTH, SOUTH, WEST, EAST].map(|d| self.can_join(world, d)));
         let mut shape = match (n || s, w || e) {
             (true, false) => 0,
             (false, true) => 1,
@@ -160,16 +160,19 @@ impl Track {
                 if let Some(c) = picked { shape = c.1; }
             }
         }
-        let shape = self.slope(world, shape);
+        let shape = world.look(|w| self.slope(w, shape));
         self.joined = ends(shape, self.at);
         let (x, y, z) = self.at;
         let meta = self.meta_for(world, shape);
         if !force && world.block_meta(x, y, z) == meta { return; }
         world.set_meta_notify(x, y, z, meta);
         for p in self.joined.clone() {
-            let Some(p) = find_rail(world, p) else { continue };
-            let mut other = Track::at(world, p);
-            other.drop_loose_ends(world);
+            let other = world.look(|w| {
+                let mut other = Track::at(w, find_rail(w, p)?);
+                other.drop_loose_ends(w);
+                Some(other)
+            });
+            let Some(mut other) = other else { continue };
             if other.accepts(self) { other.join(world, self.at); }
         }
     }
@@ -185,7 +188,7 @@ fn settle(world: &mut World, x: i32, y: i32, z: i32, force: bool) {
     if world.remote { return; } // the server decides
     // Removing the block that was here before can already have popped the new rail off. Beta crashes then.
     if !is_rail_at(world, x, y, z) { return; }
-    let powered = is_powered(world, x, y, z);
+    let powered = world.look(|w| is_powered(w, x, y, z));
     Track::at(world, (x, y, z)).settle(world, powered, force);
 }
 
@@ -195,23 +198,27 @@ pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, fro
     if world.remote { return; }
     let meta = world.block_meta(x, y, z);
     let shape = shape(id, meta);
-    let held = normal_at(world, x, y - 1, z) && match shape {
-        2 => normal_at(world, x + 1, y, z),
-        3 => normal_at(world, x - 1, y, z),
-        4 => normal_at(world, x, y, z - 1),
-        5 => normal_at(world, x, y, z + 1),
-        _ => true,
-    };
+    let held = world.look(|w| {
+        // The slope's wall is looked at even without a floor, because looking makes missing chunks.
+        let wall = match shape {
+            2 => normal_at(w, x + 1, y, z),
+            3 => normal_at(w, x - 1, y, z),
+            4 => normal_at(w, x, y, z - 1),
+            5 => normal_at(w, x, y, z + 1),
+            _ => true,
+        };
+        normal_at(w, x, y - 1, z) && wall
+    });
     if !held { return pop_off(world, x, y, z, id); }
 
     if id == POWERED_RAIL {
-        let on = is_powered(world, x, y, z) || is_powered(world, x, y + 1, z)
-            || line_powered(world, (x, y, z), meta, true, 0) || line_powered(world, (x, y, z), meta, false, 0);
+        let on = world.look(|w| is_powered(w, x, y, z) || is_powered(w, x, y + 1, z)
+            || line_powered(w, (x, y, z), meta, true, 0) || line_powered(w, (x, y, z), meta, false, 0));
         if on == (meta & 8 != 0) { return; }
         world.set_meta_notify(x, y, z, if on { shape | 8 } else { shape });
         world.notify_neighbors(x, y - 1, z, id);
         if (2..=5).contains(&shape) { world.notify_neighbors(x, y + 1, z, id); }
-    } else if id == RAIL && can_provide_power(from) && Track::at(world, (x, y, z)).neighbors(world) == 3 {
+    } else if id == RAIL && can_provide_power(from) && world.look(|w| Track::at(w, (x, y, z)).neighbors(w)) == 3 {
         settle(world, x, y, z, false);
     }
 }

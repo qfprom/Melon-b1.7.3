@@ -138,6 +138,7 @@ WORLDS = {
     "workshop": workshop(),
     "land": ["create land 404", "=cave cave 0 0 40", "=sea sea 0 0 150", "load 0 0 14", "load $cave0 $cave2 14", "load $sea0 $sea2 14", "clear", "=top top 0 0", "leave"],
     "winter": ["create winter 7", "=snow snow 40", "load $snow0 $snow1 14", "clear", "=top top $snow0 $snow1", "leave"],
+    "norway": ["create norway -1039736194", "load -28 -214 16", "clear", "leave"],
     "nether": ["create nether 404", "nether", "=arrival where", "load $arrival0 $arrival2 14", "=cave cave $arrival0 $arrival2 60", "clear", "leave"],
 }
 
@@ -313,7 +314,8 @@ def terrain():
         Scene("water_surface", **land("sea", 3, pitch=25)),
         Scene("cave", **land("cave", yaw=180)),
         Scene("snow", world="winter", at=("top", 6, 30, 10), time=NOON),
-        Scene("snowfall", ["step 4 0.5"], world="winter", at=("top", 0, 30, 5), time=NOON, rain=True, **DARKEN),
+        # The real client rebuilds two distant sections a frame. In four frames it does not finish, and ours does.
+        Scene("snowfall", ["step 4 0.5", "settle 0"], world="winter", at=("top", 0, 30, 5), time=NOON, rain=True, **DARKEN),
         Scene("nether", world="nether", at=("cave", 0, 180, 5)),
         Scene("nether_other_way", world="nether", at=("cave", 0, 60, -5)),
     ]
@@ -384,6 +386,8 @@ GROUPS = [
     Group("full_hd", sizes("full_hd"), SHORT, size=(1920, 1080)),
     *(Group(f"scale_{n}", sizes(f"scale_{n}"), SHORT | {"guiScale": n}) for n in (1, 2, 3)),
     *(Group(f"full_hd_scale_{n}", sizes(f"full_hd_scale_{n}"), SHORT | {"guiScale": n}, size=(1920, 1080)) for n in (1, 2, 3)),
+    # Flat snow seen from afar: dots at the corners of blocks would be gaps between faces.
+    Group("full_hd_far", [Scene("snow_slope", world="norway", at=(-28.5, 96.0, -214.5, 240.0, 3.0), time=NOON)], {"viewDistance": 0}, size=(1920, 1080)),
     Group("far", again("far", "land_noon", "land_sunset"), {"viewDistance": 0}),
     Group("tiny", again("tiny", "land_noon", "land_sunset"), {"viewDistance": 3}),
     Group("fast", again("fast", "land_noon", "land_rain", "water_surface"), {"viewDistance": 1, "fancyGraphics": "false"}),

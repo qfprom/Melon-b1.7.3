@@ -207,6 +207,7 @@ public class SceneOracle {
         set(game, Minecraft.class, "z", kv.class, options);
         options.e = (int) num("distance", 0);
         options.j = flag("fancy");
+        cv.a = options.j;
         options.k = flag("smooth");
         options.f = flag("bob");
         options.A = flag("third");
@@ -263,6 +264,12 @@ public class SceneOracle {
         player.aJ = player.bl = p[0];
         player.aK = player.bm = p[1];
         player.aL = player.bn = p[2];
+        if (args.containsKey("drawn")) {
+            double[] from = nums("drawn");
+            player.bl = from[0];
+            player.bm = from[1];
+            player.bn = from[2];
+        }
         for (Map.Entry<String, String> e : args.entrySet()) {
             if (!e.getKey().startsWith("p.")) continue;
             String[] name = e.getKey().split("\\."); // p.class.field

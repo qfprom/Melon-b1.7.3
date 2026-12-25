@@ -160,6 +160,7 @@ public class GuiOracle {
         RendererStub() { super(null, null); }
         public void a() { log("rebuild"); }
     }
+    static SignStub sign;
     public static class SignStub extends yk {
         public uu f() { return num("wall", 0) == 1 ? uu.aJ : uu.aE; }
         public int e() { return num("signmeta", 0); }
@@ -412,7 +413,7 @@ public class GuiOracle {
             case "sleep": return new gh();
             case "death": return new ch();
             case "sign": {
-                SignStub s = new SignStub();
+                SignStub s = sign = new SignStub();
                 for (int i = 0; i < 4; i++) s.a[i] = str("s" + i, "");
                 return new yc(s);
             }
@@ -550,6 +551,7 @@ public class GuiOracle {
                 case "A": { OracleSys.millis = Long.parseLong(a[2]); mc.u.a((ny) ep.e.get(Integer.parseInt(a[1]))); break; }
                 case "N": { OracleSys.millis = Long.parseLong(a[2]); mc.u.b((ny) ep.e.get(Integer.parseInt(a[1]))); break; }
                 case "X": if (screen != null) screen.h(); break;
+                case "Q": for (int i = 0; i < 4; i++) sign.a[i] = i + 1 < a.length ? dec(a[i + 1]) : ""; break;
                 default: throw new RuntimeException(ev);
             }
         }

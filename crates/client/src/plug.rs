@@ -68,6 +68,8 @@ pub struct PlayerView {
     /// Eye position now and one tick ago.
     pub pos: [f64; 3],
     pub prev_pos: [f64; 3],
+    /// Where the picture moves from. `prev_pos`, unless a server put the player elsewhere since the last tick.
+    pub drawn_from: [f64; 3],
     pub angles: ViewAngles,
     pub health: i32,
     pub sleeping: bool,
@@ -156,7 +158,7 @@ pub trait Session: std::any::Any {
     fn block_id(&self, x: i32, y: i32, z: i32) -> u8;
     /// Damage dealt to a block of this kind per tick; 1 or more breaks it at once.
     fn dig_speed(&self, block: u8) -> f32;
-    /// Digging goes on: a server has to know which slot is in the hand.
+    /// A server has to know which slot is in the hand. Called at the start of each tick and while digging goes on.
     fn report_slot(&mut self) {}
     /// The player starts to hit a block: put out fire on that face, or tell the server.
     fn hit_block(&mut self, x: i32, y: i32, z: i32, face: i32);
@@ -207,6 +209,10 @@ pub trait Session: std::any::Any {
     fn close_window(&mut self) {}
     /// The player opened the inventory screen.
     fn opened_inventory(&mut self) {}
+    /// What the sign says that asked for a text.
+    fn sign_text(&self) -> Option<[String; 4]> {
+        None
+    }
     /// The text so far of the sign that asked for it.
     fn type_sign(&mut self, _lines: [String; 4]) {}
     /// The sign that asked for a text is finished.
@@ -505,6 +511,10 @@ pub trait Renderer {
     fn read_pixels(&mut self) -> Option<Image>;
     /// Chunk meshes built since the last call, for the F3 text.
     fn take_chunk_updates(&mut self) -> u32;
+    /// Chunks that the first picture of a world loads in Beta, each with the eight around it.
+    fn take_first_land(&mut self) -> Vec<(i32, i32)> {
+        Vec::new()
+    }
 
     /// "C: ..." about chunks and "P: ..." about particles, for the debug screen.
     fn debug_lines(&self) -> [String; 2] {
@@ -547,6 +557,10 @@ pub trait EntityModels {
     /// How many entities the last frame showed, for the debug screen.
     fn drawn(&self) -> usize {
         0
+    }
+    /// Lit normals have unit length from now on, see [`Canvas::normalize`]. It changes the icons of blocks, too.
+    fn normalizes(&self) -> bool {
+        false
     }
     /// Textures made since the last call, such as the held map.
     fn take_textures(&mut self) -> Vec<(String, Image)>;

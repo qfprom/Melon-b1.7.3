@@ -96,6 +96,8 @@ public class GameOracle {
                 seed = Long.parseLong(p[2]); count = 0;
                 mc = new Mc();
                 mc.z = new kv(mc, SAVES);
+                // Opening the sound card, which is left out here, writes the options.
+                if (mc.z.b != 0 || mc.z.a != 0) mc.z.b();
                 mc.I = new xi(mc.k, SAVES);
                 eyes = (Eyes) Class.forName("LiveEyes").getDeclaredConstructor().newInstance();
                 eyes.enter(mc);

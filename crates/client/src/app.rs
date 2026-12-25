@@ -300,7 +300,8 @@ impl App {
         let mut out = String::from("{");
         let screen = self.parts.gui.screen().map_or("null".into(), |s| json_string(&s.name));
         out += &format!("\"screen\":{screen},\"ticks\":{},\"paused\":{},", self.ticks, self.paused);
-        out += &format!("\"entities\":{},", self.session.as_ref().map_or(0, |s| s.world().entities.len()));
+        let world = self.session.as_ref().map(|s| (s.world().time, s.world().entities.len())).unwrap_or_default();
+        out += &format!("\"time\":{},\"entities\":{},", world.0, world.1);
         out += &format!("\"captured\":{},\"fps\":{},", self.captured, json_string(&self.fps_text));
         out += &format!("\"third_person\":{},\"hide_hud\":{},", self.camera.third_person, self.hide_hud);
         out += &format!("\"size\":[{},{}],", self.config.size.0, self.config.size.1);
@@ -363,6 +364,10 @@ impl App {
                 self.tick();
             }
         }
+        // How far light spreads in a tick depends on the frame rate in Beta. For scripts it always finishes.
+        if let (Some(_), Some(s)) = (&self.stepped, &mut self.session) {
+            while s.world_mut().update_lighting() {}
+        }
         let tick_time = (self.clock)().mono_ns - tick_start;
 
         let player = self.session.as_ref().map(|s| s.player());
@@ -373,20 +378,23 @@ impl App {
 
         self.check_focus();
         self.apply_mouse_look();
+        // The graph already shows the frame it is drawn in.
+        if self.show_debug {
+            self.graph.push((self.clock)().mono_ns, tick_time);
+        } else {
+            self.graph.last_ns = Some((self.clock)().mono_ns);
+        }
         self.draw(partial);
         self.driver.frame_done();
 
         if !self.active && self.fullscreen {
             self.toggle_fullscreen();
         }
-        if self.show_debug {
-            self.graph.push((self.clock)().mono_ns, tick_time);
-        } else {
-            self.graph.last_ns = Some((self.clock)().mono_ns);
-        }
     }
 
     // ------------------------------------------------------------------ stepped time
+
+    // SWARM-STUB: this section is glue of the picture scripts (tools/visual_parity.py).
 
     /// Carry out commands, then the next frame that one of them asked for.
     fn stepped_frame(&mut self) {
@@ -396,9 +404,27 @@ impl App {
         for _ in 0..turn.ticks {
             if let Some(s) = &mut self.stepped {
                 s.advance();
+                if let Some(session) = &mut self.session {
+                    s.reseed_world(session.world_mut());
+                }
             }
         }
         self.still_frame(turn.ticks, turn.partial);
+    }
+
+    /// The same land around the player in both games, so that distant mobs live and vanish alike.
+    pub fn load_land(&mut self, radius: i32) -> Result<(), String> {
+        let (Some(stepped), Some(s)) = (&self.stepped, &mut self.session) else { return Err("no world".into()) };
+        let [x, _, z] = s.player().pos.map(|c| c.floor() as i32 >> 4);
+        let world = s.world_mut();
+        for cx in x - radius..=x + radius {
+            for cz in z - radius..=z + radius {
+                world.load_chunk(cx, cz);
+            }
+        }
+        while world.update_lighting() {}
+        stepped.enter(world);
+        Ok(())
     }
 
     /// The real client draws an unknown number of frames while chunks load. A script counts them.
@@ -535,6 +561,16 @@ impl App {
             pick: self.pick, dig_progress, hide_hud, show_debug: self.show_debug,
         });
         self.parts.renderer.draw(&Frame { size, options: &self.options, world, gui: &layers }, self.parts.models.as_mut());
+        let land = self.parts.renderer.take_first_land();
+        if let Some(w) = self.session.as_mut().map(|s| s.world_mut()).filter(|w| !w.remote) {
+            for (cx, cz) in land {
+                for x in cx - 1..=cx + 1 {
+                    for z in cz - 1..=cz + 1 {
+                        w.load_chunk(x, z);
+                    }
+                }
+            }
+        }
     }
 
     /// Work that may keep the game waiting. What it reports goes on a loading screen at once.
@@ -561,6 +597,7 @@ impl App {
                 WorldEvent::Sound { name, x, y, z, volume, pitch } => {
                     self.parts.audio.play_in_world(&name, [x, y, z], volume, pitch, ears)
                 }
+                WorldEvent::Interface { name, pitch } => self.parts.audio.play_interface(&name, 1.0, pitch),
                 WorldEvent::Translated(key) => self.parts.gui.chat_translated(&key),
                 WorldEvent::Chat(text) => self.parts.gui.chat_line(&text),
                 _ => {}
@@ -652,6 +689,9 @@ impl App {
     fn enter_world(&mut self, session: Box<dyn Session>) {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.session = Some(session);
+        if let (Some(stepped), Some(s)) = (&self.stepped, &mut self.session) {
+            stepped.enter(s.world_mut());
+        }
         // Digging lasts as long as the visit to the world, through deaths and portals.
         self.digging = Digging::default();
         self.new_player();
@@ -865,6 +905,8 @@ impl App {
         if let Some(s) = &mut self.session {
             self.pick = s.pick(1.0);
             if !self.paused {
+                // Before the input of this tick, so a server hears of a new slot in the next one.
+                s.report_slot();
                 self.digging.settle();
                 self.parts.audio.tick_music();
             }

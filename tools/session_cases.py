@@ -7,7 +7,7 @@ The commands are those of tools/game_cases.py, and:
     open                  open the world again from the title
     spoil <file>          put something that is no save data into a file of the world, between quit and open
 """
-from game_cases import HALL
+from game_cases import FULL, HALL, PACE, PORTAL, SPLIT, STEP, THROUGH, WHOLE, shut_workbench
 
 
 def lines(name, seed, *script):
@@ -15,10 +15,6 @@ def lines(name, seed, *script):
 
 
 QUIT = ("quit", "open")
-# A portal in the hall, some blocks in front of the player, with a wall behind it, and the way into it.
-PORTAL = ("fill -1 0 4 2 4 4 1", "fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0")
-STEP = ("fill -1 0 2 2 0 2 1", "look 0 0")
-THROUGH = ("move f 1", "move j 1", "tick 30", "move j 0", "tick 110", "move f 0")
 
 
 def cases():
@@ -65,6 +61,9 @@ def cases():
     yield lines("crossing", 10, "difficulty 2", "time 14000", *HALL, "summon Zombie 6 0 6", "summon Spider -7 0 3", "summon Pig 5 0 -6", "tick 30",
                 *QUIT, "tick 37", *QUIT, "tick 90", *QUIT, "tick 200", "quit")
 
+    # Beta works out the darkness of the sky before the weather goes on, so mobs see a clear sky for one tick.
+    yield lines("storm-reload", 31, "difficulty 2", "time 5000", *HALL, "tick 130", "rain 6000 1", "tick 120", *(*QUIT, "tick 7") * 6, "quit")
+
     # Fishing lines left behind in the other dimension: on the ground, in the air, in a pig and in water.
     wind_in = ("press r", "tick 5", "press r", "tick 20", "press r", "tick 20")
     for name, seed, *cast in (("ground", 21, "look 180 40", "press r", "tick 30"), ("air", 22, "look 180 -80"),
@@ -84,3 +83,10 @@ def cases():
     # A new world has a backlog of block ticks at first, so the sand has to wait. Quit while it is in the air, once from a block that fell and once from what the save made of it.
     yield lines("falling-sand", 11, "difficulty 0", *HALL, "tick 130", "block 0 20 2 12 0", "block 1 19 2 13 0", "block -1 12 2 12 0", "tick 12", *QUIT, "tick 3",
                 *QUIT, "tick 60", "quit")
+
+    # Two items that share one stack part when they are saved: each keeps what was left. Saved untouched, with a part
+    # picked up, and with only empty stacks left; the rest is picked up afterwards, where there is room.
+    yield lines("shared-whole", 61, *shut_workbench(*SPLIT), *QUIT, "tick 5", *PACE, *QUIT, "tick 5", "quit")
+    yield lines("shared-part", 62, *shut_workbench(*WHOLE), *FULL, "tick 45", *PACE, *QUIT, "tick 5", "give 1 17 60 0", "tick 5", *PACE, *QUIT, "tick 5",
+                "give 2 17 1 0", "give 3 17 1 0", *PACE, "quit")
+    yield lines("shared-taken", 63, *shut_workbench(*SPLIT), "tick 45", *PACE, *QUIT, "tick 5", *PACE, *QUIT, "tick 5", "quit")

@@ -89,7 +89,8 @@ impl ChunkRecord {
 
 impl LoadedChunk {
     /// Reads the chunk stored for (`x`, `z`). `None` when the file holds no level or block data:
-    /// the game then generates the chunk again. A chunk that claims another position is moved here.
+    /// the game then generates the chunk again. A chunk that claims another position is moved here
+    /// with its tile entities. Its entities stay where they stood, as in the game.
     pub fn from_nbt(root: &Compound, x: i32, z: i32) -> Result<Option<Self>> {
         let Some(level) = root.compound("Level")? else { return Ok(None) };
         if !level.contains_key("Blocks") { return Ok(None); }
@@ -110,7 +111,11 @@ impl LoadedChunk {
         let (needs_sky_light, needs_block_light) = (sky_light.is_none() || height_map.is_none(), block_light.is_none());
 
         let (entities, other_entities) = split_known(level.list("Entities")?, EntityRecord::from_nbt)?;
-        let (tile_entities, other_tile_entities) = split_known(level.list("TileEntities")?, TileEntityRecord::from_nbt)?;
+        let (mut tile_entities, other_tile_entities) = split_known(level.list("TileEntities")?, TileEntityRecord::from_nbt)?;
+        let claimed = (level.int("xPos")?, level.int("zPos")?);
+        for t in tile_entities.iter_mut().filter(|t| (t.x >> 4, t.z >> 4) == claimed) {
+            (t.x, t.z) = (x << 4 | t.x & 15, z << 4 | t.z & 15);
+        }
 
         let record = ChunkRecord {
             x,

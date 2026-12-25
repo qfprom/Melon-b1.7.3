@@ -26,6 +26,7 @@ pub struct Menus {
     is_ready: bool,
     /// The next frame is the first of the pause menu.
     new_pause: bool,
+    // SWARM-STUB: only the picture scripts change this.
     /// What the debug screen says about memory.
     pub memory: fn() -> memory::Memory,
 }
@@ -143,12 +144,14 @@ impl Menus {
                 view.remote = s.is_remote();
                 view.player = player(s);
                 view.window = s.window();
+                view.sign = s.sign_text();
                 if shows_stats {
                     view.stats = s.stats();
                 }
             }
             None => {
                 view.remote = false;
+                view.sign = None;
                 view.player = gui::Player::default();
             }
         }

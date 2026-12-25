@@ -8,7 +8,7 @@ struct Draw {
     fog_color: vec4<f32>,
     // x: mode (0 off, 1 linear, 2 exp), y: start or density, z: end, w: 1 = radial eye distance
     fog: vec4<f32>,
-    // x: alpha reference (discard at or below), yz: uv offset, w: unused
+    // x: alpha reference (discard at or below), yz: uv offset, w: 1 = the viewport maps the depths
     misc: vec4<f32>,
 };
 
@@ -27,20 +27,43 @@ struct VertexOut {
     @invariant @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
+    // How far inside the near and the far plane, and the distance for the fog.
     @location(2) eye: vec3<f32>,
 };
+
+// From OpenGL's clip space to wgpu's. The picture is drawn upside down, because OpenGL counts its rows from below: an
+// edge that runs exactly through the middle of a row of pixels goes to the other side then. Present.wgsl and
+// `Renderer::read_image` turn the picture back.
+//
+// OpenGL's depth range -w..w has to become 0..w, but doing that here costs the last bit of a depth, which decides
+// between faces that share a plane. So the viewport does it, as in OpenGL: it maps 0..w to the far half of the depth
+// buffer. With perspective the near half ends a tenth of a block from the eye, and there all depths are equal. The card
+// must not cut anything off at 0 then; `fs` does it at the right place. Flat menus use both halves, so they are
+// converted here, and the viewport leaves them alone. So are loose triangles that the card has to cut, see `runs`.
+fn placed(c: vec4<f32>) -> vec4<f32> {
+    let z = select((c.z + c.w) * 0.5, c.z, draw.misc.w > 0.5);
+    return vec4<f32>(c.x, -c.y, z, c.w);
+}
+
+// Above 0 between the near and the far plane.
+fn room(c: vec4<f32>) -> vec2<f32> {
+    return vec2<f32>(c.w + c.z, c.w - c.z);
+}
+
+// Column by column with one rounding each, as the driver does it for the fixed-function pipeline.
+fn transform(m: mat4x4<f32>, p: vec3<f32>) -> vec4<f32> {
+    return fma(vec4<f32>(p.z), m[2], fma(vec4<f32>(p.y), m[1], p.x * m[0])) + m[3];
+}
 
 @vertex
 fn vs(v: VertexIn) -> VertexOut {
     var out: VertexOut;
-    let p = vec4<f32>(v.pos, 1.0);
-    let c = draw.mvp * p;
-    // OpenGL depth range (-w..w) to wgpu's (0..w)
-    out.clip = vec4<f32>(c.xy, (c.z + c.w) * 0.5, c.w);
+    let c = transform(draw.mvp, v.pos);
+    out.clip = placed(c);
     out.uv = v.uv + draw.misc.yz;
     out.color = v.color * draw.color;
-    let eye = (draw.model_view * p).xyz;
-    out.eye = vec3<f32>(0.0, 0.0, select(abs(eye.z), length(eye), draw.fog.w > 0.5));
+    let eye = transform(draw.model_view, v.pos).xyz;
+    out.eye = vec3<f32>(room(c), select(abs(eye.z), length(eye), draw.fog.w > 0.5));
     return out;
 }
 
@@ -53,10 +76,10 @@ struct ClipIn {
 @vertex
 fn vs_clip(v: ClipIn) -> VertexOut {
     var out: VertexOut;
-    out.clip = vec4<f32>(v.pos.xy, (v.pos.z + v.pos.w) * 0.5, v.pos.w);
+    out.clip = placed(v.pos);
     out.uv = vec2<f32>(0.0);
     out.color = v.color;
-    out.eye = vec3<f32>(0.0);
+    out.eye = vec3<f32>(room(v.pos), 0.0);
     return out;
 }
 
@@ -64,7 +87,7 @@ fn vs_clip(v: ClipIn) -> VertexOut {
 fn fs(in: VertexOut) -> @location(0) vec4<f32> {
     let sampled = textureSample(tex, tex_sampler, in.uv);
     var c = sampled * in.color;
-    if (c.a <= draw.misc.x) {
+    if (c.a <= draw.misc.x || min(in.eye.x, in.eye.y) < 0.0) {
         discard;
     }
     if (draw.fog.x > 0.5) {

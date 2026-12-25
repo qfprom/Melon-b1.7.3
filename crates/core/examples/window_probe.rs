@@ -37,7 +37,7 @@ fn main() {
                 w.update_result();
             }
             _ => {
-                let back = w.click(n[0] as i16, n[1] as i8, n[2] != 0);
+                let back = w.click(n[0] as i16, n[1] as i8, n[2] != 0, || 0);
                 println!(
                     "{{\"back\":{},\"cursor\":{},\"dropped\":{},\"slots\":{}}}",
                     show(&back),

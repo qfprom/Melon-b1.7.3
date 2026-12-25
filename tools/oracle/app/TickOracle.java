@@ -132,6 +132,7 @@ public class TickOracle {
     static class Wire extends nb {
         Wire() { super(null, null, 0); }
         @Override public void b(ki packet) {
+            if (packet instanceof ho) log.add("slot " + ((ho) packet).a);
             if (!(packet instanceof jv)) return;
             jv dig = (jv) packet;
             String place = dig.a + " " + dig.b + " " + dig.c + " " + dig.d;

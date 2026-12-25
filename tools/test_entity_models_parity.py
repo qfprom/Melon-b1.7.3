@@ -21,7 +21,7 @@ from oracle_lib import ROOT
 
 TABLES = os.path.join(ROOT, "crates", "client", "src", "entity_render", "tables.rs")
 POS_TOL, UV_TOL = 3e-4, 1e-5
-COLOR_TOL = 1.01 / 255  # The tessellator truncates colours to bytes.
+COLOR_TOL = 1e-3  # Well below a step of 1/255: the tessellator keeps bytes, and so do we.
 
 
 def looks(name):

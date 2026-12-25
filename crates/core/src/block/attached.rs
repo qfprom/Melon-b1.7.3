@@ -20,7 +20,7 @@ fn torch_support(w: &World, p: BlockPos) -> Option<u8> {
 
 /// Remove the torch if nothing at all can hold it. True if it is still there.
 fn torch_holds(w: &mut World, p: BlockPos, id: u8) -> bool {
-    let holds = torch_support(w, p).is_some();
+    let holds = w.look(|w| torch_support(w, p)).is_some();
     if !holds { uproot(w, p, id); }
     holds
 }
@@ -29,15 +29,15 @@ fn torch_holds(w: &mut World, p: BlockPos, id: u8) -> bool {
 impl Behavior for Torch {
     fn can_place_at(&self, w: &World, p: BlockPos, _: u8) -> bool { torch_support(w, p).is_some() }
     fn on_placed(&self, w: &mut World, p: BlockPos, id: u8) {
-        if let Some(meta) = torch_support(w, p) { w.put_meta(p, meta); }
+        if let Some(meta) = w.look(|w| torch_support(w, p)) { w.put_meta(p, meta); }
         torch_holds(w, p, id);
     }
     fn on_placed_on_face(&self, w: &mut World, p: BlockPos, _: u8, face: u8) {
-        let holds = match face {
+        let holds = w.look(|w| match face {
             UP => glue::is_torch_floor(w, p.down()),
             NORTH..=EAST => w.solid_cube_at(p.side(super::pos::opposite(face))),
             _ => false,
-        };
+        });
         let meta = if holds { 6 - face } else { w.meta_at(p) };
         w.put_meta(p, meta);
     }
@@ -46,25 +46,28 @@ impl Behavior for Torch {
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) {
         if !torch_holds(w, p, id) { return; }
+        // All four walls are looked at, whichever holds the torch, because looking makes missing chunks.
+        let walls = w.look(|w| TORCH_WALLS.map(|s| w.solid_cube_at(p.side(s))));
         let lost = match w.meta_at(p) {
-            m @ 1..=4 => !w.solid_cube_at(p.side(TORCH_WALLS[m as usize - 1])),
+            m @ 1..=4 => !walls[m as usize - 1],
             5 => !glue::is_torch_floor(w, p.down()),
             _ => false,
         };
         if lost { uproot(w, p, id); }
     }
     fn random_display_tick(&self, w: &mut World, p: BlockPos, _: u8) {
-        let (x, y, z) = flame_position(p, w.meta_at(p));
+        let (x, y, z) = flame_position(p, w.meta_at(p), [0.0; 3]);
         w.spawn_particle("smoke", x, y, z, 0.0, 0.0, 0.0);
         w.spawn_particle("flame", x, y, z, 0.0, 0.0, 0.0);
     }
 }
 
-/// Tip of a torch: the middle of the block, or up and towards the wall it hangs on.
-pub fn flame_position(p: BlockPos, meta: u8) -> (f64, f64, f64) {
-    let x = (p.x as f32 + 0.5f32) as f64;
-    let y = (p.y as f32 + 0.7f32) as f64;
-    let z = (p.z as f32 + 0.5f32) as f64;
+/// Tip of a torch: the middle of the block, or up and towards the wall it hangs on. `jitter` moves the middle, and so is
+/// added first: the order shows in the last bit.
+pub fn flame_position(p: BlockPos, meta: u8, jitter: [f64; 3]) -> (f64, f64, f64) {
+    let x = (p.x as f32 + 0.5f32) as f64 + jitter[0];
+    let y = (p.y as f32 + 0.7f32) as f64 + jitter[1];
+    let z = (p.z as f32 + 0.5f32) as f64 + jitter[2];
     let (up, out) = (0.22f32 as f64, 0.27f32 as f64);
     match meta {
         1 => (x - out, y + up, z),
@@ -80,15 +83,14 @@ pub struct Ladder;
 impl Behavior for Ladder {
     fn can_place_at(&self, w: &World, p: BlockPos, _: u8) -> bool { SIDES.iter().any(|&s| w.solid_cube_at(p.side(s))) }
     fn on_placed_on_face(&self, w: &mut World, p: BlockPos, _: u8, face: u8) {
-        let mut meta = w.meta_at(p);
-        for f in NORTH..=EAST {
-            if (meta == 0 || face == f) && w.solid_cube_at(p.side(super::pos::opposite(f))) { meta = f; }
-        }
+        let meta = w.look(|w| (NORTH..=EAST).fold(w.meta_at(p), |meta, f| {
+            if (meta == 0 || face == f) && w.solid_cube_at(p.side(super::pos::opposite(f))) { f } else { meta }
+        }));
         w.put_meta(p, meta);
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, _: u8) {
         let meta = w.meta_at(p);
-        let holds = (NORTH..=EAST).contains(&meta) && w.solid_cube_at(p.side(super::pos::opposite(meta)));
+        let holds = (NORTH..=EAST).contains(&meta) && w.look(|w| w.solid_cube_at(p.side(super::pos::opposite(meta))));
         if !holds { uproot(w, p, id); }
     }
 }
@@ -104,6 +106,6 @@ impl Behavior for Sign {
             (_, NORTH..=EAST) => Some(p.side(super::pos::opposite(meta))),
             _ => None,
         };
-        if !support.is_some_and(|q| w.material_at(q).is_solid()) { uproot(w, p, id); }
+        if !support.is_some_and(|q| w.look(|w| w.material_at(q).is_solid())) { uproot(w, p, id); }
     }
 }

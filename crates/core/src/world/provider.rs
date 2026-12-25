@@ -360,7 +360,7 @@ impl World {
             (None, Some(land)) if self.dimension == 0 => land.climate(x, z),
             // Other dimensions are dry everywhere.
             (None, Some(_)) => Climate::default(),
-            (None, None) => Climate { snows: false, rains: true },
+            (None, None) => Climate { snows: false, rains: self.dimension != -1 },
         }
     }
 

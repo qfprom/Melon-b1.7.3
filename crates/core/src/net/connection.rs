@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 pub const TIMEOUT_TICKS: u32 = 1200;
 /// How long a connection stays after its last packet. The game waits two seconds.
 pub const LINGER_TICKS: u32 = 40;
+const LINGER: Duration = Duration::from_millis(50 * LINGER_TICKS as u64);
 /// Reads per pump of a connection that nobody listens to any more.
 const DRAIN_READS: usize = 16;
 /// Estimated bytes in the send queue before the game gives up.
@@ -129,6 +130,40 @@ impl Connection {
         self.send(last);
         self.finishing = true;
         self.pump();
+    }
+
+    /// Leave a connection that has been told to [`Connection::finish`] to a thread of its own, which sees to it that
+    /// the last packets arrive. It counts as closed here.
+    pub fn linger(&mut self) {
+        if self.closed.is_some() {
+            return;
+        }
+        let Ok(stream) = self.stream.try_clone() else { return };
+        self.closed = Some(CloseReason::Closed);
+        let mut rest = Connection {
+            stream,
+            peer: self.peer,
+            decoder: StreamDecoder::new(Side::Client),
+            inbox: VecDeque::new(),
+            urgent: std::mem::take(&mut self.urgent),
+            bulk: std::mem::take(&mut self.bulk),
+            next_order: self.next_order,
+            queued_bytes: self.queued_bytes,
+            outgoing: std::mem::take(&mut self.outgoing),
+            sent: self.sent,
+            silent_ticks: 0,
+            last_read: self.last_read,
+            finishing: true,
+            said_all: self.said_all,
+            closed: None,
+        };
+        std::thread::spawn(move || {
+            let began = Instant::now();
+            while rest.closed.is_none() && began.elapsed() < LINGER {
+                rest.pump();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
     }
 
     pub fn close(&mut self, reason: CloseReason) {

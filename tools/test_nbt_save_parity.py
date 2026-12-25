@@ -6,6 +6,7 @@
   region   the same writes through both region file classes; files must be byte-equal but for timestamps
   worlds   a jar-made world read by Melon, Melon's copy of it loaded by the jar, and a live load and
            save, after which the jar must still find every entity and tile entity
+  moved    a world whose region files were renamed by hand
   convert  an old-format world converted by both
   menu     world list, rename, delete, folder names, seeds, map ids
   stats    statistics files read and written by both
@@ -15,7 +16,7 @@ The folders hold real worlds and statistics files to check as well. Worlds are c
 """
 import argparse, gzip, os, random, re, shutil, subprocess, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from oracle_lib import JAR, OUT, ROOT
+from oracle_lib import JAR, OUT, ROOT, SCALE, SEED
 
 WORK = os.path.join(ROOT, ".local", "save-parity")
 PROBE = os.path.join(ROOT, "target", "debug", "examples", "nbt_save_probe" + (".exe" if os.name == "nt" else ""))
@@ -65,7 +66,7 @@ def hexed(text):
 
 
 def cases(rounds):
-    lines = [line.split() for line in jar("cases", folder("cases"), 7, rounds)]
+    lines = [line.split() for line in jar("cases", folder("cases"), 7 + SEED, rounds)]
     ours = melon("cases", stdin="".join(f"{kind} {given}\n" for kind, given, _ in lines))
     for kind in dict.fromkeys(line[0] for line in lines):
         picked = [i for i, line in enumerate(lines) if line[0] == kind]
@@ -166,8 +167,25 @@ def resaved(name, saves, world):
 def worlds(count):
     saves = folder("worlds")
     for i in range(count):
-        jar("make-world", saves, f"jar{i}", i, "false")
+        jar("make-world", saves, f"jar{i}", i + SEED * 100, "false")
         resaved(f"world {i}", saves, f"jar{i}")
+
+
+def moved():
+    """Region files renamed by hand, so that every chunk in them claims another place."""
+    saves = folder("moved")
+    jar("make-world", saves, "moved", 5, "false")
+    region = os.path.join(saves, "moved", "region")
+    old = sorted(os.listdir(region))
+    for name in old:
+        _, x, z, end = name.split(".")
+        os.rename(os.path.join(region, name), os.path.join(region, f"r.{int(x) + 7}.{int(z) - 5}.{end}"))
+    new = sorted(os.listdir(region))
+    resaved("moved chunks", saves, "moved")
+    check("moved chunks: melon saves them in their new place", new, sorted(os.listdir(os.path.join(saves, "moved.live", "region"))))
+    # Beta writes them back to the old place, over whatever is there.
+    jar("resave", saves, "moved")
+    check("moved chunks: the jar does not", sorted(old + new), sorted(os.listdir(region)))
 
 
 def real_worlds(source):
@@ -244,7 +262,7 @@ def menu():
 def stats():
     guids = os.path.join(folder("stats"), "guids.txt")
     open(guids, "w").write("\n".join(jar("guids")) + "\n")
-    rows = [line.split() for line in jar("stats", 5, 200)]
+    rows = [line.split() for line in jar("stats", 5 + SEED, 200)]
     ours = [line.split() for line in melon("stats", guids, stdin="".join(f"{u} {t}\n" for u, t, _ in rows))]
     check("stats: values", [r[2] for r in rows], [o[0] for o in ours])
     # Melon keeps the order it read, so writing gives the same file again.
@@ -269,7 +287,7 @@ def real_stats(source):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--rounds", type=int, default=150)
+    parser.add_argument("--rounds", type=int, default=150 * SCALE)
     parser.add_argument("--saves")
     parser.add_argument("--stats")
     options = parser.parse_args()
@@ -278,8 +296,8 @@ def main():
     subprocess.run(["javac", "-nowarn", "-cp", JAR, "-d", OUT, os.path.join(ROOT, "tools", "oracle", "src", "SaveOracle.java")],
                    check=True, capture_output=True, timeout=120)
     subprocess.run(["cargo", "build", "-q", "-p", "melon-core", "--example", "nbt_save_probe"], cwd=ROOT, check=True, capture_output=True, timeout=900)
-    steps = [("cases", lambda: cases(options.rounds)), ("damaged", lambda: damaged(options.rounds)), ("region", lambda: [region(seed) for seed in range(3)]), ("worlds", lambda: worlds(3)),
-             ("convert", convert), ("menu", menu), ("stats", stats)]
+    steps = [("cases", lambda: cases(options.rounds)), ("damaged", lambda: damaged(options.rounds)), ("region", lambda: [region(seed) for seed in range(SEED * 100, SEED * 100 + 3 * SCALE)]), ("worlds", lambda: worlds(3)),
+             ("moved", moved), ("convert", convert), ("menu", menu), ("stats", stats)]
     if options.saves:
         steps.append(("real worlds", lambda: real_worlds(options.saves)))
     if options.stats:

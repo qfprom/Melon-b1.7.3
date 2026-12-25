@@ -2,6 +2,7 @@
 //! the state after every tick. Twin of tools/oracle/game/GameOracle.java. crates/client/examples/live_probe.rs uses
 //! the same code to change and print a game that the client runs.
 use melon_core::block::{set_fancy_leaves, glue::seed_block_rand, Screen};
+use melon_core::dimension::Dimension;
 use melon_core::entity::{mobs, unseeded, using, with_entity, Entity, EntityKind};
 use melon_core::game::{unsaved_terrain, Game};
 use melon_core::input::{Action, Button, MoveKey};
@@ -17,6 +18,8 @@ use std::path::{Path, PathBuf};
 pub struct Probe {
     pub game: Option<Game>, pub seed: i64, pub count: i64, from: i64, to: i64, snapshots: i32, stats: Stats, item_rand: JavaRandom,
     difficulty: Option<u8>, pub hands: bool,
+    /// Print how many mobs of each kind there are after every tick.
+    kinds: bool,
     /// Do not print a new game before the client is in it.
     pub quiet: bool,
 }
@@ -90,7 +93,7 @@ impl Probe {
         let (from, to) = detail.split_once('-').expect("MELON_DETAIL=from-to");
         Self {
             game: None, seed: 0, count: 0, from: from.parse().unwrap(), to: to.parse().unwrap(), snapshots: 0, stats: Stats::new(),
-            item_rand: JavaRandom::new(0), difficulty: None, hands: false, quiet: false,
+            item_rand: JavaRandom::new(0), difficulty: None, hands: false, kinds: false, quiet: false,
         }
     }
 
@@ -99,11 +102,13 @@ impl Probe {
         if p[0] == "case" {
             println!("{line}");
             (self.seed, self.count, self.hands) = (p[2].parse().unwrap(), 0, p.contains(&"hands"));
+            self.kinds = p.contains(&"kinds");
             unseeded::reset(self.seed);
             seed_block_rand(self.seed);
             let source = unsaved_terrain();
-            let (generator, _) = source(self.seed, melon_core::dimension::Dimension::Overworld);
-            let mut world = World::with_generator(self.seed, generator);
+            let dimension = if p.contains(&"sky") { Dimension::Sky } else { Dimension::Overworld };
+            let mut world = World::with_generator(self.seed, source(self.seed, dimension).0);
+            world.dimension = dimension.id();
             // Beta makes these from two generators seeded by the clock, in this order.
             world.tick_seed = unseeded::new_random().next_i32();
             world.rand = unseeded::new_random();
@@ -304,6 +309,14 @@ impl Probe {
         tiles.sort();
         s += &note("tiles ", "tile ", tiles);
         println!("{s}");
+        if self.kinds {
+            let mut all = std::collections::BTreeMap::new();
+            for e in w.entities.iter().filter(|e| e.is_living() && !e.is_player()) {
+                *all.entry(e.kind.save_name().unwrap_or("null")).or_insert(0) += 1;
+                if e.vehicle.and_then(|v| w.entity(v)).is_some_and(|v| v.is_living()) { *all.entry("rider").or_insert(0) += 1; }
+            }
+            println!("  kinds{}", all.iter().map(|(name, number)| format!(" {name} {number}")).collect::<String>());
+        }
         player(game);
         if land { self.land(detail); }
     }

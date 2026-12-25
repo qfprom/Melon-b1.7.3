@@ -1,6 +1,8 @@
 """Scripts for tools/test_game_parity.py: whole games, played the same way in the real client and in Melon.
 
-A script starts with `case <name> <seed> [name=<player>]`, which makes a new world with that seed and enters it. Then:
+A script starts with `case <name> <seed> [sky] [kinds] [name=<player>]`, which makes a new world with that seed and enters it:
+in the Sky dimension with `sky`, which Beta can make but never leads to. With `kinds` the mobs of each kind are counted after every tick.
+Then:
 
     tick <n>                      let the game run; the state is compared after every tick
     press l|r|m                   click the left, right or middle button in the next tick

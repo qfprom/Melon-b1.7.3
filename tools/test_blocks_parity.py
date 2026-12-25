@@ -433,7 +433,8 @@ def entities(c, rnd):
 def display(c, rnd):
     c.world()
     for i in OURS:
-        for _ in range(40 if i in (51, 90) else 6):
+        # Many for what jitters: the order in which the numbers are added shows only now and then, in the last bit.
+        for _ in range(40 if i in (51, 90) else 60 if i in (55, 74, 76, 94) else 6):
             x, y, z = c.scene(rnd, [0, 0, 0, 0, 5, 90, 1] if i in (51, 90) else [0])
             c("raw %d %d %d %d %d" % (x, y, z, i, rnd.choice(list(metas(i)))))
             c("base")

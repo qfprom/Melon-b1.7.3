@@ -56,17 +56,18 @@ impl Behavior for Torch {
         if lost { uproot(w, p, id); }
     }
     fn random_display_tick(&self, w: &mut World, p: BlockPos, _: u8) {
-        let (x, y, z) = flame_position(p, w.meta_at(p));
+        let (x, y, z) = flame_position(p, w.meta_at(p), [0.0; 3]);
         w.spawn_particle("smoke", x, y, z, 0.0, 0.0, 0.0);
         w.spawn_particle("flame", x, y, z, 0.0, 0.0, 0.0);
     }
 }
 
-/// Tip of a torch: the middle of the block, or up and towards the wall it hangs on.
-pub fn flame_position(p: BlockPos, meta: u8) -> (f64, f64, f64) {
-    let x = (p.x as f32 + 0.5f32) as f64;
-    let y = (p.y as f32 + 0.7f32) as f64;
-    let z = (p.z as f32 + 0.5f32) as f64;
+/// Tip of a torch: the middle of the block, or up and towards the wall it hangs on. `jitter` moves the middle, and so is
+/// added first: the order shows in the last bit.
+pub fn flame_position(p: BlockPos, meta: u8, jitter: [f64; 3]) -> (f64, f64, f64) {
+    let x = (p.x as f32 + 0.5f32) as f64 + jitter[0];
+    let y = (p.y as f32 + 0.7f32) as f64 + jitter[1];
+    let z = (p.z as f32 + 0.5f32) as f64 + jitter[2];
     let (up, out) = (0.22f32 as f64, 0.27f32 as f64);
     match meta {
         1 => (x - out, y + up, z),

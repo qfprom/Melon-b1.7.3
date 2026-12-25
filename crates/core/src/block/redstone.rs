@@ -675,8 +675,8 @@ pub fn random_display_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
             world.spawn_particle("reddust", px, (y as f32 + 0.0625) as f64, pz, red as f64, green as f64, blue as f64);
         }
         TORCH_ON => {
-            let tip = flame_position(BlockPos::new(x, y, z), meta);
-            let [px, py, pz] = [tip.0, tip.1, tip.2].map(|v| v + (rand.next_f32() - 0.5) as f64 * 0.2);
+            let jitter = [(); 3].map(|_| (rand.next_f32() - 0.5) as f64 * 0.2);
+            let (px, py, pz) = flame_position(BlockPos::new(x, y, z), meta, jitter);
             world.spawn_particle("reddust", px, py, pz, 0.0, 0.0, 0.0);
         }
         REPEATER_ON => {

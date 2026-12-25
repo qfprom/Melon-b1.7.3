@@ -64,6 +64,34 @@ impl Hash {
     fn new() -> Self { Self(0xcbf29ce484222325) }
     fn i(&mut self, x: i32) { self.0 = (self.0 ^ x as u32 as u64).wrapping_mul(0x100000001b3); }
     fn text(&mut self, s: &str) { for c in s.bytes() { self.i(c as i32); } }
+    /// The same as `text` with this number written out, but much quicker.
+    fn number(&mut self, n: i64) {
+        let (mut digits, mut at, mut left) = ([0; 20], 20, n.unsigned_abs());
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (left % 10) as u8;
+            left /= 10;
+            if left == 0 { break; }
+        }
+        if n < 0 { self.i(b'-' as i32); }
+        for &c in &digits[at..] { self.i(c as i32); }
+    }
+}
+
+/// Java's Arrays.hashCode, which takes bytes as signed. Sixteen bytes at a time, as whole worlds go through this.
+fn array_hash(bytes: &[u8]) -> i32 {
+    const POWERS: [i32; 17] = {
+        let mut p = [1i32; 17];
+        let mut n = 1;
+        while n < 17 { p[n] = p[n - 1].wrapping_mul(31); n += 1; }
+        p
+    };
+    let (parts, rest) = bytes.as_chunks::<16>();
+    let v = parts.iter().fold(1i32, |v, part| {
+        let sum = (0..16).fold(0i32, |sum, n| sum.wrapping_add((part[n] as i8 as i32).wrapping_mul(POWERS[15 - n])));
+        v.wrapping_mul(POWERS[16]).wrapping_add(sum)
+    });
+    rest.iter().fold(v, |v, &b| v.wrapping_mul(31).wrapping_add(b as i8 as i32))
 }
 
 pub fn reset(world: &mut World, seed: i64, count: i64, hands: bool) {
@@ -307,7 +335,16 @@ impl Probe {
             for l in &lines { h.text(l); if detail { println!("  {prefix}{l}"); } }
             format!(" {label}{} {:x}", lines.len(), h.0)
         };
-        s += &note("due ", "due ", w.scheduled_ticks().iter().map(|t| format!("{} {} {} {} {}", t.x, t.y, t.z, t.id, t.time)).collect());
+        // Far from settled land there can be a million of these, so they are not made into text first.
+        let mut due = Hash::new();
+        for t in w.scheduled_ticks().iter() {
+            for (n, v) in [t.x as i64, t.y as i64, t.z as i64, t.id as i64, t.time].into_iter().enumerate() {
+                if n > 0 { due.i(b' ' as i32); }
+                due.number(v);
+            }
+            if detail { println!("  due {} {} {} {} {}", t.x, t.y, t.z, t.id, t.time); }
+        }
+        write!(s, " due {} {:x}", w.scheduled_ticks().len(), due.0).unwrap();
         write!(s, " chunks {}", w.chunks.len()).unwrap();
         s += &note("entities ", "", w.entities.iter().map(|e| entity(w, e)).collect());
         let mut tiles: Vec<_> = w.tile_entities.iter().filter(|(_, t)| !matches!(t, TileEntity::Piston(_))).map(|(at, t)| tile(at, t)).collect();
@@ -331,8 +368,7 @@ impl Probe {
             let parts = [&c.blocks[..], c.data.as_raw(), c.sky_light.as_raw(), c.block_light.as_raw(), &c.height_map[..]];
             let mut s = format!("  chunk {} {} {}", c.x, c.z, c.populated as i32);
             for (h, part) in h.iter_mut().zip(parts) {
-                // Java's Arrays.hashCode, which takes bytes as signed.
-                let v = part.iter().fold(1i32, |v, &b| v.wrapping_mul(31).wrapping_add(b as i8 as i32));
+                let v = array_hash(part);
                 h.i(v);
                 write!(s, " {v:x}").unwrap();
             }

@@ -6,7 +6,7 @@ The commands are those of tools/game_cases.py, and:
     quit                  save and quit to the title; both world folders are then compared
     open                  open the world again from the title
 """
-from game_cases import HALL, PORTAL, STEP, THROUGH
+from game_cases import FULL, HALL, PACE, PORTAL, SPLIT, STEP, THROUGH, WHOLE, shut_workbench
 
 
 def lines(name, seed, *script):
@@ -75,3 +75,10 @@ def cases():
     # A new world has a backlog of block ticks at first, so the sand has to wait. Quit while it is in the air, once from a block that fell and once from what the save made of it.
     yield lines("falling-sand", 11, "difficulty 0", *HALL, "tick 130", "block 0 20 2 12 0", "block 1 19 2 13 0", "block -1 12 2 12 0", "tick 12", *QUIT, "tick 3",
                 *QUIT, "tick 60", "quit")
+
+    # Two items that share one stack part when they are saved: each keeps what was left. Saved untouched, with a part
+    # picked up, and with only empty stacks left; the rest is picked up afterwards, where there is room.
+    yield lines("shared-whole", 61, *shut_workbench(*SPLIT), *QUIT, "tick 5", *PACE, *QUIT, "tick 5", "quit")
+    yield lines("shared-part", 62, *shut_workbench(*WHOLE), *FULL, "tick 45", *PACE, *QUIT, "tick 5", "give 1 17 60 0", "tick 5", *PACE, *QUIT, "tick 5",
+                "give 2 17 1 0", "give 3 17 1 0", *PACE, "quit")
+    yield lines("shared-taken", 63, *shut_workbench(*SPLIT), "tick 45", *PACE, *QUIT, "tick 5", *PACE, *QUIT, "tick 5", "quit")

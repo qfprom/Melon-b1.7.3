@@ -46,7 +46,7 @@ then commit. What cannot be fixed goes to `docs/KNOWN_DIFFERENCES.md`.
 ## Port ledger (lighter version of Horizon's)
 
 `docs/port_ledger.tsv`: one row per Beta class (obfuscated name, mapped name, Melon file, status:
-`ported | partial | missing | n/a`, harness name or `-`). Build the class list from `javap` over the jar.
+`ported | deliberate | partial | missing | n/a`, harness name or `-`). Build the class list from `javap` over the jar.
 Pick work from `missing` and `partial` rows that a player notices. This replaces guessing what is left.
 
 ## Driving our client (control mode)

@@ -82,7 +82,10 @@ def read(world):
             elif f == "session.lock":
                 found[name] = os.path.getsize(path)
             else:
-                found[name] = nbt(gzip.open(path).read())
+                try:
+                    found[name] = nbt(gzip.open(path).read())
+                except gzip.BadGzipFile:
+                    found[name] = open(path, "rb").read()
     return found
 
 

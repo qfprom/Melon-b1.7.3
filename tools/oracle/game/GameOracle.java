@@ -120,6 +120,7 @@ public class GameOracle {
                 copy(new File(SAVES, "w").toPath(), new File(SAVES, "snap" + snapshots++).toPath());
                 out.println("quit");
             }
+            case "spoil" -> java.nio.file.Files.writeString(new File(SAVES, "w/" + p[1]).toPath(), "damaged");
             case "open" -> { reset(); enter("Loading level"); }
             case "tick" -> { for (int n = 0; n < i(p[1]); n++) tick(); }
             // The mouse and keyboard. They act in the next tick.

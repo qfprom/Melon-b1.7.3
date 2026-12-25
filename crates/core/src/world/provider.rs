@@ -320,7 +320,11 @@ impl World {
         match store.load_map(id) {
             Ok(Some(map)) => { self.maps.maps.insert(id, map); }
             Ok(None) => {}
-            Err(e) => crate::log_warn!("world", "map {id} cannot be read: {e}"),
+            // As in Beta, a damaged file leaves an empty map under its number.
+            Err(e) => {
+                crate::log_warn!("world", "map {id} cannot be read: {e}");
+                self.maps.maps.insert(id, MapData::default());
+            }
         }
     }
 

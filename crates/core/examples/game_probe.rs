@@ -163,6 +163,7 @@ impl Probe {
             set_fancy_leaves(false);
             return self.enter();
         }
+        if p[0] == "spoil" { return std::fs::write(saves().join("w").join(p[1]), "damaged").unwrap(); }
         if p[0] == "open" {
             unseeded::reset(self.seed.wrapping_mul(31).wrapping_add(self.count));
             return self.enter();

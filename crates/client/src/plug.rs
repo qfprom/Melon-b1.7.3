@@ -505,6 +505,10 @@ pub trait Renderer {
     fn read_pixels(&mut self) -> Option<Image>;
     /// Chunk meshes built since the last call, for the F3 text.
     fn take_chunk_updates(&mut self) -> u32;
+    /// Chunks that the first picture of a world loads in Beta, each with the eight around it.
+    fn take_first_land(&mut self) -> Vec<(i32, i32)> {
+        Vec::new()
+    }
 
     /// "C: ..." about chunks and "P: ..." about particles, for the debug screen.
     fn debug_lines(&self) -> [String; 2] {
@@ -547,6 +551,10 @@ pub trait EntityModels {
     /// How many entities the last frame showed, for the debug screen.
     fn drawn(&self) -> usize {
         0
+    }
+    /// Lit normals have unit length from now on, see [`Canvas::normalize`]. It changes the icons of blocks, too.
+    fn normalizes(&self) -> bool {
+        false
     }
     /// Textures made since the last call, such as the held map.
     fn take_textures(&mut self) -> Vec<(String, Image)>;

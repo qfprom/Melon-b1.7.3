@@ -24,6 +24,8 @@ pub trait Canvas {
     /// Size of the picture in pixels.
     fn size(&self) -> (u32, u32);
     fn set_camera(&mut self, projection: &Mat4, view: &Mat4);
+    /// Projection and view as last set.
+    fn camera(&self) -> (Mat4, Mat4);
     fn clear_depth(&mut self);
     /// Limits following draws to some colour channels. All of them at frame start.
     fn set_channels(&mut self, channels: Channels);
@@ -45,6 +47,9 @@ impl Canvas for Renderer {
     }
     fn set_camera(&mut self, projection: &Mat4, view: &Mat4) {
         Renderer::set_camera(self, projection, view);
+    }
+    fn camera(&self) -> (Mat4, Mat4) {
+        Renderer::camera(self)
     }
     fn clear_depth(&mut self) {
         Renderer::clear_depth(self);

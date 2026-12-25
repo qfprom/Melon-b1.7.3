@@ -1,4 +1,4 @@
-// Copies the finished frame to the window, pixel for pixel.
+// Copies the finished frame to the window, pixel for pixel, and turns it the right way up.
 @group(0) @binding(0) var frame: texture_2d<f32>;
 
 @vertex
@@ -9,5 +9,6 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureLoad(frame, vec2<i32>(at.xy), 0).rgb, 1.0);
+    let last = i32(textureDimensions(frame).y) - 1;
+    return vec4<f32>(textureLoad(frame, vec2<i32>(i32(at.x), last - i32(at.y)), 0).rgb, 1.0);
 }

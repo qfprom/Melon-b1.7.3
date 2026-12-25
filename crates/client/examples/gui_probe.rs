@@ -432,7 +432,7 @@ impl Run<'_> {
                 r.begin_gui();
                 let (p, v) = g.scaled().camera();
                 r.set_camera(&p, &v);
-                layer.render(r, |_, _| {});
+                layer.render(r, false, |_, _| {});
                 r.end_frame();
                 r.save_png(format!("{dir}/{}-{}-{}.png", self.kind, self.id, self.frames)).unwrap();
             }

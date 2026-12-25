@@ -280,7 +280,7 @@ impl Session for Local {
     }
 
     fn load_all(&mut self, options: &Options) {
-        self.game.load_around_player(super::load_radius(options).max(START_RADIUS), |_| {});
+        self.game.load_around_player(super::load_radius(options).max(melon_core::game::MIN_LOAD_RADIUS), |_| {});
     }
     fn count(&mut self, stat: i32, amount: i32) {
         // Without the announcement that comes with a real one.

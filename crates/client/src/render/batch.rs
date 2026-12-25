@@ -230,7 +230,8 @@ struct DrawUniform {
 
 const UNIFORM_STRIDE: u64 = 256;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// As deep as Beta asks for: what lies closer together than a step of it is a tie, which the later surface wins.
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
 enum Source {
     /// Byte range in the per-frame vertex buffer.
@@ -240,7 +241,7 @@ enum Source {
 }
 
 enum Command {
-    Draw { key: PipelineKey, texture: usize, uniform: u32, source: Source },
+    Draw { key: PipelineKey, texture: usize, uniform: u32, far_half: bool, source: Source },
     ClearDepth,
 }
 
@@ -293,6 +294,8 @@ pub struct Renderer {
     quad_capacity: u32,
     textures: Vec<Texture>,
     texture_ids: HashMap<String, usize>,
+    /// Name and number of the texture asked for last.
+    last_texture: (String, usize),
     archives: Vec<Archive>,
     /// Textures that did not come from a file, as they were given.
     given: HashMap<String, Image>,
@@ -311,6 +314,8 @@ pub struct Renderer {
     /// Fog by distance from the eye instead of view depth. Beta asks for this with `NV_fog_distance`,
     /// so it is on for NVIDIA adapters only.
     pub radial_fog: bool,
+    /// Depths get OpenGL's rounding, see `placed` in draw.wgsl. Not every card can do that.
+    exact_depth: bool,
     /// The first error of the graphics card.
     trouble: Arc<Mutex<Option<String>>>,
 }
@@ -352,9 +357,15 @@ impl Renderer {
         .map_err(|e| format!("No graphics card was found. {ADVICE}\n\n{e}"))?;
         let radial_fog = adapter.get_info().vendor == 0x10de;
         let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor { label: Some("melon"), required_limits: adapter.limits(), ..Default::default() },
+            &wgpu::DeviceDescriptor {
+                label: Some("melon"),
+                required_features: adapter.features() & wgpu::Features::DEPTH_CLIP_CONTROL,
+                required_limits: adapter.limits(),
+                ..Default::default()
+            },
         ))
         .map_err(|e| format!("The graphics card could not be used. {ADVICE}\n\n{e}"))?;
+        let device_can_skip_clipping = device.features().contains(wgpu::Features::DEPTH_CLIP_CONTROL);
         // Errors arrive on any thread. The next frame ends the game with the first of them, so the world is saved.
         let trouble = Arc::new(Mutex::new(None));
         let (errors, losses) = (trouble.clone(), trouble.clone());
@@ -449,6 +460,7 @@ impl Renderer {
             quad_capacity: 4096,
             textures: Vec::new(),
             texture_ids: HashMap::new(),
+            last_texture: Default::default(),
             archives: Archive::open_default().into_iter().collect(),
             given: HashMap::new(),
             generation: 0,
@@ -462,6 +474,7 @@ impl Renderer {
             channels: Channels::All,
             anaglyph: false,
             radial_fog,
+            exact_depth: device_can_skip_clipping,
             trouble,
         };
         r.set_texture("", &Image { width: 1, height: 1, rgba: vec![255; 4] });
@@ -627,6 +640,14 @@ impl Renderer {
     }
 
     fn texture(&mut self, name: &str) -> usize {
+        // One texture is often used many times in a row. A texture keeps its number for good.
+        if self.last_texture.0 != name {
+            self.last_texture = (name.into(), self.find_texture(name));
+        }
+        self.last_texture.1
+    }
+
+    fn find_texture(&mut self, name: &str) -> usize {
         let key = normalise(name);
         if let Some(&id) = self.texture_ids.get(&key) {
             return id;
@@ -795,6 +816,12 @@ impl Renderer {
         self.push_draw(Layout::Clip, white, uniform, &state, Source::Stream { offset, count: out.len() as u32 });
     }
 
+    /// Whether the viewport maps the depths of the next draw, see `placed` in draw.wgsl. Only with perspective: menus
+    /// are flat, there the near half of the depths holds as much as the far half.
+    fn far_half(&self) -> bool {
+        self.exact_depth && self.projection[2][3] != 0.0
+    }
+
     fn push_uniform(&mut self, transform: &Mat4, state: &State) -> u32 {
         let model_view = mul(&self.view, transform);
         let radial = if self.radial_fog { 1.0 } else { 0.0 };
@@ -810,7 +837,7 @@ impl Renderer {
             color: state.color,
             fog_color: [fog_color[0], fog_color[1], fog_color[2], 1.0],
             fog,
-            misc: [state.alpha_ref, state.uv_offset[0], state.uv_offset[1], 0.0],
+            misc: [state.alpha_ref, state.uv_offset[0], state.uv_offset[1], f32::from(u8::from(self.far_half()))],
         };
         let at = self.uniform_data.len();
         self.uniform_data.extend_from_slice(bytemuck::bytes_of(&u));
@@ -832,10 +859,10 @@ impl Renderer {
             offset: state.offset,
         };
         if !self.pipelines.contains_key(&key) {
-            let p = draw_pipeline(&self.device, &self.pipeline_layout, &self.shader, key);
+            let p = draw_pipeline(&self.device, &self.pipeline_layout, &self.shader, key, self.exact_depth);
             self.pipelines.insert(key, p);
         }
-        self.commands.push(Command::Draw { key, texture, uniform, source });
+        self.commands.push(Command::Draw { key, texture, uniform, far_half: self.far_half(), source });
     }
 
     /// Submits everything recorded since `begin_frame` and presents it when there is a window.
@@ -880,8 +907,9 @@ impl Renderer {
                 ..Default::default()
             });
             let mut bound: (Option<PipelineKey>, Option<usize>) = (None, None);
+            let mut nearest = 0.0;
             for command in segment.iter() {
-                let Command::Draw { key, texture, uniform, source } = command else { continue };
+                let Command::Draw { key, texture, uniform, far_half, source } = command else { continue };
                 if bound.0 != Some(*key) {
                     pass.set_pipeline(&self.pipelines[key]);
                     bound.0 = Some(*key);
@@ -889,6 +917,11 @@ impl Renderer {
                 if bound.1 != Some(*texture) {
                     pass.set_bind_group(1, &self.textures[*texture].bind, &[]);
                     bound.1 = Some(*texture);
+                }
+                let from = if *far_half { 0.5 } else { 0.0 };
+                if nearest != from {
+                    pass.set_viewport(0.0, 0.0, self.size.0 as f32, self.size.1 as f32, from, 1.0);
+                    nearest = from;
                 }
                 pass.set_bind_group(0, &self.uniform_bind, &[*uniform]);
                 match source {
@@ -964,7 +997,8 @@ impl Renderer {
         self.device.poll(wgpu::PollType::wait_indefinitely()).expect("wait for readback");
         let mapped = buffer.slice(..).get_mapped_range().expect("readback range");
         let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-        for row in mapped.chunks_exact(stride as usize) {
+        // The target stands on its head, see draw.wgsl.
+        for row in mapped.chunks_exact(stride as usize).rev() {
             rgba.extend_from_slice(&row[..(w * 4) as usize]);
         }
         rgba.chunks_exact_mut(4).for_each(|p| p[3] = 255);
@@ -1118,6 +1152,7 @@ fn draw_pipeline(
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     key: PipelineKey,
+    exact_depth: bool,
 ) -> wgpu::RenderPipeline {
     let full = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4];
     let packed = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Unorm8x4];
@@ -1156,7 +1191,10 @@ fn draw_pipeline(
             })],
         }),
         primitive: wgpu::PrimitiveState {
+            // Upside down, faces turn the other way.
+            front_face: wgpu::FrontFace::Cw,
             cull_mode: key.cull.then_some(wgpu::Face::Back),
+            unclipped_depth: exact_depth,
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {

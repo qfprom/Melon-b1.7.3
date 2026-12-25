@@ -10,7 +10,7 @@ use super::canvas::{blended, world_state, Canvas, Channels, NO_ALPHA_TEST};
 use super::chunks::Chunks;
 use super::environment::{Dimension, Environment};
 use super::jar::Image;
-use super::mat::{mul, Mat, Mat4, IDENTITY};
+use super::mat::{mul, Mat, IDENTITY};
 use super::particles::{Facing, Particles, Tint};
 use super::sky::{draw_clouds, Sky};
 use super::snapshot::{ColumnColor, Snapshot};
@@ -275,7 +275,7 @@ impl<C: Canvas> Scene<C> {
     fn draw_eye(&mut self, r: &mut C, view: &View, side: Option<Eye>, extra: &mut dyn FnMut(Stage, &mut C)) {
         let View { world: w, viewer, partial, options, target } = *view;
         let picture = Mat::identity().translate(side.map_or(0.0, Eye::picture_shift), 0.0, 0.0).0;
-        let head = Mat::identity().translate(side.map_or(0.0, Eye::view_shift), 0.0, 0.0).0;
+        let head = side.map_or(Mat::identity(), |s| Mat::identity().translate(s.view_shift(), 0.0, 0.0));
         let env = environment(w, partial);
         let air = self.air(view);
         let eye = viewer.eye(partial);
@@ -287,7 +287,7 @@ impl<C: Canvas> Scene<C> {
         #[cfg(feature = "extras")]
         let fov = crate::extras::world_fov(fov);
         let proj = project(fov);
-        let look = mul(&head, &viewer.view(w, partial, self.ticks, options.bobbing, options.third_person));
+        let look = viewer.view(head, w, partial, self.ticks, options.bobbing, options.third_person);
         let frustum = Frustum::new(&proj, &look);
         r.set_camera(&proj, &look);
 
@@ -298,14 +298,15 @@ impl<C: Canvas> Scene<C> {
         r.set_fog( air.fog(env.dimension, far, false));
 
         let mesh = options.mesh();
+        self.chunks.enter(eye, &frustum, viewer.pos, far);
         if !self.wait_for_chunks {
-            self.chunks.look(eye, &frustum, far);
+            self.chunks.look(eye, &frustum);
         }
         if side != Some(Eye::Red) {
             self.chunks.update(r, w, &self.maps, viewer.pos, far, mesh, self.wait_for_chunks);
         }
         if self.wait_for_chunks {
-            self.chunks.look(eye, &frustum, far);
+            self.chunks.look(eye, &frustum);
         }
         self.chunks.draw(r, 0, eye, &world_state());
 
@@ -339,9 +340,9 @@ impl<C: Canvas> Scene<C> {
         r.set_fog( Fog::Off);
         r.clear_depth();
         if !options.third_person && !viewer.sleeping {
-            r.set_camera(&hand_proj, &mul(&head, &viewer.hand_view(partial, options.bobbing)));
+            r.set_camera(&hand_proj, &viewer.hand_view(head, partial, options.bobbing));
             extra(Stage::Hand, r);
-            r.set_camera(&hand_proj, &head);
+            r.set_camera(&hand_proj, &head.0);
             extra(Stage::Overlays, r);
         }
     }
@@ -350,7 +351,6 @@ impl<C: Canvas> Scene<C> {
 /// Cracks and outline on the targeted block.
 pub struct Marks {
     cracks: Vec<super::batch::Vertex>,
-    cracks_at: Mat4,
     outline: Vec<([f32; 3], [f32; 4])>,
 }
 
@@ -377,18 +377,20 @@ pub fn marks(w: &dyn WorldSource, t: &Target, options: block_mesh::Options, eye:
         } else {
             mesher.block(x, y, z);
         }
+        let q_at = |q: &[super::batch::PackedVertex]| -> [[f32; 3]; 4] {
+            std::array::from_fn(|i| std::array::from_fn(|k| (f64::from(q[i].pos[k]) + (f64::from(t.block[k]) - eye[k])) as f32))
+        };
         for q in mesher.out.chunks_exact(4) {
             super::canvas::push_quad(
                 &mut cracks,
-                std::array::from_fn(|i| q[i].pos),
+                q_at(q),
                 std::array::from_fn(|i| q[i].uv),
                 [1.0; 4],
             );
         }
     }
-    let at: [f32; 3] = std::array::from_fn(|i| (f64::from(t.block[i]) - eye[i]) as f32);
     let outline = if id == 0 { Vec::new() } else { outline(w.selection_box(x, y, z), eye) };
-    Marks { cracks, cracks_at: Mat::identity().translate(at[0], at[1], at[2]).0, outline }
+    Marks { cracks, outline }
 }
 
 /// The twelve edges of a box, slightly grown.
@@ -418,7 +420,7 @@ impl Marks {
     pub fn draw(&self, c: &mut impl Canvas) {
         if !self.cracks.is_empty() {
             let state = State { offset: true, color: [1.0, 1.0, 1.0, 0.5], ..blended(Blend::Multiply) };
-            c.triangles("terrain.png", &self.cracks, &self.cracks_at, &state);
+            c.triangles("terrain.png", &self.cracks, &IDENTITY, &state);
         }
         if !self.outline.is_empty() {
             let state = State {

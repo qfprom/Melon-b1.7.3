@@ -35,6 +35,9 @@ First read on 2026-12-24, brought up to date the same evening on `main` `6a5f6c9
 - An entity value of type 7, which does not exist, ends the connection. Beta puts an empty place in the list and crashes when it applies the list to an entity (`net/wire.rs`, `metadata`; Beta `ud.a`). **Read.**
 - A picture in a texture pack that cannot be read is taken from the jar. Beta shows its "missingtex" picture at the first load, keeps the old picture when the pack is switched, and crashes if the file is no picture at all (`crates/client/src/render/batch.rs`, `load_image`; Beta `ji.b`). **Read.**
 - A texture pack in use that changes on the disk is loaded when the player leaves the texture pack screen with "Done". Beta finds the changed file but never opens it, so everything looks like the default pack until another pack is chosen or the game starts again (`crates/client/src/render/texture_pack.rs`; Beta `ik.a()`, `vp.a`). **Read.**
+- A block action of a server, or a saved moving block, may name a side of a piston that does not exist. Melon ignores the action and gives the saved block one of the six sides. Beta reads past the end of its tables and crashes (`block/pistons.rs`, `save/live.rs`).
+- An entity that a server gives the number of the player himself does not appear. In Beta it stands where it came in until the server removes it, for everything else about that number goes to the player (`net/client.rs`).
+- A server that logs the player in again while he plays puts him into the world it names, and the screen closes once he has a place there. Beta shows "Downloading terrain" for good (`net/client.rs`; from the source, not run).
 - A failure of the game or the graphics card saves the world and gives the reason. Beta shows a crash report window, which we do not have (`crates/client/src/crash.rs`, client-int `298ac91`).
 
 ### Weak points kept as in Beta

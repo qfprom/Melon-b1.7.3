@@ -50,14 +50,20 @@ impl Hands {
         self.follow_if(world, id, |_| true);
     }
 
-    /// The same, with only the statistics that `counts` lets through.
-    pub fn follow_if(&mut self, world: &mut World, id: i32, counts: impl Fn(i32) -> bool) {
+    /// Pass on the statistics that `counts` lets through.
+    pub fn tally(&mut self, world: &mut World, id: i32, counts: impl Fn(i32) -> bool) {
         let Some(e) = world.entity_mut(id) else { return };
-        let p = e.player_mut();
-        let (stats, sign, open) = (p.stats.take(), p.editing_sign.take(), p.window.as_ref().map(|w| w.at));
-        for (stat, amount) in stats.into_iter().filter(|(stat, _)| counts(*stat)) {
+        for (stat, amount) in e.player_mut().stats.take().into_iter().filter(|(stat, _)| counts(*stat)) {
             self.count(stat, amount);
         }
+    }
+
+    /// The same, with only the statistics that `counts` lets through.
+    pub fn follow_if(&mut self, world: &mut World, id: i32, counts: impl Fn(i32) -> bool) {
+        self.tally(world, id, counts);
+        let Some(e) = world.entity_mut(id) else { return };
+        let p = e.player_mut();
+        let (sign, open) = (p.editing_sign.take(), p.window.as_ref().map(|w| w.at));
         if open != self.shown {
             self.shown = open;
             self.out.push(open.map_or(WorldEvent::CloseScreen, |at| WorldEvent::Open(window_screen(at))));

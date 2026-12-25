@@ -4,7 +4,8 @@ A speed-up may never change a result. Every change below left the benchmark dige
 
 ## Measuring
 
-`cargo run --release -p melon-core --example perf_bench -- [gen fill save idle walk fly nether stream] [--runs N] [--ticks N] [--radius N]`
+`cargo run --release -p melon-core --example perf_bench -- [gen fill save idle walk fly trip nether stream] [--runs N] [--ticks N] [--radius N]
+[--chunks N]`
 runs the game rules without a window: fixed seeds, scripted walking and flight, Far render distance (29x29 chunks).
 It prints time, allocations, light work and memory. All scenarios but `stream` end with `hash=`, a digest of blocks,
 light, heights, entities, tile entities, scheduled ticks, events and random states. Two builds that do the same print
@@ -48,6 +49,25 @@ The client's frames at Far, two runs standing still and one running, main thread
 | frame with a tick, standing still | 46.6 and 45.8 | 33.5 and 40.5 |
 | frame without a tick, running | 29.3 | 22.4 |
 | frame with a tick, running | 48.3 | 39.9 |
+
+## Long trips
+
+Chunks stay loaded once visited, as in Beta. `perf_bench trip` flies straight on at 20 blocks a second through a saved
+world. The table shows the last 400 ticks before each size, from one run. Making the chunks is not part of these ticks.
+
+| loaded chunks | tick: median, worst (Mcycles) | autosave tick: median, worst (Mcycles) | memory |
+| --- | --- | --- | --- |
+| 1,000 | 11.6, 298.9 (the first tick) | 33.3, 42.7 | 102 MB |
+| 3,000 | 9.8, 34.6 | 42.1, 60.9 | 253 MB |
+| 6,000 | 7.8, 24.8 | 47.5, 73.7 | 490 MB |
+
+Only memory grows, by about 80 KB a chunk. The one thing that looks at all chunks is the choice of those to save, every
+40 ticks: 0.05 ms below 1,000 chunks, 0.5 ms above 5,000. The rest of an autosave tick is writing 24 chunks. The client
+keeps nothing for each loaded chunk: its sections are a fixed grid, and its colours and climates have a limit.
+
+The game case `flight` did get slower with every tick, but in the probe: it jumps ahead faster than the land can settle,
+until 1.5 million block ticks wait, and the probe wrote each of them as text after every tick. It now hashes them
+without that. The same output takes 21 s, not 137 s.
 
 ## What was done
 

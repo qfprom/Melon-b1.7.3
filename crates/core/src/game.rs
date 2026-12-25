@@ -708,6 +708,20 @@ mod tests {
     }
 
     #[test]
+    fn rain_darkens_the_sky_only_after_the_first_tick_in_a_dimension() {
+        let mut game = Game::with_source(5, flat());
+        game.world.time = 6000;
+        let w = &mut game.world.weather;
+        (w.raining, w.rain_time, w.thundering, w.thunder_time) = (true, 9000, true, 9000);
+        game.travel();
+        game.travel();
+        assert!(game.world.weather.is_thundering());
+        assert_eq!(game.world.sky_darkening, 0);
+        game.tick();
+        assert!(game.world.sky_darkening > 3);
+    }
+
+    #[test]
     fn every_load_and_every_dimension_gets_new_randoms() {
         let randoms = |g: &Game| (g.world.rand.seed_state(), g.world.tick_seed, g.world.item_rand.seed_state());
         let (mut a, b) = (Game::with_source(5, flat()), Game::with_source(5, flat()));

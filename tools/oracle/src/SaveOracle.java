@@ -3,6 +3,7 @@ import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.zip.InflaterInputStream;
 
 /**
  * Oracle for the save format: runs the real Beta 1.7.3 classes over NBT, regions and world folders.

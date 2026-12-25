@@ -72,6 +72,14 @@ def cases(rounds):
         check(f"cases {kind}", [lines[i][2] for i in picked], [ours[i] if i < len(ours) else "" for i in picked])
 
 
+# Half of a surrogate pair. Java keeps it in a text, Melon has U+FFFD in its place.
+HALF = re.compile(rb"(\xed[\xa0-\xaf][\x80-\xbf]\xed[\xb0-\xbf][\x80-\xbf])|\xed[\xa0-\xbf][\x80-\xbf]")
+
+
+def without_halves(line):
+    return line if line == "ERR" else HALF.sub(lambda m: m[1] or b"\xef\xbf\xbd", bytes.fromhex(line)).hex()
+
+
 def damaged(rounds):
     """Compressed tags with a cut end, a wrong checksum or a wrong bit. The game keeps what it reads before the damage."""
     r = random.Random(3)
@@ -94,7 +102,8 @@ def damaged(rounds):
         lines.append(f"{kind} {packed.hex()}")
     text = "\n".join(lines) + "\n"
     beta = jar("damaged", stdin=text)
-    check("damaged streams", beta, melon("cases", stdin=text))
+    ours = melon("cases", stdin=text)
+    check("damaged streams", [o if o == without_halves(b) else b for b, o in zip(beta, ours, strict=True)], ours)
     kept = [sum(b != "ERR" for b in beta[i::6]) for i in range(6)]
     check("damaged streams: some are kept and some are not", ["True"], [str(kept[0] > 0 and kept[1] > 0 and "ERR" in beta)])
 

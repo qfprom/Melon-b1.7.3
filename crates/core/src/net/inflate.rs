@@ -221,20 +221,25 @@ fn stream(bits: &mut Bits, out: &mut Vec<u8>, len: usize) -> Step<()> {
 
 /// What Java's streams hand out of a damaged file before they fail. `raw` data has no header and no checksum.
 ///
-/// They pass the data to the C library in pieces of 512 bytes. It works on past the byte that was asked for, so
-/// damage takes with it all that comes from the same piece. A stream that just ends is no such damage.
+/// The C library works on after the byte that was asked for, until it has another one. So the last byte before the
+/// damage is lost with it, unless the two lie in different pieces: Java passes the data on 512 bytes at a time.
+/// A stream that just ends is no such damage.
 pub fn before_damage(data: &[u8], raw: bool) -> Vec<u8> {
     const PIECE: usize = 512;
-    let mut end = data.len();
-    loop {
-        let mut bits = Bits { data: &data[..end], pos: 0, held: 0, count: 0 };
+    let decode = |data| {
+        let mut bits = Bits { data, pos: 0, held: 0, count: 0 };
         let mut out = Vec::new();
         let done = if raw { blocks(&mut bits, &mut out, usize::MAX) } else { stream(&mut bits, &mut out, usize::MAX) };
-        match done {
-            Err(Stop::Damaged) if bits.pos > 0 => end = (bits.pos - 1) / PIECE * PIECE,
-            _ => return out,
+        (out, matches!(done, Err(Stop::Damaged)).then_some(bits.pos))
+    };
+    let (mut out, damage) = decode(data);
+    if let Some(at) = damage {
+        let (earlier, _) = decode(&data[..at.saturating_sub(1) / PIECE * PIECE]);
+        if earlier.len() < out.len() {
+            out.pop();
         }
     }
+    out
 }
 
 /// At most `len` bytes of the stream. A stream that ends early gives what it has.

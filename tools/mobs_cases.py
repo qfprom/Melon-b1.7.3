@@ -189,7 +189,7 @@ def cases():
                         "player 3 64 3", "spawn 1 1 1", "order", "spawn 1 1 25", "order", seed=i * 977 + 11, radius=12, height=63, difficulty=2, build=holes))
     # Where the size of the table matters: far out, and after more players than before.
     for i in range(4):
-        rng = random.Random(3900 + i)
+        rng = seeded(3900 + i)
         lines = []
         for n in range(30):
             places = [(rng.choice([0, 8192, -8192, 16384, 40000, 1000000]) + rng.randint(-300, 300), rng.choice([0, 0, 8192, -30000]) + rng.randint(-300, 300))

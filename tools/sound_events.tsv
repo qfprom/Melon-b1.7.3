@@ -19,9 +19,9 @@ db.a(Lfd;IIILjava/util/Random;)V#0	random.fizz	0.5	2.6+(r-r)*0.8, world random	m
 dc.o()V#0	portal.trigger	1, interface	r*0.4+0.8	interface	player begins to stand in a portal	core/src/entity/player.rs|"portal.trigger"	player, dimension
 dc.o()V#1	portal.travel	1, interface	r*0.4+0.8	interface	player has stood in a portal long enough	core/src/entity/player.rs|"portal.travel"	player, dimension
 dm.a(Liz;Lfd;Lgs;)Liz;#0	random.bow	0.5	0.4/(r*0.4+0.8), item random	the player's feet	throwing an egg	core/src/item/usage.rs|"random.bow"	item_use
-fd.a(Lgs;IIII)V#0	effect 1004	-	-	the fire	player puts out a fire with a left click	core/src/entity/player.rs|kind: 1004	mining, game
+fd.a(Lgs;IIII)V#0	effect 1004	-	-	the fire	player puts out a fire with a left click	core/src/entity/player.rs|world::effects::FIRE_OUT	mining, game
 fd.n()V#0	ambient.cave.cave	0.7	r*0.2+0.8, world random	middle of a dark block	once in 6000 to 17999 ticks: an unlit air block 2 to 8 away from the nearest player	core/src/world/ticks.rs|"ambient.cave.cave"	world, game
-fd.e(IIIII)V#0	passes on an effect	-	-	-	every numbered effect that all hear	core/src/world.rs|pub fn play_aux(	many
+fd.e(IIIII)V#0	passes on an effect	-	-	-	every numbered effect that all hear	core/src/world/effects.rs|pub fn play_aux(	many
 fo.b_(Lfd;III)V#0	effect 1005, data 0	-	-	the jukebox	record leaves the jukebox: the music stops	core/src/block/containers.rs|w.play_aux(1005	containers
 fo.b_(Lfd;III)V#1	stops the record	-	-	the jukebox	record leaves the jukebox, a second time	core/src/block/containers.rs|w.play_aux(1005	containers
 fr.a(Lsn;F)V#0	random.bow	1	1/(r*0.4+0.8)	the skeleton	skeleton shoots	core/src/entity/mobs/hostile.rs|"random.bow"	mobs
@@ -34,8 +34,8 @@ iv.a(II)V#0	random.click	1, interface	1	interface	click on a column head in the 
 jq.a(Lfd;IIIII)V#0	tile.piston.out	0.5	r*0.25+0.6, world random	middle of the base	piston pushes	core/src/block/pistons.rs|"tile.piston.out"	pistons
 jq.a(Lfd;IIIII)V#1	tile.piston.in	0.5	r*0.15+0.6, world random	middle of the base	piston pulls back	core/src/block/pistons.rs|"tile.piston.in"	pistons
 la.a(Liz;Lgs;Lfd;IIII)Z#0	step.gravel	(volume+1)/2	pitch*0.8	middle of the block	hoe makes farmland	core/src/item/usage.rs|(volume + 1.0) / 2.0, pitch * 0.8	item_use
-le.a(Lfd;IIILgs;)Z#0	effect 1003	-	-	the block	player opens or shuts a door; he hears it at once, the others by the effect	core/src/block/doors.rs|kind: 1003	blocks, redstone
-le.a(Lfd;IIIZ)V#0	effect 1003	-	-	the block	redstone opens or shuts a door	core/src/block/doors.rs|kind: 1003	blocks, redstone
+le.a(Lfd;IIILgs;)Z#0	effect 1003	-	-	the block	player opens or shuts a door; he hears it at once, the others by the effect	core/src/block/doors.rs|DOOR, p.x	blocks, redstone
+le.a(Lfd;IIIZ)V#0	effect 1003	-	-	the block	redstone opens or shuts a door	core/src/block/doors.rs|DOOR, p.x	blocks, redstone
 ls.T()V#0	living sound of the kind	1; wolf, cow, squid 0.4; slime 0.6; ghast 10	wobble: (r-r)*0.2+1	the mob	at random, seldom at first: chance rises by 1/1000 each tick from 80 ticks (animals 120) after the last	core/src/entity/living.rs|pub fn say(	mobs
 ls.a(Lsn;I)Z#0	death sound of the kind	as its living sound	wobble: (r-r)*0.2+1	the mob	a hit kills	core/src/entity/living.rs|if dead { b.death_sound() }	mobs, player
 ls.a(Lsn;I)Z#1	hurt sound of the kind	as its living sound	wobble: (r-r)*0.2+1	the mob	a hit does damage	core/src/entity/living.rs|else { b.hurt_sound() }	mobs, player
@@ -61,8 +61,8 @@ nb.a(Lfn;)V#0	passes on an effect	-	-	-	server sends a numbered effect	client/sr
 ob.b(IIII)Z#0	effect 2001	-	-	the block	player breaks a block	core/src/entity/player.rs|world.play_aux(2001	mining, game
 oi.a(Lfd;IIILgs;)Z#0	random.click	0.3	0.6	middle of the block	button is pressed	core/src/block/redstone.rs|"random.click"	redstone
 oi.a(Lfd;IIILjava/util/Random;)V#0	random.click	0.3	0.5	middle of the block	button comes out again	core/src/block/redstone.rs|"random.click"	redstone
-oq.a(Lfd;IIILgs;)Z#0	effect 1003	-	-	the block	player opens or shuts a trapdoor	core/src/block/doors.rs|kind: 1003	blocks, redstone
-oq.a(Lfd;IIIZ)V#0	effect 1003	-	-	the block	redstone opens or shuts a trapdoor	core/src/block/doors.rs|kind: 1003	blocks, redstone
+oq.a(Lfd;IIILgs;)Z#0	effect 1003	-	-	the block	player opens or shuts a trapdoor	core/src/block/doors.rs|DOOR, p.x	blocks, redstone
+oq.a(Lfd;IIIZ)V#0	effect 1003	-	-	the block	redstone opens or shuts a trapdoor	core/src/block/doors.rs|DOOR, p.x	blocks, redstone
 os.c(IIII)V#0	step sound of the block	(volume+1)/8	pitch*0.5	middle of the block, at any distance	each fourth tick of digging	client/src/audio/blocks.rs|pub fn digging(	client_tick, live
 pt.a(Lfd;IIIII)V#0	note.harp, bd, snare, hat or bassattack	3	2^((note-12)/12)	middle of the block	note block is hit or powered, with air above	core/src/block/containers.rs|"note.bd"	blocks
 px.c()V#0	ambient.weather.rain	0.1	0.5	a drop near the viewer	rain on something over a viewer who has a roof	client/src/render/weather.rs|"ambient.weather.rain"	live
@@ -90,7 +90,7 @@ xq.c(Lfd;IIILjava/util/Random;)V#1	effect 1002	-	-	the dispenser	dispenser shoot
 xq.c(Lfd;IIILjava/util/Random;)V#2	effect 1002	-	-	the dispenser	dispenser shoots an egg	core/src/block/containers.rs|w.play_aux(1002	live
 xq.c(Lfd;IIILjava/util/Random;)V#3	effect 1002	-	-	the dispenser	dispenser shoots a snowball	core/src/block/containers.rs|w.play_aux(1002	live
 xq.c(Lfd;IIILjava/util/Random;)V#4	effect 1000	-	-	the dispenser	dispenser throws out an item	core/src/block/containers.rs|w.play_aux(1000	containers
-xq.c(Lfd;IIILjava/util/Random;)V#5	effect 2000	-	-	the dispenser	dispenser with anything in it is powered: smoke, no sound	core/src/block/containers.rs|w.play_aux(2000	containers
+xq.c(Lfd;IIILjava/util/Random;)V#5	effect 2000	-	-	the dispenser	dispenser with anything in it is powered: smoke, no sound	core/src/block/containers.rs|world::effects::SMOKE	containers
 xr.a(Lfd;IIILgs;)Z#0	random.click	0.3	0.6 on, 0.5 off	middle of the block	lever is thrown	core/src/block/redstone.rs|"random.click"	redstone
 ya.w_()V#0	mob.zombiepig.zpigangry	2	((r-r)*0.2+1)*1.8	the pigman	up to 40 ticks after a pigman gets angry	core/src/entity/mobs/hostile.rs|"mob.zombiepig.zpigangry"	mobs
 ye.a(Liz;Lgs;Lfd;IIII)Z#0	fire.ignite	1	r*0.4+0.8, item random	middle of the new fire	flint and steel, if the place is empty	core/src/item/usage.rs|"fire.ignite"	item_use

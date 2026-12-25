@@ -1,6 +1,8 @@
 """Scripts for tools/test_game_parity.py: whole games, played the same way in the real client and in Melon.
 
-A script starts with `case <name> <seed> [name=<player>]`, which makes a new world with that seed and enters it. Then:
+A script starts with `case <name> <seed> [sky] [kinds] [name=<player>]`, which makes a new world with that seed and enters it:
+in the Sky dimension with `sky`, which Beta can make but never leads to. With `kinds` the mobs of each kind are counted after every tick.
+Then:
 
     tick <n>                      let the game run; the state is compared after every tick
     press l|r|m                   click the left, right or middle button in the next tick
@@ -41,6 +43,10 @@ def lines(name, seed, *script):
 
 # A cleared stone floor above the ground: little of the landscape matters on it.
 HALL = ("fill -9 20 -9 9 26 9 0", "fill -9 19 -9 9 19 9 1", "tp 0 20 0", "tick 5")
+# A portal in the hall, some blocks in front of the player, with a wall behind it, and the way into it.
+PORTAL = ("fill -1 0 4 2 4 4 1", "fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0")
+STEP = ("fill -1 0 2 2 0 2 1", "look 0 0")
+THROUGH = ("move f 1", "move j 1", "tick 30", "move j 0", "tick 110", "move f 0")
 
 
 def cases():
@@ -143,6 +149,14 @@ def cases():
                 "look -90 30", "press r", "tick 8", "select 0", "look 25 30", "press r", "tick 5", "look 40 10", "press r", "tick 5",
                 "look -90 20", "move f 1", "tick 40", "move f 0", "move b 1", "tick 40")
 
+    # A portal shuts a workbench: the grid falls out twice, and both items share one stack. The second time only a part fits.
+    for name, seed, clicks, pockets in (("portal-workbench", 56, ("click 37 0 0", "click 1 1 0", "click 2 1 0"), ()),
+                                        ("portal-workbench-full", 57, ("click 37 0 0", "click 1 0 0"), ("give 0 17 62 0", *(f"give {n} 1 64 0" for n in range(1, 36))))):
+        yield lines(name, seed, "difficulty 0", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "block 0 0 -2 58 0", "give 0 17 5 0",
+                    "give 1 257 1 30", "look 180 30", "tick 20", "press r", "tick 3", "click 38 0 0", "click 5 0 0", *clicks, "tick 2", "look 180 80", "tp 0 0 1",
+                    "tick 3", "tp 0 0 -1", *pockets, "tick 47", "move b 1", "tick 6", "move b 0", "tick 5", "move f 1", "tick 6", "move f 0", "tick 40")
+    yield lines("portal-inventory", 58, "difficulty 0", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "give 0 17 5 0", "tick 20",
+                "inventory", "tick 3", "click 36 0 0", "click 1 1 0", "tick 2", "tp 0 0 1", "tick 3", "tp 0 0 -1", "tick 60")
     yield from random_games(lines, HALL)
 
 def live_cases():
@@ -183,12 +197,12 @@ def live_cases():
                 "move f 1", "tick 40", "press r", "tick 20", "move f 0", "tick 10")
     yield lines("map", 50, "difficulty 0", "give 0 358 1 0", "look 0 50", "tick 30", "move f 1", "tick 40", "move f 0", "look 0 0", "tick 10", "press l", "tick 10")
     yield lines("fishing", 51, "difficulty 0", *HALL, "give 0 346 1 0", "look 0 10", "tick 10", "press r", "tick 40", f"tap {f5}", "tick 5", "press r", "tick 20")
-    yield lines("portal", 52, "difficulty 0", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "tick 5", "tp 0 0 1", "tick 100", "tick 60")
-    # Into land that is not there yet: by a jump, by a respawn far from the bed, and through a portal and back.
+    yield lines("portal", 52, "difficulty 0", *HALL, *PORTAL, *STEP, *THROUGH, "tick 20")
+    # Into land that is not there yet: by a jump, by a respawn far from the bed, and through a portal. The way back needs a save: see
+    # tools/test_restart_parity.py.
     yield lines("jump-far", 53, "difficulty 0", "tick 5", "look 40 20", "goto 700 70 -520", "tick 6", "turn 900 0", "goto 1200 64 300", "tick 20")
     yield lines("respawn-far", 54, "difficulty 0", "tick 5", "goto 900 90 -700", "tick 10", "look 200 10", "health 0", "tick 30", "respawn", "tick 3", "turn 700 0", "tick 20")
-    yield lines("portal-far", 55, "difficulty 0", "tick 5", "goto 640 100 640", "tick 2", *HALL, "fill -1 -1 1 2 3 1 49", "fill 0 0 1 1 2 1 0", "block 0 0 1 51 0", "tick 5",
-                "tp 0 0 1", "tick 100", "move f 1", "tick 30", "move f 0", "move b 1", "tick 60", "move b 0", "tick 120")
+    yield lines("portal-far", 55, "difficulty 0", "tick 5", "goto 640 100 640", "tick 2", *HALL, *PORTAL, *STEP, *THROUGH, "tick 20")
 
     yield lines("pause", 40, "difficulty 0", "move f 1", "tick 20", "tap 1", "tick 30", "button 4", "tick 10", "move f 0", "move f 1", "tick 20",
                 "hold l 1", "tick 5", "tap 1", "tick 5", "tap 1", "tick 20", "hold l 0", "tick 5")

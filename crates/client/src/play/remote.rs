@@ -43,6 +43,7 @@ const DIFFICULTY: u8 = 3;
 const RETURNS_PER_TICK: usize = 10;
 const LIGHT_BATCHES_PER_TICK: usize = 20;
 const MAP: i16 = 358;
+const FISHING_ROD: i32 = 346;
 const MOVING_BLOCK: u8 = 36;
 
 /// Statistics that the client counts itself. The server reports the others.
@@ -250,6 +251,7 @@ impl Remote {
         let p = e.player_mut();
         p.local = true;
         p.dimension = self.net.dimension.into();
+        p.inventory.selected = self.net.held_slot();
         if let Some(old) = old {
             (p.controls, p.digging) = (old.player().controls, old.player().digging);
         }
@@ -257,7 +259,7 @@ impl Remote {
         e.place(f64::from(x) + 0.5, f64::from(y) + 1.0, f64::from(z) + 0.5, 0.0, 0.0);
         e.rise_clear(&self.world);
         e.yaw = -180.0;
-        self.world.spawn_entity(e);
+        self.world.spawn_numbered(e);
     }
 
     // --- one tick ---
@@ -314,18 +316,22 @@ impl Remote {
         let body = self.e().map_or_else(|| Body::standing(0.0, 0.0, 0.0), body);
         let mut body = Body { ticked: matches!(reader, Reader::World { ticked: true }), ..body };
         let before = body;
-        if let Some(e) = self.world.entity(self.id()) {
-            self.net.select_slot(e.player().inventory.selected);
-        }
+        // What he did in this tick counts, even if a new world or a new life comes now.
+        let id = self.id();
+        self.hands.tally(&mut self.world, id, is_own_stat);
         let mut land = Land { world: &mut self.world, unloaded: &mut self.unloaded };
-        let events = match reader {
+        let mut events = match reader {
             Reader::Screen => self.net.wait(&mut land, &mut body),
             Reader::World { .. } => self.net.tick(&mut land, &mut body),
         };
+        // Who came with a new world comes after the player, and what was said before is about the old one.
+        let is_start = |e: &ClientEvent| matches!(e, ClientEvent::Joined { .. } | ClientEvent::Respawned { world_changed: true, .. });
+        let start = events.iter().rposition(is_start).map_or(0, |i| i + 1);
+        let news = events.split_off(start);
+        let is_weather = |e: &ClientEvent| matches!(e, ClientEvent::Rain(_) | ClientEvent::Effect(Packet::Lightning { .. }));
+        events.into_iter().filter(|e| !is_weather(e)).for_each(|event| self.hear(event, &body));
         self.meet();
-        for event in events {
-            self.hear(event, &body);
-        }
+        news.into_iter().for_each(|event| self.hear(event, &body));
         if body.motion != before.motion {
             let id = self.id();
             if let Some(e) = self.world.entity_mut(id) {
@@ -346,12 +352,20 @@ impl Remote {
         match event {
             ClientEvent::Joined { seed, .. } => {
                 self.world.learn_seed(seed);
+                self.known.clear();
+                self.waiting.clear();
+                if self.placed {
+                    out.extend([WorldEvent::WorldChanged, WorldEvent::Open(Screen::Downloading)]);
+                }
                 self.embody();
                 self.hands.count(stats::JOIN_MULTIPLAYER, 1);
             }
             ClientEvent::Placed { first } => {
                 if let Some(e) = self.world.entity_mut(id) {
+                    // The picture still slides there from where he was, until his next turn.
+                    let drawn_from = e.drawn_from;
                     e.place_exactly(body.x, body.eyes, body.z, body.yaw, body.pitch);
+                    e.drawn_from = drawn_from;
                     (e.motion_x, e.motion_y, e.motion_z) = (0.0, 0.0, 0.0);
                 }
                 if first && std::mem::replace(&mut self.placed, true) {
@@ -378,8 +392,8 @@ impl Remote {
                 out.push(WorldEvent::Open(Screen::Container { kind: container(kind), title }));
             }
             ClientEvent::WindowClosed => out.push(WorldEvent::CloseScreen),
-            // The state is already in the client, and `ride` follows it.
-            ClientEvent::Riding { .. } => {}
+            // Getting on or off moves him, so it has its place among the reports of where he is.
+            ClientEvent::Riding { vehicle } => self.seat(id, vehicle),
             ClientEvent::Sleeping { bed } => {
                 self.with_player(|e, w| player::lie_down(e, w, bed));
             }
@@ -391,6 +405,7 @@ impl Remote {
             }
             ClientEvent::Sign { at: (x, y, z), lines } => {
                 if let Some(TileEntity::Sign(sign)) = self.world.tile_entity_mut(x, y, z) {
+                    self.hands.sign_changed((x, y, z), &lines);
                     sign.lines = lines;
                 }
             }
@@ -403,6 +418,8 @@ impl Remote {
                 if let Some(e) = self.world.entity_mut(id) {
                     let (yaw, pitch) = look.unwrap_or((e.yaw, e.pitch));
                     e.living.lerp = melon_core::entity::Lerp { steps: 3, x, y, z, yaw: yaw.into(), pitch: pitch.into() };
+                    // The game takes him for one of the others, whose place is at their feet.
+                    e.y_offset = 0.0;
                 }
             }
             ClientEvent::Collected { item, by } => self.show_pickup(&item, by),
@@ -416,6 +433,10 @@ impl Remote {
         let world = &mut self.world;
         match packet {
             Packet::Animation { entity_id, animation } => {
+                if (entity_id, animation) == (self.net.entity_id, 1) {
+                    // Every swing of his is reported, this one too.
+                    self.net.swing_arm();
+                }
                 world.with_entity(entity_id, |e, w| match animation {
                     1 if e.is_player() => player::swing_arm(e),
                     2 if e.is_living() => living::flash(e),
@@ -453,7 +474,11 @@ impl Remote {
         let here = if self.known.get(&item.id) == Some(&item.serial) {
             world.entity(item.id).or_else(|| self.waiting.iter().find(|e| e.id == item.id)).cloned()
         } else {
-            arrival(item)
+            arrival(item).map(|mut e| {
+                let [x, y, z] = item.pos;
+                e.set_position(x, y, z);
+                e
+            })
         };
         let Some(e) = here else { return };
         let pitch = ((world.rand.next_f32() - world.rand.next_f32()) * 0.7 + 1.0) * 2.0;
@@ -481,7 +506,7 @@ impl Remote {
                 if let (EntityKind::Arrow(a), Report::Arrow { owner }) = (&mut e.kind, &r.kind) {
                     a.shooter = Some(*owner).filter(|&o| o == self.net.entity_id || self.net.entity(o).is_some());
                 }
-                self.world.spawn_entity(e);
+                self.world.spawn_numbered(e);
             }
             if let Some(e) = self.waiting.iter_mut().find(|e| e.id == id) {
                 inform(e, &self.world, r, news);
@@ -506,11 +531,15 @@ impl Remote {
     fn ride(&mut self) {
         let riders: Vec<_> = self.net.entities().map(|r| (r.id, r.vehicle)).chain([(self.net.entity_id, self.net.vehicle)]).collect();
         for (id, vehicle) in riders {
-            let Some(now) = self.world.entity(id).map(|e| e.vehicle) else { continue };
-            let there = vehicle.is_none_or(|v| self.world.entity(v).is_some_and(|v| !v.dead));
-            if now != vehicle && there {
-                self.world.with_entity(id, |e, w| e.mount(w, vehicle));
-            }
+            self.seat(id, vehicle);
+        }
+    }
+
+    fn seat(&mut self, id: i32, vehicle: Option<i32>) {
+        let Some(now) = self.world.entity(id).map(|e| e.vehicle) else { return };
+        let there = vehicle.is_none_or(|v| self.world.entity(v).is_some_and(|v| !v.dead));
+        if now != vehicle && there {
+            self.world.with_entity(id, |e, w| e.mount(w, vehicle));
         }
     }
 
@@ -574,7 +603,7 @@ impl Remote {
 
 fn body(e: &Entity) -> Body {
     Body {
-        x: e.x, feet: e.aabb.min_y, eyes: e.y, z: e.z, motion: [e.motion_x, e.motion_y, e.motion_z],
+        x: e.x, feet: e.aabb.min_y, eyes: e.y, height: e.y_offset.into(), z: e.z, motion: [e.motion_x, e.motion_y, e.motion_z],
         yaw: e.yaw, pitch: e.pitch, on_ground: e.on_ground, sneaking: e.is_sneaking(), ticked: true,
     }
 }
@@ -608,21 +637,25 @@ fn container(kind: WindowKind) -> ContainerKind {
     }
 }
 
-/// An entity that the server just told us about.
+/// An entity that the server just told us about, where it came in.
 fn arrival(r: &RemoteEntity) -> Option<Entity> {
-    let [x, y, z] = r.reported.map(|v| f64::from(v) / 32.0);
+    let [x, y, z] = r.start.map(|v| f64::from(v) / 32.0);
     let mut e = match &r.kind {
         Report::Player { name } => {
             let mut e = player::new_player(name);
             // Beta keeps the position of other players at their feet.
             (e.y_offset, e.step_height, e.no_clip, e.living.puppet) = (0.0, 0.0, true, true);
             e.place_exactly(x, y, z, r.yaw, r.pitch);
+            // Beta forgets to divide by 32 here, so until his first turn he flies in from far away.
+            e.drawn_from = r.start.map(f64::from);
             e
         }
         Report::Mob(kind) => {
             let mut e = mobs::new_by_network_id(*kind)?;
             e.living.puppet = true;
             e.place_exactly(x, y, z, r.yaw, r.pitch);
+            // Mobs fly in from the middle of the world, as most things do.
+            e.drawn_from = [0.0; 3];
             e
         }
         Report::Item(item) => objects::dropped_item(x, y, z, core(*item)),
@@ -777,6 +810,10 @@ impl Session for Remote {
     fn use_item(&mut self) -> bool {
         self.ready();
         self.net.use_item();
+        if self.held().is_some_and(|(id, _)| id == FISHING_ROD) {
+            // The rod swings the arm by itself, and in the game each swing is reported.
+            self.net.swing_arm();
+        }
         let used = self.without_healing(using::use_item);
         self.follow();
         used
@@ -852,7 +889,10 @@ impl Session for Remote {
         Window { slots, cursor: shown(window.cursor), burn, burn_max, cook, ..Window::default() }
     }
     fn click_window(&mut self, slot: i32, button: i32, shift: bool) {
-        for _ in 0..self.net.click(slot as i16, button as i8, shift) {
+        // Beta's client counts the maps of its connection by itself, from 0, whatever the server calls them.
+        let (x, z) = self.e().map_or((0.0, 0.0), |e| (e.x, e.z));
+        let World { maps, dimension, .. } = &mut self.world;
+        for _ in 0..self.net.click(slot as i16, button as i8, shift, || maps.craft(x, z, *dimension)) {
             self.hands.count(stats::DROP, 1);
         }
         self.receive_inventory();
@@ -864,7 +904,11 @@ impl Session for Remote {
     /// A window that gives way to another screen is not reported, and the server's own close is answered already.
     fn close_window(&mut self) {}
     fn opened_inventory(&mut self) {
+        self.net.open_inventory();
         self.hands.count(stats::OPEN_INVENTORY, 1);
+    }
+    fn sign_text(&self) -> Option<[String; 4]> {
+        self.hands.sign_text()
     }
     fn type_sign(&mut self, lines: [String; 4]) {
         self.hands.type_sign(&mut self.world, lines);
@@ -1052,7 +1096,7 @@ mod tests {
         fn told(&mut self) -> Vec<Packet> {
             std::thread::sleep(Duration::from_millis(50));
             self.server.set_nonblocking(true).unwrap();
-            let (mut decoder, mut part) = (StreamDecoder::new(Side::Client), [0; 4096]);
+            let (mut decoder, mut part) = (StreamDecoder::new(Side::Server), [0; 4096]);
             while let Ok(n @ 1..) = self.server.read(&mut part) {
                 decoder.feed(&part[..n]);
             }
@@ -1077,6 +1121,10 @@ mod tests {
         Packet::SpawnItem { entity_id, item_id: 4, count: 1, damage: 0, x: 0, y: 80 * 32, z: 0, vx: 0, vy: 0, vz: 0 }
     }
 
+    fn player(entity_id: i32) -> Packet {
+        Packet::SpawnPlayer { entity_id, name: "Other".into(), x: 0, y: 80 * 32, z: 0, yaw: 0, pitch: 0, held_item: 0 }
+    }
+
     fn map(x: i32, y: i16, z: i32, size: u8, block: u8) -> Packet {
         let side = size as usize + 1;
         let mut raw = vec![0; side * side * side * 5 / 2];
@@ -1093,6 +1141,257 @@ mod tests {
         assert!(out.iter().any(|e| matches!(e, WorldEvent::PickedUp(p) if p.id == 50 && p.by == OWN)));
         assert!(out.iter().any(|e| matches!(e, WorldEvent::Sound { name, .. } if name == "random.pop")));
         assert!(t.client.world.entity(50).is_none());
+    }
+
+    #[test]
+    fn a_server_counts_its_entities_from_zero() {
+        let mut t = Table::joined();
+        t.play(vec![item(0)]);
+        assert!(matches!(t.client.world.entity(0).map(|e| &e.kind), Some(EntityKind::Item(_))));
+        // Its chunk comes and goes, and it returns under its number.
+        t.play(vec![Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }, Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: false }]);
+        t.client.step();
+        t.client.step();
+        assert!(t.client.world.entity(0).is_some());
+        t.play(vec![Packet::DestroyEntity { entity_id: 0 }]);
+        assert!(t.client.world.entities.iter().all(is_local));
+    }
+
+    #[test]
+    fn nobody_takes_the_number_of_the_player() {
+        let mut t = Table::joined();
+        let double = Packet::SpawnPlayer { entity_id: OWN, name: "Double".into(), x: 0, y: 80 * 32, z: 0, yaw: 0, pitch: 0, held_item: 4 };
+        t.play(vec![double, Packet::EntityEquipment { entity_id: OWN, slot: 0, item_id: 4, damage: 0 }]);
+        t.play(vec![item(OWN)]);
+        let e = t.client.e().unwrap();
+        assert!(is_local(e) && e.player().name == "Player" && e.player().held().is_none());
+        assert_eq!(t.client.world.entities.len(), 1);
+        // To be destroyed or picked up does nothing to him either.
+        t.play(vec![Packet::CollectItem { item_entity_id: OWN, collector_id: OWN }, Packet::DestroyEntity { entity_id: OWN }]);
+        assert!(t.client.e().is_some_and(is_local));
+    }
+
+    #[test]
+    fn pistons_know_six_sides() {
+        let mut t = Table::joined();
+        t.play(vec![Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }, map(0, 0, 0, 15, 0)]);
+        for piston in [29, 33] {
+            for (action, side) in (0..=1).flat_map(|a| [6, 7, 14, 255].map(|s| (a, s))) {
+                t.play(vec![
+                    Packet::BlockChange { x: 5, y: 5, z: 5, block_type: piston, block_metadata: 1 },
+                    Packet::BlockAction { x: 5, y: 5, z: 5, a: action, b: side },
+                ]);
+                t.client.step();
+                assert_eq!(t.client.world.block_id(5, 5, 5), piston, "{action} {side}");
+                assert_eq!(t.client.world.tile_entities.all_moving().count(), 0, "{piston} {action} {side}");
+            }
+        }
+    }
+
+    #[test]
+    fn riders_sit_whether_or_not_their_vehicle_is_known() {
+        let mut t = Table::joined();
+        let sits = |t: &Table| crate::figures::creature(t.client.world.entity(51).unwrap(), &t.client.world).unwrap().riding;
+        t.play(vec![player(51)]);
+        assert!(!sits(&t));
+        t.play(vec![Packet::EntityMetadata { entity_id: 51, metadata: vec![(0, MetaValue::Byte(4))] }]);
+        assert!(sits(&t));
+    }
+
+    #[test]
+    fn what_comes_with_a_new_world_is_not_lost() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        t.play(vec![item(50)]);
+        t.client.with_player(|e, _| e.player_mut().stats.add(player::Stat::Jumps, 3));
+        t.play(vec![
+            Packet::GameState { reason: 1 },
+            Packet::Respawn { dimension: -1 },
+            player(51),
+            Packet::EntityEquipment { entity_id: 51, slot: 0, item_id: 276, damage: 0 },
+            Packet::EntityMetadata { entity_id: 51, metadata: vec![(0, MetaValue::Byte(2))] },
+            Packet::SpawnMob { entity_id: 52, kind: 90, x: 0, y: 80 * 32, z: 0, yaw: 0, pitch: 0, metadata: vec![(16, MetaValue::Byte(1))] },
+        ]);
+        t.client.step();
+        let world = &t.client.world;
+        // The player is there before anyone else.
+        assert_eq!(world.entities.iter().map(|e| e.id).collect::<Vec<_>>(), [OWN, 51, 52]);
+        let other = world.entity(51).unwrap();
+        assert!(other.is_sneaking());
+        assert_eq!(other.player().held().map(|s| s.id), Some(276));
+        assert!(matches!(&world.entity(52).unwrap().kind, EntityKind::Pig(p) if p.saddled));
+        assert!(!world.weather.raining);
+        assert_eq!(t.client.stats().get(&2010), Some(&3));
+    }
+
+    #[test]
+    fn who_gets_off_stays_where_the_server_puts_him() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        let cart = Packet::SpawnObject { entity_id: 60, kind: 10, x: 8 * 32, y: 70 * 32, z: 8 * 32, thrown: (0, [0; 3]) };
+        let ride = |vehicle_id| Packet::AttachEntity { entity_id: OWN, vehicle_id };
+        let to = |x: f64| Packet::PlayerPositionLook { x, y: 91.62, stance: 90.0, z: 30.5, yaw: 0.0, pitch: 0.0, on_ground: false };
+        let place = |t: &Table| { let e = t.client.e().unwrap(); (e.vehicle, e.x, e.z) };
+        t.play(vec![cart, ride(60)]);
+        assert_eq!(t.client.e().unwrap().vehicle, Some(60));
+        t.play(vec![ride(-1), to(30.5)]);
+        assert_eq!(place(&t), (None, 30.5, 30.5));
+        // The other way round he stands on the cart.
+        t.play(vec![ride(60)]);
+        t.play(vec![to(40.5), ride(-1)]);
+        let cart = t.client.world.entity(60).map(|c| (c.x, c.z)).unwrap();
+        assert_eq!(place(&t), (None, cart.0, cart.1));
+        // A cart that goes away lets him off in the same manner.
+        t.play(vec![ride(60)]);
+        t.play(vec![Packet::DestroyEntity { entity_id: 60 }, to(50.5)]);
+        assert_eq!(place(&t), (None, 50.5, 30.5));
+    }
+
+    #[test]
+    fn the_fishing_rod_swings_for_everyone() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        for (item, swings) in [(346, true), (261, false)] {
+            t.play(vec![Packet::SetSlot { window_id: 0, slot: 36, item: Some(WireItem::new(item, 1, 0)) }]);
+            t.told();
+            t.client.use_item();
+            t.client.step();
+            let told = t.told();
+            let used = told.iter().position(|p| matches!(p, Packet::PlayerBlockPlacement { .. })).unwrap();
+            let swung = matches!(told[used + 1], Packet::Animation { entity_id: OWN, animation: 1 });
+            assert_eq!(swung, swings, "{item}: {told:?}");
+        }
+    }
+
+    #[test]
+    fn the_inventory_opens_over_a_window_that_a_portal_covered() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        let stone = Some(WireItem::new(1, 5, 0));
+        t.play(vec![
+            Packet::SetSlot { window_id: 0, slot: 36, item: Some(WireItem::new(4, 2, 0)) },
+            Packet::OpenWindow { window_id: 5, kind: 0, title: "Chest".into(), slots: 27 },
+            Packet::SetSlot { window_id: 5, slot: 1, item: stone },
+        ]);
+        // The portal closes the screen and tells nobody.
+        t.client.close_window();
+        t.told();
+        t.client.opened_inventory();
+        let window = t.client.window();
+        assert_eq!((window.slots.len(), window.slots[1]), (45, None));
+        assert_eq!(window.slots[36].as_ref().map(|s| s.id), Some(4));
+        // Beta still clicks into the chest, but says that it was the inventory.
+        t.client.click_window(1, 0, false);
+        t.client.step();
+        assert!(t.told().iter().any(|p| matches!(p, Packet::WindowClick { window_id: 0, slot: 1, item, .. } if *item == stone)));
+        assert_eq!(t.client.window().cursor.as_ref().map(|s| s.id), Some(1));
+        // Closing the inventory closes the chest, and then all is well.
+        t.client.leave_window();
+        t.client.step();
+        assert!(t.told().contains(&Packet::CloseWindow { window_id: 5 }));
+        t.client.opened_inventory();
+        t.client.click_window(36, 0, false);
+        assert_eq!(t.client.window().cursor.as_ref().map(|s| s.id), Some(4));
+        t.client.step();
+        assert!(t.told().iter().any(|p| matches!(p, Packet::WindowClick { window_id: 0, slot: 36, .. })));
+    }
+
+    #[test]
+    fn a_servers_world_waits_for_no_block() {
+        let mut t = Table::joined();
+        t.play((-1..=1).flat_map(|x| (-1..=1).map(move |z| Packet::PreChunk { chunk_x: x, chunk_z: z, load: true })).collect());
+        t.client.world.schedule_tick(5, 5, 5, 8, 5);
+        assert_eq!(t.client.world.scheduled_ticks().len(), 0);
+    }
+
+    #[test]
+    fn the_player_can_be_moved_like_everyone_else() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        t.told();
+        // Beta answers a swing with a swing.
+        t.play(vec![Packet::Animation { entity_id: OWN, animation: 1 }]);
+        assert!(t.client.e().unwrap().player().swinging);
+        t.client.step();
+        assert!(t.told().contains(&Packet::Animation { entity_id: OWN, animation: 1 }));
+        // His eyes sink to his feet, as for all others, and there they stay.
+        t.play(vec![Packet::EntityTeleport { entity_id: OWN, x: 320, y: 72 * 32, z: 320, yaw: 0, pitch: 0 }]);
+        (0..3).for_each(|_| t.client.step());
+        let e = t.client.e().unwrap();
+        assert_eq!((e.x, e.z, e.y - e.aabb.min_y), (10.0, 10.0, 0.0));
+        t.told();
+        t.play(vec![Packet::PlayerPositionLook { x: 8.5, y: 80.0, stance: 0.0, z: 8.5, yaw: 0.0, pitch: 0.0, on_ground: false }]);
+        assert!(t.told().iter().any(|p| matches!(p, Packet::PlayerPositionLook { y, stance, .. } if *y == 80.0 && *stance == 80.0)));
+        // The empty report glides to the last place as well.
+        t.play(vec![Packet::EntityTeleport { entity_id: OWN, x: 320, y: 72 * 32, z: 320, yaw: 0, pitch: 0 }]);
+        (0..3).for_each(|_| t.client.step());
+        t.place(20.5, 70.0, 20.5);
+        t.play(vec![Packet::Entity { entity_id: OWN }, player(51)]);
+        assert_eq!(t.client.e().unwrap().living.lerp.steps, 3);
+        t.play(vec![Packet::Entity { entity_id: 51 }]);
+        assert_eq!(t.client.world.entity(51).unwrap().living.lerp.steps, 3);
+    }
+
+    #[test]
+    fn a_second_login_starts_over() {
+        const NEW: i32 = 9;
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        t.play(vec![item(50), Packet::SetSlot { window_id: 0, slot: 36, item: Some(WireItem::new(4, 2, 0)) }]);
+        t.client.hands.out.clear();
+        t.play(vec![Packet::Login { protocol_version: NEW, username: String::new(), map_seed: 5, dimension: -1 }, item(OWN)]);
+        assert_eq!((t.client.id(), t.client.world.dimension, t.client.world.seed), (NEW, -1, 5));
+        let e = t.client.e().unwrap();
+        assert!(is_local(e) && e.player().held().is_some_and(|s| s.id == 4));
+        assert_eq!(t.client.world.entities.iter().map(|e| e.id).collect::<Vec<_>>(), [NEW, OWN]);
+        assert!(t.client.hands.out.contains(&WorldEvent::Open(Screen::Downloading)));
+        assert!(!t.client.hands.out.contains(&WorldEvent::CloseScreen));
+        t.place(8.5, 70.0, 8.5);
+        assert!(t.client.hands.out.contains(&WorldEvent::CloseScreen));
+    }
+
+    #[test]
+    fn blocks_hold_64_of_a_kind() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        let many = Some(WireItem::new(4, 100, 0));
+        for (kind, slots, limit) in [(0, 27, 64), (1, 9, 100), (2, 3, 64), (3, 9, 64)] {
+            t.play(vec![
+                Packet::OpenWindow { window_id: 5, kind, title: String::new(), slots },
+                Packet::SetSlot { window_id: 5, slot: 1, item: many },
+                Packet::SetSlot { window_id: 0, slot: 36, item: many },
+            ]);
+            let window = t.client.window();
+            let own = window.slots.len() - 36;
+            assert_eq!((window.slots[1].unwrap().count, window.slots[own + 27].unwrap().count), (limit, 100), "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_last_words_arrive() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        t.told();
+        // The client leaves in the middle of a flood that it has not read.
+        let mut flood = t.server.try_clone().unwrap();
+        let mut bytes = Vec::new();
+        (0..60_000).for_each(|_| Packet::Chat { message: "x".repeat(50) }.encode(&mut bytes).unwrap());
+        let writer = std::thread::spawn(move || drop(flood.write_all(&bytes)));
+        std::thread::sleep(Duration::from_millis(200));
+        let Table { mut client, mut server } = t;
+        client.chat("bye");
+        let _ = client.close(&mut |_| {});
+        drop(client);
+        std::thread::sleep(Duration::from_millis(500));
+        let (mut decoder, mut part, mut told) = (StreamDecoder::new(Side::Server), [0; 4096], Vec::new());
+        server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        while let Ok(n @ 1..) = server.read(&mut part) {
+            decoder.feed(&part[..n]);
+            told.extend(std::iter::from_fn(|| decoder.next_packet().unwrap()));
+        }
+        writer.join().unwrap();
+        assert!(told.contains(&Packet::Chat { message: "bye".into() }), "{told:?}");
+        assert_eq!(told.last(), Some(&Packet::Disconnect { reason: "Quitting".into() }));
     }
 
     #[test]
@@ -1137,6 +1436,29 @@ mod tests {
         t.client.step();
         t.client.step();
         assert!(t.client.world.entity(50).is_some());
+    }
+
+    #[test]
+    fn the_server_writes_on_the_sign_that_the_player_writes() {
+        let mut t = Table::joined();
+        let sign = |text: &str| Packet::UpdateSign { x: 3, y: 70, z: 4, lines: [text.into(), String::new(), String::new(), String::new()] };
+        t.play(vec![
+            Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true },
+            Packet::BlockChange { x: 3, y: 70, z: 4, block_type: 63, block_metadata: 0 },
+        ]);
+        t.place(8.5, 70.0, 8.5);
+        assert!(t.client.sign_text().is_none());
+        t.client.with_player(|e, _| e.player_mut().editing_sign = Some((3, 70, 4)));
+        t.client.follow();
+        t.client.type_sign(["mine".into(), "too".into(), String::new(), String::new()]);
+        t.play(vec![sign("yours")]);
+        let lines = t.client.sign_text().unwrap();
+        assert_eq!(lines, ["yours", "", "", ""]);
+        t.told();
+        t.client.finish_sign(lines);
+        t.client.step();
+        assert!(t.told().contains(&sign("yours")));
+        assert!(t.client.sign_text().is_none());
     }
 
     #[test]

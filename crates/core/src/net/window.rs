@@ -70,6 +70,12 @@ impl WindowKind {
         false
     }
 
+    /// What becomes of a stack in one of the window's own slots. Blocks hold 64 of a kind at most, grids do not care.
+    pub fn kept(self, item: Slot) -> Slot {
+        let limit = if self.grid().is_empty() { 64 } else { i8::MAX };
+        item.map(|i| WireItem { count: i.count.min(limit), ..i })
+    }
+
     /// Crafting input slots. Slot 0 holds the result.
     pub fn grid(self) -> Range<usize> {
         match self {
@@ -103,16 +109,19 @@ struct BlockSlots(Vec<Option<ItemStack>>);
 impl Storage for BlockSlots {
     fn len(&self) -> usize { self.0.len() }
     fn get(&self, slot: usize) -> Option<ItemStack> { self.0[slot] }
-    fn set(&mut self, slot: usize, stack: Option<ItemStack>) { self.0[slot] = stack; }
+    fn set(&mut self, slot: usize, stack: Option<ItemStack>) { self.0[slot] = container::capped(stack); }
 }
 
-/// Only the thrown stacks matter here. The server counts statistics and numbers new maps.
-struct Thrown(Vec<WireItem>);
+/// Where clicks put what leaves the window. The server counts the statistics.
+struct Outside<'a> {
+    thrown: Vec<WireItem>,
+    new_map: &'a mut dyn FnMut() -> i16,
+}
 
-impl ContainerHost for Thrown {
-    fn drop_stack(&mut self, stack: ItemStack) { self.0.push(stack.into()); }
+impl ContainerHost for Outside<'_> {
+    fn drop_stack(&mut self, stack: ItemStack) { self.thrown.push(stack.into()); }
     fn add_stat(&mut self, _: StatId, _: i32) {}
-    fn new_map(&mut self) -> i16 { 0 }
+    fn new_map(&mut self) -> i16 { (self.new_map)() }
 }
 
 impl Window {
@@ -121,11 +130,14 @@ impl Window {
     }
 
     /// Run something on the real container that holds these slots.
-    fn with<R>(&mut self, f: impl FnOnce(&mut Container, &mut Inventory, &mut BlockSlots, &mut Thrown) -> R) -> R {
+    fn with<R>(
+        &mut self, new_map: &mut dyn FnMut() -> i16,
+        f: impl FnOnce(&mut Container, &mut Inventory, &mut BlockSlots, &mut Outside) -> R,
+    ) -> R {
         let mut window = Container::new(self.kind.container());
         let mut inventory = Inventory::new();
         let mut block = BlockSlots(vec![None; self.kind.own_slots()]);
-        let mut thrown = Thrown(Vec::new());
+        let mut outside = Outside { thrown: Vec::new(), new_map };
         for (slot, item) in self.slots.iter().enumerate() {
             let stack = item.map(ItemStack::from);
             // Straight into the grid: `put` would work out the recipe for every cell.
@@ -135,19 +147,20 @@ impl Window {
             }
         }
         inventory.held = self.cursor.map(Into::into);
-        let out = f(&mut window, &mut inventory, &mut block, &mut thrown);
+        let out = f(&mut window, &mut inventory, &mut block, &mut outside);
         for (slot, item) in self.slots.iter_mut().enumerate() {
             *item = window.get(slot, &inventory, &block).map(Into::into);
         }
         self.cursor = inventory.held.map(Into::into);
-        self.dropped = thrown.0;
+        self.dropped = outside.thrown;
         out
     }
 
     /// Work out the crafting result again. Needed after the grid changed from outside.
     pub fn update_result(&mut self) {
         if !self.kind.grid().is_empty() {
-            self.with(|window, inventory, block, _| {
+            // Only taking the result out makes a map.
+            self.with(&mut || 0, |window, inventory, block, _| {
                 let first = window.grid[0];
                 window.put(1, first, inventory, block);
             });
@@ -155,13 +168,14 @@ impl Window {
     }
 
     /// Run a click. The return value is what the client sends along as proof: a copy of the clicked stack.
-    pub fn click(&mut self, slot: i16, button: i8, shift: bool) -> Slot {
+    /// `new_map` numbers a map that the click makes. The proof still carries the number 0 of the recipe.
+    pub fn click(&mut self, slot: i16, button: i8, shift: bool, mut new_map: impl FnMut() -> i16) -> Slot {
         self.dropped.clear();
         if slot != OUTSIDE && !(0..self.slots.len() as i16).contains(&slot) {
             return None;
         }
-        self.with(|window, inventory, block, thrown| {
-            window.click(slot as i32, button as u8, shift, inventory, block, thrown).map(Into::into)
+        self.with(&mut new_map, |window, inventory, block, outside| {
+            window.click(slot as i32, button as u8, shift, inventory, block, outside).map(Into::into)
         })
     }
 }

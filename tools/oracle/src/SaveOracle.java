@@ -24,6 +24,7 @@ public class SaveOracle {
             case "region": region(new File(a[1]), a[2]); break;
             case "make-world": rnd = new Random(Long.parseLong(a[3])); makeWorld(new File(a[1]), a[2], Boolean.parseBoolean(a[4])); break;
             case "dump": dump(new File(a[1]), a[2]); break;
+            case "resave": resave(new File(a[1]), a[2]); break;
             case "open": openInGame(new File(a[1]), a[2]); break;
             case "list": list(new File(a[1])); break;
             case "rename": new hi(new File(a[1])).a(a[2], new String(hex(a[3]), "UTF-8")); break;
@@ -404,6 +405,16 @@ public class SaveOracle {
                     to.a(chunk, world, c);
                     nu stored = as.a((DataInput) rj.c(base, cx, cz)).k("Level");
                     c.a("LastUpdate", 0L);
+                    // The game shows a chunk that was moved by hand here, with its tile entities in the same blocks,
+                    // but leaves its old numbers in it.
+                    sp tiles = c.l("TileEntities");
+                    for (int t = 0; t < tiles.c(); t++) {
+                        nu tile = (nu) tiles.a(t);
+                        tile.a("x", tile.e("x") + (cx - chunk.j) * 16);
+                        tile.a("z", tile.e("z") + (cz - chunk.k) * 16);
+                    }
+                    c.a("xPos", cx);
+                    c.a("zPos", cz);
                     c.a("TileEntities", sorted(c.l("TileEntities")));
                     if (System.getenv("SAVE_FULL") != null) out.println("full " + cx + " " + cz + " " + hex(bytes(c)));
                     out.println("chunk " + dim + " " + cx + " " + cz + " " + hex(java.security.MessageDigest.getInstance("MD5").digest(bytes(c)))
@@ -421,6 +432,21 @@ public class SaveOracle {
                 nu c = new nu();
                 map.b(c);
                 out.println("map " + f.getName() + " " + hex(bytes(c)));
+            }
+        }
+        rj.a();
+    }
+
+    /** Loads and saves every chunk of the Overworld. */
+    static void resave(File saves, String name) throws Exception {
+        File base = new File(saves, name);
+        fd world = newWorld(scratchFor(saves), "resave", 1L);
+        ld store = new ld(base);
+        for (File f : new File(base, "region").listFiles()) {
+            String[] p = f.getName().split("\\.");
+            for (int i = 0; i < 1024; i++) {
+                lm chunk = store.a(world, Integer.parseInt(p[1]) * 32 + i % 32, Integer.parseInt(p[2]) * 32 + i / 32);
+                if (chunk != null) store.a(world, chunk);
             }
         }
         rj.a();

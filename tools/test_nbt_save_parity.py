@@ -6,6 +6,7 @@
   region   the same writes through both region file classes; files must be byte-equal but for timestamps
   worlds   a jar-made world read by Melon, Melon's copy of it loaded by the jar, and a live load and
            save, after which the jar must still find every entity and tile entity
+  moved    a world whose region files were renamed by hand
   convert  an old-format world converted by both
   menu     world list, rename, delete, folder names, seeds, map ids
   stats    statistics files read and written by both
@@ -170,6 +171,23 @@ def worlds(count):
         resaved(f"world {i}", saves, f"jar{i}")
 
 
+def moved():
+    """Region files renamed by hand, so that every chunk in them claims another place."""
+    saves = folder("moved")
+    jar("make-world", saves, "moved", 5, "false")
+    region = os.path.join(saves, "moved", "region")
+    old = sorted(os.listdir(region))
+    for name in old:
+        _, x, z, end = name.split(".")
+        os.rename(os.path.join(region, name), os.path.join(region, f"r.{int(x) + 7}.{int(z) - 5}.{end}"))
+    new = sorted(os.listdir(region))
+    resaved("moved chunks", saves, "moved")
+    check("moved chunks: melon saves them in their new place", new, sorted(os.listdir(os.path.join(saves, "moved.live", "region"))))
+    # Beta writes them back to the old place, over whatever is there.
+    jar("resave", saves, "moved")
+    check("moved chunks: the jar does not", sorted(old + new), sorted(os.listdir(region)))
+
+
 def real_worlds(source):
     saves = folder("real")
     for i, world in enumerate(sorted(os.listdir(source))):
@@ -279,7 +297,7 @@ def main():
                    check=True, capture_output=True, timeout=120)
     subprocess.run(["cargo", "build", "-q", "-p", "melon-core", "--example", "nbt_save_probe"], cwd=ROOT, check=True, capture_output=True, timeout=900)
     steps = [("cases", lambda: cases(options.rounds)), ("damaged", lambda: damaged(options.rounds)), ("region", lambda: [region(seed) for seed in range(SEED * 100, SEED * 100 + 3 * SCALE)]), ("worlds", lambda: worlds(3)),
-             ("convert", convert), ("menu", menu), ("stats", stats)]
+             ("moved", moved), ("convert", convert), ("menu", menu), ("stats", stats)]
     if options.saves:
         steps.append(("real worlds", lambda: real_worlds(options.saves)))
     if options.stats:

@@ -394,7 +394,7 @@ fn meet_portal(e: &mut Entity, world: &mut World) {
     }
     if step.interrupts {
         if !world.remote && e.vehicle.is_some() { e.mount(world, None); }
-        using::close_window(world, e);
+        using::portal_shuts_window(world, e);
     }
     if step.trigger_sound { portal_sound(e, world, "portal.trigger"); }
     if step.travel {

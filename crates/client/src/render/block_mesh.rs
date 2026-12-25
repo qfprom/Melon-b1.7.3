@@ -406,7 +406,7 @@ impl<'a, V: BlockView> Mesher<'a, V> {
             let base = if tinted { scale(tint, SHADE[face]) } else { gray(SHADE[face]) };
             let colors = light.map(|l| scale(base, l));
             self.face(at, face, &bounds, tile, turns[face], 0.0, colors);
-            if face > 1 && tile.index == GRASS_SIDE && self.tile_override.is_none() {
+            if self.options.fancy && face > 1 && tile.index == GRASS_SIDE && self.tile_override.is_none() {
                 let colors = colors.map(|c| [c[0] * tint[0], c[1] * tint[1], c[2] * tint[2]]);
                 self.face(at, face, &bounds, GRASS_SIDE_TINTED.into(), turns[face], 0.0, colors);
             }

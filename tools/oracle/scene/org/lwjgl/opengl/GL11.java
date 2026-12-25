@@ -6,6 +6,9 @@ import java.util.*;
 /**
  * An OpenGL 1.1 that draws nothing. It keeps matrices, state and display lists, and records every primitive in eye
  * space with its final vertex colours. Anything the world renderer does not use is missing on purpose.
+ *
+ * Matrices are rounded as the graphics driver rounds them (tools/test_gl_transform_parity.py): far from the middle of a
+ * region of terrain that moves a corner by up to 1/5000 of a block, and exact arithmetic would not be what Beta shows.
  */
 public class GL11 {
     /** Primitives drawn with one state. Vertices are x y z u v r g b a. */
@@ -72,9 +75,22 @@ public class GL11 {
     public static void multiply(double[] b) {
         double[] a = toProjection ? projection : view, o = new double[16];
         for (int c = 0; c < 4; c++)
-            for (int r = 0; r < 4; r++)
-                for (int k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+            for (int r = 0; r < 4; r++) {
+                float[] part = new float[4];
+                for (int k = 0; k < 4; k++) part[k] = (float) a[k * 4 + r] * (float) b[c * 4 + k];
+                o[c * 4 + r] = (part[0] + part[1]) + (part[2] + part[3]);
+            }
         if (toProjection) projection = o; else view = o;
+    }
+
+    /** The driver's sine of an angle in radians. */
+    static float sine(float x) {
+        float turns = (float) Math.rint(x * 0.31830987f), y = x;
+        for (float part : new float[] { 3.140625f, 9.676536e-4f, 5.126688e-12f }) y = Math.fma(-turns, part, y);
+        float square = y * y, sum = 2.605756e-6f;
+        for (float k : new float[] { -1.9809596e-4f, 8.333063e-3f, -0.1666666f }) sum = sum * square + k;
+        float s = y + y * (square * sum);
+        return turns % 2 == 0 ? s : -s;
     }
 
     public static double[] viewMatrix() { return view.clone(); }
@@ -136,7 +152,8 @@ public class GL11 {
     public static void glRotatef(float d, float ax, float ay, float az) {
         issue(() -> {
             double n = Math.sqrt((double) ax * ax + (double) ay * ay + (double) az * az), x = ax / n, y = ay / n, z = az / n;
-            double c = Math.cos(Math.toRadians(d)), s = Math.sin(Math.toRadians(d)), i = 1 - c;
+            float angle = d * (float) (Math.PI / 180);
+            double c = d == 0 ? 1 : sine(Math.abs(angle) + (float) (Math.PI / 2)), s = d == 0 ? 0 : sine(angle), i = 1 - c;
             multiply(new double[] { x * x * i + c, y * x * i + z * s, x * z * i - y * s, 0, x * y * i - z * s, y * y * i + c, y * z * i + x * s, 0,
                 x * z * i + y * s, y * z * i - x * s, z * z * i + c, 0, 0, 0, 0, 1 });
         });
@@ -201,9 +218,10 @@ public class GL11 {
         double[][] eye = new double[count][];
         for (int[] prim : prims) for (int i : prim) {
             if (eye[i] == null) {
-                double x = p[i * 5], y = p[i * 5 + 1], z = p[i * 5 + 2];
+                float x = p[i * 5], y = p[i * 5 + 1], z = p[i * 5 + 2];
                 eye[i] = new double[3];
-                for (int r = 0; r < 3; r++) eye[i][r] = view[r] * x + view[4 + r] * y + view[8 + r] * z + view[12 + r];
+                for (int r = 0; r < 3; r++)
+                    eye[i][r] = Math.fma(z, (float) view[8 + r], Math.fma(y, (float) view[4 + r], x * (float) view[r])) + (float) view[12 + r];
             }
             int from = shade == 7424 ? prim[prim.length - 1] : i; // flat shading: the last corner decides
             float[] now = c == null ? color : c[from], out = new float[4];

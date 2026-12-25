@@ -99,7 +99,21 @@ impl Part {
     }
 
     pub fn draw(&self, c: &mut Canvas) {
-        if self.visible {
+        if !self.visible {
+            return;
+        }
+        let at = self.pivot.map(|v| v * UNIT);
+        if self.rot == [0.0; 3] && !self.yaw_first {
+            // Beta goes there and back without keeping the matrix, and what rounding leaves behind moves the parts
+            // that follow. It decides which of two touching legs shows.
+            if at != [0.0; 3] {
+                c.translate(at[0], at[1], at[2]);
+            }
+            self.def.draw(c);
+            if at != [0.0; 3] {
+                c.translate(-at[0], -at[1], -at[2]);
+            }
+        } else {
             c.push();
             self.attach(c);
             self.def.draw(c);

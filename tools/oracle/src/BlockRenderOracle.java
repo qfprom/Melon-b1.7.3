@@ -93,6 +93,8 @@ public class BlockRenderOracle {
             settings.k = (Integer.parseInt(p[1]) & 1) != 0;
             px.a = settings.g = (Integer.parseInt(p[1]) & 2) != 0;
             uu.L.a(settings.j);
+            // The game copies this once a frame: a second, tinted layer on the sides of grass.
+            cv.a = settings.j;
             dim.f = tables[Integer.parseInt(p[2])];
             world.f = Integer.parseInt(p[3]);
             int mode = Integer.parseInt(p[4]), arg = Integer.parseInt(p[5]);

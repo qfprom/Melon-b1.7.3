@@ -24,6 +24,7 @@ First read on 2026-12-24, brought up to date the same evening on `main` `6a5f6c9
 - `level.dat` keeps the last saved `Player` tag while the player is between two dimensions. Beta takes him out of the old world first and then saves it, so the file has no player until the first save in the new one, and a crash in between costs him his things (`save/live.rs`, `save_level`; Beta `Minecraft.m()`, `ei.a(List)`). **Read.**
 - A saved chunk without its `SkyLight` or `HeightMap` array, or with one of the wrong length, gets both made anew. Missing `BlockLight` and `Data` start at 0. Beta means to do the same, but takes the empty array for a present one and fails at the first look into it (`save/chunk.rs`; Beta `to.a(fd, nu)`, `wi.a()`). **Read.**
 - Entities and tile entities with an unknown ID, or with damaged fields, stay in the chunk's save as they were, though the game does not show them. Beta drops those with an unknown ID, so its next save of the chunk loses them, and one with damaged fields makes it generate the whole chunk anew (`save/chunk.rs`, `split_known`; Beta `jc.a(nu, fd)`, `ow.c`). **Read.**
+- A chunk that was moved to another place by hand, for example by renaming its region file, belongs to the new place from then on. Beta shows it there too, with its chests in the same blocks, and means to correct its numbers, but writes them into the wrong tag. So it saves the chunk to the old place, over whatever is there, and the new place never changes. Its entities stay at their old coordinates in both (`save/chunk.rs`, `from_nbt`; Beta `ld.a(fd, int, int)`; `tools/test_nbt_save_parity.py`, step `moved`).
 - Statistics: the current file is copied to `.old`, then the new one is renamed over it. Beta renames twice, with a moment without a current file (`save/stats.rs`, `c0ea258`).
 - The second portal search, for a small site, stops at y 0. Beta's (`ur`, method `c`) has no check for the bottom of the world, so in a column open to the void it never ends and the game hangs (`dimension/travel.rs`; from the bytecode, not run).
 - A rail that is popped while it is being placed leaves its cell as it is. Beta throws a `NullPointerException` in `pc.a` (`block/rails.rs`).
@@ -35,6 +36,9 @@ First read on 2026-12-24, brought up to date the same evening on `main` `6a5f6c9
 - An entity value of type 7, which does not exist, ends the connection. Beta puts an empty place in the list and crashes when it applies the list to an entity (`net/wire.rs`, `metadata`; Beta `ud.a`). **Read.**
 - A picture in a texture pack that cannot be read is taken from the jar. Beta shows its "missingtex" picture at the first load, keeps the old picture when the pack is switched, and crashes if the file is no picture at all (`crates/client/src/render/batch.rs`, `load_image`; Beta `ji.b`). **Read.**
 - A texture pack in use that changes on the disk is loaded when the player leaves the texture pack screen with "Done". Beta finds the changed file but never opens it, so everything looks like the default pack until another pack is chosen or the game starts again (`crates/client/src/render/texture_pack.rs`; Beta `ik.a()`, `vp.a`). **Read.**
+- A block action of a server, or a saved moving block, may name a side of a piston that does not exist. Melon ignores the action and gives the saved block one of the six sides. Beta reads past the end of its tables and crashes (`block/pistons.rs`, `save/live.rs`).
+- An entity that a server gives the number of the player himself does not appear. In Beta it stands where it came in until the server removes it, for everything else about that number goes to the player (`net/client.rs`).
+- A server that logs the player in again while he plays puts him into the world it names, and the screen closes once he has a place there. Beta shows "Downloading terrain" for good (`net/client.rs`; from the source, not run).
 - A failure of the game or the graphics card saves the world and gives the reason. Beta shows a crash report window, which we do not have (`crates/client/src/crash.rs`, client-int `298ac91`).
 
 ### Weak points kept as in Beta
@@ -50,13 +54,15 @@ Finished save files have the same layout as Beta's. These risks are the same too
 
 ### Timing that Beta ties to the machine
 - Chunks in view load nearest first, a few per tick, and are made on other threads. Beta loads them as they are drawn, so its order depends on frame times (`game.rs`, `stream_chunks`).
-- Light runs in 20 batches per tick. Beta runs one per drawn frame (`game.rs`, `LIGHT_BATCHES_PER_TICK`).
+- The chunk count on the debug screen: Melon loads the land up to 10 chunks away ahead of need. Beta loads a chunk when it draws or ticks it, so it shows a smaller number until the player has looked around. The scripts of the picture comparison load the same land on both sides.
+- Light runs in up to 20 batches per tick at any frame rate. Beta runs one per drawn frame, so after a large change (an explosion, new land) light arrives sooner there at a high frame rate. The picture scripts let light finish in each tick on both sides, so they do not measure this (`game.rs`, `LIGHT_BATCHES_PER_TICK`).
 - The performance setting ("Max FPS", "Balanced", "Power saver") does not change how fast sections of land get their mesh, because other threads make them. Beta builds at least once per frame, and in the two slower modes it goes on in the time that is left of the frame (`crates/client/src/render/chunks.rs`; Beta `px.a(float, long)`). **Read.**
 - Tile entities of a chunk are listed in the order of Java 8 and later. Java 5 to 7 hash differently. Eight or more in one hash bucket may also differ (`world/tiles.rs`).
 
 ### Drawing and text
 - The TNT flash is blended additively. Beta uses the alpha of the frame buffer, which has none, so the picture is the same (`crates/client/src/entity_render/`).
 - Half a surrogate pair in a text field becomes U+FFFD. Both draw nothing (`crates/client/src/gui/widgets.rs`).
+- Half a surrogate pair in a saved text becomes U+FFFD, because a Rust `String` cannot hold it. Java keeps it. Seen only in files damaged on purpose; whether play can make such a text was not checked (`binio.rs`, `decode_java_modified_utf8`; allowed by name in `tools/test_nbt_save_parity.py`, step `damaged`).
 - "Advanced OpenGL" is kept, saved and rebuilds the chunks as in Beta, but does no occlusion queries, so it should cost only speed (`crates/client/src/render/scene.rs`). In Beta a query hides a chunk section whose box, 6 blocks larger on each side, has no visible pixel. With answers that are up to date the picture stays the same. Beta's answers come late, so sections can appear late there. A box around the camera shows no front side, so Beta can also hide a near section that is not among the 16 nearest; a small simulation puts that at 0.05 to 0.5 % of positions, and nobody has seen it in a game. The F3 count of hidden sections stays 0. **Read** in `n.java`.
 - Beta writes `stats_<user>_unsent.dat` again whenever a screen opens or closes, changed or not. Ours writes it only when a number changed, so our `.old` copy can be one change older. Beta reads the copy only when the file itself is gone (`crates/client/src/play/records.rs`).
 
@@ -76,12 +82,16 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 - Own choice: a rider who steers further than ten blocks in one packet is kicked, like someone who walks that far. As far as we know the original has no limit.
 - Own choice: a player whose packet makes the program fail is kicked with "Internal server error" and the server goes on.
 - Kept as we know it: each movement packet runs one tick of that player, up to 100 packets per server tick (`crates/server/src/session.rs`).
+- Inferred, never seen: a portal that shuts a workbench empties the grid once on our server (`tick_served` in `core/src/entity/player.rs`), twice in single player as measured. In the client jar the container (`it`) drops the grid once and the second drop is in the screen (`oo`), which a server should not have.
 - Kept as we know it: other players are not told of a death, so the body does not fall over for them (`crates/server/src/server.rs`).
 - Kept as we know it: only the rider is told which vehicle he is in. For others he follows the vehicle by his own position.
 - Own choice: a mob forgets its target when the target's chunk is unloaded. The shared class `ii` keeps hold of a target until it is dead, so a mob of the original should go on towards the place where the target was last. Single player is not concerned: neither game unloads chunks there (`entity/mobs/ai.rs`, `creature`).
 
 ### Beta differs from itself
-- Fog on large surfaces: Beta asks for the distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the one card measured, the distance is taken at the corners of a polygon. `render/draw.wgsl` does that on every card.
+- Fog on large surfaces: Beta asks for the distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the one card measured (NVIDIA GeForce RTX 5060 Laptop GPU, driver 621.14), the distance is taken at the corners of a polygon. `render/draw.wgsl` does that on every card.
+- Rows of pixels on an edge: when the player looks exactly north, east, south or west, a horizontal edge can run exactly through the middle of a row of pixels. Which face gets the row, and which texel at the border of its tile, depends on the last bit of an interpolation inside the graphics card, and OpenGL counts rows the other way. Most rows agree since the picture is drawn upside down. Three wrong rows, parts of them, remain in `land_noon` (0.07 % of the pixels) and one in `land_sunrise` (0.05 %). Drawing the right way up, with or without a correction for such edges, gave more wrong pixels over all scenes. The order of the corners within a quad makes no difference.
+- The matrix functions copy the ones of the same driver, bit by bit (`tools/test_gl_transform_parity.py`). Open: about one angle in 3000 (4 of 12000 measured) is off in the last bit, and a turn about a slanted axis (the portal's spin, a cart on a slope) was not measured to the bit.
+- Fences and stairs in the hand: up to 0.3 % of the pixels are off by 1 in 255 where a colour falls on exactly half a step.
 - Randomness seeded by the clock. The harnesses give both sides the same seed (`world.rs`, `entity/unseeded.rs`).
 - Which sound gives up its channel when many start in one burst depends on when the thread of Paul's sound library wakes up. With both sides settled after each sound, all 250 crowds agree (`crates/client/src/audio/engine.rs`, `64d83b3`).
 - Beta's drawing can make chunks. A falling block or lit TNT is drawn in its first tick somewhere between 0, 0, 0 and its place, and the search for ground under its shadow loads or generates the chunk there if it is less than 256 blocks away. Which chunk it is depends on the moment of the frame, so two runs of Beta differ too. Ours never loads land to draw. The live harness stops Beta from doing it.
@@ -185,4 +195,7 @@ stack put into the same slot as the same object, because our stacks are values. 
 | A tick handled 100 waiting packets, Beta 101 | `85e26f4` |
 | `stats_<user>.dat` was not read | `aca9121` |
 | The item in hand dipped one tick early for an equal item, and not for the same tool with other damage | `d2b0397` |
+| The first picture of a world did not load the 3x3 chunks around the nearest section of Beta's grid, which still lies at the origin then (`n.java`, methods `a(fd)` and `a(ls, boolean)`). They stay loaded, so furnaces and water in them go on | `fcbbbb7` |
 | The old server sent chunks from `finished_chunk`, which always loads 3x3 chunks, so borders differed from a real session. Only tests and `worldgen_probe` still use it | `5748ccf` |
+| Rain and thunder of a saved world darkened the sky from the start, in Beta only after the first tick, which spawns mobs by the light of a clear sky (`fd.java`, constructors) | `637b8d6` |
+| The sound of a journey through a portal was not heard in single player | `c02863f` |

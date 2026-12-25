@@ -36,8 +36,10 @@ const KEEP_ALIVE_TICKS: u32 = 20;
 pub struct Body {
     pub x: f64,
     pub feet: f64,
-    /// Eye position. It differs from `feet` plus [`EYE_HEIGHT`] while the player climbs a step.
+    /// Eye position. It differs from `feet` plus `height` while the player climbs a step.
     pub eyes: f64,
+    /// Eyes above the feet, [`EYE_HEIGHT`] for a player who stands on his own.
+    pub height: f64,
     pub z: f64,
     pub motion: [f64; 3],
     pub yaw: f32,
@@ -51,7 +53,7 @@ pub struct Body {
 impl Body {
     pub fn standing(x: f64, feet: f64, z: f64) -> Self {
         Self {
-            x, feet, eyes: feet + EYE_HEIGHT, z, motion: [0.0; 3], yaw: 0.0, pitch: 0.0, on_ground: false, sneaking: false,
+            x, feet, eyes: feet + EYE_HEIGHT, height: EYE_HEIGHT, z, motion: [0.0; 3], yaw: 0.0, pitch: 0.0, on_ground: false, sneaking: false,
             ticked: true,
         }
     }
@@ -75,6 +77,8 @@ pub struct RemoteEntity {
     pub serial: u32,
     news: News,
     pub kind: EntityKind,
+    /// Where it came in, in 1/32 block.
+    pub start: [i32; 3],
     /// Position in 1/32 block. Relative moves add to this one, never to `pos`.
     pub reported: [i32; 3],
     pub pos: [f64; 3],
@@ -100,7 +104,7 @@ impl RemoteEntity {
     fn new(id: i32, kind: EntityKind, reported: [i32; 3], yaw: f32, pitch: f32) -> Self {
         let pos = reported.map(|v| v as f64 / 32.0);
         Self {
-            id, serial: 0, news: News { equipment: true, ..News::default() }, kind, reported, pos, last_pos: pos, yaw, pitch, last_yaw: yaw, last_pitch: pitch, motion: [0.0; 3],
+            id, serial: 0, news: News { equipment: true, ..News::default() }, kind, start: reported, reported, pos, last_pos: pos, yaw, pitch, last_yaw: yaw, last_pitch: pitch, motion: [0.0; 3],
             metadata: BTreeMap::new(), equipment: [None; 5], vehicle: None, target: pos, target_yaw: yaw,
             target_pitch: pitch, steps: 0,
         }
@@ -247,6 +251,8 @@ pub struct NetClient {
     held: usize,
     own_window: OpenWindow,
     open: Option<OpenWindow>,
+    /// The inventory's screen is open, whatever window is in front.
+    shows_own: bool,
     predictions: Vec<Prediction>,
     sent: Sent,
     waiting: u32,
@@ -291,6 +297,7 @@ impl NetClient {
             held: 0,
             own_window: OpenWindow::new(0, WindowKind::Player),
             open: None,
+            shows_own: false,
             predictions: Vec::new(),
             sent: Sent { pos: [0.0; 4], look: [0.0; 2], sneaking: false, slot: 0 },
             waiting: 0,
@@ -342,9 +349,20 @@ impl NetClient {
         self.inventory[self.held] = item.filter(|i| i.count > 0);
     }
 
-    /// The window in front: the open container, or else the player's own.
+    /// The window that the screen shows: the open container, or else the player's own.
     pub fn window(&self) -> Window {
+        if self.shows_own { self.assemble(&self.own_window) } else { self.in_front() }
+    }
+
+    fn in_front(&self) -> Window {
         self.assemble(self.open.as_ref().unwrap_or(&self.own_window))
+    }
+
+    /// The player opened the inventory's screen. A portal closes the screen of a container without a word about its
+    /// window, which then stays in front: it takes the clicks, and the server hears that they went to the inventory.
+    /// This is a mistake of the game, and it lasts until the inventory is closed.
+    pub fn open_inventory(&mut self) {
+        self.shows_own = true;
     }
 
     pub fn has_open_window(&self) -> bool {
@@ -361,7 +379,6 @@ impl NetClient {
     /// Report the player's step, then take in what the server sent.
     pub fn tick(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
         if matches!(self.stage, Stage::Loading | Stage::Playing) {
-            self.sync_slot();
             if body.ticked {
                 self.report_body(body);
             }
@@ -388,7 +405,6 @@ impl NetClient {
     /// server is given up in half the time.
     pub fn wait(&mut self, world: &mut impl ClientWorld, body: &mut Body) -> Vec<ClientEvent> {
         if self.stage == Stage::Loading {
-            self.sync_slot();
             self.waiting += 1;
             if self.waiting % KEEP_ALIVE_TICKS == 0 {
                 self.conn.send(Packet::KeepAlive {});
@@ -418,6 +434,7 @@ impl NetClient {
     pub fn disconnect(&mut self) {
         if self.stage != Stage::Over {
             self.conn.finish(Packet::Disconnect { reason: "Quitting".into() });
+            self.conn.linger();
             self.stage = Stage::Over;
         }
     }
@@ -428,7 +445,8 @@ impl NetClient {
         self.events.push(ClientEvent::Disconnected { reason, kicked });
     }
 
-    /// Tell the server about a new hotbar slot. Happens by itself on every tick and before most actions.
+    /// Tell the server about a new hotbar slot. The game does this at the start of each tick, before the player's
+    /// input, and before most actions.
     pub fn sync_slot(&mut self) {
         if self.sent.slot != self.held {
             self.sent.slot = self.held;
@@ -496,14 +514,19 @@ impl NetClient {
         });
     }
 
+    /// What a block changes when it turns back is a guess again, and that one counts from this tick on.
     fn expire_predictions(&mut self, world: &mut impl ClientWorld) {
-        self.predictions.retain_mut(|p| {
+        let mut i = 0;
+        while let Some(p) = self.predictions.get_mut(i) {
             p.ticks_left -= 1;
-            if p.ticks_left == 0 {
-                world.set_block(p.at.0, p.at.1, p.at.2, p.before.0, p.before.1);
+            if p.ticks_left > 0 {
+                i += 1;
+                continue;
             }
-            p.ticks_left > 0
-        });
+            let Prediction { at, before, .. } = self.predictions.remove(i);
+            world.set_block(at.0, at.1, at.2, before.0, before.1);
+            self.await_guesses(world);
+        }
     }
 
     // Actions
@@ -631,16 +654,17 @@ impl NetClient {
     }
 
     /// Click into the window in front. The result shows at once, and the server checks it.
-    /// Returns how many stacks this threw out of the window.
-    pub fn click(&mut self, slot: i16, button: i8, shift: bool) -> usize {
+    /// Returns how many stacks this threw out of the window. `new_map` numbers a map that the click makes.
+    pub fn click(&mut self, slot: i16, button: i8, shift: bool, new_map: impl FnMut() -> i16) -> usize {
         if self.stage != Stage::Playing {
             return 0;
         }
-        let mut window = self.window();
+        let mut window = self.in_front();
+        let shows_own = self.shows_own;
         let front = self.front();
         front.next_action = front.next_action.wrapping_add(1);
-        let (window_id, action) = (front.id, front.next_action);
-        let item = window.click(slot, button, shift);
+        let (window_id, action) = (if shows_own { 0 } else { front.id }, front.next_action);
+        let item = window.click(slot, button, shift, new_map);
         self.store(&window);
         self.conn.send(Packet::WindowClick { window_id, slot, button, action, shift, item });
         window.dropped.len()
@@ -652,6 +676,7 @@ impl NetClient {
         self.cursor = None;
         let window_id = self.front().id;
         self.open = None;
+        self.shows_own = false;
         self.act(Packet::CloseWindow { window_id });
     }
 
@@ -665,7 +690,7 @@ impl NetClient {
         let mut open = open.clone();
         for (slot, item) in (first..open.kind.len()).zip(items) {
             if let Some(own) = open.own.get_mut(slot) {
-                *own = *item;
+                *own = open.kind.kept(*item);
             }
             self.store_slot(open.kind, slot, *item);
         }
@@ -696,6 +721,7 @@ impl NetClient {
                 self.events.push(ClientEvent::Health { before, now });
             }
             Packet::Respawn { dimension } => self.reborn(dimension, world),
+            Packet::Login { protocol_version, map_seed, dimension, .. } => self.log_in(protocol_version, map_seed, dimension, world),
             Packet::PlayerOnGround { .. } | Packet::PlayerPosition { .. } | Packet::PlayerLook { .. }
             | Packet::PlayerPositionLook { .. } => self.receive_place(packet, body),
             // The game knows no other kind than 0.
@@ -745,29 +771,40 @@ impl NetClient {
                 self.end("The server asks for authentication, which this client does not support".into(), false);
             }
             Packet::Login { protocol_version, map_seed, dimension, .. } => {
-                self.entity_id = protocol_version;
-                self.dimension = dimension;
-                self.stage = Stage::Loading;
-                world.reset(dimension);
-                self.events.push(ClientEvent::Joined { seed: map_seed, dimension });
+                self.log_in(protocol_version, map_seed, dimension, world);
             }
             Packet::Disconnect { reason } => self.end(reason, true),
             _ => {}
         }
     }
 
+    /// The server lets the player in, or puts him into another world with another number while he plays. Then he keeps
+    /// what he has.
+    fn log_in(&mut self, entity_id: i32, seed: i64, dimension: i8, world: &mut impl ClientWorld) {
+        self.entity_id = entity_id;
+        self.vehicle = None;
+        self.sent.slot = 0;
+        self.enter_world(dimension, world);
+        self.events.push(ClientEvent::Joined { seed, dimension });
+    }
+
+    fn enter_world(&mut self, dimension: i8, world: &mut impl ClientWorld) {
+        self.dimension = dimension;
+        self.stage = Stage::Loading;
+        self.waiting = 0;
+        self.entities.clear();
+        self.predictions.clear();
+        self.raining = false;
+        self.time = 0;
+        self.spawn = DEFAULT_SPAWN;
+        world.reset(dimension);
+    }
+
     /// The game gives the player a new body on every respawn: empty inventory, fresh windows.
     fn reborn(&mut self, dimension: i8, world: &mut impl ClientWorld) {
         let world_changed = dimension != self.dimension;
         if world_changed {
-            self.dimension = dimension;
-            self.stage = Stage::Loading;
-            self.waiting = 0;
-            self.entities.clear();
-            self.predictions.clear();
-            self.raining = false;
-            self.time = 0;
-            world.reset(dimension);
+            self.enter_world(dimension, world);
         }
         // The game forgets the spawn point on every respawn.
         self.spawn = DEFAULT_SPAWN;
@@ -776,6 +813,7 @@ impl NetClient {
         self.held = 0;
         self.own_window = OpenWindow::new(0, WindowKind::Player);
         self.open = None;
+        self.shows_own = false;
         self.health = None;
         self.vehicle = None;
         self.reported = [0; 3];
@@ -796,7 +834,7 @@ impl NetClient {
             Packet::PlayerLook { yaw, pitch, .. } => (b.yaw, b.pitch) = (yaw, pitch),
             _ => {}
         }
-        b.feet = b.eyes - EYE_HEIGHT;
+        b.feet = b.eyes - b.height;
         b.motion = [0.0; 3];
         let (x, y, stance, z, yaw, pitch) = (b.x, b.feet, b.eyes, b.z, b.yaw, b.pitch);
         self.conn.send(match packet {
@@ -827,14 +865,17 @@ impl NetClient {
                 for r in records {
                     let (x, y, z) = r.position();
                     let at = (chunk_x.wrapping_mul(16).wrapping_add(x), y, chunk_z.wrapping_mul(16).wrapping_add(z));
-                    self.confirm(at, at);
+                    // The other way round than for a single block, so what the block makes of itself stays for good.
                     world.set_block(at.0, at.1, at.2, r.block, r.meta);
+                    self.await_guesses(world);
+                    self.confirm(at, at);
                 }
             }
             Packet::BlockChange { x, y, z, block_type, block_metadata } => {
                 let at = (x, y as i32, z);
                 self.confirm(at, at);
                 world.set_block(x, y as i32, z, block_type, block_metadata);
+                self.await_guesses(world);
             }
             Packet::Explosion { x, y, z, ref destroyed, .. } => {
                 // The blocks count as predicted: the server confirms them one by one.
@@ -858,6 +899,7 @@ impl NetClient {
             Packet::OpenWindow { window_id, kind, title, slots } => {
                 if let Some(kind) = WindowKind::from_wire(kind, slots) {
                     self.open = Some(OpenWindow::new(window_id, kind));
+                    self.shows_own = false;
                     self.events.push(ClientEvent::WindowOpened { kind, title });
                 }
             }
@@ -931,6 +973,10 @@ impl NetClient {
         const UNIT: f64 = 1.0 / 32.0;
         let degrees = |v: i8| (v as i32 * 360) as f32 / 256.0;
         if let Some(mut entity) = spawned(&packet) {
+            if entity.id == self.entity_id {
+                // In the game it stands there until it is removed, for everything else about this number goes to the player.
+                return;
+            }
             self.spawned += 1;
             entity.serial = self.spawned;
             if matches!(packet, Packet::SpawnObject { .. }) && entity.motion != [0.0; 3] {
@@ -951,12 +997,12 @@ impl NetClient {
                 }
             }
             Packet::DestroyEntity { entity_id } => self.forget(entity_id),
-            Packet::EntityMove { entity_id, .. } | Packet::EntityLook { entity_id, .. } | Packet::EntityMoveLook { entity_id, .. } => {
+            Packet::Entity { entity_id } | Packet::EntityMove { entity_id, .. } | Packet::EntityLook { entity_id, .. } | Packet::EntityMoveLook { entity_id, .. } => {
                 let (step, look) = match packet {
                     Packet::EntityMove { dx, dy, dz, .. } => ([dx, dy, dz], None),
                     Packet::EntityMoveLook { dx, dy, dz, yaw, pitch, .. } => ([dx, dy, dz], Some((yaw, pitch))),
                     Packet::EntityLook { yaw, pitch, .. } => ([0; 3], Some((yaw, pitch))),
-                    _ => return,
+                    _ => ([0; 3], None),
                 };
                 if entity_id == own {
                     (0..3).for_each(|i| self.reported[i] = self.reported[i].wrapping_add(step[i] as i32));

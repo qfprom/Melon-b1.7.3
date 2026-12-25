@@ -13,6 +13,8 @@ const STANDING_EYES: f32 = 1.62;
 pub struct Viewer {
     pub pos: [f64; 3],
     pub prev_pos: [f64; 3],
+    /// Where the picture starts to move from in this tick. The same as `prev_pos`, unless a server just moved him.
+    pub drawn_from: [f64; 3],
     pub yaw: f32,
     pub prev_yaw: f32,
     pub pitch: f32,
@@ -47,6 +49,7 @@ impl Default for Viewer {
         Self {
             pos: [0.0; 3],
             prev_pos: [0.0; 3],
+            drawn_from: [0.0; 3],
             yaw: 0.0,
             prev_yaw: 0.0,
             pitch: 0.0,
@@ -76,8 +79,18 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
 }
 
 impl Viewer {
+    /// The eye that the world is drawn around.
     pub fn eye(&self, partial: f32) -> [f64; 3] {
-        std::array::from_fn(|i| self.prev_pos[i] + (self.pos[i] - self.prev_pos[i]) * f64::from(partial))
+        self.between(self.drawn_from, partial)
+    }
+
+    /// The eye that the camera backs away from and that clouds drift past. Right after a jump it is already there.
+    pub fn moved_eye(&self, partial: f32) -> [f64; 3] {
+        self.between(self.prev_pos, partial)
+    }
+
+    fn between(&self, from: [f64; 3], partial: f32) -> [f64; 3] {
+        std::array::from_fn(|i| from[i] + (self.pos[i] - from[i]) * f64::from(partial))
     }
 
     /// Vertical field of view in degrees. Narrower under water, zooming in on death.
@@ -115,15 +128,17 @@ impl Viewer {
             .rotate(sway, 1.0, 0.0, 0.0)
     }
 
-    /// Model-view matrix for the held item, which moves with the bobbing but not with the view direction.
-    pub fn hand_view(&self, partial: f32, bobbing: bool) -> Mat4 {
-        let m = self.hurt_tilt(Mat::identity(), partial);
+    /// Model-view matrix for the held item. `head` is what comes before it: the shift of an eye for 3D glasses. The
+    /// hand moves with the bobbing but not with the view direction.
+    pub fn hand_view(&self, head: Mat, partial: f32, bobbing: bool) -> Mat4 {
+        let m = self.hurt_tilt(head, partial);
         if bobbing { self.bobbing(m, partial).0 } else { m.0 }
     }
 
-    /// View matrix for camera-relative world coordinates (relative to `eye`). `ticks` counts rendered ticks.
-    pub fn view(&self, w: &dyn WorldSource, partial: f32, ticks: i32, bobbing: bool, third_person: bool) -> Mat4 {
-        let mut m = Mat(self.hand_view(partial, bobbing));
+    /// View matrix for camera-relative world coordinates (relative to `eye`). `ticks` counts rendered ticks,
+    /// `head` as in [`Viewer::hand_view`].
+    pub fn view(&self, head: Mat, w: &dyn WorldSource, partial: f32, ticks: i32, bobbing: bool, third_person: bool) -> Mat4 {
+        let mut m = Mat(self.hand_view(head, partial, bobbing));
         let portal = mix(self.prev_portal, self.portal, partial);
         if portal > 0.0 {
             let squeeze = 5.0 / (portal * portal + 5.0) - portal * 0.04;
@@ -157,7 +172,7 @@ impl Viewer {
     /// How far the third person camera can back away: four blocks, or less when something is behind the player.
     fn camera_distance(&self, w: &dyn WorldSource, partial: f32) -> f64 {
         const FAR: f64 = 4.0;
-        let mut eye = self.eye(partial);
+        let mut eye = self.moved_eye(partial);
         eye[1] -= f64::from(self.eye_height - STANDING_EYES);
         let (yaw, pitch) = (self.yaw / 180.0 * PI, self.pitch / 180.0 * PI);
         let ahead = [

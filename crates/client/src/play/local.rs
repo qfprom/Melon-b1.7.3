@@ -280,7 +280,7 @@ impl Session for Local {
     }
 
     fn load_all(&mut self, options: &Options) {
-        self.game.load_around_player(super::load_radius(options).max(START_RADIUS), |_| {});
+        self.game.load_around_player(super::load_radius(options).max(melon_core::game::MIN_LOAD_RADIUS), |_| {});
     }
     fn count(&mut self, stat: i32, amount: i32) {
         // Without the announcement that comes with a real one.
@@ -305,6 +305,9 @@ impl Session for Local {
     fn opened_inventory(&mut self) {
         let id = self.id();
         self.hands.open_inventory(&mut self.game.world, id);
+    }
+    fn sign_text(&self) -> Option<[String; 4]> {
+        self.hands.sign_text()
     }
     fn type_sign(&mut self, lines: [String; 4]) {
         self.hands.type_sign(&mut self.game.world, lines);

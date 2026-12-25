@@ -456,6 +456,18 @@ mod tests {
         fs::remove_dir_all(saves).unwrap();
     }
 
+    #[test]
+    fn a_chunk_moved_by_hand_keeps_its_chest() {
+        let mut record = ChunkRecord::empty(3, -2);
+        record.blocks[(5 << 11 | 6 << 7 | 70) as usize] = 54;
+        let data = TileEntityData::Chest { items: vec![None; CHEST_SLOTS] };
+        record.tile_entities.push(TileEntityRecord { x: 3 * 16 + 5, y: 70, z: -2 * 16 + 6, data });
+        let loaded = LoadedChunk::from_nbt(&record.to_nbt(), -40, 9).unwrap().unwrap();
+        let bundle = chunk_from_record(loaded);
+        assert_eq!((bundle.chunk.x, bundle.chunk.z), (-40, 9));
+        assert_eq!(bundle.tile_entities.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [(-40 * 16 + 5, 70, 9 * 16 + 6)]);
+    }
+
     /// Something moved it over the border after its last turn, so the save has it in the chunk it came from.
     #[test]
     fn who_stands_across_the_border_of_his_chunk_is_not_lost() {

@@ -16,7 +16,7 @@ now joined on `swarm/client-int`: game core, client and server.
 ## Open
 
 - **The live client.** `tools/test_live_parity.py` plays whole games through mouse and keyboard and compares what is drawn in
-  every tick. Most of its games still differ somewhere.
+  every tick. 168 of 172 games were equal at `3b546ec`. The other four are fixed, and the full repeat is running.
 - **Pictures.** `tools/visual_parity.py` compares pixels. A few scenes are clearly off.
 - **Gates P1 to P3** in `docs/ROADMAP.md` were never run on the new code.
 - The rest: `docs/KNOWN_DIFFERENCES.md` and section 2 of `docs/SWARM_AUDIT.md`.

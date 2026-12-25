@@ -11,7 +11,7 @@ def cases():
             for light, time in (("day", 1000), ("night", 14000)):
                 yield lines(f"{place}-{light}-{difficulty}", seed, f"difficulty {difficulty}", f"time {time}", *script, "health 200", "tick 300")
                 seed += 1
-    # Two worlds in which our mobs once differed from Beta's.
+    # Here a mob is refused because falling sand is in its place (tick 24 and tick 88). The games above never get there.
     for seed in (110, 111):
         yield lines(f"archer-{seed}", seed, "difficulty 2", *HALL, "dog 2 0 0 Player", "give 0 261 1 0", "give 1 262 64 0", "look 0 -90", "health 200",
                     "tick 3", *["press r", "tick 7"] * 16, "tick 160")

@@ -747,8 +747,8 @@ impl Particles {
             return;
         }
         const GAP: f32 = 0.1;
-        let shape = w.selection_box(at[0], at[1], at[2]);
-        let edge = |i: usize| (shape[i] - f64::from(at[i % 3])) as f32;
+        let shape = w.block_bounds(at[0], at[1], at[2]);
+        let edge = |i: usize| shape[i] as f32;
         let mut pos: [f64; 3] = std::array::from_fn(|i| {
             let (low, high) = (edge(i), edge(i + 3));
             f64::from(at[i]) + self.crumbs.next_f64() * f64::from(high - low - GAP * 2.0) + f64::from(GAP) + f64::from(low)

@@ -27,3 +27,6 @@ overflow-checks = false
 
 [profile.dev.package.melon-client]
 overflow-checks = false
+
+[profile.dev.package.melon-server]
+overflow-checks = false

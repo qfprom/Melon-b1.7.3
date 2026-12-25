@@ -1,11 +1,14 @@
 //! Command line of the dedicated server.
 //!
 //! `melon-server [--dir FOLDER] [--ticks N]`: runs in FOLDER (default: the current one) and reads commands from
-//! standard input. With `--ticks` it stops by itself.
+//! standard input. With `--ticks` it stops by itself. Ctrl+C saves and stops, like the command `stop`.
+
+mod interrupt;
 
 use melon_core::{log_error, log_info};
 use std::io::BufRead;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
 fn main() {
@@ -21,6 +24,9 @@ fn main() {
                 std::process::exit(2);
             }
         }
+    }
+    if !interrupt::watch() {
+        log_error!("server", "Ctrl+C will end the program without saving. Use the command \"stop\".");
     }
     let mut server = match melon_server::Server::start(&dir) {
         Ok(server) => server,
@@ -41,6 +47,10 @@ fn main() {
     if let Ok(address) = server.address() {
         log_info!("server", "Listening on {address}. Names are not verified. Type \"help\" for commands.");
     }
-    server.run(limit);
+    let ended_well = server.run(limit, &interrupt::REQUESTED);
     log_info!("server", "Stopped");
+    interrupt::SAVED.store(true, Ordering::SeqCst);
+    if !ended_well {
+        std::process::exit(1);
+    }
 }

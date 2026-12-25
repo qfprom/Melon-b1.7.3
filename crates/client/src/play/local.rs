@@ -173,8 +173,9 @@ impl Session for Local {
         out.append(&mut self.hands.out);
     }
 
-    fn pick(&self, partial: f32) -> Option<Pick> {
-        hands::pick(&self.game.world, self.id(), partial)
+    fn pick(&mut self, partial: f32) -> Option<Pick> {
+        let id = self.id();
+        hands::pick(&mut self.game.world, id, partial)
     }
     fn held(&self) -> Option<(i32, i32)> {
         self.e()?.player().held().map(|s| (s.id.into(), s.count.into()))
@@ -278,6 +279,14 @@ impl Session for Local {
         self.game.save_step(first)
     }
 
+    fn load_all(&mut self, options: &Options) {
+        self.game.load_around_player(super::load_radius(options).max(START_RADIUS), |_| {});
+    }
+    fn count(&mut self, stat: i32, amount: i32) {
+        // Without the announcement that comes with a real one.
+        self.hands.records.borrow_mut().add(stat, amount);
+    }
+
     fn player_entity(&self) -> Option<&Entity> {
         self.e()
     }
@@ -305,6 +314,19 @@ impl Session for Local {
         let Some(at) = self.hands.sign.take() else { return };
         if let Some(chunk) = self.game.world.chunks.get_mut(&(at.0 >> 4, at.2 >> 4)) {
             chunk.modified = true;
+        }
+    }
+    fn number_map(&mut self, stack: &mut ItemStack, slot: usize) {
+        let before = *stack;
+        self.game.world.number_map(stack);
+        if stack.damage == before.damage {
+            return;
+        }
+        if let Some(e) = self.game.player_mut() {
+            // The stack of the inventory is the one that is drawn, unless it was replaced a moment ago.
+            if let Some(own) = e.player_mut().inventory.slots[slot].as_mut().filter(|s| **s == before) {
+                own.damage = stack.damage;
+            }
         }
     }
     fn map(&self, stack: &ItemStack) -> Option<(MapView, &[u8])> {

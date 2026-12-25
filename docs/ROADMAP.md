@@ -6,10 +6,11 @@ The chunks below were written for the first prototype, and the ticks are from it
 C1 to C18 in new code, so take what is ported from `SWARM_AUDIT.md` and `port_ledger.tsv`. No gate has been run on the new
 code. In this order:
 
-- [ ] The merged core is verified and `swarm/core-int` is on `main`.
-- [ ] The server runs the real game core (`swarm/server-int`). Two clients play on it.
+- [ ] The merged core is verified and on `main`.
+- [x] The server runs the real game core (`swarm/server-int` `9e85fe1`, merged). Two clients play on it, in
+  `crates/server/tests/client_session.rs` and `tools/test_server_session_parity.py`.
 - [ ] Whole games through mouse and keyboard are equal (`tools/test_live_parity.py`).
-- [ ] The picture comparison is merged and its clearly different scenes are fixed (`swarm/capture`, `swarm/pixels`).
+- [ ] The clearly different scenes of the picture comparison are fixed (`tools/visual_parity.py`, merged).
 - [ ] The ranked gaps in section 2 of `SWARM_AUDIT.md` are closed.
 - [ ] Gates P1, P2 and P3, then P4.
 

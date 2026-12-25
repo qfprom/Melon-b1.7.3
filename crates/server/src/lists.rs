@@ -1,5 +1,6 @@
 //! Name and address lists with one entry per line: ops, bans and the white list.
 
+use melon_core::disk::replace_file;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -31,7 +32,7 @@ impl NameList {
     }
 
     fn save(&self) -> io::Result<()> {
-        fs::write(&self.path, self.names.iter().map(|n| format!("{n}\n")).collect::<String>())
+        replace_file(&self.path, self.names.iter().map(|n| format!("{n}\n")).collect::<String>().as_bytes())
     }
 
     pub fn contains(&self, name: &str) -> bool {

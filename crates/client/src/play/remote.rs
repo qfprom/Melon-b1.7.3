@@ -193,10 +193,10 @@ impl ClientWorld for Land<'_> {
     }
 
     fn reset(&mut self, dimension: i8) {
-        // Maps belong to the connection.
-        let maps = std::mem::take(&mut self.world.maps);
+        // Maps belong to the connection, and the seed stays.
+        let (maps, land) = (std::mem::take(&mut self.world.maps), self.world.distant_land.take());
         *self.world = blank_world(self.world.seed, dimension.into());
-        self.world.maps = maps;
+        (self.world.maps, self.world.distant_land) = (maps, land);
         self.unloaded.clear();
     }
 }
@@ -345,7 +345,7 @@ impl Remote {
         let out = &mut self.hands.out;
         match event {
             ClientEvent::Joined { seed, .. } => {
-                self.world.seed = seed;
+                self.world.learn_seed(seed);
                 self.embody();
                 self.hands.count(stats::JOIN_MULTIPLAYER, 1);
             }
@@ -744,8 +744,9 @@ impl Session for Remote {
         }
     }
 
-    fn pick(&self, partial: f32) -> Option<Pick> {
-        hands::pick(&self.world, self.id(), partial)
+    fn pick(&mut self, partial: f32) -> Option<Pick> {
+        let id = self.id();
+        hands::pick(&mut self.world, id, partial)
     }
     fn held(&self) -> Option<(i32, i32)> {
         self.e()?.player().held().map(|s| (s.id.into(), s.count.into()))

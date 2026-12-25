@@ -3,6 +3,8 @@
 //! Beta has no hunger and no sprinting. Food heals at once ([`living::heal`]).
 use super::*;
 use crate::block;
+pub use crate::digging::{Clicks, Digging};
+use crate::digging::Ground;
 use crate::dimension::travel::{portal_pitch, PortalTimer};
 use crate::events::Event;
 use crate::item::usage::{self, UseTarget};
@@ -33,6 +35,8 @@ pub struct PlayerData {
     pub gone: bool,
     /// This program's own player: moves by `controls`. Others are moved by the network.
     pub local: bool,
+    /// Set for the player of a connection on a dedicated server.
+    pub served: Option<Served>,
     pub controls: Controls,
     pub score: i32,
     /// 0 overworld, -1 Nether.
@@ -77,6 +81,16 @@ pub struct PlayerData {
     pub ride_start: Option<BlockAt>,
     /// Progress for the statistics screen since the last time it was taken.
     pub stats: Stats,
+}
+
+/// A player on a dedicated server. The client moves the body, so it ticks when a movement packet comes
+/// ([`tick_served`]) and not with the world, and its position is at the feet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Served {
+    /// Ticks without damage after entering the world.
+    pub safe_ticks: i32,
+    /// Whether other players can hurt this one.
+    pub pvp: bool,
 }
 
 impl PlayerData {
@@ -180,6 +194,10 @@ pub struct PlayerBehavior;
 
 impl Behavior for PlayerBehavior {
     fn tick(&self, e: &mut Entity, world: &mut World) {
+        if let Some(served) = &mut e.player_mut().served {
+            served.safe_ticks -= 1;
+            return;
+        }
         lie_in_bed(e, world);
         self.base_tick(e, world);
         if e.player().local { meet_portal(e, world); }
@@ -256,13 +274,16 @@ impl Behavior for PlayerBehavior {
 
     fn in_portal(&self, e: &mut Entity) { e.player_mut().portal.touch(); }
 
-    fn eye_height(&self, e: &Entity) -> f32 { if e.living.puppet { 0.0 } else { 0.12 } }
+    fn eye_height(&self, e: &Entity) -> f32 { if e.living.puppet { 0.0 } else if e.is_served() { 1.62 } else { 0.12 } }
     fn riding_height(&self, e: &Entity) -> f64 { (e.y_offset - 0.5) as f64 }
     fn is_inside_block(&self, e: &Entity, world: &World) -> bool { !e.player().sleeping && e.base_is_inside_block(world) }
     fn held_item(&self, e: &Entity) -> Option<ItemStack> { e.player().held() }
     fn despawns(&self, _e: &Entity) -> bool { false }
 
     fn hurt(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>, mut damage: i32) -> bool {
+        if e.player().served.as_ref().is_some_and(|s| s.safe_ticks > 0 || !s.pvp && by.is_some_and(|a| {
+            a.kind.is_player() || matches!(a.kind, EntityKind::Arrow(_)) && a.owner.as_ref().is_some_and(|o| o.kind.is_player())
+        })) { return false; }
         e.living.idle_ticks = 0;
         if e.living.health <= 0 { return false; }
         if e.player().sleeping && !world.remote { wake_up(e, world, true, false); }
@@ -288,6 +309,11 @@ impl Behavior for PlayerBehavior {
     }
 
     fn die(&self, e: &mut Entity, world: &mut World, by: Option<&Attacker>) {
+        if e.is_served() {
+            // A server only empties the pockets. It does not even tell the others about the death.
+            for s in e.player_mut().inventory.take_all() { throw_item(e, world, s, true); }
+            return;
+        }
         living::die(e, world, by);
         e.set_size(0.2, 0.2);
         e.set_position(e.x, e.y, e.z);
@@ -306,6 +332,33 @@ impl Behavior for PlayerBehavior {
 }
 
 // --- ticking ---
+
+fn tick_all(e: &mut Entity, world: &mut World) {
+    lie_in_bed(e, world);
+    e.behavior().base_tick(e, world);
+    finish_tick(e, world);
+}
+
+/// Make this the player of a connection, standing where it stands now.
+pub fn serve(e: &mut Entity, pvp: bool) {
+    let feet = e.aabb.min_y;
+    (e.y_offset, e.y_slide, e.step_height) = (0.0, 0.0, 0.0);
+    e.player_mut().served = Some(Served { safe_ticks: 60, pvp });
+    let (x, z, yaw, pitch) = (e.x, e.z, e.yaw, e.pitch);
+    e.place_exactly(x, feet, z, yaw, pitch);
+}
+
+/// The whole tick of a connection's player, portals included. Sets `wants_travel` like the local player's.
+pub fn tick_served(e: &mut Entity, world: &mut World, portals: bool) {
+    tick_all(e, world);
+    if !portals { return; }
+    let step = e.player_mut().portal.tick();
+    if step.interrupts {
+        using::close_window(world, e);
+        if e.vehicle.is_some() { e.mount(world, None); }
+    }
+    e.player_mut().wants_travel |= step.travel;
+}
 
 /// The view sways with the steps and tilts in the air.
 fn bob(e: &mut Entity) {
@@ -566,63 +619,15 @@ pub fn aim(e: &Entity, world: &World, partial: f32) -> Option<Target> {
 
 // --- clicking and digging ---
 
-/// Paces the mouse buttons of the local player.
-///
-/// Per tick: [`Clicks::press`] or [`Clicks::release_miss`] as events arrive, then [`Clicks::tick`], then
-/// [`Clicks::repeats`] for each held button, then [`dig`] or [`stop_digging`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Clicks {
-    now: i32,
-    last: i32,
-    /// Ticks left during which left clicks do nothing, after hitting thin air.
-    miss: i32,
-}
-
-impl Clicks {
-    /// As a game starts: the loading screen had the mouse until now.
-    pub fn after_screen() -> Self { let mut clicks = Self::default(); clicks.pause(); clicks }
-    pub fn next_tick(&mut self) { self.now += 1; }
-    /// A screen took the mouse. Clicks count again after the button was up, and held buttons repeat only after a new press.
-    pub fn pause(&mut self) { (self.miss, self.last) = (10_000, self.now + 10_000); }
-    pub fn tick(&mut self) { if self.miss > 0 { self.miss -= 1; } }
-    /// A button went down.
-    pub fn press(&mut self) { self.last = self.now; }
-    /// Does a held button click again? Every 5 ticks.
-    pub fn repeats(&mut self) -> bool {
-        let again = self.now - self.last >= 5;
-        if again { self.last = self.now; }
-        again
-    }
-    pub fn can_hit(&self) -> bool { self.miss <= 0 }
-    /// The left button is up.
-    pub fn release(&mut self) { self.miss = 0; }
-}
-
 /// One left click at whatever is under the crosshair.
 pub fn left_click(e: &mut Entity, world: &mut World, clicks: &mut Clicks, target: Option<Target>) {
     if !clicks.can_hit() { return; }
     swing_arm(e);
     match target {
-        None => clicks.miss = 10,
+        None => clicks.missed(),
         Some(Target::Entity(id)) => attack(e, world, id),
         Some(Target::Block(hit)) => start_digging(e, world, (hit.x, hit.y, hit.z), hit.face),
     }
-}
-
-/// Progress on the block being broken.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Digging {
-    pub at: Option<BlockAt>,
-    /// The block breaks at 1.
-    pub progress: f32, pub prev_progress: f32,
-    ticks: i32,
-    /// Ticks to wait after breaking a block.
-    rest: i32,
-}
-
-impl Digging {
-    /// A new tick begins.
-    pub fn settle(&mut self) { self.prev_progress = self.progress; }
 }
 
 /// Share of a block's health one tick of digging takes off.
@@ -631,49 +636,47 @@ pub fn dig_strength(e: &Entity, world: &World, id: u8) -> f32 {
     crate::tools::dig_strength(&e.player().inventory, id, speed)
 }
 
-/// Digging starts: put out a fire on the clicked face, ring note blocks, and break what breaks at once.
-pub fn start_digging(e: &mut Entity, world: &mut World, (x, y, z): BlockAt, face: u8) {
-    let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
-    if world.block_id(x + dx, y + dy, z + dz) == FIRE {
-        world.play_aux_except(e.id, crate::world::effects::FIRE_OUT, x + dx, y + dy, z + dz, 0);
-        world.set_block_id_notify(x + dx, y + dy, z + dz, 0);
+/// A player with his hand on his own world. He is out of the world's list while he digs.
+struct AtHand<'a> { e: &'a mut Entity, world: &'a mut World }
+
+impl Ground for AtHand<'_> {
+    fn is_remote(&self) -> bool { false }
+    fn block_id(&self, (x, y, z): BlockAt) -> u8 { self.world.block_id(x, y, z) }
+    fn dig_speed(&self, at: BlockAt) -> f32 { dig_strength(self.e, self.world, self.block_id(at)) }
+    fn hit(&mut self, (x, y, z): BlockAt, face: i32) {
+        let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
+        if self.world.block_id(x + dx, y + dy, z + dz) == FIRE {
+            self.world.play_aux_except(self.e.id, crate::world::effects::FIRE_OUT, x + dx, y + dy, z + dz, 0);
+            self.world.set_block_id_notify(x + dx, y + dy, z + dz, 0);
+        }
     }
-    let id = world.block_id(x, y, z);
-    if id == 0 { return; }
-    if e.player().digging.progress == 0.0 { block::on_clicked(world, x, y, z, id, e); }
-    if dig_strength(e, world, id) >= 1.0 { break_block(e, world, (x, y, z)); }
+    fn click(&mut self, at: BlockAt) {
+        let ((x, y, z), id) = (at, self.block_id(at));
+        block::on_clicked(self.world, x, y, z, id, self.e);
+    }
+    fn break_block(&mut self, at: BlockAt, _: i32, _: bool) { break_block(self.e, self.world, at); }
+    fn tap(&mut self, id: u8, (x, y, z): BlockAt) {
+        let (name, volume, pitch) = step_sound(id);
+        self.world.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, name, (volume + 1.0) / 8.0, pitch * 0.5);
+    }
+}
+
+/// Digging starts: put out a fire on the clicked face, ring note blocks, and break what breaks at once.
+pub fn start_digging(e: &mut Entity, world: &mut World, at: BlockAt, face: u8) {
+    let mut digging = e.player().digging;
+    digging.start(&mut AtHand { e, world }, at, face.into());
+    e.player_mut().digging = digging;
 }
 
 /// One tick of holding the button on a block.
 pub fn dig(e: &mut Entity, world: &mut World, at: BlockAt) {
-    let d = &mut e.player_mut().digging;
-    d.prev_progress = d.progress;
-    if d.rest > 0 { d.rest -= 1; return; }
-    if d.at != Some(at) {
-        *d = Digging { at: Some(at), ..Digging::default() };
-        return;
-    }
-    let (x, y, z) = at;
-    let id = world.block_id(x, y, z);
-    if id == 0 { return; }
-    let strength = dig_strength(e, world, id);
-    let d = &mut e.player_mut().digging;
-    d.progress += strength;
-    if d.ticks % 4 == 0 {
-        let (name, volume, pitch) = step_sound(id);
-        world.play_sound(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5, name, (volume + 1.0) / 8.0, pitch * 0.5);
-    }
-    d.ticks += 1;
-    if d.progress >= 1.0 {
-        *d = Digging { at: Some(at), rest: 5, ..Digging::default() };
-        break_block(e, world, at);
-    }
+    let mut digging = e.player().digging;
+    digging.settle();
+    digging.hold(&mut AtHand { e, world }, at, 0);
+    e.player_mut().digging = digging;
 }
 
-pub fn stop_digging(e: &mut Entity) {
-    let d = &mut e.player_mut().digging;
-    (d.progress, d.rest) = (0.0, 0);
-}
+pub fn stop_digging(e: &mut Entity) { e.player_mut().digging.stop(false); }
 
 /// Break a block: remove it, wear the tool and drop what the tool can harvest.
 pub fn break_block(e: &mut Entity, world: &mut World, (x, y, z): BlockAt) -> bool {
@@ -773,7 +776,7 @@ pub fn lie_down(e: &mut Entity, world: &mut World, bed: BlockAt) -> SleepResult 
 /// Get out of bed. `at_once` skips the slow clearing of the screen; `set_spawn` makes this bed the spawn point.
 pub fn wake_up(e: &mut Entity, world: &mut World, at_once: bool, set_spawn: bool) {
     e.set_size(0.6, 1.8);
-    e.y_offset = if e.living.puppet { 0.0 } else { 1.62 };
+    e.y_offset = if e.living.puppet || e.is_served() { 0.0 } else { 1.62 };
     let bed = e.player().bed;
     if let Some((x, y, z)) = bed.filter(|&(x, y, z)| world.block_id(x, y, z) == BED) {
         set_occupied(world, (x, y, z), false);

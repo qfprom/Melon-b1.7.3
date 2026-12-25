@@ -4,30 +4,32 @@
 //! [`App::frame`], and carries out the [`HostRequest`]s it returns. The order of work inside a tick
 //! follows Beta, because input handling and world updates depend on it.
 
-use crate::audio::{blocks, Seeds, SoundManager};
+use crate::audio::{blocks::{self, Cue}, Seeds, SoundManager};
 use crate::control::Driver;
-use crate::digging::Digging;
+use crate::digging::InSession;
 use crate::input::{key, InputState, MouseLook, MoveKeys};
 use crate::gui::model::ACHIEVEMENT_BASE;
 use crate::gui::Pack;
 use crate::options::{Bind, Effect, Options, OptionsFile, Setting};
 use crate::plug::*;
 use crate::screenshot;
+use crate::stepped::{Stepped, Turn};
 use crate::timer::{Now, Timer};
 use melon_core::block;
+use melon_core::digging::{Clicks, Digging};
 use melon_core::java_random::JavaRandom;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::time::Duration;
 
 /// Blocks clicking until the button is released, or until this many ticks pass.
-const CLICK_LOCK: i32 = 10_000;
-const MISS_DELAY: i32 = 10;
 const TICKS_PER_SECOND: f32 = 20.0;
 /// Mouse events are thrown away when the last tick ended longer ago than this.
 const STALE_MOUSE_MS: i64 = 200;
 const PAUSE_WITHOUT_FOCUS_MS: i64 = 500;
 const GRAPH_LENGTH: usize = 512;
+/// The real client looks at a sixteenth of the chunk sections per frame to see which are in view.
+const SETTLING_FRAMES: usize = 18;
 /// Beta also writes changed statistics during play, this often.
 const STATS_PERIOD: i32 = 100;
 
@@ -50,6 +52,17 @@ pub struct Config {
     pub fullscreen: bool,
     /// Keep playing without window focus (control mode).
     pub ignore_focus: bool,
+}
+
+/// See [`App::show`].
+pub enum Scripted {
+    Chat(String),
+    Record(String),
+    Toast(usize),
+    Screen(Option<Screen>),
+    /// Leave the world for the title screen.
+    Title,
+    Event(WorldEvent),
 }
 
 /// What the window has to do after a frame.
@@ -100,8 +113,7 @@ pub struct App {
     captured: bool,
     paused: bool,
     ticks: i32,
-    left_click_delay: i32,
-    last_click_tick: i32,
+    clicks: Clicks,
     last_tick_ms: i64,
     last_frame_ns: i64,
     last_progress_ms: i64,
@@ -115,6 +127,8 @@ pub struct App {
     /// Stands in for `Math.random`, which decides between the two door sounds.
     dice: JavaRandom,
     pub driver: Driver,
+    /// Set when a script moves the time.
+    pub stepped: Option<Stepped>,
     /// The game stopped at an error. Nothing is drawn any more.
     crashed: bool,
 }
@@ -154,8 +168,7 @@ impl App {
             captured: false,
             paused: false,
             ticks: 0,
-            left_click_delay: 0,
-            last_click_tick: 0,
+            clicks: Clicks::default(),
             last_tick_ms: now.wall_ms,
             last_frame_ns: now.mono_ns,
             last_progress_ms: 0,
@@ -168,6 +181,7 @@ impl App {
             packs: (Vec::new(), 0),
             dice: JavaRandom::new(now.mono_ns),
             driver: Driver::default(),
+            stepped: None,
             crashed: false,
             config,
         };
@@ -224,7 +238,7 @@ impl App {
 
     /// Damage to the block being dug, after the last tick and after the one before.
     pub fn dig_progress(&self) -> (f32, f32) {
-        self.digging.progress()
+        (self.digging.progress, self.digging.prev_progress)
     }
 
     /// Name of the open screen, or nothing in the game.
@@ -286,6 +300,7 @@ impl App {
         let mut out = String::from("{");
         let screen = self.parts.gui.screen().map_or("null".into(), |s| json_string(&s.name));
         out += &format!("\"screen\":{screen},\"ticks\":{},\"paused\":{},", self.ticks, self.paused);
+        out += &format!("\"entities\":{},", self.session.as_ref().map_or(0, |s| s.world().entities.len()));
         out += &format!("\"captured\":{},\"fps\":{},", self.captured, json_string(&self.fps_text));
         out += &format!("\"third_person\":{},\"hide_hud\":{},", self.camera.third_person, self.hide_hud);
         out += &format!("\"size\":[{},{}],", self.config.size.0, self.config.size.1);
@@ -317,6 +332,9 @@ impl App {
 
     /// Advance time, run the ticks that are due, and draw.
     pub fn frame(&mut self) {
+        if self.stepped.is_some() {
+            return self.stepped_frame();
+        }
         let now = (self.clock)();
         self.run_driver();
         self.poll_loader();
@@ -329,14 +347,23 @@ impl App {
             self.timer.advance(now);
         }
 
+        self.tick_and_draw(self.timer.ticks, self.timer.partial);
+        self.check_screenshot_key();
+        self.take_screenshots();
+
+        self.update_paused();
+        self.count_frame();
+        self.pace();
+    }
+
+    fn tick_and_draw(&mut self, ticks: i32, partial: f32) {
         let tick_start = (self.clock)().mono_ns;
         if self.loader.is_none() || self.is_joining() {
-            for _ in 0..self.timer.ticks {
+            for _ in 0..ticks {
                 self.tick();
             }
         }
         let tick_time = (self.clock)().mono_ns - tick_start;
-        let partial = self.timer.partial;
 
         let player = self.session.as_ref().map(|s| s.player());
         self.parts.audio.update_listener(player.as_ref(), partial);
@@ -357,12 +384,88 @@ impl App {
         } else {
             self.graph.last_ns = Some((self.clock)().mono_ns);
         }
-        self.check_screenshot_key();
-        self.take_screenshots();
+    }
 
+    // ------------------------------------------------------------------ stepped time
+
+    /// Carry out commands, then the next frame that one of them asked for.
+    fn stepped_frame(&mut self) {
+        self.run_driver();
+        self.poll_loader();
+        let Some(turn) = self.stepped.as_mut().and_then(|s| s.turns.pop_front()) else { return };
+        for _ in 0..turn.ticks {
+            if let Some(s) = &mut self.stepped {
+                s.advance();
+            }
+        }
+        self.still_frame(turn.ticks, turn.partial);
+    }
+
+    /// The real client draws an unknown number of frames while chunks load. A script counts them.
+    fn still_frame(&mut self, ticks: i32, partial: f32) {
+        self.fps_text = "60 fps, 0 chunk updates".into();
+        self.parts.renderer.finish_chunks();
+        self.tick_and_draw(ticks, partial);
         self.update_paused();
-        self.count_frame();
-        self.pace();
+    }
+
+    /// Queue `frames` frames with `ticks` ticks before each.
+    pub fn step(&mut self, frames: i32, ticks: i32, partial: Option<f32>) {
+        if let Some(s) = &mut self.stepped {
+            s.partial = partial.unwrap_or(s.partial);
+            s.turns.extend((0..frames).map(|_| Turn { ticks, partial: s.partial }));
+        }
+    }
+
+    pub fn has_turns(&self) -> bool {
+        self.stepped.as_ref().is_some_and(|s| !s.turns.is_empty())
+    }
+
+    /// Bring the picture to rest without moving the world: load all land in sight, let the view adapt
+    /// to the light for `ticks` ticks, and draw some frames.
+    pub fn settle(&mut self, ticks: i32) {
+        if let Some(s) = &mut self.session {
+            s.load_all(&self.options);
+        }
+        for _ in 0..ticks {
+            let mut events = Vec::new();
+            self.parts.renderer.tick(self.session.as_deref(), &self.options, &mut events);
+            if let Some(s) = &self.session {
+                self.parts.models.tick(s.as_ref());
+            }
+        }
+        let partial = self.stepped.as_ref().map_or(1.0, |s| s.partial);
+        for _ in 0..SETTLING_FRAMES {
+            self.still_frame(0, partial);
+        }
+    }
+
+    /// The last frame, without drawing another.
+    pub fn save_picture(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let image = self.parts.renderer.read_pixels().ok_or("no picture")?;
+        screenshot::write_png(path, &image).map_err(|e| e.to_string())
+    }
+
+    /// Script a thing that a game would rarely show by itself.
+    pub fn show(&mut self, event: Scripted) {
+        let now = (self.clock)().wall_ms;
+        match event {
+            Scripted::Chat(text) => self.parts.gui.chat_line(&text),
+            Scripted::Record(title) => self.parts.gui.record_title(&title),
+            Scripted::Toast(index) => self.parts.gui.achievement(index, now),
+            Scripted::Screen(screen) => self.open_screen(screen),
+            Scripted::Title => {
+                if self.leave_world().is_err() {
+                    eprintln!("{NOT_SAVED}");
+                }
+                self.open_screen(Some(Screen::MainMenu));
+            }
+            Scripted::Event(event) => {
+                if let Some(s) = self.session.as_deref() {
+                    self.parts.renderer.world_event(&event, s);
+                }
+            }
+        }
     }
 
     /// Carry out commands from the control port.
@@ -372,9 +475,9 @@ impl App {
         self.driver = driver;
     }
 
-    /// Single player stops while a screen that pauses the game is open.
+    /// Single player stops while a screen that pauses the game is open. So do water, lava and fire behind the title.
     pub fn update_paused(&mut self) {
-        self.paused = self.session.as_ref().is_some_and(|s| !s.is_remote())
+        self.paused = self.session.as_ref().is_none_or(|s| !s.is_remote())
             && self.parts.gui.screen().is_some_and(|s| s.pauses_game);
     }
 
@@ -406,7 +509,7 @@ impl App {
         let hide_hud = self.hide_hud;
         let mut layers = Vec::new();
 
-        if let Some(s) = self.session.as_deref().filter(|_| self.loader.is_none()) {
+        if let Some(s) = self.session.as_deref_mut().filter(|_| self.loader.is_none()) {
             self.pick = s.pick(partial);
         }
 
@@ -552,6 +655,8 @@ impl App {
         self.new_player();
         self.show_world();
         self.open_screen(None);
+        // The title paused the game.
+        self.update_paused();
         // Clicks made while loading are stale.
         self.last_tick_ms = 0;
     }
@@ -578,7 +683,6 @@ impl App {
         self.parts.audio.play_record(None, [0.0; 3], 0.0);
         self.parts.renderer.world_changed();
         self.new_player();
-        self.paused = false;
         result
     }
 
@@ -641,8 +745,7 @@ impl App {
         self.input.clear_motion();
         self.requests.push(HostRequest::Grab(true));
         self.open_screen(None);
-        self.left_click_delay = CLICK_LOCK;
-        self.last_click_tick = self.ticks + CLICK_LOCK;
+        self.clicks.pause();
     }
 
     fn release_mouse(&mut self) {
@@ -750,23 +853,25 @@ impl App {
     /// One client tick. `frame` calls this as often as the timer asks for.
     pub fn tick(&mut self) {
         self.ticks += 1;
-        self.run_driver();
+        self.clicks.next_tick();
+        if self.stepped.is_none() {
+            self.run_driver();
+        }
         if self.ticks % STATS_PERIOD == 0 {
             self.parts.sessions.save_stats();
         }
         self.with_gui(|gui, ctx| gui.tick_hud(ctx));
-        if let Some(s) = &self.session {
+        if let Some(s) = &mut self.session {
             self.pick = s.pick(1.0);
             if !self.paused {
-                self.digging.tick();
+                self.digging.settle();
                 self.parts.audio.tick_music();
             }
         }
         self.update_automatic_screens();
 
         if self.parts.gui.screen().is_some() {
-            self.left_click_delay = CLICK_LOCK;
-            self.last_click_tick = self.ticks + CLICK_LOCK;
+            self.clicks.pause();
             self.screen_input();
             if self.parts.gui.screen().is_some() {
                 self.with_gui(|gui, ctx| gui.tick_screen(ctx));
@@ -833,16 +938,14 @@ impl App {
                 match e.button {
                     0 | 1 => {
                         self.click(e.button);
-                        self.last_click_tick = self.ticks;
+                        self.clicks.press();
                     }
                     2 => self.pick_block(),
                     _ => {}
                 }
             }
         }
-        if self.left_click_delay > 0 {
-            self.left_click_delay -= 1;
-        }
+        self.clicks.tick();
 
         while let Some(e) = self.input.next_key() {
             self.move_keys.key_event(e.code, e.down, &self.options);
@@ -853,10 +956,8 @@ impl App {
 
         let in_game = self.parts.gui.screen().is_none();
         for button in 0..2 {
-            let waited = (self.ticks - self.last_click_tick) as f32 >= TICKS_PER_SECOND / 4.0;
-            if in_game && self.captured && waited && self.input.is_button_down(button) {
+            if in_game && self.captured && self.input.is_button_down(button) && self.clicks.repeats() {
                 self.click(button as i32);
-                self.last_click_tick = self.ticks;
             }
         }
         let digging = self.parts.gui.screen().is_none() && self.captured && self.input.is_button_down(0);
@@ -911,7 +1012,7 @@ impl App {
 
     /// Left (0) or right (1) click with the crosshair.
     fn click(&mut self, button: i32) {
-        if button == 0 && self.left_click_delay > 0 {
+        if button == 0 && !self.clicks.can_hit() {
             return;
         }
         let Some(s) = self.session.as_deref_mut() else { return };
@@ -919,10 +1020,10 @@ impl App {
             s.swing();
         }
         match (self.pick, button) {
-            (None, 0) => self.left_click_delay = MISS_DELAY,
+            (None, 0) => self.clicks.missed(),
             (Some(Pick::Entity(id)), 0) => s.attack(id),
             (Some(Pick::Entity(id)), _) => s.interact(id),
-            (Some(Pick::Block { x, y, z, face }), 0) => self.digging.start(s, x, y, z, face),
+            (Some(Pick::Block { x, y, z, face }), 0) => self.digging.start(&mut InSession { session: s, play: &mut |_| {} }, (x, y, z), face),
             (Some(Pick::Block { x, y, z, face }), _) => {
                 let before = s.held();
                 let used = s.use_on_block(x, y, z, face);
@@ -958,18 +1059,17 @@ impl App {
     /// Runs every tick; `held` tells whether the left button is down in the game.
     fn dig(&mut self, held: bool) {
         if !held {
-            self.left_click_delay = 0;
+            self.clicks.release();
         }
-        if self.left_click_delay > 0 {
+        if !self.clicks.can_hit() {
             return;
         }
         let Some(s) = self.session.as_deref_mut() else { return };
         match self.pick {
             Some(Pick::Block { x, y, z, face }) if held => {
                 let audio = &mut self.parts.audio;
-                self.digging.hold(s, x, y, z, face, &mut |cue| {
-                    audio.play_at(cue.name, cue.pos.map(|v| v as f32), cue.volume, cue.pitch);
-                });
+                let play = &mut |cue: Cue| audio.play_at(cue.name, cue.pos.map(|v| v as f32), cue.volume, cue.pitch);
+                self.digging.hold(&mut InSession { session: s, play }, (x, y, z), face);
                 self.parts.renderer.world_event(&WorldEvent::BlockHit { x, y, z, face }, s);
                 self.play_events();
             }
@@ -979,6 +1079,9 @@ impl App {
 
     fn tick_world(&mut self) {
         if self.paused {
+            if let Some(s) = &mut self.session {
+                melon_core::game::catch_up_light(s.world_mut());
+            }
             return self.play_events();
         }
         let mut events = Vec::new();
@@ -1084,7 +1187,6 @@ impl App {
 
     fn reload_sounds(&mut self) {
         self.parts.audio.reset(Seeds::from_time());
-        self.parts.audio.options_changed(&self.options);
         self.load_sounds();
     }
 

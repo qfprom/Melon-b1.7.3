@@ -28,6 +28,7 @@ fixed was moved to the last section, and so was what `swarm/gaps` `3043296` has 
 - A furnace that changes state in front of a powered piston whose row cannot move counts as stuck. Beta recurses until `StackOverflowError` (`block/pistons.rs`).
 - Names of slabs with damage above 3 and dye with damage above 15 are safe to ask for. Beta crashes. Not obtainable in play (`crates/client/src/gui/data.rs`).
 - Saves with a furnace whose fuel is no item, or a map larger than 128, load. Beta crashes, so the save harness leaves them out (`tools/oracle/src/SaveOracle.java`).
+- More than 256 values in one entity metadata list end the connection. There are only 32 indexes, and Beta reads until its memory is full (`net/wire.rs`, `META_LIMIT`).
 - A failure of the game or the graphics card saves the world and gives the reason. Beta shows a crash report window, which we do not have (`crates/client/src/crash.rs`, client-int `298ac91`).
 
 ### Weak points kept as in Beta
@@ -63,13 +64,20 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 - All rules in `crates/server/src/`: movement checks, dig timing, reach, spawn protection, entity tracking, chunk sending, commands, lists and login.
 - Own choice: someone who comes into range of a player who already sneaks or burns is told so. As far as we know the original sends nothing (`crates/server/src/tracker.rs`).
 - Own choice: at most 100 connections may be busy with their login. The original has no limit (`crates/server/src/server.rs`, `MAX_NEWCOMERS`).
+- Own choice: players are saved every 40 ticks together with the chunks. After a kill, chests and pockets are at most a few seconds apart. The autosave writes only some of the changed chunks each time, so an item can still be lost or doubled. As far as we know the original saves players only with the full save.
+- Own choice: a rider who steers further than ten blocks in one packet is kicked, like someone who walks that far. As far as we know the original has no limit.
+- Own choice: a player whose packet makes the program fail is kicked with "Internal server error" and the server goes on.
 - Kept as we know it: each movement packet runs one tick of that player, up to 100 packets per server tick (`crates/server/src/session.rs`).
 - Kept as we know it: other players are not told of a death, so the body does not fall over for them (`crates/server/src/server.rs`).
+- Kept as we know it: only the rider is told which vehicle he is in. For others he follows the vehicle by his own position.
 
 ### Beta differs from itself
 - Fog on large surfaces: Beta asks for the distance from the eye (`GL_NV_fog_distance`) and leaves the rest to the graphics driver. On the one card measured, the distance is taken at the corners of a polygon. `render/draw.wgsl` does that on every card.
 - Randomness seeded by the clock. The harnesses give both sides the same seed (`world.rs`, `entity/unseeded.rs`).
 - Which sound gives up its channel when many start in one burst depends on when the thread of Paul's sound library wakes up. With both sides settled after each sound, all 250 crowds agree (`crates/client/src/audio/engine.rs`, `64d83b3`).
+- Beta's drawing can make chunks. A falling block or lit TNT is drawn in its first tick somewhere between 0, 0, 0 and its place, and the search for ground under its shadow loads or generates the chunk there if it is less than 256 blocks away. Which chunk it is depends on the moment of the frame, so two runs of Beta differ too. Ours never loads land to draw. The live harness stops Beta from doing it.
+- The number over each mob with F3 on is the count of entities the program had made before it. Beta counts every particle too, so the numbers differ from ours and from one Beta run to the next.
+- `options.txt` with a slider value above 33 million, which only a hand edit can put there: Java 8 may print one digit more than needed (`3.3773528E7`), Java 19 and later and ours print the shortest (`3.377353E7`). For 224,911 values from -1 to 1, and all slider positions, Java 8 and Java 25 print the same, and the harness compares ours with Java 25.
 - Lava that retreats while a chunk is populated reads such a random, so two Beta runs of one seed can differ (`worldgen.rs`).
 - Features across chunk borders depend on the order in which chunks load. Given the same order, both make the same land (`world/provider.rs`).
 - The collision box of a piston that another piston moves is whatever was last set on the shared block, by drawing too. We reproduce what game rules set, not what drawing sets (`block/pistons.rs`).

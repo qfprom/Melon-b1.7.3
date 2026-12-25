@@ -36,6 +36,7 @@ pub mod explosion;
 pub mod tile_entity;
 pub mod item;
 pub mod input;
+pub mod digging;
 pub mod container;
 pub mod stats;
 pub mod unwind;

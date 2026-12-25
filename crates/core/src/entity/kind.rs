@@ -208,6 +208,8 @@ impl EntityKind {
     /// Everything with health, players included.
     pub fn is_living(&self) -> bool { self.is_mob() || matches!(self, Self::Player(_)) }
 
+    pub fn is_player(&self) -> bool { matches!(self, Self::Player(_)) }
+
     pub fn is_mob(&self) -> bool {
         use EntityKind::*;
         matches!(self, Mob | Creeper(_) | Skeleton | Spider | Giant | Monster | Zombie | Slime(_) | Ghast(_) | PigZombie(_)

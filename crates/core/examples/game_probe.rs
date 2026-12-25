@@ -75,6 +75,17 @@ pub fn reset(world: &mut World, seed: i64, count: i64, hands: bool) {
     for at in dispensers { if let Some(TileEntity::Dispenser(d)) = world.tile_entities.get_mut(&at) { d.rand = JavaRandom::new(s); } }
 }
 
+/// A thing that is no mob, by its save name, as it is before it gets a place.
+fn object(name: &str) -> Option<Entity> {
+    let kind = EntityKind::from_save_name(name)?;
+    use melon_core::entity::objects;
+    Some(match kind {
+        EntityKind::Minecart(_) => objects::minecart(0.0, 0.0, 0.0, 0),
+        EntityKind::Boat(_) => objects::boat(0.0, 0.0, 0.0),
+        _ => return None,
+    })
+}
+
 impl Probe {
     pub fn new() -> Self {
         let detail = std::env::var("MELON_DETAIL").unwrap_or("0-0".into());
@@ -207,7 +218,7 @@ impl Probe {
                 } } }
             }
             "summon" => {
-                let mut e = mobs::new_by_name(p[1]).expect("a mob");
+                let mut e = mobs::new_by_name(p[1]).or_else(|| object(p[1])).expect("a mob or a thing");
                 e.place(x as f64 + d(p[2]) + 0.5, y as f64 + d(p[3]), z as f64 + d(p[4]) + 0.5, 0.0, 0.0);
                 game.world.spawn_entity(e);
             }

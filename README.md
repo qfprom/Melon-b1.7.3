@@ -118,6 +118,10 @@ mixed circuits (141), mobs and items as drawn (4,309), blocks as drawn (6,642) a
 
 About the server: we have no original one to compare it with, only Beta's client.
 
+About the 172 games: the two with a portal stood beside it and never went through. Sent through it, they found that the travel
+sound is missing in single player. The fix is not in this version yet.
+<!-- live-harness 79b8106. Remove once the missing line in app.rs and the full rerun are in main. -->
+
 | Not equal yet | Compared | Differences |
 |---|---:|---:|
 | Pictures, pixel by pixel (older run) <!-- tools/visual_parity.py, 251 scenes, swarm/capture 62e884b. refresh: full run, with the paragraph on pictures below --> | 368 pictures | 343 |

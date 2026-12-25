@@ -58,6 +58,12 @@ def as_events(script):
             out.append("tick 1")  # The screen of the dead opens in the tick after.
         elif w[0] == "respawn":
             out += ["point button 1", "mouse 0 1", "mouse 0 0", "tick 1"]
+        elif w[0] in ("try-respawn", "revive"):
+            out += ["if-over point button 1", "if-over mouse 0 1", "if-over mouse 0 0", "tick 1"]
+        elif w[0] == "try-click":
+            # Without a window this is a click in the world.
+            click = [f"point slot {w[1]}", f"mouse {w[2]} 1", f"mouse {w[2]} 0", "tick 1"]
+            out += ["key 42 1", *click, "key 42 0"] if w[3] == "1" else click
         elif w[0] == "tap":
             out += tap(w[1])
         elif w[0] == "write":

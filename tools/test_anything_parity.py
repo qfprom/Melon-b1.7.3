@@ -66,8 +66,68 @@ def fixed():
     # was away for a tick has not.
     for name, wait in (("jukebox_back_at_once", 0), ("jukebox_back_later", 1)):
         c = Case(name, (-9, 0, -9, 9, 17, 9)).fill(0, 3, 0, 9, 3, 9).add("full").add("set", 7, 6, 8, 84, 0).add("tick", 1)
-        out.append(c.add("unload", 0, 0).add("tick", wait).add("load", 0, 0).add("tick", 1).add("set", 7, 6, 8, 0, 0).add("tick", 2))
+        c.add("unload", 0, 0).add("tick", wait).add("load", 0, 0).add("tick", 1)
+        furnace = Case(name + "_furnace", c.box)
+        furnace.lines = [*c.lines, "set 7 6 8 61 2", "tick 2"]
+        out += [furnace, c.add("set", 7, 6, 8, 0, 0).add("tick", 2)]
+    # Land is saved with a piston on its way, or before it has power (0), and one side of the border comes back without the other. A piston in the
+    # top layer, on glass, asks nothing across the border for power, so the chunk of the head comes back in the retraction.
+    for id, facing, push in ((i, f, p) for i in (29, 33) for f in (2, 3, 4, 5) for p in ((), (1,), (1, 2, 3), (1, 49))):
+        for moved, back, y in ((m, b, y) for m in (0, 1, 2, 3, 9) for b in (0, 1) for y in ((4,) if push else (4, 127))):
+            dx, dz = {2: (0, -1), 3: (0, 1), 4: (-1, 0), 5: (1, 0)}[facing]
+            x, z, floor = -1 if dx > 0 else 0, -1 if dz > 0 else 0, y - 1
+            c = Case(f"piston{id}_{facing}_{'_'.join(map(str, push))}_{y}_saved{moved}_{back}", (-9, max(y - 14, 0), -9, 9, max(y, 17), 9))
+            c.fill(-9, floor, -9, 9, floor, 9).add("init", x, y, z, id, facing)
+            for n, block in enumerate(push):
+                c.add("init", x + dx * (n + 1), y, z + dz * (n + 1), block, 0)
+            c.add("full").add("set", x, floor, z, 20, 0).add("set", x - dx, y, z - dz, *((76, 5) if moved else (0, 0))).add("tick", moved or 1)
+            c.lines.append(LEAVE)
+            c.add("load", (x + dx * back) >> 4, (z + dz * back) >> 4).add("tick", 1).add("set", x - dx, y, z - dz, *((0, 0) if moved else (76, 5)))
+            out.append(c.add("tick", 1).add("set", x + dx, floor, z + dz, 4, 0).add("tick", 8))
+    # Halves and hangers across a border: the half that comes back first is told of a change next to it.
+    for name, blocks in ACROSS.items():
+        for side, axis in ((s, a) for s in (0, 1) for a in (0, 1)):
+            c = Case(f"{name}_{side}_{axis}", (-9, 0, -9, 9, 17, 9)).fill(-9, 3, -9, 9, 3, 9)
+            turn = lambda at, y: (at, y, 5) if axis == 0 else (5, y, at)
+            for at, y, id, *metas in blocks:
+                c.add("init", *turn(at, y), id, metas[axis % len(metas)])
+            c.add("full").add("tick", 1)
+            c.lines.append(LEAVE)
+            at = turn(-side, 4)
+            c.add("load", at[0] >> 4, at[2] >> 4).add("tick", 1)
+            for _, y, id, *_ in blocks:
+                near = [*turn(-side, y)]
+                near[2 if axis == 0 else 0] += 1
+                c.add("set", *near, 1, 0).add("tick", 1).add("set", *near, 0, 0).add("tick", 1)
+            out.append(c.add("tick", 5))
     return out
+
+
+# The player leaves the world. The tick lets go of the tile entities, which a world that is opened again does not know;
+# without it, dropping one from Beta's list would load its chunk.
+LEAVE = "\n".join([f"unload {x} {z}" for x in range(-4, 4) for z in range(-4, 4)] + ["tick 1", "lazy"])
+# (position across the border, height, block, metadata when it runs along x[, along z]). The border is between -1 and 0.
+ACROSS = {
+    "bed": [(-1, 4, 26, 3, 0), (0, 4, 26, 11, 8)],
+    "bed_turned": [(-1, 4, 26, 9, 10), (0, 4, 26, 1, 2)],
+    "portal": [(a, y, 49, 0) for a in (-2, 1) for y in range(4, 9)] + [(a, y, 49, 0) for a in (-1, 0) for y in (3, 7)] + [(a, y, 90, 0) for a in (-1, 0) for y in (4, 5, 6)],
+    **{f"{name}{n}": [(-n, 4, id, *metas[n]), (n - 1, 4, 1, 0)] for n in (0, 1) for name, id, metas in (
+        ("torch", 50, ((1, 3), (2, 4))), ("redstone_torch", 76, ((1, 3), (2, 4))), ("ladder", 65, ((5, 3), (4, 2))), ("sign", 68, ((5, 3), (4, 2))),
+        ("lever", 69, ((1, 3), (2, 4))), ("button", 77, ((1, 3), (2, 4))), ("trapdoor", 96, ((3, 1), (2, 0))))},
+    "wire": [(a, 4, 55, 0) for a in range(-4, 4)] + [(3, 5, 1, 0)],
+    "wire_powered": [(a, 4, 55, 15 - a) for a in range(0, 4)] + [(-a, 4, 55, 14 - a) for a in range(1, 5)] + [(1, 5, 1, 0)],
+    "repeater": [(-1, 4, 94, 1, 2), (0, 4, 55, 14), (-2, 4, 76, 5)],
+    "rail": [(a, 4, 66, 1, 0) for a in range(-3, 3)],
+    "rail_hill": [(-1, 4, 66, 2, 5), (0, 4, 1, 0), (0, 5, 66, 1, 0)],
+    "powered_rail": [(a, 4, 27, 9, 8) for a in range(-3, 3)] + [(3, 4, 76, 5)],
+    "door": [(-1, 4, 64, 1), (-1, 5, 64, 9), (0, 4, 55, 0)],
+    "cactus": [(-1, 3, 12, 0), (-1, 4, 81, 0), (-1, 5, 81, 0)],
+    "reeds": [(-1, 3, 2, 0), (-1, 4, 83, 0), (0, 3, 9, 0)],
+    "fire": [(-1, 5, 51, 0), (0, 5, 5, 0)],
+    "chest": [(-1, 4, 54, 2, 4), (0, 4, 54, 2, 4)],
+    "water": [(-1, 4, 9, 0), (0, 4, 8, 1)],
+    "lava": [(-1, 4, 11, 0), (0, 4, 8, 1)],
+}
 
 
 def fuzz(rng, name):
@@ -98,7 +158,27 @@ def fuzz(rng, name):
         c.add("storm")
     if people:
         c.add("ent", 0, "player", mx + 0.5, low + rng.choice((1, 5, 9)), mz + 0.5)
-    for step in range(rng.randrange(10, 60)):
+    act(c, rng, rng.randrange(10, 60), subject, here, (mx, low, mz), not people)
+    c.add("tick", rng.choice((40, 100, 200)))
+    # Now and then the land is saved while things are going on, and only some of it is put back. The rest returns when
+    # something looks into it, as it does at the edge of the loaded land.
+    if not people and rng.random() < 0.5:
+        act(c, rng, rng.randrange(3, 15), subject, here, (mx, low, mz), True)
+        land = [(x, z) for x in range(-4, 4) for z in range(-4, 4)]
+        middle = [(x, z) for x, z in land if x0 >> 4 <= x <= x0 + 2 * WIDE >> 4 and z0 >> 4 <= z <= z0 + 2 * WIDE >> 4]
+        rng.shuffle(land)
+        back = rng.sample(middle, rng.randint(1, len(middle) - 1))
+        c.lines.append("\n".join([f"unload {x} {z}" for x, z in land] + ["tick 1", "lazy"] + [f"load {x} {z}" for x, z in back]))
+        # Nothing leaves any more: the chunk of a tile entity that Beta still has to drop would come back at once.
+        act(c, rng, rng.randrange(3, 15), subject, here, (mx, low, mz), False)
+        c.add("tick", rng.choice((5, 40)))
+    return c
+
+
+def act(c, rng, steps, subject, here, middle, unloads):
+    """Things that happen one after another, with some ticks between them."""
+    mx, low, mz = middle
+    for step in range(steps):
         roll, at = rng.random(), here()
         if roll < 0.45:
             b = rng.choice(subject)
@@ -126,7 +206,7 @@ def fuzz(rng, name):
         elif roll < 0.92:
             ends = [round(v + rng.uniform(-3, 3), rng.choice((0, 1, 6))) for v in at] + [round(v + rng.uniform(-3, 3), 6) for v in here()]
             c.add("ray", *map(float, ends), rng.randrange(2), rng.randrange(2))
-        elif roll < 0.95 and not people:
+        elif roll < 0.95 and unloads:
             # One line of the script, so that reducing a case cannot leave a chunk away: near a loaded area Beta never
             # misses one. Either a chunk leaves and comes back at once, or all of them are gone for a while.
             gone = [(at[0] >> 4, at[2] >> 4)] if rng.random() < 0.6 else [(x, z) for x in range(-4, 4) for z in range(-4, 4)]
@@ -137,7 +217,6 @@ def fuzz(rng, name):
             c.add("tick", rng.choice((1, 2, 5, 20, 40)))
         if rng.random() < 0.4:
             c.add("tick", rng.choice((1, 1, 2, 3, 7)))
-    return c.add("tick", rng.choice((40, 100, 200)))
 
 
 if __name__ == "__main__":

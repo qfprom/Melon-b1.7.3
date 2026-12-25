@@ -8,11 +8,46 @@ use melon_core::java_random::JavaRandom;
 use melon_core::lighting::LightKind;
 use melon_core::save::{chunk_from_record, chunk_to_record, ChunkRecord, LoadedChunk};
 use melon_core::tile_entity::TileEntity;
-use melon_core::world::{Chunk, ChunkBundle, NibbleArray, World};
+use melon_core::world::{Chunk, ChunkBundle, ChunkStore, Climate, Generator, NibbleArray, World};
 use melon_core::{BlockPos, Vec3d};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
+use std::sync::{Arc, Mutex};
+
+/// The chunks that were unloaded. `returned` counts the entities of those that came back by themselves.
+#[derive(Default, Clone)]
+struct Away(Arc<Mutex<Saved>>);
+#[derive(Default)]
+struct Saved { chunks: BTreeMap<(i32, i32), ChunkRecord>, returned: Vec<usize> }
+
+impl Away {
+    fn has(&self, at: (i32, i32)) -> bool { self.0.lock().unwrap().chunks.contains_key(&at) }
+    fn put(&self, at: (i32, i32), record: ChunkRecord) { self.0.lock().unwrap().chunks.insert(at, record); }
+    fn take(&self, at: (i32, i32)) -> Option<ChunkBundle> {
+        let record = self.0.lock().unwrap().chunks.remove(&at)?;
+        Some(chunk_from_record(LoadedChunk { record, needs_sky_light: false, needs_block_light: false }))
+    }
+}
+
+impl ChunkStore for Away {
+    fn load(&mut self, cx: i32, cz: i32) -> melon_core::Result<Option<ChunkBundle>> {
+        let bundle = self.take((cx, cz));
+        if let Some(b) = &bundle { self.0.lock().unwrap().returned.push(b.entities.len()); }
+        Ok(bundle)
+    }
+    fn save_chunk(&mut self, _: &World, _: i32, _: i32) -> melon_core::Result<()> { Ok(()) }
+    fn save_level(&mut self, _: &World) -> melon_core::Result<()> { Ok(()) }
+}
+
+/// Nothing but air where there is no save. The world only looks for a missing chunk if it could make one.
+struct Nothing;
+impl Generator for Nothing {
+    fn generate(&self, cx: i32, cz: i32) -> Chunk { Chunk::new(cx, cz) }
+    fn populate(&self, _: &mut World, _: i32, _: i32) {}
+    fn climate(&self, _: i32, _: i32) -> Climate { Climate { snows: false, rains: true } }
+    fn lights_new_chunks(&self) -> bool { false }
+}
 
 struct Probe {
     world: World,
@@ -26,7 +61,7 @@ struct Probe {
     log: Vec<String>,
     /// Run whole game ticks with light.
     full: bool,
-    away: BTreeMap<(i32, i32), ChunkRecord>,
+    away: Away,
     /// The chunk everything lies around.
     origin: (i32, i32),
 }
@@ -81,7 +116,7 @@ impl Probe {
         pistons::reset_shared_state();
         glue::seed_block_rand(0);
         unseeded::reset(0);
-        Self { world, name: name.into(), area: [0; 6], last: None, tick: 0, entities: BTreeMap::new(), log: Vec::new(), full: false, away: BTreeMap::new(), origin: (0, 0) }
+        Self { world, name: name.into(), area: [0; 6], last: None, tick: 0, entities: BTreeMap::new(), log: Vec::new(), full: false, away: Away::default(), origin: (0, 0) }
     }
 
     fn cells(&self) -> Vec<(i32, i32, i32)> {
@@ -104,7 +139,22 @@ impl Probe {
     fn events(&mut self) -> Vec<String> {
         let world = &mut self.world;
         let events = world.drain_events();
-        events.into_iter().filter_map(|e| Some(match e {
+        let mut returned = std::mem::take(&mut self.away.0.lock().unwrap().returned).into_iter();
+        let mut out: Vec<Option<String>> = Vec::new();
+        for e in events {
+            // What came back with its chunk is announced right before the chunk. The oracle lists only what is new.
+            if let Event::ChunkLoaded { .. } = e {
+                let n = out.len() - returned.next().unwrap_or(0);
+                out.truncate(n);
+                continue;
+            }
+            out.push(Self::word(world, e));
+        }
+        out.into_iter().flatten().collect()
+    }
+
+    fn word(world: &World, e: Event) -> Option<String> {
+        Some(match e {
             Event::Sound { name, x, y, z, volume, pitch } =>
                 format!("snd {name} {} {} {} {} {}", bits(x), bits(y), bits(z), bits32(volume), bits32(pitch)),
             Event::Aux { kind, x, y, z, data, .. } => format!("aux {kind} {x} {y} {z} {data}"),
@@ -113,7 +163,7 @@ impl Probe {
             Event::Particle { name, x, y, z, vx, vy, vz } => format!("par {name} {} {}", vec(x, y, z), vec(vx, vy, vz)),
             Event::EntityAdded { id } => describe(world.entity(id)?),
             _ => return None,
-        })).collect()
+        })
     }
 
     fn report(&mut self, out: &mut String) {
@@ -188,7 +238,7 @@ impl Probe {
 
     fn place(&mut self, x: i32, y: i32, z: i32, id: u8, face: u8, yaw: f32) {
         let w = &mut self.world;
-        if !redstone_replaceable(w.block_id(x, y, z)) || !block::can_place_on_face(w, x, y, z, id, face) { return; }
+        if !w.look(|w| redstone_replaceable(w.block_id(x, y, z)) && block::can_place_on_face(w, x, y, z, id, face)) { return; }
         if w.block_id(x, y, z) == id || !w.set_block_id_notify(x, y, z, id) { return; }
         let mut placer = mob((x as f64 + 0.5, y as f64, z as f64 + 0.5));
         placer.yaw = yaw;
@@ -261,7 +311,9 @@ impl Probe {
     fn run(&mut self, p: &[&str], out: &mut String) {
         let n = |i: usize| p.get(i).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
         let (x, y, z) = (n(1), n(2), n(3));
-        let here = self.world.block_id(x, y, z);
+        // The game looks at a block before it does something with it.
+        let at_block = p.len() > 3 && !["ent", "box", "ray", "unload", "load"].contains(&p[0]);
+        let here = if at_block { self.world.look(|w| w.block_id(x, y, z)) } else { 0 };
         let w = &mut self.world;
         let f = |i: usize| p.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
         match p[0] {
@@ -310,25 +362,29 @@ impl Probe {
                 (s.mob, s.delay) = (p[4].into(), n(5));
             },
             "ray" => {
-                let hit = w.ray_trace(Vec3d::new(f(1), f(2), f(3)), Vec3d::new(f(4), f(5), f(6)), n(7) == 1, n(8) == 1);
+                let hit = w.look(|w| w.ray_trace(Vec3d::new(f(1), f(2), f(3)), Vec3d::new(f(4), f(5), f(6)), n(7) == 1, n(8) == 1));
                 let text = hit.map_or("none".into(), |h| format!("{} {} {} {} {}", h.x, h.y, h.z, h.face, vec(h.pos.x, h.pos.y, h.pos.z)));
                 let _ = writeln!(out, "{{\"c\":\"{}\",\"t\":{},\"ray\":\"{text}\"}}", self.name, self.tick);
             }
             "display" => w.display_ticks(x, y, z),
-            "unload" if self.away.contains_key(&(x, y)) => {}
-            "load" if !self.away.contains_key(&(x, y)) => {}
+            "unload" if self.away.has((x, y)) => {}
+            "load" if !self.away.has((x, y)) => {}
+            "lazy" => {
+                w.store = Some(Box::new(self.away.clone()));
+                w.generator = Some(Arc::new(Nothing));
+            }
             "unload" => {
                 let events = self.events();
                 self.log.extend(events);
                 let w = &mut self.world;
                 let record = chunk_to_record(w, &w.chunks[&(x, y)]);
                 w.unload_chunk(x, y);
-                self.away.insert((x, y), record);
+                self.away.put((x, y), record);
             }
             "load" => {
-                let record = self.away.remove(&(x, y)).expect("an unloaded chunk");
+                let bundle = self.away.take((x, y)).expect("an unloaded chunk");
                 let known = w.events.len();
-                w.insert_loaded(chunk_from_record(LoadedChunk { record, needs_sky_light: false, needs_block_light: false }));
+                w.insert_loaded(bundle);
                 w.events.truncate(known);
             }
             "full" => self.light(),

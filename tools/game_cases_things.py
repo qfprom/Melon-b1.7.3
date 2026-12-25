@@ -138,3 +138,7 @@ def things(lines):
                 "press l", "tick 5", "block 1 0 2 76 5", "tick 5")
     yield lines("chests", 91, CALM, *HALL, "give 0 54 5 0", "give 1 17 40 1", "look 0 45", *use(0, 5), "look -25 45", *use(0, 5), "look 0 40", *use(3, 3), "click 55 0 0", "click 0 1 0", "click 30 0 0", "click 1 0 1", "tick 3", "close", "tick 3", "look 0 40", "press l", "hold l 1",
                 "tick 80", "hold l 0", "tick 40")
+    # The last bite removes the cake under the click, and the tool in the hand has nothing to break.
+    slice = ("health 10", "block 0 1 2 92 5", "tick 1", "press l", "tick 6")
+    yield lines("last-slice", 94, CALM, *HALL, "block 0 0 2 1 0", "look -9 10", *(f"give {n} {id} 1 0" for n, id in enumerate((270, 268, 290, 359, 261))),
+                *(w for n in range(5) for w in (f"select {n}", *slice)), "block 0 1 2 92 0", "health 10", "press l", "hold l 1", "tick 60", "hold l 0", "tick 10")

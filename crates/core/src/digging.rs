@@ -45,8 +45,8 @@ impl Clicks {
 pub trait Ground {
     fn is_remote(&self) -> bool;
     fn block_id(&self, at: BlockAt) -> u8;
-    /// Share of the block that one tick takes off; 1 or more breaks it at once.
-    fn dig_speed(&self, at: BlockAt) -> f32;
+    /// Share of a block of this kind that one tick takes off; 1 or more breaks it at once.
+    fn dig_speed(&self, id: u8) -> f32;
     /// Digging goes on: a server has to know which slot is in the hand.
     fn report_slot(&mut self) {}
     /// The player starts to hit a block: put out fire on that face, or tell the server.
@@ -92,9 +92,11 @@ impl Digging {
         let remote = ground.is_remote();
         if remote && self.active && self.at == Some(at) { return; }
         ground.hit(at, face);
-        let solid = ground.block_id(at) > 0;
+        // The click can change the block, but its strength is that of what was clicked.
+        let id = ground.block_id(at);
+        let solid = id > 0;
         if solid && self.progress == 0.0 { ground.click(at); }
-        if solid && ground.dig_speed(at) >= 1.0 {
+        if solid && ground.dig_speed(id) >= 1.0 {
             ground.break_block(at, face, false);
         } else if remote {
             self.aim(at);
@@ -116,7 +118,7 @@ impl Digging {
         }
         let id = ground.block_id(at);
         if id == 0 { self.active = false; return; }
-        self.progress += ground.dig_speed(at);
+        self.progress += ground.dig_speed(id);
         if self.ticks % 4 == 0 { ground.tap(id, at); }
         self.ticks += 1;
         if self.progress >= 1.0 {

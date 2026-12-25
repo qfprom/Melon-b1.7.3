@@ -785,8 +785,8 @@ impl Session for Remote {
     fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
         self.world.block_id(x, y, z)
     }
-    fn dig_speed(&self, x: i32, y: i32, z: i32) -> f32 {
-        hands::dig_speed(&self.world, self.id(), self.block_id(x, y, z))
+    fn dig_speed(&self, block: u8) -> f32 {
+        hands::dig_speed(&self.world, self.id(), block)
     }
     fn report_slot(&mut self) {
         self.ready();

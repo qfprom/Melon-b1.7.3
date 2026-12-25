@@ -108,9 +108,9 @@ impl Session for Scripted {
     fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
         self.stage.borrow().blocks.get(&(x, y, z)).copied().unwrap_or(0)
     }
-    fn dig_speed(&self, x: i32, y: i32, z: i32) -> f32 {
+    fn dig_speed(&self, block: u8) -> f32 {
         // The oracle's player harvests nothing, so only the hardness counts.
-        let hardness = melon_core::blocks::def(self.block_id(x, y, z)).hardness;
+        let hardness = melon_core::blocks::def(block).hardness;
         if hardness < 0.0 { 0.0 } else { 1.0 / hardness / 100.0 }
     }
     fn hit_block(&mut self, x: i32, y: i32, z: i32, face: i32) {

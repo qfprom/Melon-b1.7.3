@@ -642,7 +642,7 @@ struct AtHand<'a> { e: &'a mut Entity, world: &'a mut World }
 impl Ground for AtHand<'_> {
     fn is_remote(&self) -> bool { false }
     fn block_id(&self, (x, y, z): BlockAt) -> u8 { self.world.block_id(x, y, z) }
-    fn dig_speed(&self, at: BlockAt) -> f32 { dig_strength(self.e, self.world, self.block_id(at)) }
+    fn dig_speed(&self, id: u8) -> f32 { dig_strength(self.e, self.world, id) }
     fn hit(&mut self, (x, y, z): BlockAt, face: i32) {
         let (dx, dy, dz) = [(0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0)][face as usize % 6];
         if self.world.block_id(x + dx, y + dy, z + dz) == FIRE {

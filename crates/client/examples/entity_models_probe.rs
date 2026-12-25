@@ -302,7 +302,7 @@ impl Session for Still {
     fn block_id(&self, _: i32, _: i32, _: i32) -> u8 {
         0
     }
-    fn dig_speed(&self, _: i32, _: i32, _: i32) -> f32 {
+    fn dig_speed(&self, _: u8) -> f32 {
         0.0
     }
     fn hit_block(&mut self, _: i32, _: i32, _: i32, _: i32) {}

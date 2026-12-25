@@ -33,7 +33,7 @@ impl Ground for Mine<'_> {
     fn block_id(&self, (x, y, z): (i32, i32, i32)) -> u8 {
         ClientWorld::block(self.world, x, y, z).0
     }
-    fn dig_speed(&self, _: (i32, i32, i32)) -> f32 {
+    fn dig_speed(&self, _: u8) -> f32 {
         DIRT_BY_HAND
     }
     fn report_slot(&mut self) {

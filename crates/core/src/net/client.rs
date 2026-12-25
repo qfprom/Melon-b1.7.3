@@ -720,6 +720,7 @@ impl NetClient {
                 self.events.push(ClientEvent::Health { before, now });
             }
             Packet::Respawn { dimension } => self.reborn(dimension, world),
+            Packet::Login { protocol_version, map_seed, dimension, .. } => self.log_in(protocol_version, map_seed, dimension, world),
             Packet::PlayerOnGround { .. } | Packet::PlayerPosition { .. } | Packet::PlayerLook { .. }
             | Packet::PlayerPositionLook { .. } => self.receive_place(packet, body),
             // The game knows no other kind than 0.
@@ -769,29 +770,40 @@ impl NetClient {
                 self.end("The server asks for authentication, which this client does not support".into(), false);
             }
             Packet::Login { protocol_version, map_seed, dimension, .. } => {
-                self.entity_id = protocol_version;
-                self.dimension = dimension;
-                self.stage = Stage::Loading;
-                world.reset(dimension);
-                self.events.push(ClientEvent::Joined { seed: map_seed, dimension });
+                self.log_in(protocol_version, map_seed, dimension, world);
             }
             Packet::Disconnect { reason } => self.end(reason, true),
             _ => {}
         }
     }
 
+    /// The server lets the player in, or puts him into another world with another number while he plays. Then he keeps
+    /// what he has.
+    fn log_in(&mut self, entity_id: i32, seed: i64, dimension: i8, world: &mut impl ClientWorld) {
+        self.entity_id = entity_id;
+        self.vehicle = None;
+        self.sent.slot = 0;
+        self.enter_world(dimension, world);
+        self.events.push(ClientEvent::Joined { seed, dimension });
+    }
+
+    fn enter_world(&mut self, dimension: i8, world: &mut impl ClientWorld) {
+        self.dimension = dimension;
+        self.stage = Stage::Loading;
+        self.waiting = 0;
+        self.entities.clear();
+        self.predictions.clear();
+        self.raining = false;
+        self.time = 0;
+        self.spawn = DEFAULT_SPAWN;
+        world.reset(dimension);
+    }
+
     /// The game gives the player a new body on every respawn: empty inventory, fresh windows.
     fn reborn(&mut self, dimension: i8, world: &mut impl ClientWorld) {
         let world_changed = dimension != self.dimension;
         if world_changed {
-            self.dimension = dimension;
-            self.stage = Stage::Loading;
-            self.waiting = 0;
-            self.entities.clear();
-            self.predictions.clear();
-            self.raining = false;
-            self.time = 0;
-            world.reset(dimension);
+            self.enter_world(dimension, world);
         }
         // The game forgets the spawn point on every respawn.
         self.spawn = DEFAULT_SPAWN;

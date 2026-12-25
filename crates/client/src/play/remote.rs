@@ -251,6 +251,7 @@ impl Remote {
         let p = e.player_mut();
         p.local = true;
         p.dimension = self.net.dimension.into();
+        p.inventory.selected = self.net.held_slot();
         if let Some(old) = old {
             (p.controls, p.digging) = (old.player().controls, old.player().digging);
         }
@@ -351,6 +352,11 @@ impl Remote {
         match event {
             ClientEvent::Joined { seed, .. } => {
                 self.world.learn_seed(seed);
+                self.known.clear();
+                self.waiting.clear();
+                if self.placed {
+                    out.extend([WorldEvent::WorldChanged, WorldEvent::Open(Screen::Downloading)]);
+                }
                 self.embody();
                 self.hands.count(stats::JOIN_MULTIPLAYER, 1);
             }
@@ -1312,6 +1318,24 @@ mod tests {
         assert_eq!(t.client.e().unwrap().living.lerp.steps, 3);
         t.play(vec![Packet::Entity { entity_id: 51 }]);
         assert_eq!(t.client.world.entity(51).unwrap().living.lerp.steps, 3);
+    }
+
+    #[test]
+    fn a_second_login_starts_over() {
+        const NEW: i32 = 9;
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        t.play(vec![item(50), Packet::SetSlot { window_id: 0, slot: 36, item: Some(WireItem::new(4, 2, 0)) }]);
+        t.client.hands.out.clear();
+        t.play(vec![Packet::Login { protocol_version: NEW, username: String::new(), map_seed: 5, dimension: -1 }, item(OWN)]);
+        assert_eq!((t.client.id(), t.client.world.dimension, t.client.world.seed), (NEW, -1, 5));
+        let e = t.client.e().unwrap();
+        assert!(is_local(e) && e.player().held().is_some_and(|s| s.id == 4));
+        assert_eq!(t.client.world.entities.iter().map(|e| e.id).collect::<Vec<_>>(), [NEW, OWN]);
+        assert!(t.client.hands.out.contains(&WorldEvent::Open(Screen::Downloading)));
+        assert!(!t.client.hands.out.contains(&WorldEvent::CloseScreen));
+        t.place(8.5, 70.0, 8.5);
+        assert!(t.client.hands.out.contains(&WorldEvent::CloseScreen));
     }
 
     #[test]

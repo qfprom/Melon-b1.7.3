@@ -20,6 +20,8 @@ public class GameOracle {
     static final boolean LIVE = Boolean.getBoolean("live");
     /** What reached the sound system since the last tick, only when LIVE. */
     static final List<String> heard = new ArrayList<>();
+    /** The notice that tells how to open the inventory was asked for since the last tick. */
+    static boolean hinted;
     /** Looks at the world after each tick, only when LIVE: tools/oracle/live/LiveEyes.java. */
     interface Eyes { void enter(Minecraft mc) throws Exception; void look(float partial, int x, int y, List<String> out) throws Exception; }
     static Eyes eyes;
@@ -255,6 +257,8 @@ public class GameOracle {
         if (LIVE) mc.o = mc.r != null && mc.r.c(); // The game's main loop does this after each frame.
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
         dump(count % 20 == 0 || count >= from && count <= to);
+        if (LIVE && hinted) out.println("  hint");
+        hinted = false;
         for (String l : heard) out.println("  sound " + l);
         heard.clear();
         if (LIVE) {
@@ -505,7 +509,7 @@ public class GameOracle {
         public void a(int x, int y, int z, ow t) { }
     }
     static class Effects extends dn { Effects() { super(null, null); } public void a() { } public void a(fd w) { } public void a(xw e) { } public void a(int x, int y, int z, int f) { } public void a(int x, int y, int z, int id, int m) { } }
-    static class Toast extends vu { Toast() { super(null); } public void a(ny a) { } public void b(ny a) { } }
+    static class Toast extends vu { Toast() { super(null); } public void a(ny a) { } public void b(ny a) { hinted = true; } }
     static class Loading extends mk { Loading(Minecraft m) { super(m); } public void a(String s) { } public void b(String s) { } public void c(String s) { } public void d(String s) { } public void a(int n) { } }
     /** Aims, but does not draw. */
     static class View extends px { View(Minecraft m) { super(m); }

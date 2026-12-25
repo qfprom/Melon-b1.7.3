@@ -1132,9 +1132,13 @@ impl App {
             self.parts.models.tick(s.as_ref());
         }
         let input = self.move_keys.sample();
+        let turns = |s: &dyn Session| s.player_entity().map_or((0, 0), |e| (e.id, e.ticks_existed));
+        let before = self.session.as_deref().map(turns);
         self.with_waiting(|s, options, show| s.tick(input, options, show));
-        if let Some(s) = &self.session {
-            if s.player_entity().is_some() && !s.stats().contains_key(&ACHIEVEMENT_BASE) {
+        if let Some(s) = self.session.as_deref() {
+            // It is the player who asks for the hint in his turn. The dead have none, nor has he without land around him.
+            let had_turn = s.player_entity().is_some_and(|e| e.ticks_existed > 0) && before != Some(turns(s));
+            if had_turn && !s.stats().contains_key(&ACHIEVEMENT_BASE) {
                 let now = (self.clock)().wall_ms;
                 self.parts.gui.inventory_hint(now);
             }

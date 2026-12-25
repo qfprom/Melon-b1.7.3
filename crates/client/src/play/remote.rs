@@ -1273,6 +1273,14 @@ mod tests {
     }
 
     #[test]
+    fn a_servers_world_waits_for_no_block() {
+        let mut t = Table::joined();
+        t.play((-1..=1).flat_map(|x| (-1..=1).map(move |z| Packet::PreChunk { chunk_x: x, chunk_z: z, load: true })).collect());
+        t.client.world.schedule_tick(5, 5, 5, 8, 5);
+        assert_eq!(t.client.world.scheduled_ticks().len(), 0);
+    }
+
+    #[test]
     fn beds_and_riders_that_make_no_sense_change_nothing() {
         let mut t = Table::joined();
         let bed = |in_bed| Packet::UseBed { entity_id: OWN, in_bed, x: 0, y: 64, z: 0 };

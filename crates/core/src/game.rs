@@ -322,7 +322,10 @@ impl Game {
         (self.world.maps, self.world.item_rand) = (std::mem::take(&mut left.maps), left.item_rand.clone());
         watch(Stage::SavingChunks, None);
         if player.is_alive() { left.note_departure(at[0], at[2]); }
+        // Beta gives the new dimension its copy of the level first, so what this save adds to the size is lost.
+        let size = left.store.as_ref().map(|s| s.size_on_disk());
         let saved = left.store.is_some() && left.save_chunks(true);
+        if let (Some(store), Some(size)) = (&mut left.store, size) { store.set_size_on_disk(size); }
         player.set_position(at[0], at[1], at[2]);
         (player.prev_x, player.prev_y, player.prev_z) = (at[0], at[1], at[2]);
         let p = player.player_mut();

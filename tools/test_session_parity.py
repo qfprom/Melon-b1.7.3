@@ -6,7 +6,8 @@ of its own.
 
 Compared after every tick: all that tools/test_game_parity.py compares. Compared at every quit: the whole world folder,
 which is every tag of level.dat, map and chunk files in their order, which chunks are there, and when each was last saved.
-Only the clock (LastPlayed) and what compression decides (SizeOnDisk) are left out. The reader below is the harness's own.
+Only the clock (LastPlayed) is left out. Compression decides SizeOnDisk, so it may be a twentieth off. The reader below
+is the harness's own.
 """
 import gzip, os, re, shutil, struct, sys, zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -91,7 +92,7 @@ def read(world):
 
 # --- comparing ---
 
-IGNORED = {"LastPlayed", "SizeOnDisk"}
+IGNORED = {"LastPlayed"}
 
 
 def show(v):
@@ -110,6 +111,8 @@ def differences(path, a, b):
             yield f"{path}: beta has {show(a)}, melon has {show(b)}"
             return
         for (name, _, x), (_, _, y) in zip(a, b):
+            if name == "SizeOnDisk" and abs(x - y) * 20 <= x:
+                continue
             if name not in IGNORED:
                 yield from differences(f"{path}/{name}", x, y)
     elif a != b:

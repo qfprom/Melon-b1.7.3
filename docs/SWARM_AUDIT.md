@@ -1,173 +1,163 @@
 # Swarm audit
 
-Second audit, 2026-12-24. The branches kept moving, so each part names the commit it was checked on:
+Third audit, 2026-12-24, on `main` `753e4d7`. **Everything here comes from reading** the decompiled classes, the jar's
+`achievement/map.txt` and our code. Nothing was built and no harness ran, so no finding below was reproduced in a running game.
 
-| Part | Checked on |
-|---|---|
-| Reading every class | `swarm/client-int` `521e561` |
-| Ledger status and ranked gaps, checked again in the code | `swarm/client-int` `6240dc7`, which holds core-int |
-| Harness runs, dead code | `swarm/client-int` `8808128` and `swarm/core-int` `a4a228c`, each alone |
+Per-class detail: `docs/port_ledger.tsv`. Accepted differences: `docs/KNOWN_DIFFERENCES.md`. Rules that exist twice:
+`docs/DUPLICATED_RULES.md`. The second audit, with its harness results and list of dead code, is this file at `315d17c`.
 
-Per-class detail: `docs/port_ledger.tsv`. Rules that exist twice: `docs/DUPLICATED_RULES.md`; accepted differences:
-`docs/KNOWN_DIFFERENCES.md` (both written on `swarm/docs`).
+What was read:
 
-Four readers went through every class and its overridden methods (2002 in the jar), decompiled class against Rust, and followed
-the calls from `crates/client/src/main.rs`. Classes without a gap were not read a second time. "Reproduced" marks gaps that a
-small program or a harness confirmed. The others rest on reading alone.
+- All 23 partial and 9 missing rows of the second audit, against the code and the jar.
+- 60 of the 551 rows marked ported, drawn at random (Python `random.seed(20261224)`, `random.sample` of the sorted class names).
+  Four readers compared them method by method. The findings that changed a row were then checked again on both sides.
+- The other 491 rows were not read again.
 
 ## 1. Ledger
 
-| Owner | ported | partial | missing | n/a |
-|---|---:|---:|---:|---:|
-| app | 15 | 3 | 0 | 8 |
-| blocks | 68 | 0 | 0 | 0 |
-| circuits | 17 | 0 | 0 | 0 |
-| dimensions | 12 | 0 | 0 | 2 |
-| gui | 48 | 1 | 0 | 5 |
-| items | 87 | 4 | 0 | 4 |
-| mobs | 24 | 3 | 0 | 0 |
-| models | 49 | 1 | 0 | 0 |
-| network | 64 | 7 | 0 | 6 |
-| objects | 15 | 0 | 0 | 0 |
-| player | 14 | 0 | 0 | 2 |
-| render | 24 | 1 | 1 | 2 |
-| saves | 30 | 0 | 0 | 0 |
-| unowned | 41 | 2 | 8 | 58 |
-| world | 11 | 1 | 0 | 6 |
-| worldgen | 32 | 0 | 0 | 2 |
-| **Total** | **551** | **23** | **9** | **95** |
+| Owner | ported | deliberate | partial | missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| app | 16 | 2 | 0 | 0 | 8 |
+| blocks | 68 | 0 | 0 | 0 | 0 |
+| circuits | 17 | 0 | 0 | 0 | 0 |
+| dimensions | 12 | 0 | 0 | 0 | 2 |
+| gui | 48 | 0 | 1 | 0 | 5 |
+| items | 90 | 0 | 1 | 0 | 4 |
+| mobs | 27 | 0 | 0 | 0 | 0 |
+| models | 49 | 1 | 0 | 0 | 0 |
+| network | 66 | 2 | 3 | 0 | 6 |
+| objects | 15 | 0 | 0 | 0 | 0 |
+| player | 12 | 0 | 2 | 0 | 2 |
+| render | 23 | 2 | 1 | 0 | 2 |
+| saves | 30 | 0 | 0 | 0 | 0 |
+| unowned | 41 | 8 | 2 | 0 | 58 |
+| world | 12 | 0 | 0 | 0 | 6 |
+| worldgen | 32 | 0 | 0 | 0 | 2 |
+| **Total** | **558** | **15** | **10** | **0** | **95** |
 
-- **ported**: all behaviour was found, the running game reaches it, and a harness runs it or the note says why none does.
-- **partial**: something in the note is missing or never reached. **missing**: nothing usable.
+- **ported**: no gap was found by reading, and the running game reaches the code. A harness runs it, or the note says why none does.
+- **deliberate**: differs on purpose. The note names the entry in `KNOWN_DIFFERENCES.md`. Everything else in the class is ported.
+- **partial**: open. The note names the item in section 2. **missing**: nothing usable.
 - **n/a**: unused in the jar, applet code, Java plumbing, the bundled Argo JSON library, the unreachable Sky dimension.
 - The harness column is assigned by module. It says that the harness runs this code, not that it covers every branch.
-- Packets count as ported when the client handles them. Notes say where our own server does not.
-- Reading misses things. Treat "ported" as "no gap found", and trust the harness more.
 
-## 2. Open gaps, ranked by what a player notices
+**How far to trust "ported":** 8 of the 60 sampled rows were marked too well, 13 % (95 % interval about 7 to 24 %). One of the eight
+is serious, one is easy to notice, six are small. So expect some dozens of small differences among the rows not read again,
+and perhaps a few serious ones.
 
-### Single player
+## 2. Open items
 
-1. **Skeletons hold no bow and zombie pigmen no sword.** Reproduced. `held_item` has no override in `entity/mobs/hostile.rs`.
-2. **The camera jumps to 0, 0, 0 one second after death.** Cause reproduced: `Game::player()` is `None` after 21 ticks, and
-   `play/local.rs` `player()` falls back to the default view. `play/remote.rs` already uses `entity_or_departed`.
-3. **Furnace, dispenser and note block changes can be lost on quitting.** They do not mark their chunk. Hidden when the
-   chunk holds an entity or changed in another way, so mostly for blocks away from the player.
-4. **The player figure in the inventory is dark at night.** Beta draws it at full brightness. `figures.rs` `figure`.
-5. **Crowds of sounds pick other sources than Beta.** Reproduced by `client_mix`: 7 of 250 cases equal. The mixing itself matches.
-6. "Advanced OpenGL" does nothing: no occlusion culling, and F3 shows `O: 0`.
-7. No downloads: sounds need an existing resources folder. Skins and capes never load, but those servers are gone.
-8. A crash shows a plain message box, not Beta's error panel. The world is saved first (since `298ac91`).
+Paths without a folder are below `crates/core/src/`. Ranked by what a player notices.
 
-### Playing on a server (client side)
+1. **Statistics and achievements are lost at the next start** (`xi`, serious).
+   - Beta: a statistic without a line in `achievement/map.txt` has the GUID null, which goes into the checksum as the text "null", both on
+     writing and on reading (`xi.a(String,String,Map)`, `xi.a(String)`).
+   - Melon: writing does the same (`save/stats.rs:63`). Reading skips IDs without a GUID (`save/stats.rs:46`), because the game's lookup
+     returns `None` for them (`crates/client/src/play/records.rs:29`). The checksum differs and the whole file is refused.
+     The next save replaces it; the last good copy is `_unsent.old`, until one save later.
+   - When: after mining tall grass, or crafting or using a piston, trapdoor, map or shears, then restarting. IDs concerned: mined 29, 31 to 34,
+     36; crafted 29, 33, 96, 358, 359; used 11, 29, 31 to 34, 36, 96, 358, 359; broken 359.
+   - Fix: in `records.rs:29` pass
+     `|id| stats::exists(id).then(|| guids.get(&id).cloned().unwrap_or_else(|| "null".into()))`.
+     Files that Melon already wrote then load, unless they were replaced.
+   - Why no harness saw it: `tools/test_nbt_save_parity.py`, `stats()`, takes its GUID list from the jar's objects, which print "null". Add a case with
+     the raw `map.txt` and ID 16777247.
+2. **A map crafted on a server gets the wrong number** (`wr`).
+   - Beta: the client predicts the click and numbers the map from the counter of the connection: 0, 1, 2 (`wr.b(iz,fd,gs)`). It also makes the map's
+     data, centred on the player.
+   - Melon: `Thrown::new_map` always returns 0 (`net/window.rs:115`) and the map store of the connection hears nothing.
+   - When: from the second map of a session on. The hand shows map 0 until the server sends that slot again. Single player is right.
+   - Fix: hand the counter through `NetClient::click` (`net/client.rs:636`) and `Window::click` into `Thrown`, supplied by
+     `Remote::click_window` with `world.maps.craft(x, z, dimension)`. Add two crafts in one session to `tools/test_map_parity.py`.
+3. **Ghost block after a burst of packets** (`tm`).
+   - Beta: a change that a block sent by the server makes to itself, such as a torch that turns, counts as a prediction at once. The next packet for that
+     cell ends it.
+   - Melon: `receive_blocks` (`net/client.rs:814`) does not collect these guesses. They wait until the end of `Remote::talk`
+     (`crates/client/src/play/remote.rs:340`), so a later packet in the same tick finds nothing to end.
+   - When: a server places a torch and removes it, and both packets are handled in one tick. About 4 seconds later the torch is back.
+   - Fix: call `self.await_guesses(world)` after each `world.set_block` in `receive_blocks` (lines 831 and 837).
+4. **Small differences in packet handlers** (`nb`).
+   - Packet 52: Beta sets the block, then ends the predictions of the cell. Melon does it the other way round (`net/client.rs:830`), right only
+     for packet 53. Fix with item 3: set, await, then confirm.
+   - Packet 130: Beta's sign editor types into the sign itself, so the packet replaces what was typed. `EditSign` has its own copy
+     (`crates/client/src/gui/screens/game.rs:225`) and writes it back with the next key. Fix: give the new text to an open editor of that sign.
+   - Packets 20 and 24: Beta leaves the drawing position at the raw packet numbers for players and at 0 for mobs, until their first tick. So they slide in
+     from far away. `Entity::place_exactly` (`entity/mod.rs:187`) puts them in place. At most 50 ms. Set `drawn_from` in `arrival`
+     (`remote.rs:612`), or list it as deliberate.
+   - Packets 10 to 13: when the server moves the player, Beta's picture slides there until the next tick, ours jumps (`place_exactly`, and
+     `eye` in `crates/client/src/render/camera.rs:77`). At most 50 ms. Same choice.
+5. **A slot change is sent one tick early** (`xk`). Beta reports the slot at the start of a tick, before the input (`xk.c()`). Melon does it after the
+   input (`net/client.rs:364`). Others see the new item up to 50 ms sooner. Fix: report beside `digging.settle()`
+   (`crates/client/src/app.rs:867`) and drop the call at line 364. Keep the calls at 391 and 521.
+6. **Packet 24 with number 49, "Monster", shows nothing** (`jc`). Beta makes a plain `gz`, drawn as a person. `new_by_network_id`
+   (`entity/mobs/mod.rs:83`) lacks the name. Our server does not send it either (`net/entity.rs:118`); its comment that no client knows the number
+   holds only for 48. Fix: add "Monster" to `NAMES` and return `None` only for `Live::Mob`. Needs a spawner of that kind, so only edited worlds.
+7. **Sections in view are not built first** (`md`). Beta ranks a dirty section in view above all others farther than 16 blocks. Melon goes by distance
+   alone (`crates/client/src/render/chunks.rs:345`). It shows only while sections are pending, after joining or turning round. Fix: two passes over the
+   far sections, `seen` first. Or list it as deliberate.
+8. **Particles pass through boats** (`xw`). Beta's particles collide with the boxes of entities too. `collision_boxes` in
+   `crates/client/src/play/source.rs:121` gives blocks only. Fix: add `solid_box` of the entities near, as `obstacles` in `entity/env.rs:81` does.
+9. **Dig state starts over with a new player** (`os`). Beta keeps progress, pause and target through respawn and a change of dimension, as the controller
+   stays. `App::new_player` resets them (`crates/client/src/app.rs:675`). A few frames of cracks, or up to 5 ticks of pause. Fix: reset only on
+   entering or leaving a world.
+10. **A portal that closes a workbench** (`oo`). Beta drops the grid twice there, as `dc.o()` closes the screen without putting the player's own window
+    back first. The two entities share one stack. Melon drops it once (`container/mod.rs:171`). This is a bug of Beta, best kept as deliberate, but
+    `KNOWN_DIFFERENCES.md` has no entry for it yet.
 
-1. Wolves show no hearts or smoke when tamed and do not shake: statuses 6, 7 and 8 have no handler.
-2. Entities within two chunks of the edge of loaded land stand still, and the player waits for his surroundings.
-   `World::area_loaded` has no exception for remote worlds. How visible this is was not measured.
-3. Servers in online mode are refused.
-4. Rain wets entities in deserts and snow, because a remote world has no climate.
-5. No 30 second read timeout, only the 60 second limit.
+Already listed in `KNOWN_DIFFERENCES.md`, section 3, and still true: `populate` keeps one random per chunk, where Beta's generator shares one. The
+second entry there, `finished_chunk`, no longer concerns the game: only tests and `worldgen_probe` call it, and the old server it names is gone.
 
-### Our server
+Not counted, as it needs a stack above 64 from an edited save: shift-click on such a stack in a chest cuts it to 64 when not all of it fits
+(`container/mod.rs:343` with `capped` in `container/storage.rs:23`). Beta leaves it.
 
-At `8808128` the server does not run the game. `net/adapter.rs` and `server.rs` hold their own small rules (about 45 functions
-with a real twin), so a player there gets a building and fighting sandbox. Missing:
+## 3. The 32 rows of the second audit
 
-- block ticks, growth, fire, fluids, falling sand, support checks, redstone, pistons, rails, TNT
-- all mobs, boats, minecarts, paintings, arrows; lightning; statistics
-- dungeon loot and spawner mobs; a real Nether (it is one flat hollow layer); portals cannot be lit
-- buckets, flint and steel, bone meal, bow, fishing rod, records, maps and most other items
-
-Drops are also wrong: lapis ore gives ink, leaves no saplings, gravel no flint, wheat nothing. `swarm/server-int` moves the server to
-the real `World`, which should close this list. That branch was not audited.
-
-### Found by this audit or beside it, fixed at `6240dc7`
-
-- A player who quit on the death screen could come back alive with his items while they also lay on the ground (reproduced on
-  the older code: deaths at ticks 120 to 135 gave both, 100 to 115 did not). Fixed in `88afea9`.
-- Save conflict screen, paste, signs while typing, one message about a missing bed, statistics for shears and saddles
-- Kills by arrow, broken shears on sheep, respawn within a second of death, clock seeds, chunks that had entities
-- Nether, respawn and saving screens, records after a portal, Mojang logo, F3 memory and mob numbers, egg distance, font under
-  texture packs, statistics written during play, saving in the pause menu, middle click on entities
-
-## 3. Integration
-
-- `client-int` `6240dc7` and `core-int` `051ddb9` conflict in `core/src/world.rs`.
-- Not merged there at this cut: `swarm/worldgen` (removes `gen_level.rs`), `swarm/server-int`, `swarm/live-harness`, `swarm/fuzz`.
-
-## 4. Harnesses
-
-`tools/parity.py` still counts TODO as failure.
-
-Results of `tools/parity.py`, one tip at a time. The committed core and client tips have different harness sets.
-
-- **client-int `8808128`, client and network harnesses: 13 of 15 PASS.** PASS: block_render, client, client_input,
-  client_options, client_sound, client_tick, client_timer, entity_models, gui, protocol, region, scene, window.
-  - FAIL `client_mix`: 400 of 400 mixes match, but 243 of 250 crowds of sounds play other sources (gap 5).
-  - FAIL `session` (network): 1 of 80 checks, knockback 0.13 blocks where the check wants 0.2. **The harness is
-    unstable:** four runs gave 0, 1, 0 and 2 failures, each time other checks. It depends on real time.
-- **core-int `a4a228c`, all harnesses: 26 of 30 PASS.** All 17 whole games in `game` match. Protocol and entity_models ran on both tips.
-  - FAIL `session` (saves): `dead`, `dead-at-night` and `dead-in-nether` differ in the saved player. The last one stores
-    health 20 where Beta stores 0. The fix came later (`88afea9`); this harness was not run again.
-  - FAIL `circuit_mixed`: 2 of 140 cases, a wooden pressure plate that clicks only in Melon, and one particle height.
-  - FAIL `tile_order`: 1 of 346 cases, particles and the random state of a mob spawner.
-  - TODO `gui_layout`: obsolete, and gone at `6240dc7`.
-
-### Where a harness runs something other than the live path
-
-| Harness | Stand-in | What it hides |
+| Rows | Result | Where |
 |---|---|---|
-| entity_models | the harness builds each `Living` by hand, including `held=261` for skeletons | `client/src/figures.rs`, which fills it in the game, is never run. Gaps 1 and 4 pass this harness. |
-| game, session (saves) | `core/src/input.rs` clicks and digs, as `Game.steered` is false | the client sets `steered` and uses `app.rs`, `digging.rs`, `play/hands.rs`. They have no test together with the world. |
-| client_tick | scripted session, watching renderer | the calls are right; what `play/local.rs` does with them is not checked. Its docstring still says stub menus; the real `Menus` run. |
-| gui | a hand-built `View` | `menus.rs`, which fills the view. Paste passed here while it did nothing in the game. |
-| scene | a scripted world and viewer | `painter.rs` and `play/source.rs`. |
-| item_use | mock world; placement answers come from the jar | `item/world_glue.rs`. Until `6537df8` the game did not call `hit_block` and `hit_entity`, the rules tested here. |
-| furnace, containers, map | the parts alone | marking the chunk (gap 3). |
-| dimension | `blow_up_bed`, `compass_target`, `clock_target`, `due_after_load` are called by the harness only | the live twins are not compared here. Light is excluded, so mushrooms always see 0. |
-| worldgen | `gen_level.rs` | the live world loads through `world/provider.rs`. `game` compares that in part; `swarm/worldgen` changes the harness to the live world. |
-| client, region, window, session (network) | real client code, but a world of our server or random packets | nothing shows the server follows Beta's rules. No oracle exists for that. |
+| `fr`, `ya` | ported, `f7d849e` | `entity/mobs/hostile.rs:69`, `:200` |
+| `gi`, `jf` | ported, `cc65bcd` | `entity/mobs/wolf.rs:163` |
+| `az`, `sk`, `tn`, `ow` | ported, `a0b6b86` | `world/entities.rs:350`; callers `block/glue.rs:126`, `tile_entity/mod.rs:132`, `block/containers.rs:241`, `entity/using.rs:197` |
+| `fd` | ported, `a0b6b86`, `8e71a2d` | the same, and `world.rs:293` |
+| `mm` | ported, `d79deb6`, `8e71a2d` | `crates/client/src/play/remote.rs:348`, `world/provider.rs:350` |
+| `uv` | ported, `8e71a2d` | `world.rs:293`; a repeated load blanks the chunk: `net/adapter.rs:30` |
+| `ue` | ported, `a63d3f6` | `crates/client/src/figures.rs:469` |
+| `pf` | ported, `85e26f4` | `net/connection.rs:20`, `:173` |
+| `cj`, `vk` | ported, `aca9121` | `save/stats.rs:107`, `:110` |
+| `Minecraft` | ported, `1479f93` | `game.rs:181`, `crates/client/src/play/local.rs:103` |
+| `n`, `cx` | deliberate | "Advanced OpenGL" is kept |
+| `cb`, `fy`, `mh`, `wv`, `kq` | deliberate | A failure of the game or the graphics card |
+| `cz` | deliberate | No sound download |
+| `ds`, `xz`, `ek`, `tj`, `rr`, `nf` | deliberate | No downloaded skins and capes |
+| `mp` | deliberate | No login |
+| `nb` | open, item 4 | no login is deliberate; the packet handlers have small differences |
 
-Documented exclusions that look harmless: UV and position limits in block_render and scene, shadow colour and TNT blend in
-entity_models, menu keep-alives in client, F3+S in client_tick, input that crashes Beta.
+## 4. The sample
 
-**Biggest hole:** `figures.rs`, `painter.rs`, `menus.rs`, `play/local.rs`, `play/remote.rs`, `play/hands.rs` and `play/records.rs`
-have no harness and no unit tests. Several of the gaps above sit there. `swarm/live-harness` drives the real client tick,
-screens and session. It should also compare the player view and what `figures.rs` hands to the renderer, or gaps 1, 2 and 4 stay
-invisible.
+Marked too well: `xi`, `wr`, `tm`, `jc`, `md`, `xw`, `os`, `oo`. Reading the packets also led to `nb` and `xk`, which were not in the sample.
 
-### Redundant
+No difference found: `ob`, `yx`, `fe`, `pl`, `ko`, `hh`, `ea`, `je`, `ll`, `fp`, `yc` (but see item 4), `oz`, `ga`, `ke`, `if`, `dr`, `dp`, `ac`, `vg`, `sg`, `jb`, `tl`,
+`bs`, `mt`, `og`, `js`, `yk`, `ff`, `bp`, `gb`, `yl`, `fw`, `bl`, `cy`, `iu`, `rx`, `wc`, `km`, `dm`, `tr`, `yf`, `rb`, `c`, `wu`, `ho`, `a`, `ui`, `ox`, `ig`, `mf`, `gx`, `pe`.
+For packets this means format and sending; their handlers belong to `nb`.
 
-- `gui_layout` (`test_gui_layout_parity.py`, `GuiLayoutOracle.java`, `gui_layout_probe.rs`): replaced by `gui`, and wrong. Gone at
-  `6240dc7`, still in core-int.
-- `window` and `containers` test two implementations of the same rules. One goes when `net/window.rs` does.
-- `core/tests/worldgen_ref.rs` and `noise_ref.rs`: covered by `worldgen`. Keep only as quick checks without Java.
+Doubts, not settled:
 
-## 5. Dead code, stubs and leftovers
+- A same-dimension respawn packet closes any screen (`remote.rs:367`), Beta's only the death screen. It matters only if a server sends it to a living player.
+- `StatsStorage::open` fails if an old file cannot be renamed, and then nothing is saved. Beta goes on.
+- At render distance Tiny, Beta draws tile entities only in built sections, Melon all within 64 blocks. Fog should hide the difference.
+- Mobs drop a target whose chunk was unloaded, Beta's keep it. Riders of an unloaded vehicle are let go, Beta's stop ticking.
+- After a respawn the player has a new entity number. Beta gives him the old one.
 
-**`SWARM-STUB` marks:** 28 at `6240dc7`. At `8808128` 13 of 29 were in `net/adapter.rs` and 3 in the
-server, the rest in `game`, `world`, `world/chunk`, `worldgen`, `gen_level`, `save/live`, `items`, `physics`, `events`, `big_tree`.
+Not read in the sample: caves, big oaks, and the simplex noise line by line; the drawing of creepers, carts, spawners and ghasts; the crafting and
+dig tables of single items; subclasses of the particle class.
 
-**Whole files or parts to delete:**
+## 5. Harnesses
 
-- `core/src/items.rs` (old `ItemEntity`, re-exports) and `core/src/blocks.rs` (old names; `tools.rs` and `net/adapter.rs` still use it)
-- `core/src/lib.rs`: `ServerConfig`, `TickClock`, `StopFlag`, `ChunkPos`, `VersionInfo`. Nothing outside the file uses them.
-- `core/src/world/chunk.rs`: `generate_beta_shape`, `generate_flat`, `generate_simple_terrain`, `apply_raw_payload`, `inflate_zlib`,
-  `to_map_chunk_packet`, `recalc_basic_lighting` and four old getters
-- `core/src/physics.rs`: `player_aabb`, `move_aabb`, `average_edge`
-- old client in core-int (`assets.rs`, `gpu.rs`, `mesher.rs`): already gone in client-int
-- `gen_level.rs`, once `swarm/worldgen` is in
+- None ran for this audit. The last results are in `docs/PROGRESS.md` and the README.
+- `live` drives the real client in single player and compares what `figures.rs`, the camera and the hand give to the renderer. That closes the biggest hole of
+  the second audit. `play/remote.rs` still has no harness that compares it with Beta; `server_session` compares it with our own server.
+- Items 1 to 3 need new cases: a raw `map.txt`, two maps crafted on a server, and two packets for one cell in one tick.
 
-**Functions nobody calls** (from a search by name in client-int; harness-only ones not listed):
-in `binio.rs` `write_bool`, `read_bool`, `read_java_utf_max` and the three `b17_string` functions; `container/mod.rs` `slot_pos`, `changed_slots`, `changed_progress`, `next_transaction`;
-`dimension` `view_fog`, `fog_starts_at_camera`; `block` `set_furnace_lit`, `empty_part`, `drop_count`, `ripen_wheat`;
-`world` `evaporate`, `play_aux_except`, `is_free_of_entities`, `is_open`; `item` `max_uses`, `is_tool`; `furnace` `set_progress`;
-`input` `open_slots`; `objects` `shaken`; `nbt` `as_compound_mut`; `save/stats` `load_synced`; client `mouse_move`, `in_memory`,
-`texture_generation`, `texture_size`, `is_default`. A name used twice escapes the search.
+## 6. Stale places seen on the way
 
-**Duplicates, by name** (details in `DUPLICATED_RULES.md`): `net/adapter.rs` and `server.rs` against the game; `net/window.rs` against
-`container/`; `core/src/input.rs` against the client's shell; three
-`is_opaque_cube`; two `step_sound`; light tables in `gen_level.rs` and `render/block_info.rs`; sky and brightness in
-`render/environment.rs` against `dimension/`.
-
-No toy files are left in the paths the single player game uses.
+- One `SWARM-STUB` mark is left: `game.rs:68`.
+- `docs/HARNESS_METHOD.md`, line 49, does not list the status `deliberate`. README line 131 and `PROGRESS.md` line 11 quote the numbers of the second audit.

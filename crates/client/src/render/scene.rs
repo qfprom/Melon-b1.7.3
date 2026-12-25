@@ -298,6 +298,7 @@ impl<C: Canvas> Scene<C> {
         r.set_fog( air.fog(env.dimension, far, false));
 
         let mesh = options.mesh();
+        self.chunks.enter(eye, &frustum, viewer.pos, far);
         if !self.wait_for_chunks {
             self.chunks.look(eye, &frustum);
         }

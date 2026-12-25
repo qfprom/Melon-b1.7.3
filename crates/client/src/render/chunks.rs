@@ -153,6 +153,8 @@ pub struct Chunks<C: Canvas> {
     colors: HashMap<(i32, i32), Rc<[ColumnColor; 256]>>,
     workers: Workers,
     updates: u32,
+    /// Chunks at the middle of the land that Beta loads with the first picture of a world.
+    first_land: Vec<(i32, i32)>,
     counts: Cell<Counts>,
 }
 
@@ -179,6 +181,7 @@ impl<C: Canvas> Default for Chunks<C> {
             colors: HashMap::new(),
             workers: Workers::start(),
             updates: 0,
+            first_land: Vec::new(),
             counts: Cell::default(),
         }
     }
@@ -205,9 +208,47 @@ fn by_distance(mut list: Vec<(f64, u32)>) -> Vec<(f64, u32)> {
     out
 }
 
+/// The box around a section, as seen from `eye`, that decides whether it is in view.
+fn bounds(corner: Corner, eye: [f64; 3]) -> [f64; 6] {
+    const MARGIN: f64 = 6.0;
+    std::array::from_fn(|i| {
+        let low = f64::from(corner[i % 3]) - eye[i % 3];
+        if i < 3 { low - MARGIN } else { low + f64::from(SIZE) + MARGIN }
+    })
+}
+
 /// Sections per side of the grid.
 fn grid_width(render_distance: u8) -> i32 {
     (64 << (3 - i32::from(render_distance))).min(400) / SIZE + 1
+}
+
+/// Beta's grid of sections still lies at the origin when the first picture of a world is drawn, wherever the player is.
+/// That picture makes the sections of it that are at most 16 blocks away, and one more: the nearest in view. Making a
+/// section loads the chunks around it, so these stay in the world and live on. Returns the chunks in the middle of them,
+/// in Beta's order. `looks` is the number of pictures drawn before.
+fn first_sections(viewer: [f64; 3], width: i32, looks: usize, sees: impl Fn(Corner) -> bool) -> Vec<(i32, i32)> {
+    let mut near = Vec::new();
+    let mut far: Option<(bool, f32, Corner)> = None;
+    for x in 0..width {
+        for y in 0..LAYERS {
+            for z in 0..width {
+                let corner = [x, y, z].map(|c| c * SIZE);
+                let place = ((z * LAYERS + y) * width + x) as usize;
+                let seen = (place + looks) % 16 != 0 || sees(corner);
+                let away: [f32; 3] = std::array::from_fn(|i| (viewer[i] - f64::from(corner[i] + SIZE / 2)) as f32);
+                let distance = away[0] * away[0] + away[1] * away[1] + away[2] * away[2];
+                if distance <= NEAR as f32 {
+                    near.push((seen, distance, corner));
+                } else if far.is_none_or(|(s, d, _)| (seen && !s) || (seen == s && distance < d)) {
+                    far = Some((seen, distance, corner));
+                }
+            }
+        }
+    }
+    near.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
+    let mut out: Vec<_> = near.into_iter().chain(far).map(|(_, _, [x, _, z])| (x / SIZE, z / SIZE)).collect();
+    out.dedup();
+    out
 }
 
 impl<C: Canvas> Chunks<C> {
@@ -236,19 +277,27 @@ impl<C: Canvas> Chunks<C> {
         self.colors.clear();
     }
 
+    /// Before the first picture of a world: notes the land that comes with it, see `first_sections`.
+    pub fn enter(&mut self, eye: [f64; 3], frustum: &Frustum, viewer: [f64; 3], render_distance: u8) {
+        if self.center.is_none() {
+            let sees = |corner| frustum.sees(bounds(corner, eye));
+            self.first_land = first_sections(viewer, grid_width(render_distance), self.looks, sees);
+        }
+    }
+
+    /// Chunks at the middle of the land to load after the first picture of a world, once.
+    pub fn take_first_land(&mut self) -> Vec<(i32, i32)> {
+        std::mem::take(&mut self.first_land)
+    }
+
     /// Notes which sections are in view. A section in view is looked at again only every 16th time, as in Beta, so
     /// it is still drawn for a moment after it left. That matters: `draw` orders its regions by first section.
     pub fn look(&mut self, eye: [f64; 3], frustum: &Frustum) {
-        const MARGIN: f64 = 6.0;
         for (place, s) in self.sections.iter_mut().enumerate() {
             if s.empty || s.seen && (place + self.looks) % 16 != 0 {
                 continue;
             }
-            let corner = s.corner;
-            s.seen = frustum.sees(std::array::from_fn(|i| {
-                let low = f64::from(corner[i % 3]) - eye[i % 3];
-                if i < 3 { low - MARGIN } else { low + f64::from(SIZE) + MARGIN }
-            }));
+            s.seen = frustum.sees(bounds(s.corner, eye));
         }
         self.looks += 1;
     }
@@ -504,6 +553,21 @@ mod tests {
         let blocks = Snapshot::new(corner, [SIZE; 3], 3, brightness_table(false), block, color);
         let options = Options { fancy: seed & 1 == 0, smooth: seed & 2 == 0, anaglyph: false };
         Job { corner, version: 1, blocks, options }
+    }
+
+    #[test]
+    fn first_picture_of_a_world() {
+        let all = |_: Corner| true;
+        // Far from the grid at the origin: its nearest section. Seen in the real client with these two places.
+        assert_eq!(first_sections([-191.5, 71.62, 512.5], 17, 0, all), [(0, 16)]);
+        assert_eq!(first_sections([-28.5, 97.62, -214.5], 26, 0, all), [(0, 0)]);
+        // Out of view counts as further away, but only for the sections that are looked at in this picture.
+        let place = (16 * LAYERS + 4) * 17;
+        assert_eq!(first_sections([-191.5, 71.62, 512.5], 17, (16 - place as usize % 16) % 16, |_| false), [(0, 16)]);
+        // Inside the grid: what is around the player, and one more.
+        let around = first_sections([40.0, 72.0, 40.0], 17, 0, all);
+        assert_eq!(around[0], (2, 2));
+        assert!(around.iter().all(|&(x, z)| (1..=3).contains(&x) && (1..=3).contains(&z)));
     }
 
     #[test]

@@ -505,6 +505,10 @@ pub trait Renderer {
     fn read_pixels(&mut self) -> Option<Image>;
     /// Chunk meshes built since the last call, for the F3 text.
     fn take_chunk_updates(&mut self) -> u32;
+    /// Chunks that the first picture of a world loads in Beta, each with the eight around it.
+    fn take_first_land(&mut self) -> Vec<(i32, i32)> {
+        Vec::new()
+    }
 
     /// "C: ..." about chunks and "P: ..." about particles, for the debug screen.
     fn debug_lines(&self) -> [String; 2] {

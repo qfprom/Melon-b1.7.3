@@ -2,11 +2,11 @@
 
 Every way in which Melon knowingly differs from Beta 1.7.3, and everything that could not be checked.
 
-First read on 2026-12-24, brought up to date the same evening on `main` `6a5f6c9`. Not every older entry was read again then.
+This list is for `965d530`, the commit of the public alpha. Everything that was open or still on a branch was checked against that
+code on 2026-12-24. The other entries were not all read again.
 
 - One line per entry: what differs, where, why. Paths without a folder are below `crates/core/src/`.
-- **Read** means found by comparing source code and never seen in a running game. **Ledger** means the entry comes from
-  the partial rows of `docs/port_ledger.tsv` on `swarm/ledger` and was not checked again here.
+- **Read** means found by comparing source code and never seen in a running game.
 - Rules that exist in two places are listed in `docs/DUPLICATED_RULES.md`.
 - When an entry is fixed, move it to the last section with the commit.
 
@@ -40,12 +40,12 @@ First read on 2026-12-24, brought up to date the same evening on `main` `6a5f6c9
 - A block action of a server, or a saved moving block, may name a side of a piston that does not exist. Melon ignores the action and gives the saved block one of the six sides. Beta reads past the end of its tables and crashes (`block/pistons.rs`, `save/live.rs`).
 - An entity that a server gives the number of the player himself does not appear. In Beta it stands where it came in until the server removes it, for everything else about that number goes to the player (`net/client.rs`).
 - A server that logs the player in again while he plays puts him into the world it names, and the screen closes once he has a place there. Beta shows "Downloading terrain" for good (`net/client.rs`; from the source, not run).
-- A failure of the game or the graphics card saves the world and gives the reason. Beta shows a crash report window, which we do not have (`crates/client/src/crash.rs`, client-int `298ac91`).
+- A failure of the game or the graphics card saves the world and gives the reason. Beta shows a crash report window, which we do not have (`crates/client/src/crash.rs`, `298ac91`).
 
 ### Weak points kept as in Beta
 Finished save files have the same layout as Beta's. These risks are the same too:
 - A chunk that keeps its number of sectors is rewritten in place, so a power failure in the middle damages it. The same goes for a chunk whose new place overlaps its old one (`region.rs`).
-- `level.dat` is not forced to the disk, because that would hold up the game by 5 to 25 ms every two seconds, as measured on this PC. If it is damaged, `level.dat_old` is read, as in Beta.
+- `level.dat` is not forced to the disk, because that would hold up the game by 5 to 25 ms every two seconds, as measured on one PC. If it is damaged, `level.dat_old` is read, as in Beta.
 
 ### Online services that are gone
 - No login. A server that checks accounts is refused with our own message, where Beta says "Failed to login: ..." (`net/client.rs`; decision D-004).
@@ -70,14 +70,14 @@ Finished save files have the same layout as Beta's. These risks are the same too
 - Beta loads a world while the screen before it still reads its input. Clicks made in that time go to buttons that nobody sees any more, so one where "Cancel" was opens the title over the new world. Ours drops them. Keys are treated as in Beta (`crates/client/src/app.rs`, `drop_keys`). **Read.**
 
 ### Our own additions
-- Everything behind the cargo feature `extras`, which is off by default, for now the FOV slider. See `docs/EXTRAS.md` on client-int.
+- Everything behind the cargo feature `extras`, which is off by default, for now the FOV slider. See `docs/EXTRAS.md`.
 - The dedicated server's own choices are in section 2.
 
 ## 2. Cannot be verified
 
 ### Server rules
 Only the client jar exists here. It holds no server classes, so no server-only rule has an oracle. They come from
-knowledge of the original. `tools/test_server_session_parity.py` on server-int checks only what the jar's own client sees.
+knowledge of the original. `tools/test_server_session_parity.py` checks only what the jar's own client sees.
 - All rules in `crates/server/src/`: movement checks, dig timing, reach, spawn protection, entity tracking, chunk sending, commands, lists and login.
 - Own choice: someone who comes into range of a player who already sneaks or burns is told so. As far as we know the original sends nothing (`crates/server/src/tracker.rs`).
 - Own choice: at most 100 connections may be busy with their login. The original has no limit (`crates/server/src/server.rs`, `MAX_NEWCOMERS`).
@@ -101,44 +101,50 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 - Beta's drawing can make chunks. A falling block or lit TNT is drawn in its first tick somewhere between 0, 0, 0 and its place, and the search for ground under its shadow loads or generates the chunk there if it is less than 256 blocks away. Which chunk it is depends on the moment of the frame, so two runs of Beta differ too. Ours never loads land to draw. The live harness stops Beta from doing it.
 - The number over each mob with F3 on is the count of entities the program had made before it. Beta counts every particle too, so the numbers differ from ours and from one Beta run to the next.
 - `options.txt` with a slider value above 33 million, which only a hand edit can put there: Java 8 may print one digit more than needed (`3.3773528E7`), Java 19 and later and ours print the shortest (`3.377353E7`). For 224,911 values from -1 to 1, and all slider positions, Java 8 and Java 25 print the same, and the harness compares ours with Java 25.
-- Lava that retreats while a chunk is populated reads such a random, so two Beta runs of one seed can differ (`worldgen.rs`).
+- Lava that retreats while a chunk is populated reads such a random, so two Beta runs of one seed can differ (`block/fluids.rs`, `flow`).
 - Features across chunk borders depend on the order in which chunks load. Given the same order, both make the same land (`world/provider.rs`).
 - The collision box of a piston that another piston moves is whatever was last set on the shared block, by drawing too. We reproduce what game rules set, not what drawing sets (`block/pistons.rs`). Seen in the game `arrow-at-piston`: once a moving piston has been drawn, arrows that hit it later stop up to 0.14 blocks from where ours do. Without the drawing both games agree, so `tools/test_live_parity.py` leaves this game to `tools/test_game_parity.py` and says so.
 - `Math.sin` and `Math.cos` run as `StrictMath` in the whole-game harness. Another Java machine may give another last bit (`tools/test_game_parity.py`).
 
 ## 3. Open
 
-The third audit (`docs/SWARM_AUDIT.md`, section 2) left ten rows of the ledger partial. Two of them are fixed on `main`: statistics
-without a line in the jar's map (`aabeedf`) and digging through a respawn (`ffa8e08`). The others are listed below. The audit
-also expects some dozens of small differences in rows marked ported that nobody read again, so this section is not complete.
+The fifth audit (`docs/SWARM_AUDIT.md`, section 2) read the open rows of the ledger again and left seven of them partial. All of
+them are here, but for arrows at a moving piston, which are at the end of section 2. Rows marked ported were not read again, and an
+earlier sample found some of those marked too well, so this section is not complete.
 
-### Fixed on a branch, not yet on main
-All on `swarm/gaps`, but the last one, which is on `swarm/core-fuzz` and others as well.
-- A map crafted on a server always gets number 0 (`b991888`).
-- A block that a server places and removes within one tick can come back as a ghost. Packet 52 ends predictions before it sets the block (`c666bd0`).
-- Text that a server puts on a sign does not reach the open sign editor (`4823335`).
-- What a server brings in or moves is drawn in its place at once. Beta lets it slide there until the next tick (`b813507`).
-- A change of slot is reported to the server one tick early (`10c9041`).
-- Mob number 49, "Monster", is not shown when a server sends it (`00de960`).
-- Sections of land in view do not get their mesh before the others (`672aa6a`).
-- Particles pass through boats (`d67b590`).
-- A portal that closes a workbench drops what lies in its grid once, Beta twice (`b128ea7`).
-- After a journey Beta can file the player in the dimension he left. Until he crosses into another section, the new one looks for him where he arrived, so fireballs and explosions can miss him. Ours files him rightly on `main` and like Beta since `f81aa1a` (`world/entities.rs`, `file_departed_player`).
+Every entry here is **Read**, unless it names a test.
+
+### On a server
+- Other players do not see the arm swing when someone casts or pulls in a fishing rod on our server. Using the rod already starts the swing there, so the packet that reports it comes too late to be passed on (`crates/server/src/session.rs`, `Packet::Animation`; Beta `cs`).
+- Beta shows "Respawning" with "Building terrain" for a moment after a death or a journey. Ours goes on without it. In single player both show it (`crates/client/src/play/remote.rs`, `ClientEvent::Respawned`; Beta `Minecraft.a(boolean, int)`).
+- If a server sends the player the status of his own death (packet 38, status 3), Beta empties his pockets at once, so the hotbar behind the death screen is empty. Ours fills it again from the client's copy of the inventory, until the server sends the slots. Our server does not send this status, and as far as we know the original does not send it to the player concerned (`crates/client/src/play/remote.rs`, `receive_inventory`).
+- "Items Dropped" in the statistics should be 1 to 5 too low after a death with stacks on the cursor or in the grid of his own inventory. Beta drops those when the dead player leaves the world and counts each; ours counts only pockets and window clicks. This comes from reading alone, and a second look did not confirm it (`crates/client/src/play/remote.rs`, `click_window`; Beta `gs.K()`).
+
+### Pictures and sounds
+- A texture pack may hold a JPEG, GIF or BMP picture in a file named `.png`. Beta shows it. Ours reads PNG only and takes the picture from the jar (`crates/client/src/render/jar.rs`, `decode_png`; Beta `ji`, through Java's `ImageIO`).
+- The small mob in a spawner never has a shadow, nor its number with F3 on. Beta draws it like any other mob, but gives it a place counted from the camera, so both should show only near 0, 0, 0 of the world (`crates/client/src/entity_render/tiles.rs`, `spawner`; Beta `ag`, `bw.b`).
+- Two different sound files with the same path below `sound` and `newsound` share one buffer in Beta, so the one that is loaded first is heard for both. Ours plays each. It takes a changed resources folder to hear this (`crates/client/src/audio/pool.rs`; Beta `yo`).
+
+### The program around the game
+- Out of memory: Beta leaves the world, shows a screen that says so and keeps running. Melon ends at once and saves nothing more (Beta `Minecraft.run()`, screen `x`).
+- Closing the window while a world loads: Beta may write a `level.dat` without the player. Ours leaves the file as it was (`crates/client/src/app.rs`, `leave_world`).
+- Beta takes a name and a session from the command line and ignores anything more. Ours takes a name and its own options, and ends with a message at any other argument, a session too (`crates/client/src/main.rs`, `parse_args`).
+- Off Windows several things are missing. The jar and the sounds are found only through `MELON_BETA_JAR` and `MELON_BETA_RESOURCES` (or `--resources`), times are in UTC, pasting finds nothing, and an error at the start or a crash is told only on the console. On macOS the button for the texture pack folder calls `xdg-open`, which is not there (`crates/client/src/render/jar.rs`, `main.rs`, `screenshot.rs`, `gui/clipboard.rs`, `crash.rs`, `host.rs`).
 
 ### World and blocks
-- If an Overworld feature loads a neighbouring chunk while it is being placed, the rest of the chunk could differ. Beta's generator goes on with its one random, which the neighbour has moved. Ours keeps a random per chunk (`worldgen.rs`, `populate`). It did not happen in 16 seeds of 17x17 chunks. The Nether is right in this (`74a3892`).
+- If an Overworld feature loads a neighbouring chunk while it is being placed, the rest of the chunk could differ. Beta's generator goes on with its one random, which the neighbour has moved. Ours starts a random of its own for each chunk (`populate.rs`, `populate_site`). It did not happen in 16 seeds of 17x17 chunks. The Nether is right in this (`74a3892`).
 
 ## 4. Never tested
 
-- **The live client as a whole.** `game_probe` plays through `input.rs`, players play through `crates/client/src/app.rs` and `play/`. `tools/test_live_parity.py` (`30f502c`, on client-int) now plays whole games on that path, with sounds. Its results were not checked for this list.
+- **The live client as a whole.** `game_probe` plays through `input.rs`, players play through `crates/client/src/app.rs` and `play/`. `tools/test_live_parity.py` plays whole games on that path, with sounds. All 172 games were equal at `eb4b3d3`. That covers less than it seems: in a later run 65 of 186 games were equal but did not do what their script was for. Land, sky and particles are left out.
 - **Pixels.** Scenes, screens and models are compared as recorded draw calls, not as pictures. `tools/visual_parity.py` compares pictures of the real client, drawn off screen, with ours. On `afabdaf` none of 369 pictures failed: 47 were equal in every pixel, and in none were more than 0.1 % of the pixels clearly off. `tools/test_logo_parity.py` does the same for the logo at the start, where every pixel is equal. Nobody has compared the two windows side by side.
 - **Audio by ear.** Mixes are compared with Beta's OpenAL as numbers, with made-up noise. Nobody has listened to both games.
 - **Joined play against an original server.** There is none here. Beta's client on our server and our client on our server are the only pairs.
-- **Block rules with `World.remote` set.** At core-int `ffa88d3` only `objects_probe` sets it on a real world. This is why nobody saw that redstone ran its own rules on a joined client (fixed in `2907293`). `swarm/gaps` adds cases for mobs (`cc65bcd`) and rain (`d79deb6`).
-- **Loading order of the live client.** `game_probe` sets `load_radius` to 0.
+- **Block rules with `World.remote` set.** Tested only in part: there are cases for blocks, redstone, rails, objects, mobs (`cc65bcd`) and rain (`d79deb6`), and `tools/test_remote_parity.py` runs the client's session on scripted packets. They do not reach every rule.
+- **Loading order of the live client.** `game_probe` and `live_probe` set `load_radius` to 0.
 - **Sounds and drawing in whole games.** `test_game_parity.py` leaves them out. Only the live client harness above compares sounds.
 - **A real connect timeout, and a reset in the middle of a session.** The GUI harness compares the screen, not the network.
-- **Other systems.** No commit records a run on macOS or Linux, or on a second graphics card.
+- **Other systems.** GitHub builds the code on Windows and Linux and runs its own tests there, without the original game. Nobody has played it on Linux or macOS, and no commit records a second graphics card.
 
 Allowances in harnesses that compare numbers: block mesh 2e-6 for positions and 1e-6 for textures, scenes 3e-5 and 2e-6
 (2e-6 for colours), audio mixes 4e-5.
@@ -206,3 +212,15 @@ stack put into the same slot as the same object, because our stacks are values. 
 | Clear parts of a texture pack's logo at the start showed the background. Beta draws it before it turns the alpha test on, so they show their colour | `84d1cc4` |
 | Clicks and keys that came in the same tick after one that closed a screen went to the next screen, or were lost. In Beta the old screen reads all of them (`da.java`, `e()`), so a letter after "Done" still goes on the sign | `288365b` |
 | An arrow bounced off another player on a server. Beta's client counts every blow on him as a hit (`xz.java`, `a(sn, int)`) | `d2639c9` |
+| A map crafted on a server did not get the number that Beta's client gives it | `b991888` |
+| A block that a server placed and removed within one tick could come back as a ghost. Packet 52 now ends predictions before it sets the block | `c666bd0` |
+| Text that a server put on a sign did not reach the open sign editor | `4823335` |
+| What a server brought in or moved was drawn in its place at once. In Beta it slides there until the next tick | `b813507` |
+| A change of slot was reported to the server one tick early | `10c9041` |
+| Mob number 49, "Monster", was not shown when a server sent it | `00de960` |
+| Sections of land in view did not get their mesh before the others | `672aa6a` |
+| Particles passed through boats | `d67b590` |
+| A portal that closed a workbench in single player dropped what lay in its grid once, Beta twice | `b128ea7` |
+| After a journey Beta can file the player in the dimension he left, so fireballs and explosions can miss him until he crosses into another section. Ours filed him rightly (`world/entities.rs`, `file_departed_player`) | `f81aa1a` |
+| One statistic without a line in the jar's map, such as tall grass, made the whole statistics file count as damaged | `aabeedf` |
+| Digging did not go on through a respawn | `ffa8e08` |

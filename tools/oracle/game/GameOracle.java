@@ -22,6 +22,8 @@ public class GameOracle {
     static final List<String> heard = new ArrayList<>();
     /** The notice that tells how to open the inventory was asked for since the last tick. */
     static boolean hinted;
+    /** The mouse was let go since the last tick. */
+    static boolean released;
     /** Sounds of what the script does between two ticks. We hear them in the next tick, when the world is asked for its news: after
      *  the rain, which is looked at first. */
     static final List<String> early = new ArrayList<>();
@@ -267,13 +269,17 @@ public class GameOracle {
 
     static void tick() throws Exception {
         pulse();
-        if (LIVE && mc.r instanceof oz) { // Drawing the pause menu saves the world bit by bit.
+        for (int n = 0; n < 20 && mc.f.j(); n++) { } // The game's main loop spreads the light before it draws.
+        // Every frame of the pause menu saves a few chunks more, so both sides have to draw it equally often: twice per
+        // tick, and once more when the mouse was let go. Our side counts its own frames, and the counts are compared.
+        int frames = LIVE && mc.r instanceof oz ? released ? 3 : 2 : 0;
+        for (int f = 0; f < frames; f++) {
             int n = (Integer) get(oz.class, mc.r, "a");
             mc.f.a(n);
             set(oz.class, mc.r, "a", n + 1);
         }
+        released = false;
         if (LIVE) mc.o = mc.r != null && mc.r.c(); // The game's main loop does this after each frame.
-        for (int n = 0; n < 20 && mc.f.j(); n++) { }
         // The frame after the tick is drawn before we look at the state, on both sides: drawing a map in the hand makes its data.
         List<String> seen = new ArrayList<>();
         // A paused game stands still where the last tick left it.
@@ -284,6 +290,7 @@ public class GameOracle {
         for (String l : heard) out.println("  sound " + l);
         heard.clear();
         seen.forEach(out::println);
+        if (frames > 0) out.println("  pause menu drawn " + frames);
     }
 
     // --- printing ---
@@ -516,7 +523,7 @@ public class GameOracle {
         /** A record stops, or there is only smoke: the game was there, but there is nothing to compare. */
         static void silent() { if (LIVE) eyes.place("silent"); }
     }
-    static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { pointer[0] = mc.d / 2; pointer[1] = mc.e / 2; } public void c() { } }
+    static class Hand extends vy { Hand() { super(null); } public void a() { } public void b() { pointer[0] = mc.d / 2; pointer[1] = mc.e / 2; released = true; } public void c() { } }
     static class Pictures extends ji { Pictures() { super(null, null); } public int b(String n) { return 0; } public void a() { } }
     /** Draws nothing, but listens to the world: the numbered effects take their random numbers from it. */
     static class Scenery extends n {

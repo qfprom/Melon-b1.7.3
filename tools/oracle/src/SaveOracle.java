@@ -3,6 +3,7 @@ import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.zip.InflaterInputStream;
 
 /**
  * Oracle for the save format: runs the real Beta 1.7.3 classes over NBT, regions and world folders.
@@ -19,6 +20,7 @@ public class SaveOracle {
         Class.forName("uu");
         switch (a[0]) {
             case "cases": scratch = new File(a[1]); rnd = new Random(Long.parseLong(a[2])); cases(Integer.parseInt(a[3])); break;
+            case "damaged": damaged(); break;
             case "region": region(new File(a[1]), a[2]); break;
             case "make-world": rnd = new Random(Long.parseLong(a[3])); makeWorld(new File(a[1]), a[2], Boolean.parseBoolean(a[4])); break;
             case "dump": dump(new File(a[1]), a[2]); break;
@@ -543,6 +545,17 @@ public class SaveOracle {
     }
 
     /** stdin: a statistics file per line, hex. Prints the values the game reads, by id. */
+    /** Reads "zlib hex" and "gzip hex" the way the game reads chunks and all other files. */
+    static void damaged() throws Exception {
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
+        for (String line; (line = in.readLine()) != null; ) {
+            String[] part = line.split(" ");
+            InputStream data = new ByteArrayInputStream(hex(part[1]));
+            try { out.println(hex(bytes(part[0].equals("gzip") ? as.a(data) : as.a((DataInput) new DataInputStream(new InflaterInputStream(data)))))); }
+            catch (Exception | OutOfMemoryError e) { out.println("ERR"); }
+        }
+    }
+
     static void statsCheck() throws Exception {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         for (String line; (line = in.readLine()) != null; ) {

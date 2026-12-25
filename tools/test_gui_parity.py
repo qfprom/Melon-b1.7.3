@@ -429,7 +429,10 @@ def main():
         os.makedirs(a.png, exist_ok=True)
         sys.exit(subprocess.run([probe, "png", cases, a.png], timeout=900).returncode)
     lib.run(cases, result)
-    sys.exit(subprocess.run([probe, "check", cases, result], timeout=1800).returncode)
+    wrong = subprocess.run([probe, "check", cases, result], timeout=1800).returncode
+    # The numbers the screens draw with are generated, so a full run also looks for edits by hand.
+    stale = not a.only and subprocess.run([sys.executable, os.path.join(lib.ROOT, "tools", "gen_gui_tables.py"), "--check"], timeout=300).returncode
+    sys.exit(wrong or stale)
 
 if __name__ == "__main__":
     main()

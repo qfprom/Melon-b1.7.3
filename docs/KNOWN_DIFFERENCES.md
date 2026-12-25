@@ -167,3 +167,4 @@ stack put into the same slot as the same object, because our stacks are values. 
 | A tick handled 100 waiting packets, Beta 101 | `85e26f4` |
 | `stats_<user>.dat` was not read | `aca9121` |
 | The item in hand dipped one tick early for an equal item, and not for the same tool with other damage | `d2b0397` |
+| The first picture of a world did not load the 3x3 chunks around the nearest section of Beta's grid, which still lies at the origin then (`n.java`, methods `a(fd)` and `a(ls, boolean)`). They stay loaded, so furnaces and water in them go on | `fcbbbb7` |

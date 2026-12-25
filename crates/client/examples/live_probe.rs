@@ -255,11 +255,13 @@ impl AudioBackend for Ears {
     fn set_listener(&mut self, _: Listener) {}
 }
 
-/// The real interface. It only gives a player who respawns the generator that the script wants.
+/// The real interface. It gives a player who respawns the generator that the script wants, and notices the hint
+/// about the inventory.
 struct Watched {
     menus: Menus,
     player_seed: Rc<Cell<i64>>,
     player: i32,
+    hinted: Rc<Cell<bool>>,
 }
 
 impl Watched {
@@ -314,6 +316,7 @@ impl Gui for Watched {
         self.menus.achievement(index, now);
     }
     fn inventory_hint(&mut self, now: i64) {
+        self.hinted.set(true);
         self.menus.inventory_hint(now);
     }
     fn draw(&mut self, frame: &GuiFrame, ctx: &mut GuiContext, out: &mut Vec<GuiLayer>) {
@@ -370,6 +373,7 @@ struct Live {
     heard: Rc<RefCell<Vec<String>>>,
     seen: Rc<RefCell<Option<Vec<String>>>>,
     dips: Rc<Cell<u32>>,
+    hinted: Rc<Cell<bool>>,
     now: Rc<Cell<Now>>,
 }
 
@@ -406,11 +410,12 @@ impl Live {
         let maps = ColorMaps::new(&image("misc/grasscolor.png"), &image("misc/foliagecolor.png"));
         let seen = Rc::new(RefCell::new(None));
         let dips = Rc::new(Cell::new(0));
+        let hinted = Rc::new(Cell::new(false));
         let resources = resources();
         let parts = Parts {
             models: Box::new(Watching { figures: Figures::new(resources.font.clone()), dips: dips.clone() }),
             renderer: Box::new(Onlooker { seen: seen.clone(), climates: Climates::new(0), maps, ticks: 0, splashes: Splashes::default() }),
-            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves"), 1_000_000), player_seed, player }),
+            gui: Box::new(Watched { menus: Menus::new(resources, dir.join("saves"), 1_000_000), player_seed, player, hinted: hinted.clone() }),
             sessions: Box::new(Starter { game, records: records.clone() }),
             audio,
         };
@@ -423,7 +428,8 @@ impl Live {
         // Trades places with the session's game while the script looks at or changes that one.
         probe.game = Some(Game::from_world(World::new(), unsaved_terrain(), spawn_player));
         heard.borrow_mut().clear();
-        Self { app, probe, records, heard, seen, dips, now }
+        hinted.set(false);
+        Self { app, probe, records, heard, seen, dips, hinted, now }
     }
 
     /// Let the script work on the game that the client plays.
@@ -480,6 +486,9 @@ impl Live {
     fn tick(&mut self) {
         self.pulse();
         self.with_game(|p| p.dump_tick());
+        if self.hinted.take() {
+            println!("  hint");
+        }
         for line in self.heard.borrow_mut().drain(..) {
             println!("  sound {line}");
         }

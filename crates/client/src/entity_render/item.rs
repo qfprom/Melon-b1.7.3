@@ -1,7 +1,7 @@
 //! Blocks and items in item form: in a hand, on the ground, in an inventory slot.
 
 use super::canvas::{packed_normal, Canvas};
-use super::tables::{BLOCKS, ITEMS};
+use super::tables::{BLOCKS, ITEMS, LAST_LOOK};
 
 pub const TERRAIN: &str = "terrain.png";
 pub const ITEM_SHEET: &str = "gui/items.png";
@@ -75,11 +75,23 @@ pub fn opaque_shift(id: i32) -> i32 {
     i32::from(id == 18 && !melon_core::block::fancy_leaves())
 }
 
+/// The damage value from 0 to 15 that looks the same.
+fn sixteenth(id: i32, damage: i32) -> i32 {
+    if damage > 15 && LAST_LOOK.contains(&id) { 15 } else { damage & 15 }
+}
+
+const WOOL: i32 = 35;
+
 /// The solid form of a block, or `None` for blocks shown as flat icons.
 pub fn block_look(id: i32, meta: i32) -> Option<BlockLook> {
     let start = BLOCKS.partition_point(|b| b.id < id);
-    BLOCKS[start..].iter().take_while(|b| b.id == id).find(|b| b.metas >> (meta & 15) & 1 != 0)
-        .map(|b| BlockLook { tex: b.tex.map(|t| t + opaque_shift(id)), ..*b })
+    let mut look = *BLOCKS[start..].iter().take_while(|b| b.id == id).find(|b| b.metas >> sixteenth(id, meta) & 1 != 0)?;
+    look.tex = look.tex.map(|t| t + opaque_shift(id));
+    if id == WOOL && meta != 0 && meta & 15 == 0 {
+        // Beta tests for plain white before it drops the high bits, and lands on an unused tile here.
+        look.tex = [226; 6];
+    }
+    Some(look)
 }
 
 /// Its picture depends on all bits of the damage value.
@@ -88,7 +100,7 @@ const DYE: i32 = 351;
 pub fn item_look(id: i32, damage: i32) -> ItemLook {
     const UNKNOWN: ItemLook = ItemLook { id: 0, damages: 0xffff, icon: 0, color: 0xffffff, tool: false, flip: false, armor: -1 };
     let start = ITEMS.partition_point(|i| i.id < id);
-    let look = ITEMS[start..].iter().take_while(|i| i.id == id).find(|i| i.damages >> (damage & 15) & 1 != 0);
+    let look = ITEMS[start..].iter().take_while(|i| i.id == id).find(|i| i.damages >> sixteenth(id, damage) & 1 != 0);
     let mut look = look.map_or(UNKNOWN, |i| ItemLook { icon: i.icon + opaque_shift(id), ..*i });
     if id == DYE {
         look.icon = 78 + damage % 8 * 16 + damage / 8;

@@ -175,7 +175,9 @@ fn view(p: &Params, kind: &str) -> View {
             .map(|w| {
                 let f: Vec<&str> = w.split('~').collect();
                 let name = if f[1] == "*" { String::new() } else { decode(f[1]) };
-                World { folder: decode(f[0]), name, last_played: f[2].parse().unwrap(), size: f[3].parse().unwrap(), convert: f[4] == "1" }
+                // The last field is the name in the level data, when that differs from what the list shows.
+                let level_name = f.get(5).map_or_else(|| name.clone(), |n| decode(n));
+                World { folder: decode(f[0]), name, level_name, last_played: f[2].parse().unwrap(), size: f[3].parse().unwrap(), convert: f[4] == "1" }
             })
             .collect(),
         packs: std::iter::once(default).chain(packs).collect(),
@@ -191,6 +193,7 @@ fn view(p: &Params, kind: &str) -> View {
             free_memory: num(p, "mfree", 1 << 28),
         },
         utc_offset: None,
+        region: "en_US".into(),
         clipboard: text(p, "clip"),
     }
 }

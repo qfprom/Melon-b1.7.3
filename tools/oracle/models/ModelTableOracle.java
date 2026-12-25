@@ -8,6 +8,9 @@ public class ModelTableOracle {
 
     static String num(double v) { double r = Math.round(v * 100000) / 100000.0; return r == 0 ? "0" : Double.toString(r); }
 
+    /** Every damage value that shows, and some past them. */
+    static final int[] DAMAGES = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 31, 32, 255, 1000};
+
     /** Recovers origin, size and inflation of a box from its corners and texture rectangles. */
     static String box(ps p, String field) throws Exception {
         ib[] v = (ib[]) get(p, ps.class, "j");
@@ -76,7 +79,7 @@ public class ModelTableOracle {
         for (int id = 1; id < 256; id++) {
             uu b = uu.m[id];
             if (b == null) continue;
-            for (int meta = 0; meta < 16; meta++) {
+            for (int meta : DAMAGES) {
                 StringBuilder s = new StringBuilder("{\"kind\":\"block\",\"id\":" + id + ",\"meta\":" + meta);
                 try {
                     int type = b.b();
@@ -93,7 +96,7 @@ public class ModelTableOracle {
         for (int id = 1; id < gm.c.length; id++) {
             gm it = gm.c[id];
             if (it == null) continue;
-            for (int dmg = 0; dmg < 16; dmg++) {
+            for (int dmg : DAMAGES) {
                 try {
                     System.out.println("{\"kind\":\"item\",\"id\":" + id + ",\"dmg\":" + dmg + ",\"icon\":" + it.a(dmg) + ",\"color\":" + (it.f(dmg) & 0xffffff)
                         + ",\"tool\":" + it.b() + ",\"flip\":" + it.c() + ",\"armor\":" + (it instanceof wa ? ((wa) it).bm : -1) + "}");

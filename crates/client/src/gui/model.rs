@@ -23,6 +23,8 @@ pub struct World {
     pub folder: String,
     /// Empty shows as "World N".
     pub name: String,
+    /// The name stored in the world, which can be missing. The list then shows the folder.
+    pub level_name: String,
     pub last_played: i64,
     pub size: i64,
     /// Whether the save is in the old format.
@@ -142,6 +144,8 @@ pub struct View {
     pub debug: Debug,
     /// Local time minus UTC at a moment, both in milliseconds. `None` shows UTC.
     pub utc_offset: Option<fn(i64) -> i64>,
+    /// Whose dates to show, such as `en_US`, see [`super::dates`].
+    pub region: String,
     pub clipboard: String,
     /// What the sign says that is being written. The server can change it meanwhile. `None` leaves it to the screen.
     pub sign: Option<[String; 4]>,

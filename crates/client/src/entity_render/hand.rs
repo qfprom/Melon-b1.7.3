@@ -34,6 +34,8 @@ pub struct Hand {
     pub skin: String,
     /// A fishing line is out.
     pub fishing: bool,
+    /// The arm is still in the pose of a rider, see [`super::living::ArmorPoses`].
+    pub riding: bool,
     /// Needed while a map is held.
     pub map: Option<MapView>,
 }
@@ -50,6 +52,7 @@ impl Default for Hand {
             entity_light: 1.0,
             skin: "mob/char.png".into(),
             fishing: false,
+            riding: false,
             map: None,
         }
     }
@@ -142,16 +145,16 @@ pub fn draw(c: &mut Canvas, partial: f32, h: &Hand, font: &Font) {
                 c.turn_x(200.0);
                 c.turn_y(-135.0);
                 c.translate(5.6, 0.0, 0.0);
-                bare_arm(c, &h.skin);
+                bare_arm(c, h);
             }
         }
     });
 }
 
-fn bare_arm(c: &mut Canvas, skin: &str) {
+fn bare_arm(c: &mut Canvas, h: &Hand) {
     let mut p = parts(BIPED);
-    pose::biped(&mut p, &Motion::default());
-    c.texture(skin);
+    pose::biped(&mut p, &Motion { riding: h.riding, ..Motion::default() });
+    c.texture(&h.skin);
     p[biped::ARM_R].draw(c);
 }
 
@@ -171,7 +174,7 @@ fn held_map(c: &mut Canvas, h: &Hand, raised: f32, [push, wide, dip, twist]: [f3
         c.turn_z(-90.0);
         c.turn_z(59.0);
         c.turn_y(-65.0 * side);
-        bare_arm(c, &h.skin);
+        bare_arm(c, h);
         c.pop();
     }
     c.turn_y(-twist * 20.0);

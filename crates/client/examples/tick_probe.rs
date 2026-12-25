@@ -245,9 +245,18 @@ struct Game {
     log: Shared<Log>,
     figures: Shared<Figures>,
     now: Rc<Cell<Now>>,
+    /// Requests from the time of loading, for the next line.
+    kept: Vec<HostRequest>,
 }
 
 fn start(remote: bool, dir: &Path, sounds: &Path) -> Game {
+    let mut game = launch(remote, dir, sounds);
+    game.app.start(StartRequest::Local { folder: String::new(), name: String::new(), seed: 0 });
+    enter(game)
+}
+
+/// The game at its title screen.
+fn launch(remote: bool, dir: &Path, sounds: &Path) -> Game {
     let _ = std::fs::remove_file(dir.join("options.txt"));
     let stage = Rc::new(RefCell::new(Script { remote, health: 20, ..Script::default() }));
     let log = Shared::<Log>::default();
@@ -272,14 +281,65 @@ fn start(remote: bool, dir: &Path, sounds: &Path) -> Game {
         ignore_focus: false,
     };
     let clock = now.clone();
-    let mut app = App::new(config, parts, Box::new(move || clock.get()));
-    app.start(StartRequest::Local { folder: String::new(), name: String::new(), seed: 0 });
-    app.frame();
-    app.take_requests();
-    log.borrow_mut().lines.clear();
+    let app = App::new(config, parts, Box::new(move || clock.get()));
+    Game { app, stage, log, figures, now, kept: Vec::new() }
+}
+
+/// Lets a world that has been chosen load.
+fn enter(mut game: Game) -> Game {
+    game.app.frame();
+    game.app.take_requests();
+    game.log.borrow_mut().lines.clear();
     // The first frame has run some ticks already, which raised the hand.
-    *figures.borrow_mut() = Figures::new(resources().font);
-    Game { app, stage, log, figures, now }
+    *game.figures.borrow_mut() = Figures::new(resources().font);
+    game
+}
+
+/// Starts a world from the screens, or joins a server, and presses keys while it loads.
+fn load(how: &str, keys: &[i32], dir: &Path, sounds: &Path) -> Game {
+    let mut game = launch(how == "joined", dir, sounds);
+    let app = &mut game.app;
+    // The first frame runs ticks that nothing here should see.
+    app.frame();
+    let click = |app: &mut App, x: i32, y: i32| {
+        app.input.move_pointer(x, y);
+        app.input.push_button(0, true);
+    };
+    if how == "joined" {
+        app.start(StartRequest::Remote { host: "nowhere".into(), port: 0 });
+        app.tick();
+    } else {
+        // Singleplayer, then the only world of the list, which stands in the middle.
+        click(app, 426, 236);
+        app.tick();
+        app.input.push_button(0, false);
+        app.tick();
+        assert_eq!(app.screen_name(), "worlds");
+        app.frame();
+        click(app, 426, 212);
+        app.frame();
+        app.input.push_button(0, false);
+        app.frame();
+        if how == "button" {
+            // Play Selected World
+            click(app, 268, 396);
+            app.tick();
+        } else {
+            click(app, 426, 212);
+            app.frame();
+        }
+        app.input.push_button(0, false);
+    }
+    assert!(app.is_loading(), "{how} starts nothing");
+    for key in keys.chunks(2) {
+        app.input.push_key(KeyEvent { code: key[0], down: key[1] == 1, ch: '\0' }, false);
+    }
+    app.frame();
+    let fullscreen: Vec<_> = app.take_requests().into_iter().filter(|r| matches!(r, HostRequest::Fullscreen(_))).collect();
+    game.kept = fullscreen;
+    game.log.borrow_mut().lines.clear();
+    *game.figures.borrow_mut() = Figures::new(resources().font);
+    game
 }
 
 fn wait(now: &Cell<Now>, ms: i64) {
@@ -298,12 +358,21 @@ fn main() {
     let script = std::io::read_to_string(std::io::stdin()).expect("script");
     let mut lines = script.lines();
     let sounds = PathBuf::from(lines.next().and_then(|l| l.strip_prefix("sounds ")).expect("the sound folder"));
+    let (storage, mut level, _) = melon_core::save::open_world(&dir.join("saves"), "World", "World", 1).expect("a world");
+    storage.save_level(&mut level, None).expect("a level file");
+    drop(storage);
     let mut game = start(false, &dir, &sounds);
     for line in lines {
         let mut words = line.split(' ');
         let word = words.next().unwrap_or("");
+        if word == "load" {
+            let how = words.next().expect("a way to load");
+            let keys: Vec<i32> = words.map(|w| w.parse().expect("number")).collect();
+            game = load(how, &keys, &dir, &sounds);
+            continue;
+        }
         let v: Vec<i32> = words.map(|w| w.parse().expect("number")).collect();
-        let Game { app, stage, log, figures, now } = &mut game;
+        let Game { app, stage, log, figures, now, kept } = &mut game;
         match word {
             "start" => game = start(v[0] == 1, &dir, &sounds),
             "button" => app.input.push_button(v[0], v[1] == 1),
@@ -352,7 +421,7 @@ fn main() {
             _ => {
                 app.update_paused();
                 app.tick();
-                let requests = app.take_requests();
+                let requests: Vec<_> = kept.drain(..).chain(app.take_requests()).collect();
                 let slot = player(app).inventory.selected as i32;
                 let state = app.tick_state(slot);
                 let mut lines = std::mem::take(&mut log.borrow_mut().lines);

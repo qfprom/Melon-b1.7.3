@@ -12,6 +12,8 @@ pub struct WorldSummary {
     pub folder: String,
     /// `LevelName`, or the folder name when that is empty.
     pub name: String,
+    /// `LevelName` as it is stored, empty when there is none.
+    pub level_name: String,
     pub last_played: i64,
     pub size_on_disk: i64,
     /// The world screen marks these "(must be converted)".
@@ -29,7 +31,8 @@ pub fn list_worlds(saves_dir: &Path) -> Result<Vec<WorldSummary>> {
         let Some(level) = LevelRecord::read(&path) else { continue };
         worlds.push(WorldSummary {
             folder: folder.to_string(),
-            name: if level.name.is_empty() { folder.to_string() } else { level.name },
+            name: if level.name.is_empty() { folder.to_string() } else { level.name.clone() },
+            level_name: level.name,
             last_played: level.last_played,
             size_on_disk: level.size_on_disk,
             needs_conversion: level.version != MCREGION_VERSION,

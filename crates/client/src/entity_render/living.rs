@@ -132,13 +132,15 @@ pub struct Player {
     pub cape: Option<Cape>,
 }
 
-/// Swing and riding of the two armour models. Beta has one pair of models for all players, and tells a new swing only
-/// to the model of the last piece it drew. The other keeps what it had, even from another player.
+/// What the models of players keep. Beta has one body and one pair of armour models for all players. It tells a new swing
+/// and riding only to the armour model of the last piece it drew. The other keeps what it had, even from another player.
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct ArmorPoses {
     /// Of the model for boots, chestplates and helmets, and the one for leggings.
     poses: [(f32, bool); 2],
     last: Option<usize>,
+    /// The last player drawn was riding. The arm in first person is of the same body, and so it stays in that pose.
+    pub body_rides: bool,
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -567,6 +569,7 @@ pub(super) fn draw_model(c: &mut Canvas, view: &View, e: &Living, base: f32) {
     let f = Frame { e, view, motion: motion(e, view.partial) };
     if let Mob::Player(p) = &e.mob {
         let mut shared = p.armor_poses.get();
+        shared.body_rides = f.motion.riding;
         if let Some(last) = shared.last {
             shared.poses[last] = (f.motion.swing, f.motion.riding);
         }

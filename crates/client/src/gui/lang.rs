@@ -193,13 +193,6 @@ pub fn civil(ms: i64) -> (i64, i64, i64, i64, i64) {
     (year, month, doy - (153 * mp + 2) / 5 + 1, of_day / 60, of_day % 60)
 }
 
-/// `M/d/yy h:mm a`, the short US form Beta shows in the world list.
-pub fn short_date(ms: i64) -> String {
-    let (y, mo, d, h, mi) = civil(ms);
-    let (h12, half) = (if h % 12 == 0 { 12 } else { h % 12 }, if h < 12 { "AM" } else { "PM" });
-    format!("{mo}/{d}/{:02} {h12}:{mi:02} {half}", y.rem_euclid(100))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,6 +205,5 @@ mod tests {
         assert_eq!(double_text(1.0e7), "1.0E7");
         assert_eq!(double_text(0.00012), "1.2E-4");
         assert_eq!(double_text(0.0125), "0.0125");
-        assert_eq!(short_date(0), "1/1/70 12:00 AM");
     }
 }

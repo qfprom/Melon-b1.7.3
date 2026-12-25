@@ -1,11 +1,12 @@
 //! Singleplayer: pick, create, rename and delete worlds.
 
 use super::super::canvas::Canvas;
-use super::super::lang::{float_text, java_trim, short_date};
+use super::super::dates::short_date;
+use super::super::lang::{float_text, java_trim};
 use super::super::widgets::{Button, Rows, ScrollList, TextField};
 use super::super::{Action, Buttons, Cx, Nav, Screen, View};
 use super::Confirm;
-use melon_core::save::{folder_for_name, free_folder};
+use melon_core::save::{folder_for_name, free_folder, parse_seed};
 
 struct WorldRows {
     selected: i32,
@@ -35,7 +36,7 @@ impl Rows for WorldRows {
     fn row(&mut self, cx: &mut Cx, c: &mut Canvas, index: i32, x: i32, y: i32) {
         let w = &cx.view.worlds[index as usize];
         let size = float_text((w.size / 1024 * 100 / 1024) as f32 / 100.0);
-        let detail = format!("{} ({}, {size} MB)", w.folder, short_date(cx.view.local(w.last_played)));
+        let detail = format!("{} ({}, {size} MB)", w.folder, short_date(cx.view.local(w.last_played), &cx.view.region));
         let note = if w.convert { cx.text("selectWorld.conversion") + " " } else { String::new() };
         let font = &cx.res.font;
         font.draw_shadow(c, &title_of(cx, index), x + 2, y + 1, 0xffffff);
@@ -131,11 +132,6 @@ impl Screen for SelectWorld {
     }
 }
 
-/// `String.hashCode`, which turns a word into a seed.
-fn java_hash(s: &str) -> i32 {
-    s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
-}
-
 #[derive(Default)]
 pub struct CreateWorld {
     buttons: Buttons,
@@ -191,13 +187,7 @@ impl Screen for CreateWorld {
         if std::mem::replace(&mut self.started, true) {
             return;
         }
-        let typed = match seed.text.parse::<i64>() {
-            Ok(n) => n,
-            Err(_) => java_hash(&seed.text) as i64,
-        };
-        // An empty or zero seed means a random one; a word that hashes to zero stays zero.
-        let random = seed.text.is_empty() || seed.text.parse() == Ok(0i64);
-        let seed = if random { cx.random.next_long() } else { typed };
+        let seed = parse_seed(&seed.text, cx.random.next_long());
         cx.act(Action::PlayWorld { folder: self.folder.clone(), title: name.text.clone(), seed });
         cx.nav(Nav::Close);
     }
@@ -268,7 +258,7 @@ impl Screen for RenameWorld {
     fn init(&mut self, cx: &mut Cx) {
         let (x, y) = (cx.w / 2 - 100, cx.h / 4);
         self.buttons.set([Button::new(0, x, y + 108, &cx.text("selectWorld.renameButton")), Button::new(1, x, y + 132, &cx.text("gui.cancel"))]);
-        let name = cx.view.worlds.iter().find(|w| w.folder == self.folder).map_or("", |w| w.name.as_str());
+        let name = cx.view.worlds.iter().find(|w| w.folder == self.folder).map_or("", |w| w.level_name.as_str());
         self.field = Some(TextField::new(x, 60, name, 32, true));
     }
 
@@ -277,6 +267,7 @@ impl Screen for RenameWorld {
             let title = self.field.as_ref().map_or("", |f| java_trim(&f.text)).to_string();
             if let Some(w) = cx.view.worlds.iter_mut().find(|w| w.folder == self.folder) {
                 w.name = title.clone();
+                w.level_name = title.clone();
             }
             cx.act(Action::RenameWorld { folder: self.folder.clone(), title });
         }
@@ -319,7 +310,7 @@ mod tests {
         let saves = std::env::temp_dir().join(format!("melon-new-world-{}", std::process::id()));
         let (storage, mut level, _) = open_world(&saves, "World", "World", 1).unwrap();
         storage.save_level(&mut level, None).unwrap();
-        let listed = World { folder: "World".into(), name: "World".into(), last_played: 0, size: 0, convert: false };
+        let listed = World { folder: "World".into(), name: "World".into(), level_name: "World".into(), last_played: 0, size: 0, convert: false };
         let view = View { saves: Some(saves.clone()), worlds: vec![listed], ..View::default() };
         for name in ["World", "world", "World.", "WORLD..", " World ", "World .", "World. ."] {
             let folder = new_folder(&view, name);

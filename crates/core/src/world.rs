@@ -216,8 +216,9 @@ impl World {
         self.weather = Weather::default();
         let (now, then) = (&mut self.weather, &from.weather);
         (now.raining, now.rain_time, now.thundering, now.thunder_time) = (then.raining, then.rain_time, then.thundering, then.thunder_time);
-        self.weather.resume();
+        // The rain counts from the first tick on only, as in Beta.
         self.refresh_sky_darkening();
+        self.weather.resume();
     }
 
     /// Number new entities after those of another dimension.
@@ -487,6 +488,7 @@ impl World {
     pub fn spawn_particle(&mut self, name: &'static str, x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64) {
         self.events.push(Event::Particle { name, x, y, z, vx, vy, vz });
     }
+
     /// A block does something by itself: note block, piston.
     pub fn block_action(&mut self, x: i32, y: i32, z: i32, a: i32, b: i32) {
         self.events.push(Event::BlockAction { x, y, z, a, b });

@@ -185,6 +185,10 @@ impl Server {
         self.tell_weather();
         for i in 0..self.players.len() {
             self.guard(i, |server| {
+                // The game leaves this to the client. We do not wait for one that says nothing.
+                if server.is_dead(i) {
+                    server.act(i, |e, world| using::close_window(world, e));
+                }
                 server.observe(i);
                 server.finish_delayed_dig(i);
                 server.sync_window(i, false);
@@ -755,6 +759,7 @@ impl Server {
     /// Bring a dead player back, to the bed when there is one.
     pub(crate) fn respawn(&mut self, i: usize) {
         let pvp = self.properties.flag("pvp");
+        self.act(i, |e, world| using::close_window(world, e));
         self.depart(i);
         let seat = &mut self.players[i];
         let id = seat.id;

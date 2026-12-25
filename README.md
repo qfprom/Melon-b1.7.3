@@ -89,37 +89,50 @@ picture. Left is the real Beta 1.7.3, right is our game, which the code calls Me
 So we do not ask the agents whether it is right. We feed the same inputs to the real Beta 1.7.3 jar and to our Rust, and
 compare what comes out: every block, every number, every random draw, every pixel. Any difference is a failure.
 
-The results below hold for the seeds and cases that were run. Other seeds still turn up differences now and then.
+The results below hold for the seeds and cases that were run. On 24 December, random seeds turned up differences all day. Most
+are fixed, a few are still being looked into, and the search goes on.
 
 <!--
-Where the numbers come from. Harness = tools/test_<name>_parity.py. Times are 2026-12-24, local.
-"refresh" rows wait for the verification run of the merged core, which was on 122dd14 at 17:10.
+Where the numbers come from. Harness = tools/test_<name>_parity.py, with its base seeds, on 2026-12-24.
+"at e076974": run on that commit of main. "refresh" rows wait for a run that was under way.
 -->
 
 | Equal so far | Compared | Differences |
 |---|---:|---:|
-| Overworld land <!-- worldgen, run on swarm/worldgen 4a3e522, merged in 1722f83; PASS at a4a228c in docs/SWARM_AUDIT.md (315d17c). refresh: worldgen on the merged core --> | 3,848 cases | 0 |
-| Nether, portals, dimensions <!-- dimension, count from swarm/blocks cac96a7; PASS at af24d5a. refresh: count at the merged core --> | 10,097 cases | 0 |
-| Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, run on swarm/perf 55e379b. refresh: the four on the merged core --> | 2,423 setups | 0 |
-| Mobs <!-- mobs, run on swarm/blocks cac96a7. refresh: mobs on the merged core --> | 514 cases | 0 |
-| Clicks in chests, furnaces and other windows <!-- containers, 4,800 cases, at af24d5a --> | 106,811 clicks | 0 |
-| Save files, read and written both ways <!-- nbt_save, 10,901 checks on swarm/saves; PASS at af24d5a. refresh: count at the merged core --> | 10,901 checks | 0 |
-| Menus and HUD, as draw calls <!-- gui, run on swarm/client-int at about fa8365b. refresh: gui on the merged core --> | 1,250 cases | 0 |
-| World scenes, as draw calls <!-- scene, 1,170 frames, run on swarm/capture 62e884b. refresh: scene on the merged core --> | 320 scenes | 0 |
-| Whole games on the game core, every tick <!-- game, 2,578,256 lines, at 34ad5a8. refresh: game on the merged core, which has more games --> | 24 games | 0 |
+| Overworld land <!-- worldgen, at e076974 --> | 3,848 cases | 0 |
+| Nether, portals, dimensions <!-- dimension, at e076974 --> | 10,097 cases | 0 |
+| Water, lava, redstone, pistons, rails <!-- fluids 236 + redstone 455 + pistons 651 + rails 1,081, at e076974 --> | 2,423 setups | 0 |
+| Mobs <!-- mobs, at e076974 --> | 514 cases | 0 |
+| Clicks in chests, furnaces and other windows <!-- containers, at e076974 --> | 106,811 clicks | 0 |
+| Save files, read and written both ways <!-- nbt_save, at e076974 --> | 10,901 checks | 0 |
+| Menus and HUD, as draw calls <!-- gui, at e076974 --> | 1,250 cases | 0 |
+| World scenes, as draw calls <!-- scene, at e076974 --> | 320 scenes | 0 |
+| Whole games on the game core, every tick <!-- game, at e076974, 10,797,976 lines --> | 100 games | 0 |
+| Whole games through mouse and keyboard <!-- live, at eb4b3d3, in main since 36edd1c, 13,649,695 lines; terrain, sky and particles are not drawn in it --> | 172 games | 0 |
+| Games with quits and reloads, whole save folders <!-- session, at e076974 --> | 33 games | 0 |
+| Our server, as Beta's own client sees it <!-- server_session, at e076974 --> | 172 checks | 0 |
+
+Also equal: movement (140 cases), using items (17,145), damage, fighting, riding and sleeping (115), games about windows and the item in hand (60),
+mixed circuits (141), mobs and items as drawn (4,309), blocks as drawn (6,642) and client ticks (40,200).
+<!-- physics, item_use, player, hands, circuit_mixed, entity_models, block_render, client_tick, all at e076974. -->
+
+About the server: we have no original one to compare it with, only Beta's client.
+
+About the 172 games: the two with a portal stood beside it and never went through. Sent through it, they found that the travel
+sound is missing in single player. The fix is not in this version yet.
+<!-- live-harness 79b8106. Remove once the missing line in app.rs and the full rerun are in main. -->
 
 | Not equal yet | Compared | Differences |
 |---|---:|---:|
-| Games with quits and reloads, whole save folders <!-- session, at 52a426d. refresh: session on the merged core --> | 32 games | 4 |
-| Whole games through mouse and keyboard, with everything drawn <!-- live, swarm/live-harness, 16:32, before af24d5a. refresh: live on the merged core --> | 14 games | 9 |
-| Pictures, pixel by pixel <!-- tools/visual_parity.py on swarm/capture with the fog fix c160f7f, 16:17. refresh: a full run on the merged core --> | 190 pictures | 170 |
+| Pictures, pixel by pixel (older run) <!-- tools/visual_parity.py, 251 scenes, swarm/capture 62e884b. refresh: full run, with the paragraph on pictures below --> | 368 pictures | 343 |
 
-About the pictures: 20 of the 190 are identical in every pixel. In another 153, at most 0.1 % of the pixels are clearly off, by
-more than 8 of 255. The other 17 are worse, and the worst is the mode for red and cyan glasses, with 46 %.
-<!-- Same source. Counted from its report: "clear" of 0 to 0.1 % in 173 scenes, 20 of them equal; above 0.1 % in 17. -->
+The pictures are from a run before many fixes. 25 of the 368 are identical in every pixel. In another 258, at most 0.1 % of the
+pixels are clearly off, by more than 8 of 255. The other 85 are worse.
+<!-- refresh: same source as the row on pictures. 25 + 258 + 85 = 368. -->
 
-Beta has 583 classes that matter here. The last audit found 551 of them ported, 23 partly, and 9 missing.
-<!-- docs/SWARM_AUDIT.md at 315d17c (swarm/ledger), checked at 6240dc7. The other 95 of 678 are unused or Java plumbing.
+Beta has 583 classes that matter here. The last audit found 558 of them ported, 15 different on purpose, 10
+with small gaps, and none missing. It read 60 of the ported ones again and found small gaps in 8, so the others are being read again too.
+<!-- docs/SWARM_AUDIT.md at eb46926 (swarm/ledger), checked at 753e4d7. The other 95 of 678 are unused or Java plumbing.
 refresh: when the ledger is next updated. -->
 
 These checks need the original jar, so they run on our PC and not on GitHub. The badge above only says that the code builds and
@@ -199,13 +212,14 @@ or start the client with `--connect 127.0.0.1`.
 
 > "Use at least 10 subagents." We used **43**.
 
-<!-- Counted from the session transcripts on 2026-12-24 at 17:00. The last four rows are from the README at 47ad846. -->
+<!-- Counted from the session transcripts on 2026-12-24 at 17:00; the tool calls by the coordinator, after e076974.
+The last four rows are from the README at 47ad846. -->
 
 | | |
 |---|---|
 | Subagents launched | **43** |
 | Working at the same time, at peak | **25** |
-| Tool calls by the first 40 | **8,025** |
+| Tool calls by all 43 | **10,158** |
 | Classes in Beta 1.7.3 to account for | **678** |
 | Launches that died instantly on the first try | 12 |
 | RAM left on the PC running all this | 1.4 GB |

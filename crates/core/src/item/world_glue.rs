@@ -103,7 +103,10 @@ impl MapTerrain for World {
     fn dimension(&self) -> i32 { self.dimension }
     fn no_sky(&self) -> bool { !self.has_sky() }
     fn height(&self, x: i32, z: i32) -> i32 { World::height(self, x, z) }
-    fn block(&self, x: i32, y: i32, z: i32) -> u8 { self.block_id(x, y, z) }
+    fn block(&self, x: i32, y: i32, z: i32) -> u8 {
+        // Maps look one block above a column that fills the world, and Beta's index then lands on a bottom block.
+        if y == 128 { self.block_id(x, 0, z | 1) } else { self.block_id(x, y, z) }
+    }
     fn reach(&mut self, x: i32, z: i32) { World::reach(self, x, z); }
 }
 

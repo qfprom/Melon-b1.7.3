@@ -6,7 +6,7 @@ The commands are those of tools/game_cases.py, and:
     quit                  save and quit to the title; both world folders are then compared
     open                  open the world again from the title
 """
-from game_cases import HALL
+from game_cases import HALL, PORTAL, STEP, THROUGH
 
 
 def lines(name, seed, *script):
@@ -14,10 +14,6 @@ def lines(name, seed, *script):
 
 
 QUIT = ("quit", "open")
-# A portal in the hall, some blocks in front of the player, with a wall behind it, and the way into it.
-PORTAL = ("fill -1 0 4 2 4 4 1", "fill -1 0 3 2 4 3 49", "fill 0 1 3 1 3 3 0", "block 0 1 3 51 0")
-STEP = ("fill -1 0 2 2 0 2 1", "look 0 0")
-THROUGH = ("move f 1", "move j 1", "tick 30", "move j 0", "tick 110", "move f 0")
 
 
 def cases():

@@ -82,11 +82,18 @@ pub fn block_look(id: i32, meta: i32) -> Option<BlockLook> {
         .map(|b| BlockLook { tex: b.tex.map(|t| t + opaque_shift(id)), ..*b })
 }
 
+/// Its picture depends on all bits of the damage value.
+const DYE: i32 = 351;
+
 pub fn item_look(id: i32, damage: i32) -> ItemLook {
     const UNKNOWN: ItemLook = ItemLook { id: 0, damages: 0xffff, icon: 0, color: 0xffffff, tool: false, flip: false, armor: -1 };
     let start = ITEMS.partition_point(|i| i.id < id);
     let look = ITEMS[start..].iter().take_while(|i| i.id == id).find(|i| i.damages >> (damage & 15) & 1 != 0);
-    look.map_or(UNKNOWN, |i| ItemLook { icon: i.icon + opaque_shift(id), ..*i })
+    let mut look = look.map_or(UNKNOWN, |i| ItemLook { icon: i.icon + opaque_shift(id), ..*i });
+    if id == DYE {
+        look.icon = 78 + damage % 8 * 16 + damage / 8;
+    }
+    look
 }
 
 /// Texture rectangle `[u0, v0, u1, v1]` of a cell in a 16x16 sheet.

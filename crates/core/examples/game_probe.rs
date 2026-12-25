@@ -149,7 +149,7 @@ impl Probe {
             if !self.quiet { self.dump(true); }
             return;
         }
-        if p[0] == "saved" {
+        if matches!(p[0], "saved" | "home") {
             println!("{line}");
             (self.seed, self.count, self.snapshots, self.stats) = (p[2].parse().unwrap(), 0, 0, Stats::new());
             (self.item_rand, self.difficulty) = (JavaRandom::new(self.seed ^ 0x17E3), None);
@@ -300,7 +300,7 @@ impl Probe {
         if let Some(e) = game.player_mut() { e.rand = JavaRandom::new(seed_of_player(self.seed)); }
         println!("spawn {} {} {}", game.world.spawn.0, game.world.spawn.1, game.world.spawn.2);
         self.game = Some(game);
-        self.dump(true);
+        if !self.quiet { self.dump(true); }
     }
 
     fn tick(&mut self) {

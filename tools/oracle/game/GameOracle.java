@@ -87,6 +87,29 @@ public class GameOracle {
                 blockRandoms(seed);
                 enter("Generating level");
             }
+            // home <name> <seed>: like saved, but the folder also holds options.txt and the statistics, as the last run of
+            // the program left them. See tools/test_restart_parity.py.
+            case "home" -> {
+                out.println(line);
+                seed = Long.parseLong(p[2]); count = 0;
+                mc = new Mc();
+                mc.z = new kv(mc, SAVES);
+                mc.I = new xi(mc.k, SAVES);
+                eyes = (Eyes) Class.forName("LiveEyes").getDeclaredConstructor().newInstance();
+                eyes.enter(mc);
+                set(gm.class, null, "b", new Random(seed ^ 0x17E3));
+                Det.reset(seed);
+                blockRandoms(seed);
+                enter(new File(SAVES, "w").exists() ? "Loading level" : "Generating level");
+                heard.clear();
+            }
+            // A tick that ends the visit, because the script has clicked on "Save and quit to title".
+            case "leave" -> {
+                pulse();
+                if (mc.f != null) throw new IllegalStateException("still in the world");
+                rj.a();
+                out.println("left");
+            }
             // Save and quit to the title, then copy the world folder to snap<n>.
             case "quit" -> {
                 reset();
@@ -106,11 +129,13 @@ public class GameOracle {
             case "drop" -> Keyboard.events.add(new int[]{16, 1});
             case "inventory" -> Keyboard.events.add(new int[]{18, 1});
             // The same as single events, for tools/test_live_parity.py: mouse <button> <down>, key <code> <down> [character],
-            // point slot|button <number> on the open screen, and escape, which only closes a screen.
+            // point slot|button <number> on the open screen, escape, which only closes a screen,
+            // and if-over <word...>, which only counts on the screen of the dead.
             case "mouse" -> { int b = i(p[1]); Mouse.events.add(new int[]{b, i(p[2]), 0, pointer[0], pointer[1]}); Mouse.down[b] = p[2].equals("1"); }
             case "key" -> { Keyboard.events.add(new int[]{i(p[1]), i(p[2]), p.length > 3 ? p[3].charAt(0) : 0}); if (p[2].equals("1")) Keyboard.down.add(i(p[1])); else Keyboard.down.remove(i(p[1])); }
             case "escape" -> { if (mc.r != null) { Keyboard.events.add(new int[]{1, 1, 0}); Keyboard.events.add(new int[]{1, 0, 0}); } }
             case "point" -> point(p[1], i(p[2]));
+            case "if-over" -> { if (mc.r instanceof ch) run(Arrays.copyOfRange(p, 1, p.length), line); }
             case "turn" -> me.d((float) d(p[1]), (float) d(p[2]));
             // Windows: click <slot> <button> <shift>, close
             case "click" -> { reset(); mc.c.a(me.e.f, i(p[1]), i(p[2]), p[3].equals("1"), me); }
@@ -157,6 +182,7 @@ public class GameOracle {
         int x = 1, y = 1;
         if (mc.r == null) return;
         if (what.equals("slot") && number >= 0) {
+            if (!(mc.r instanceof id)) return;
             dw all = ((id) mc.r).j;
             if (number >= all.e.size()) return; // A slot of a window that shrank.
             gp slot = (gp) all.e.get(number);
@@ -208,13 +234,22 @@ public class GameOracle {
         for (uu b : uu.m) if (b != null) for (Field f : b.getClass().getDeclaredFields()) if (f.getType() == Random.class) { f.setAccessible(true); f.set(b, new Random(s)); }
     }
 
-    static void tick() throws Exception {
+    static void pulse() throws Exception {
         count++;
         reset();
         set(Minecraft.class, mc, "V", (Integer) get(Minecraft.class, mc, "V") + 1);
         // Beta drops mouse events that come over 200 ms of real time after the last tick; a script has no real time.
         if (!LIVE || count > 1) set(Minecraft.class, mc, "P", System.currentTimeMillis() + 100000);
         mc.k();
+    }
+
+    static void tick() throws Exception {
+        pulse();
+        if (LIVE && mc.r instanceof oz) { // Drawing the pause menu saves the world bit by bit.
+            int n = (Integer) get(oz.class, mc.r, "a");
+            mc.f.a(n);
+            set(oz.class, mc.r, "a", n + 1);
+        }
         if (LIVE) mc.o = mc.r != null && mc.r.c(); // The game's main loop does this after each frame.
         for (int n = 0; n < 20 && mc.f.j(); n++) { }
         dump(count % 20 == 0 || count >= from && count <= to);

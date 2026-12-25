@@ -108,6 +108,7 @@ Where the numbers come from. Harness = tools/test_<name>_parity.py, with its bas
 | Menus and HUD, as draw calls <!-- gui, at e076974 --> | 1,250 cases | 0 |
 | World scenes, as draw calls <!-- scene, at e076974 --> | 320 scenes | 0 |
 | Whole games on the game core, every tick <!-- game, at e076974, 10,797,976 lines --> | 100 games | 0 |
+| Whole games through mouse and keyboard <!-- live, at eb4b3d3, in main since 36edd1c, 13,649,695 lines; terrain, sky and particles are not drawn in it --> | 172 games | 0 |
 | Games with quits and reloads, whole save folders <!-- session, at e076974 --> | 33 games | 0 |
 | Our server, as Beta's own client sees it <!-- server_session, at e076974 --> | 172 checks | 0 |
 
@@ -117,19 +118,21 @@ mixed circuits (141), mobs and items as drawn (4,309), blocks as drawn (6,642) a
 
 About the server: we have no original one to compare it with, only Beta's client.
 
+About the 172 games: the two with a portal stood beside it and never went through. Sent through it, they found that the travel
+sound is missing in single player. The fix is not in this version yet.
+<!-- live-harness 79b8106. Remove once the missing line in app.rs and the full rerun are in main. -->
+
 | Not equal yet | Compared | Differences |
 |---|---:|---:|
-| Whole games through mouse and keyboard, with everything drawn <!-- live, at 3b546ec. refresh: full repeat --> | 172 games | 4 |
 | Pictures, pixel by pixel (older run) <!-- tools/visual_parity.py, 251 scenes, swarm/capture 62e884b. refresh: full run, with the paragraph on pictures below --> | 368 pictures | 343 |
-
-The four games have been fixed since, but the full repeat is not finished.
 
 The pictures are from a run before many fixes. 25 of the 368 are identical in every pixel. In another 258, at most 0.1 % of the
 pixels are clearly off, by more than 8 of 255. The other 85 are worse.
 <!-- refresh: same source as the row on pictures. 25 + 258 + 85 = 368. -->
 
-Beta has 583 classes that matter here. The last audit found 551 of them ported, 23 partly, and 9 missing.
-<!-- docs/SWARM_AUDIT.md at 315d17c (swarm/ledger), checked at 6240dc7. The other 95 of 678 are unused or Java plumbing.
+Beta has 583 classes that matter here. The last audit found 558 of them ported, 15 different on purpose, 10
+with small gaps, and none missing. It read 60 of the ported ones again and found small gaps in 8, so the others are being read again too.
+<!-- docs/SWARM_AUDIT.md at eb46926 (swarm/ledger), checked at 753e4d7. The other 95 of 678 are unused or Java plumbing.
 refresh: when the ledger is next updated. -->
 
 These checks need the original jar, so they run on our PC and not on GitHub. The badge above only says that the code builds and

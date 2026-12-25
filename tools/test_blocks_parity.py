@@ -433,13 +433,20 @@ def entities(c, rnd):
 def display(c, rnd):
     c.world()
     for i in OURS:
-        # Many for what jitters: the order in which the numbers are added shows only now and then, in the last bit.
-        for _ in range(40 if i in (51, 90) else 60 if i in (55, 74, 76, 94) else 6):
+        for _ in range(40 if i in (51, 90) else 6):
             x, y, z = c.scene(rnd, [0, 0, 0, 0, 5, 90, 1] if i in (51, 90) else [0])
             c("raw %d %d %d %d %d" % (x, y, z, i, rnd.choice(list(metas(i)))))
             c("base")
             c("seed %d" % rnd.getrandbits(40))
             c("display %d %d %d" % (x, y, z))
+    # The order in which small numbers are added shows in the last bit, and most often around 0, 0.
+    for i in (50, 55, 74, 76, 94):
+        for _ in range(100):
+            at = (rnd.randint(-1, 0), 100, rnd.randint(-1, 0))
+            c("raw %d %d %d %d %d" % (*at, i, rnd.choice(list(metas(i)))))
+            c("base")
+            c("seed %d" % rnd.getrandbits(40))
+            c("display %d %d %d" % at)
 
 
 def leaves(c, rnd):

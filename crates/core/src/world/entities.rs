@@ -44,6 +44,21 @@ impl World {
         self.next_entity_id = self.next_entity_id.max(e.id + 1);
         // A player brings his chunk with him. What lives there is in the list before he is.
         if !self.remote && !self.has_chunk(cx, cz) { self.load_chunk(cx, cz); }
+        self.list_entity(e, cx, cz)
+    }
+
+    /// Add what a save holds in this chunk. As in Beta it belongs to this chunk until its next turn, even if it
+    /// stands in the next one, which may not be loaded. IDs go by the order in the save, places in the list by height.
+    pub(super) fn add_saved_entities(&mut self, cx: i32, cz: i32, mut entities: Vec<Entity>) {
+        for e in &mut entities {
+            if e.id == 0 { e.id = self.take_entity_id(); }
+            self.next_entity_id = self.next_entity_id.max(e.id + 1);
+        }
+        entities.sort_by_key(|e| layer(e.y).clamp(0, 7));
+        for e in entities { self.list_entity(e, cx, cz); }
+    }
+
+    fn list_entity(&mut self, e: Entity, cx: i32, cz: i32) -> i32 {
         self.departed.retain(|p| p.id != e.id);
         let id = e.id;
         self.enter_section(id, cx, layer(e.y), cz);

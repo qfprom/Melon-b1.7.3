@@ -45,9 +45,15 @@ const FORBIDDEN: [char; 15] = ['/', '\n', '\r', '\t', '\0', '\u{c}', '`', '?', '
 /// Folder for a new world: the trimmed name with forbidden characters as `_`, "World" when empty,
 /// and `-` appended until no loadable world has that name.
 pub fn folder_for_name(saves_dir: &Path, display_name: &str) -> String {
+    free_folder(display_name, |folder| LevelRecord::read(&saves_dir.join(folder)).is_some())
+}
+
+/// The same with another way to tell whether a folder holds a world. A list of folder names is no good way: the
+/// disk may take `world` or `World.` for `World`.
+pub fn free_folder(display_name: &str, is_world: impl Fn(&str) -> bool) -> String {
     let trimmed = java_trim(display_name);
     let mut folder = if trimmed.is_empty() { "World".to_string() } else { trimmed.replace(FORBIDDEN, "_") };
-    while LevelRecord::read(&saves_dir.join(&folder)).is_some() { folder.push('-'); }
+    while is_world(&folder) { folder.push('-'); }
     folder
 }
 

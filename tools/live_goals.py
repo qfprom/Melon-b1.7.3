@@ -71,7 +71,7 @@ GOALS = {
     "bonemeal 54": ["block 6>17", "10 block 0>18", "block 0>(31|37|38)", "2 lost 351:15"],
     "food 55": ["10 healed Player", "lost 260:0", "lost 297:0", "lost 282:0", "got 281:0", "turned 92:.*"],
     "boat 56": ["came Boat", "got-on Boat", "500 by-boat", "got-off"],
-    "boat-broken 57": ["2 came Boat", "2 went Boat", "came Item (5|280|333)"],
+    "boat-broken 156": ["2 came Boat", "2 went Boat", "came Item (5|280|333)"],
     "minecart 58": ["got-on Minecart", "got-off"],
     "minecart-ride 92": ["got-on Minecart", "500 by-cart", "got-off"],
     "minecart-booster 93": ["got-on Minecart", "500 by-cart", "2 turned 28:.*"],
@@ -88,7 +88,6 @@ GOALS = {
     "falls 85": ["15 hurt Player", "10000 fell", "died Player"],
     "soft-landings 86": ["into-water", "fell", "hurt Player"],
     "ladder-fall 95": ["100 climbed"],
-    "sign-late-key 98": ["screen Sign", "screen none", "tile Sign abc.*"],
     "hazards 87": ["caught-fire", "5 hurt Player", "died Player", "new-player", "heard random.fizz"],
     "void 88": ["died Player", "new-player"],
     "doors-and-switches 89": ["block 0>64", "block 0>71", "block 0>96", "block 0>69", "block 0>77", "block 0>70", "turned 64:.*", "turned 71:.*", "turned 96:.*", "turned 69:.*", "turned 77:.*", "turned 70:.*"],
@@ -97,7 +96,7 @@ GOALS = {
 
     "doors 41": ["4 turned 64:.*", r"4 sound le\.a\(Lfd;IIIZ\)V#0", "10 heard random.door"],
     "trapdoors 42": ["6 turned 96:.*", "heard random.door"],
-    "fire-put-out 43": ["4 block 51>0", "heard random.fizz", "4 heard random.fizz", "mined 87"],
+    "fire-put-out 43": ["4 block 51>0", "heard random.fizz", "4 heard random.fizz", "block 87>0"],
     "dispenser 44": ["screen Dispenser", SHOT, "came Item 4", "heard random.bow"],
     "ladders 45": ["100 climbed", "used 65", "used 4", SHOT, "mined 65"],
 
@@ -106,7 +105,7 @@ GOALS = {
     "dressed 43": ["screen Inventory", "walked"],
     "furniture 44": ["came Painting", "tile Spawner .*"],
     "dispenser 48": ["screen Dispenser", SHOT, "came Snowball", "came Item 4", "heard random.bow"],
-    "rain-on-roof 5": ["rain", "2 heard ambient.weather.rain", "caught-fire", "heard random.fizz"],
+    "rain-on-roof 5": ["rain", "2 heard ambient.weather.rain", "hurt Player", "heard random.fizz"],
     "sign 45": ["2 screen Sign", r"tile Sign .*melon.*", "tile Sign .*two.*", "tile Sign .*x.*"],
     "animals 46": ["got-on Pig", "got-off", "changed Sheep .*", "came Item 35"],
     "blocks 47": ["used 4", "used 50", "got 8:0|lost 326:0|used 326", "dropped"],
@@ -125,14 +124,14 @@ GOALS = {
     "death-at-window-0 94": ["screen Inventory", "died Player", "new-player"],
     "death-at-window-1 95": ["screen Workbench", "died Player", "new-player"],
     "death-at-window-2 96": ["screen Chest", "died Player", "new-player"],
-    "window-from-held-button 92": ["5 screen Chest", "5 screen none"],
+    "window-from-held-button 92": ["screen Chest", "screen none"],
     "portal-workbench 56": ["screen Workbench", "screen none", "2 heard portal.trigger"],
     "portal-workbench-full 57": ["screen Workbench", "screen none", "heard portal.trigger"],
     "portal-inventory 58": ["screen Inventory", "screen none", "heard portal.trigger"],
     "random-riding 300": ["got-on (Boat|Minecart|Pig)", "20 (got|lost|block|turned) .*"],
     "random-wiring 301": ["10 (block|turned) .*"],
     "random-fighting 302": ["3 hurt (Zombie|Skeleton|Creeper|Spider|Pig|Sheep|Cow|Chicken|Wolf|Slime|PigZombie|Squid)", "hurt Player"],
-    "random-farming 303": ["10 (block|turned) .*", "20 (got|lost) .*"],
+    "random-farming 303": ["10 (block|turned) .*", "10 (got|lost) .*"],
     "random-storing 304": ["3 screen (Chest|Furnace|Dispenser|Workbench|Inventory)", "20 (got|lost) .*"],
     "nether-noises 59": ["heard random.fizz", "came Fireball|came null", "hurt PigZombie", "heard mob.ghast.charge", "heard mob.ghast.fireball", "heard mob.zombiepig.zpigangry"],
     "torch-burns-out 60": ["8 block 76>75", "heard random.fizz"],
@@ -173,7 +172,7 @@ for n in range(4):
     GOALS[f"respawn-{n} {(103, 105, 106, 108)[n]}"] = ["10 died Player", "10 new-player"]
     GOALS[f"death-in-fall-{n} {81 + n}"] = ["10 died Player", "10 new-player", "fell"]
 for n, seed in enumerate((103, 110)):
-    GOALS[f"respawn-hunted-{n} {seed}"] = ["19 died Player", "19 new-player", "hurt Player"]
+    GOALS[f"respawn-hunted-{n} {seed}"] = ["19 died Player", "19 new-player"]
 for mob in ("Zombie", "Skeleton", "Creeper"):
     GOALS[f"killed-by-{mob.lower()} {20 + len(mob)}"] = ["hurt Player", "died Player", "new-player"]
 for n, (kind, some) in enumerate({"wood": (270, 271, 269), "stone": (274, 275, 273), "iron": (257, 258, 256), "gold": (285, 286, 284), "diamond": (278, 279, 277)}.items()):

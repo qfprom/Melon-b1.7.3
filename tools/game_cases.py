@@ -192,7 +192,7 @@ def live_cases():
     yield lines("furniture", 44, "difficulty 0", *HALL, "block 0 0 4 63 8", "block 2 0 4 52 0", "block -2 0 4 54 0", "summon Minecart 3 0 3", "summon Boat -3 0 3", "block 5 0 5 46 0", "give 0 259 1 0",
                 "give 1 321 1 0", "block 1 1 2 1 0", "block 1 2 2 1 0", "select 1", "look -27 -10", "press r", "tick 60", "look 0 20", "tick 40")
     yield lines("dispenser", 48, "difficulty 0", *HALL, "block 0 0 2 23 3", "look 0 30", "give 0 262 3 0", "give 1 344 3 0", "give 2 332 3 0", "give 3 4 2 0",
-                "tick 3", "press r", "tick 3", *(f"click {slot} 0 1" for slot in range(36, 40)), "close", "tp 2 0 -1", "tick 2",
+                "tick 3", "press r", "tick 3", *(f"click {slot} 0 0" for k in range(4) for slot in (36 + k, 2 * k)), "close", "tp 2 0 -1", "tick 2",
                 *[l for _ in range(12) for l in ("block -1 0 3 76 5", "tick 6", "block -1 0 3 0 0", "tick 6")], "tick 20")
     yield lines("rain-on-roof", 5, "difficulty 0", *HALL, "time 6000", "fill -2 4 -2 2 4 2 1", "rain 600 0", "tick 300", "tp 4 0 4", "block 0 0 0 10 0", "tick 3", "block 0 0 0 0 0", "tick 20")
     yield lines("sign", 45, "difficulty 0", *HALL, "look 0 60", "give 0 323 2 0", "tick 5", "press r", "tick 5", "type melon", "tick 3", "tap 200", "tap 28",

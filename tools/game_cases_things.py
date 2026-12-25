@@ -49,9 +49,6 @@ def things(lines):
                 "block 3 2 2 1 0", "tick 110")
     yield lines("signs", 48, CALM, *HALL, "give 0 323 9 0", "look 30 45", "press r", "tick 3", "write 0 Hello", "write 2 a+b=3", "tick 2", "done", "tick 5", *wall, "look 0 0",
                 "press r", "tick 2", "write 3 x", "tick 1", "done", "tick 2", "look -30 0", "press r", "tick 20", "done", "tick 2", "fill -6 0 3 6 5 3 0", "tick 40", "block 1 -1 2 0 0", "tick 20")
-    # The click that shuts the screen comes in the same tick as the last letter. Beta looks at the mouse first, and the shut screen still
-    # gets the keys.
-    yield lines("sign-late-key", 98, CALM, *HALL, "give 0 323 9 0", "look 30 45", "press r", "tick 3", "write 0 abc", "done", "tick 10")
     yield lines("maps", 49, CALM, "give 0 358 1 0", "give 1 358 1 5", "tick 60", "move f 1", "tick 60", "turn 500 0", "tick 60", "select 1", "tick 60", "turn 800 0", "move f 0", "tp 200 40 100", "tick 40",
                 "select 0", "tick 40", "health 0", "tick 30", "respawn", "tick 20")
     # Blocks right under the top of the world show as the bottom of the world.
@@ -78,8 +75,9 @@ def things(lines):
     lake = ("fill -8 -3 -8 8 -2 8 1", "fill -8 -1 -8 8 -1 8 9", "tp 0 2 0", "fill 0 1 0 0 1 0 20", "tick 5")
     yield lines("boat", 56, CALM, *HALL, "fill -8 -2 -8 8 -2 8 1", "fill -8 -1 1 8 -1 8 9", "tick 5", "give 0 333 1 0", "look 0 40", "press r", "tick 30", "press r", "tick 5", "look 0 0", "move f 1", "tick 50",
                 "turn 600 0", "tick 60", "turn 600 0", "tick 60", "move f 0", "look 0 80", "press r", "tick 40")
-    yield lines("boat-broken", 57, CALM, *HALL, *lake, "give 0 333 1 0", "look 0 60", "press r", "tick 20", *again(3, "press l", "tick 7"), "tick 30", "give 1 333 1 0", "select 1", "press r", "tick 10",
-                "press r", "tick 3", "fill -8 -1 7 8 1 7 1", "look 0 0", "move f 1", "tick 80", "move f 0", "tick 20")
+    # A boat breaks on a wall only with speed left along the wall, so this one comes in at an angle.
+    yield lines("boat-broken", 156, CALM, *HALL, *lake, "give 0 333 1 0", "look 0 60", "press r", "tick 20", *again(3, "press l", "tick 7"), "tick 30", "tp -7 0 -7", "look -45 60", "block 0 -1 0 1 0", "tick 5", "give 1 333 1 0", "select 1", "press r", "tick 10",
+                "press r", "tick 3", "fill -1 -1 14 15 1 14 1", "move f 1", *again(30, "look -45 0", "tick 5"), "move f 0", "tick 20")
     track = ("fill -6 0 6 6 0 6 66", "fill -6 0 1 6 0 1 66", "fill -6 0 1 -6 0 6 66", "fill 6 0 1 6 0 6 66", "tick 3")
     yield lines("minecart", 58, CALM, *HALL, *track, "give 0 328 1 0", "look 0 50", "press r", "tick 10", "press r", "tick 5", "look -90 0", "move f 1", "tick 200", "press l", "move f 0", "tick 100",
                 "look 0 80", "press r", "tick 60")

@@ -39,7 +39,7 @@ def script(r, hall, length, theme=None):
     items, blocks, mobs = THEMES[theme] if theme else (ITEMS, BLOCKS, MOBS)
     # Large chests have 90 slots.
     slots = 90 if theme else 39
-    out = [f"difficulty {r.randrange(4)}", *(hall if r.random() < .67 else ()), f"time {r.choice((1000, 6000, 12500, 14000, 18000))}"]
+    out = [f"difficulty {r.randrange(4)}", *(hall if theme or r.random() < .67 else ()), f"time {r.choice((1000, 6000, 12500, 14000, 18000))}"]
     out += [f"block {r.randint(-5, 5)} {r.choice((0, 0, 0, 1))} {r.choice((-4, -3, -2, 2, 3, 4))} {id} {meta}" for id, meta in r.sample(blocks * 2 if theme else blocks, 18)]
     if r.random() < .5:
         x, z = r.randint(-3, 0), r.choice((-2, -1, 1, 2))
@@ -50,6 +50,14 @@ def script(r, hall, length, theme=None):
     held = {}
     for n in range(length):
         if n % 20 == 19: out += things(r, r.sample(range(9), 5), items)
+        # Chance alone hardly ever finds the seat or the lid.
+        if theme == "riding" and n % 10 == 5:
+            out += [f"summon {r.choice(('Minecart', 'Boat'))} 0 0 1", "look 0 40", "tick 1", "press r", f"tick {r.randint(5, 40)}", *(("press r", "tick 3") if r.random() < .5 else ())]
+        if theme == "storing" and n % 6 == 3:
+            out += [f"block 0 1 2 0 0", f"block 0 0 2 {r.choice((54, 61, 23, 58))} 2", "look 0 30", "tick 1", "press r", "tick 2",
+                    *(w for _ in range(r.randint(2, 6)) for w in (f"try-click {r.randrange(60)} {r.randrange(2)} 0", f"try-click {r.randrange(9)} {r.randrange(2)} 0")), "tick 1", "close"]
+        if theme == "farming" and n % 6 == 3:
+            out += [f"block 0 -1 2 {r.choice((2, 3, 60, 60, 60))} 7", "block 0 0 2 0 0", "look 0 45", *(w for _ in range(4) for w in (f"select {r.randrange(9)}", "tick 1", "press r", "tick 2"))]
         k = r.random()
         if theme == "fighting" and r.random() < .15: k = .77
         if theme == "storing" and r.random() < .3: k = .86

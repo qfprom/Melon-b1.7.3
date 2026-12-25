@@ -126,8 +126,9 @@ impl Probe {
         let mut events = std::mem::take(&mut self.log);
         events.extend(self.events());
         let events: Vec<String> = events.iter().map(|e| format!("\"{e}\"")).collect();
+        // One that was killed after its own turn stays in the world until the next tick.
         let places: Vec<String> = self.entities.iter().filter_map(|(n, id)| {
-            self.world.entity(*id).filter(|e| !e.dead).map(|e| format!("\"{n} {}\"", vec(e.x, e.y, e.z)))
+            self.world.entity(*id).map(|e| format!("\"{n} {}\"", vec(e.x, e.y, e.z)))
         }).collect();
         let mut more = String::new();
         if self.full {

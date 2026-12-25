@@ -207,7 +207,9 @@ impl Painter {
 }
 
 /// Show the logo while everything else loads.
-pub fn show_splash(surface: &mut Renderer, options: &Options, (width, height): (i32, i32)) {
+pub fn show_splash(surface: &mut Renderer, dir: &Path, options: &Options, (width, height): (i32, i32)) {
+    TexturePacks::new(dir, &options.texture_pack).apply(surface);
+    surface.set_anaglyph(options.anaglyph);
     let size = Scaled::new(options.gui_scale, width, height);
     let (projection, view) = size.camera();
     surface.begin_frame(BLACK);
@@ -364,6 +366,28 @@ impl plug::Renderer for Painter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::jar::encode_png;
+    use crate::render::texture_pack::tests::stored_zip;
+
+    #[test]
+    fn the_logo_at_the_start_comes_from_the_texture_pack() {
+        let dir = std::env::temp_dir().join(format!("melon-splash-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("texturepacks")).unwrap();
+        let green = Image { width: 2, height: 2, rgba: [0, 200, 0, 255].repeat(4) };
+        std::fs::write(dir.join("texturepacks/Green.zip"), stored_zip(&[("title/mojang.png", encode_png(&green))])).unwrap();
+        match Renderer::try_offscreen(320, 240) {
+            Ok(mut r) => {
+                show_splash(&mut r, &dir, &Options { texture_pack: "Green.zip".into(), ..Options::default() }, (320, 240));
+                assert_eq!(r.read_image().pixel(160, 120), [0, 200, 0, 255]);
+            }
+            Err(e) if e.starts_with("No graphics card") => {
+                // Written straight to the stream, because the test runner hides what a passing test prints.
+                let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("SKIPPED the_logo_at_the_start_comes_from_the_texture_pack: {e}\n").as_bytes());
+            }
+            Err(e) => panic!("{e}"),
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn two_pictures_without_entities_follow_a_new_start() {

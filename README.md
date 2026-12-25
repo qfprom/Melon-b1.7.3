@@ -109,9 +109,9 @@ To do for a new state: search this file for "refresh". Each one stands in the li
 | Save files, read and written both ways, damaged ones too <!-- nbt_save, at 3d4da49, in main since 5098b9c. refresh --> | 13,902 checks | 0 |
 | Menus and HUD, as draw calls <!-- gui, at e076974. refresh --> | 1,250 cases | 0 |
 | World scenes, as draw calls <!-- scene, at e076974. refresh --> | 320 scenes | 0 |
-| Whole games on the game core, every tick <!-- game, at e076974, 10,797,976 lines. refresh --> | 100 games | 0 |
-| Whole games through mouse and keyboard <!-- live, at eb4b3d3, in main since 36edd1c, 13,649,695 lines; terrain, sky and particles are not drawn in it. refresh --> | 172 games | 0 |
-| Games with quits and reloads, whole save folders <!-- session, at e076974. refresh --> | 33 games | 0 |
+| Whole games on the game core, every tick <!-- game, at 965d530, 13,320,473 lines --> | 124 games | 0 |
+| Whole games through mouse and keyboard <!-- live, at 965d530, 17,439,507 lines; terrain, sky and particles are not compared in it --> | 205 games | 0 |
+| Games with quits and reloads, whole save folders <!-- session, at 965d530 --> | 40 games | 0 |
 | Our server, as Beta's own client sees it <!-- server_session, at e076974. refresh --> | 172 checks | 0 |
 
 Also equal: movement (140 cases), using items (17,145), damage, fighting, riding and sleeping (115), games about windows and the item in
@@ -120,18 +120,18 @@ hand (60), mixed circuits (141), mobs and items as drawn (4,309), blocks as draw
 
 About the server: we have no original one to compare it with, only Beta's client.
 
-About the 172 games: equal does not always mean covered. In a later run, 65 of 186 such games were equal but did not do what their script
-was for. The two with a portal, for one, stood beside it and never went through. Sent through it, they found that the travel sound is
-missing in single player. The fix is not in this version yet.
-<!-- live-harness 79b8106; the 65 of 186 from the coordinator. refresh: the paragraph above, with the row "Whole games through mouse and
-keyboard" and its count. Say what the games really cover once the new run is through. Drop the sound once its fix is in main. -->
+About the 205 games: equal does not always mean covered. In an earlier run, 65 of 186 such games were equal but did not do what their
+script was for. Now each game also has to reach its goal, such as going through the portal, or it does not count.
+<!-- live, at 965d530: tools/live_goals.py -->
 
 | Not equal yet | Compared | Differences |
 |---|---:|---:|
 | Pictures, pixel by pixel <!-- tools/visual_parity.py, 263 scenes, at 965d530, with the paragraph on pictures below --> | 412 pictures | 365 |
+| Arrows stuck in a moving piston, through mouse and keyboard <!-- live game arrow-at-piston, at 965d530, left out of the 205 --> | 1 game | 1 |
 
 Most of these differences are too small to see. 47 of the 412 pictures are identical in every pixel. In 364, at most 0.1 % of the
-pixels are clearly off, by more than 8 of 255. One is just above that: a single row of pixels in a boat, 0.11 %.
+pixels are clearly off, by more than 8 of 255. One is just above that: a single row of pixels in a boat, 0.11 %. In the game with the piston, some arrows are up to 1.4 blocks away
+from where they are in Beta.
 <!-- Same source as the row on pictures. 47 + 364 + 1 = 412. -->
 
 Beta has 583 classes that matter here. An audit has read every one of them against the jar: 554 are

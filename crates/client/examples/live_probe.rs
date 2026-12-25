@@ -531,6 +531,7 @@ impl Live {
                     ("Pause", 0) => 80,
                     ("Pause", 1) => 104,
                     ("sign", 0) => 120,
+                    ("options", 200) => h / 6 + 168 - h / 4,
                     _ => panic!("no button {number} on {name}"),
                 };
                 (w / 2 - 100 + 10 + if number == 6 { 102 } else { 0 }, h / 4 + y + 10)

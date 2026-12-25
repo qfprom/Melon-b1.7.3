@@ -198,6 +198,19 @@ def live_cases():
     yield lines("rain-on-roof", 47, "difficulty 0", "time 6000", "fill -4 4 -4 4 4 4 1", "rain 600 0", "tick 300")
     yield lines("sign", 45, "difficulty 0", *HALL, "look 0 60", "give 0 323 2 0", "tick 5", "press r", "tick 5", "type melon", "tick 3", "tap 200", "tap 28",
                 "type two", "tick 12", "button 0", "tick 10", "look 90 60", "tick 2", "press r", "tick 3", "type x", "tap 1", "tick 10")
+    # The screen that is open when a tick starts gets all input of that tick, even what comes after it has closed.
+    press = ("mouse 0 1", "mouse 0 0")
+    sign = ("difficulty 0", *HALL, "look 0 60", "give 0 323 2 0", "tick 5", "press r", "tick 5", "type melon", "tick 3", "point button 0")
+    yield lines("late-sign", 70, *sign, *press, "tap 28", "type xy", "tick 11")
+    yield lines("late-sign-twice", 71, *sign, *press, *press, "tap 14", "tick 11", "look 90 60", "tick 2", "press r", "tick 3", "type x", "button 0", "tick 5")
+    yield lines("late-options", 72, "difficulty 0", *HALL, "tick 5", "tap 1", "tick 3", "point button 0", *press, *press, "tick 6", "point button 200", *press, *press,
+                "tick 6", "point button 0", *press, "tap 1", "tick 6", "tap 1", "tick 10")
+    yield lines("late-escape", 73, "difficulty 0", *HALL, "tick 5", "tap 1", "tick 3", "tap 1", "tap 1", "tick 11", "tap 1", "tick 2", "tap 1", "key 17 1", "tick 11",
+                "key 17 0", "tick 5")
+    yield lines("late-inventory", 74, "difficulty 0", *HALL, "give 0 1 5 0", "tick 5", "tap 18", "tick 5", "tap 18", "tap 18", "tick 11", "tap 18", "tick 3",
+                "point slot 36", *press, "tap 1", "tap 1", "tick 11")
+    yield lines("late-statistics", 75, "difficulty 0", *HALL, "tick 5", "tap 1", "tick 2", "point button 4", *press, *press, "tick 11", "tap 1", "tick 2", "point button 5",
+                *press, *press, "tick 4", "tap 1", "tap 1", "tick 9")
     yield lines("animals", 46, "difficulty 0", *HALL, "summon Pig 0 0 2", "look 0 25", "give 0 329 1 0", "give 1 4 9 0", "give 2 359 1 0", "tick 5", "press r", "tick 5",
                 "press r", "tick 40", "tap 42", "press r", "tick 10", "summon Sheep 0 0 2", "select 2", "tick 3", "press r", "tick 20", "press l", "tick 20")
     yield lines("blocks", 47, "difficulty 0", *HALL, "look 0 50", "give 0 4 3 0", "give 1 50 5 0", "give 2 5 9 0", "give 3 326 1 0", "tick 5", "press r", "tick 6", "press m",

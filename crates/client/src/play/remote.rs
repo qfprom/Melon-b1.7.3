@@ -852,7 +852,10 @@ impl Session for Remote {
         Window { slots, cursor: shown(window.cursor), burn, burn_max, cook, ..Window::default() }
     }
     fn click_window(&mut self, slot: i32, button: i32, shift: bool) {
-        for _ in 0..self.net.click(slot as i16, button as i8, shift) {
+        // Beta's client counts the maps of its connection by itself, from 0, whatever the server calls them.
+        let (x, z) = self.e().map_or((0.0, 0.0), |e| (e.x, e.z));
+        let World { maps, dimension, .. } = &mut self.world;
+        for _ in 0..self.net.click(slot as i16, button as i8, shift, || maps.craft(x, z, *dimension)) {
             self.hands.count(stats::DROP, 1);
         }
         self.receive_inventory();

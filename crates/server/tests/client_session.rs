@@ -191,12 +191,12 @@ fn windows_and_refused_clicks() {
     t.until("chest", 20, |s| s[a].net.has_open_window() && s[a].net.window().slots[0].is_some());
     let net = &mut t.seats[a].net;
     assert_eq!(net.window().kind, WindowKind::Chest(3));
-    net.click(0, 1, false);
-    net.click(5, 0, false);
-    net.click(1, 0, true);
-    net.click(0, 0, false);
-    net.click(OUTSIDE, 1, false);
-    net.click(6, 0, false);
+    net.click(0, 1, false, || 0);
+    net.click(5, 0, false, || 0);
+    net.click(1, 0, true, || 0);
+    net.click(0, 0, false, || 0);
+    net.click(OUTSIDE, 1, false, || 0);
+    net.click(6, 0, false, || 0);
     let expected = net.window();
     t.ticks(10);
     let net = &mut t.seats[a].net;
@@ -207,22 +207,22 @@ fn windows_and_refused_clicks() {
     // A wrong idea of the inventory: the server refuses the click and sends the truth.
     let truth = net.held_item();
     net.set_held_item(Some(WireItem::new(57, 64, 0)));
-    net.click(54, 0, false);
+    net.click(54, 0, false, || 0);
     t.ticks(10);
     let net = &mut t.seats[a].net;
     assert_eq!((net.held_item(), net.window().cursor), (None, truth), "the click itself still counts");
-    net.click(54, 0, false);
+    net.click(54, 0, false, || 0);
     t.ticks(10);
     assert_eq!((t.seats[a].net.held_item(), t.seats[a].net.window().cursor), (truth, None));
 
     // Planks from a log in the own window.
     let net = &mut t.seats[a].net;
-    net.click(5, 0, true);
+    net.click(5, 0, true, || 0);
     net.close_window();
     let log = (9..45).find(|&i| net.window().slots[i].is_some_and(|s| s.id == 17)).unwrap() as i16;
-    net.click(log, 0, false);
-    net.click(1, 0, false);
-    net.click(0, 0, true);
+    net.click(log, 0, false, || 0);
+    net.click(1, 0, false, || 0);
+    net.click(0, 0, true, || 0);
     t.ticks(10);
     assert_eq!(t.seats[a].count(5), 4);
     t.seats[a].net.close_window();
@@ -348,8 +348,8 @@ fn redstone_fire_charges_and_items() {
     let net = &mut t.seats[b].net;
     let slot = net.window().slots.iter().position(|s| s.is_some_and(|i| i.id == 259)).expect("a lighter") as i16;
     if slot != 39 {
-        net.click(slot, 0, false);
-        net.click(39, 0, false);
+        net.click(slot, 0, false, || 0);
+        net.click(39, 0, false, || 0);
     }
     t.seats[b].net.use_on_block((30, 63, 14), 1);
     t.until("fire", 20, |s| both(s, (30, 64, 14), 51));

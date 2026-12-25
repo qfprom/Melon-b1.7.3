@@ -631,8 +631,8 @@ impl NetClient {
     }
 
     /// Click into the window in front. The result shows at once, and the server checks it.
-    /// Returns how many stacks this threw out of the window.
-    pub fn click(&mut self, slot: i16, button: i8, shift: bool) -> usize {
+    /// Returns how many stacks this threw out of the window. `new_map` numbers a map that the click makes.
+    pub fn click(&mut self, slot: i16, button: i8, shift: bool, new_map: impl FnMut() -> i16) -> usize {
         if self.stage != Stage::Playing {
             return 0;
         }
@@ -640,7 +640,7 @@ impl NetClient {
         let front = self.front();
         front.next_action = front.next_action.wrapping_add(1);
         let (window_id, action) = (front.id, front.next_action);
-        let item = window.click(slot, button, shift);
+        let item = window.click(slot, button, shift, new_map);
         self.store(&window);
         self.conn.send(Packet::WindowClick { window_id, slot, button, action, shift, item });
         window.dropped.len()

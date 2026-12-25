@@ -5,6 +5,7 @@ use super::super::lang::{float_text, java_trim, short_date};
 use super::super::widgets::{Button, Rows, ScrollList, TextField};
 use super::super::{Action, Buttons, Cx, Nav, Screen};
 use super::Confirm;
+use melon_core::save::parse_seed;
 
 struct WorldRows {
     selected: i32,
@@ -130,11 +131,6 @@ impl Screen for SelectWorld {
     }
 }
 
-/// `String.hashCode`, which turns a word into a seed.
-fn java_hash(s: &str) -> i32 {
-    s.encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
-}
-
 #[derive(Default)]
 pub struct CreateWorld {
     buttons: Buttons,
@@ -189,13 +185,7 @@ impl Screen for CreateWorld {
         if std::mem::replace(&mut self.started, true) {
             return;
         }
-        let typed = match seed.text.parse::<i64>() {
-            Ok(n) => n,
-            Err(_) => java_hash(&seed.text) as i64,
-        };
-        // An empty or zero seed means a random one; a word that hashes to zero stays zero.
-        let random = seed.text.is_empty() || seed.text.parse() == Ok(0i64);
-        let seed = if random { cx.random.next_long() } else { typed };
+        let seed = parse_seed(&seed.text, cx.random.next_long());
         cx.act(Action::PlayWorld { folder: self.folder.clone(), title: name.text.clone(), seed });
         cx.nav(Nav::Close);
     }

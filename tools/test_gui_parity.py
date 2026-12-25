@@ -241,6 +241,11 @@ class Gen:
         if screen == "error":
             p.update(l1=text(1, 6), l2=text(1, 6))
         ev = None
+        if screen == "create" and r.random() < .1:
+            # Java reads the digits of every script. They can only be pasted, because the font has none of them.
+            zero = r.choice([0x660, 0x966, 0xe50, 0xff10])
+            p["clip"] = esc("".join(chr(zero + int(c)) for c in str(r.choice([0, 7, r.getrandbits(40), r.getrandbits(66)]))))
+            ev = ["K:9:15", "K:22:47", "D:0:0:1", "K:13:28", "D:0:0:1"]
         if screen == "hud":
             coord = lambda: r.choice([0, 0.5, -1e-05, 1.25e8, r.uniform(-1000, 1000), r.randint(-50, 50)])
             p.update(f3=r.randint(0, 1), third=int(r.random() < .3), creative=int(r.random() < .15), sleep=r.choice([0, 0, r.randint(1, 110)]), bright=round(r.random(), 3),

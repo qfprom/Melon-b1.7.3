@@ -6,7 +6,7 @@ use melon_core::entity::pathfinding::{self, Path};
 use melon_core::entity::spawner::{self, ambush_sleepers, spawn_tick, MobSpawner};
 use melon_core::entity::{env, new_player, unseeded, with_entity, Attacker, Entity, EntityKind};
 use melon_core::events::Event;
-use melon_core::game::Overworld;
+use melon_core::game::{Nether, Overworld};
 use melon_core::java_random::JavaRandom;
 use melon_core::lighting::{block_emission, opacity};
 use melon_core::math_helper;
@@ -49,6 +49,7 @@ fn num(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("number: {s}")) }
 
 impl Probe {
     fn run(&mut self, p: &[&str], line: &str) {
+        if self.absent(p) { return writeln!(self.out, "absent").unwrap(); }
         match p[0] {
             "case" => {
                 writeln!(self.out, "{line}").unwrap();
@@ -210,6 +211,7 @@ impl Probe {
         self.world.generator = Some(Arc::new(Overworld::new(self.world.seed))); // only for its biomes
         if p[6] == "1" {
             self.world.set_dimension(-1);
+            self.world.generator = Some(Arc::new(Nether::new(self.world.seed)));
         }
         let height = int(p[5]);
         let r = self.radius;
@@ -267,8 +269,14 @@ impl Probe {
         }
     }
 
+    /// Does a command name an entity that has left the world? The game never acts on one.
+    fn absent(&mut self, p: &[&str]) -> bool {
+        let names: &[usize] = match p[0] { "hit" => &[1, 3], "ride" => &[1, 2], "use" | "move" | "bolt" => &[1], _ => &[] };
+        names.iter().any(|&k| p[k] != "-1" && { let id = self.ent(p[k]); self.world.entities.iter().all(|e| e.id != id) })
+    }
+
     fn use_item(&mut self, p: &[&str]) {
-        let (player, mob) = (self.world.entities.iter().find(|e| e.is_player()).unwrap().id, self.ent(p[1]));
+        let (player, mob) = (self.world.entities.iter().rfind(|e| e.is_player()).unwrap().id, self.ent(p[1]));
         let (item, count, damage) = (int(p[2]), int(p[3]), int(p[4]));
         let s = with_entity(&mut self.world, player, |pl, w| {
             let EntityKind::Player(d) = &mut pl.kind else { unreachable!() };

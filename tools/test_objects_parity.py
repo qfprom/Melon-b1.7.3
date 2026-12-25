@@ -116,7 +116,7 @@ def main():
         lines, ticks = [], 0
         for n in range(a.cases):
             r = random.Random(f"{kind} {n} {a.seed}")
-            s = Scene(r)
+            s = Scene(r, random.Random(f"where {kind} {n} {a.seed}"))
             ALL[kind](s)
             ticks += s.ticks
             lines += [f"case {kind}-{n} {r.getrandbits(40)}"] + ["particles"] * a.particles + s.lines

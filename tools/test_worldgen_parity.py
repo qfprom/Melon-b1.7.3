@@ -17,7 +17,7 @@ Usage: python tools/test_worldgen_parity.py [--quick] [--world-size N] [--seed E
 """
 import argparse, base64, collections, json, os, random, struct, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
-from oracle_lib import run_oracle, run_probe
+from oracle_lib import SCALE, SEED, run_oracle, run_probe
 
 STAGES = ["temps", "hums", "biomes", "snow_temps", "shape", "surface", "caves"]
 CHUNK = ["blocks", "meta", "heightmap", "sky", "light"]
@@ -68,7 +68,7 @@ def base_cases(rng):
 
 def make_cases(args):
     rng = random.Random(173 + args.seed)
-    seeds = FIXED_SEEDS + [rng.randrange(-2**63, 2**63) for _ in range(2 if args.quick else 6)]
+    seeds = FIXED_SEEDS + [rng.randrange(-2**63, 2**63) for _ in range(2 if args.quick else 6 * SCALE)]
     stages = [(s, cx, cz) for s in seeds for cx, cz in [(0, 0), (-1, -1)]]
     for s in seeds:
         for reach in (40, 4000, 500000):
@@ -141,7 +141,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--quick", action="store_true", help="fewer seeds")
     p.add_argument("--world-size", type=int, default=6, help="side of each loaded square, in chunks")
-    p.add_argument("--seed", type=int, default=0, help="varies the fuzzed cases")
+    p.add_argument("--seed", type=int, default=SEED, help="varies the fuzzed cases")
     args = p.parse_args()
 
     stages, worlds = make_cases(args)
@@ -151,7 +151,7 @@ def main():
     for s, dim, d, fancy, order in worlds:
         name = f"seed={s} dim={dim} drain={d} fancy={fancy}"
         labels += [("world", WORLD, f"{name} chunk={x},{z}") for x, z in order] + [("end", END, name)]
-    base = base_cases(random.Random(1))
+    base = base_cases(random.Random(1 + args.seed))
     lines += [line for _, line, _ in base]
     labels += [("base", fields, name) for name, _, fields in base]
     # The shipped entry point loads each 3x3 in this order. It keeps chunks between requests, so areas

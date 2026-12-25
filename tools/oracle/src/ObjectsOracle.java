@@ -11,7 +11,7 @@ public class ObjectsOracle {
     static class VoidChunks implements cl {
         final Map<Long, lm> chunks = new HashMap<>();
         fd world;
-        public boolean a(int x, int z) { return x >= -8 && x < 8 && z >= -8 && z < 8; }
+        public boolean a(int x, int z) { return x >= ox - 8 && x < ox + 8 && z >= oz - 8 && z < oz + 8; }
         public lm b(int x, int z) {
             return chunks.computeIfAbsent(((long) x << 32) ^ (z & 0xffffffffL), k -> new lm(world, new byte[32768], x, z));
         }
@@ -79,6 +79,8 @@ public class ObjectsOracle {
     static String name;
     static List<sn> refs;
     static byte[][] before;
+    /** The chunk in the middle of the scene. */
+    static int ox, oz;
 
     static Object get(Object o, Class<?> c, String field) {
         try { var x = c.getDeclaredField(field); x.setAccessible(true); return x.get(o); }
@@ -117,7 +119,7 @@ public class ObjectsOracle {
     static byte[][] snapshot() {
         byte[][] out = new byte[16][];
         for (int i = 0; i < 16; i++) {
-            lm c = w.c(i % 4 - 2, i / 4 - 2);
+            lm c = w.c(ox + i % 4 - 2, oz + i / 4 - 2);
             out[i] = Arrays.copyOf(c.b, 65536);
             for (int j = 0; j < 32768; j++) out[i][32768 + j] = (byte) c.e.a(j >> 11, j & 127, j >> 7 & 15);
         }
@@ -135,7 +137,7 @@ public class ObjectsOracle {
         sep = "";
         for (int i = 0; i < 16; i++) for (int j = 0; j < 32768; j++)
             if (now[i][j] != before[i][j] || now[i][32768 + j] != before[i][32768 + j]) {
-                int x = (i % 4 - 2) * 16 + (j >> 11), z = (i / 4 - 2) * 16 + (j >> 7 & 15);
+                int x = (ox + i % 4 - 2) * 16 + (j >> 11), z = (oz + i / 4 - 2) * 16 + (j >> 7 & 15);
                 s.append(sep).append("[" + x + "," + (j & 127) + "," + z + "," + (now[i][j] & 255) + "," + now[i][32768 + j] + "]"); sep = ",";
             }
         before = now;
@@ -190,6 +192,7 @@ public class ObjectsOracle {
             case "case" -> {
                 name = p[1];
                 long seed = Long.parseLong(p[2]);
+                ox = oz = 0;
                 Det.reset(seed);
                 w = new TestWorld();
                 log = new Listener();
@@ -200,6 +203,7 @@ public class ObjectsOracle {
                 refs = new ArrayList<>();
                 UsingOracle.reset(seed);
             }
+            case "origin" -> { ox = Integer.parseInt(p[1]); oz = Integer.parseInt(p[2]); }
             case "fill" -> {
                 double[] a = nums(p, 1);
                 for (int x = (int) a[0]; x <= a[3]; x++) for (int y = (int) a[1]; y <= a[4]; y++) for (int z = (int) a[2]; z <= a[5]; z++)
@@ -209,7 +213,7 @@ public class ObjectsOracle {
             // Set a block as the game does, with its tile entity and the neighbours told.
             case "set" -> { UsingOracle.turn(); double[] a = nums(p, 1); w.b((int) a[0], (int) a[1], (int) a[2], (int) a[3], (int) a[4]); }
             case "ready" -> {
-                for (int i = 0; i < 16; i++) w.c(i % 4 - 2, i / 4 - 2).c();
+                for (int i = 0; i < 16; i++) w.c(ox + i % 4 - 2, oz + i / 4 - 2).c();
                 before = snapshot();
             }
             case "e" -> entity(p);

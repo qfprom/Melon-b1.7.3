@@ -27,6 +27,8 @@ struct Probe {
     /// Run whole game ticks with light.
     full: bool,
     away: BTreeMap<(i32, i32), ChunkRecord>,
+    /// The chunk everything lies around.
+    origin: (i32, i32),
 }
 
 fn bits(v: f64) -> String { format!("{:x}", v.to_bits()) }
@@ -79,7 +81,7 @@ impl Probe {
         pistons::reset_shared_state();
         glue::seed_block_rand(0);
         unseeded::reset(0);
-        Self { world, name: name.into(), area: [0; 6], last: None, tick: 0, entities: BTreeMap::new(), log: Vec::new(), full: false, away: BTreeMap::new() }
+        Self { world, name: name.into(), area: [0; 6], last: None, tick: 0, entities: BTreeMap::new(), log: Vec::new(), full: false, away: BTreeMap::new(), origin: (0, 0) }
     }
 
     fn cells(&self) -> Vec<(i32, i32, i32)> {
@@ -234,21 +236,22 @@ impl Probe {
     /// Put every chunk in again, one by one, giving each its first light as a new chunk gets it.
     fn light(&mut self) {
         self.full = true;
+        let (ox, oz) = self.origin;
         let mut old: BTreeMap<(i32, i32), Chunk> = self.world.chunks.drain().collect();
         let mut add = |mut chunk: Chunk, needs_sky_light| {
             chunk.populated = true;
             self.world.insert_loaded(ChunkBundle { chunk, entities: Vec::new(), tile_entities: Vec::new(), needs_sky_light });
         };
-        for x in -9..11 { for z in -9..11 {
-            if old.contains_key(&(x, z)) { continue; }
-            // Empty and bright, and there because random ticks reach nine chunks out.
-            let mut chunk = Chunk::new(x, z);
+        for x in -11..12 { for z in -11..12 {
+            if old.contains_key(&(ox + x, oz + z)) { continue; }
+            // Empty and bright, and there because random ticks reach nine chunks out, from a player up to two chunks off.
+            let mut chunk = Chunk::new(ox + x, oz + z);
             chunk.sky_light = NibbleArray::from_raw(vec![255; 16384]);
             chunk.height_map.fill(0);
             add(chunk, false);
         } }
         for x in -4..8 { for z in -4..8 {
-            if let Some(chunk) = old.remove(&(x, z)) { add(chunk, true); }
+            if let Some(chunk) = old.remove(&(ox + x, oz + z)) { add(chunk, true); }
         } }
         self.world.finish_lighting();
         self.world.drain_events();
@@ -262,7 +265,17 @@ impl Probe {
         let f = |i: usize| p.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
         match p[0] {
             "seed" => w.rand = JavaRandom::new(p[1].parse().unwrap()),
+            "origin" => {
+                self.origin = (x, y);
+                w.chunks.drain().for_each(drop);
+                for cx in -4..8 { for cz in -4..8 { w.put_chunk(Chunk::new(x + cx, y + cz)); } }
+            }
             "nether" => w.set_dimension(-1),
+            "storm" => {
+                let s = &mut w.weather;
+                (s.rain_strength, s.prev_rain_strength, s.thunder_strength, s.prev_thunder_strength) = (1.0, 1.0, 1.0, 1.0);
+                (s.raining, s.thundering, s.rain_time, s.thunder_time) = (true, true, 6000, 6000);
+            }
             "box" => self.area = [1, 2, 3, 4, 5, 6].map(n),
             "init" => {
                 let c = w.get_or_create_chunk(x >> 4, z >> 4);

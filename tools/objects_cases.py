@@ -9,11 +9,27 @@ def num(v):
     return repr(round(v, 6))
 
 
+# Which arguments of a command are a position.
+PLACES = {"b": (1,), "set": (1,), "fill": (1, 4), "e": (2,), "bolt": (1,), "boom": (1,), "painting": (1,), "moveto": (2,)}
+# Places to move whole scenes to, in chunks: about the middle, where the terrain breaks, and near the edge of the world.
+FAR = [0, 0, 1, -1, -3, 77, -4097, 62500, -784426, 784426, 1874000, -1874000]
+
+
 class Scene:
-    def __init__(self, r):
-        self.r, self.lines, self.count, self.ticks = r, [], 0, 0
+    """`where` picks another place for the scene, now and then: off the chunk grid, far out, low or high."""
+    def __init__(self, r, where=None):
+        self.r, self.lines, self.count, self.ticks, self.shift = r, [], 0, 0, (0, 0, 0)
+        if where and where.random() < 0.6:
+            x, z = where.choice(FAR), where.choice(FAR)
+            self.lines.append(f"origin {x} {z}")
+            self.shift = x * 16 + where.randint(-8, 8), where.choice([0, 0, -57, 48]), z * 16 + where.randint(-8, 8)
 
     def add(self, *parts):
+        if any(self.shift) and parts[0] in PLACES:
+            parts = list(parts)
+            for first in PLACES[parts[0]]:
+                for axis in range(3):
+                    parts[first + axis] += self.shift[axis]
         self.lines.append(" ".join(num(p) if isinstance(p, float) else str(p) for p in parts))
 
     def block(self, x, y, z, id, meta=0):

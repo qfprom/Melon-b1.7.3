@@ -15,18 +15,20 @@ sys.path.insert(0, os.path.dirname(__file__))
 import oracle_lib
 from oracle_lib import ROOT, run_oracle
 
+S = oracle_lib.SEED * 1000
+MORE = range(oracle_lib.SCALE)
 COMMANDS = (
     ["tables"]
-    + [f"light {seed} 0 12" for seed in range(1, 9)]          # overworld
-    + [f"light {seed} -1 9" for seed in (11, 12)]             # no sky
-    + [f"ticks {seed} {count} 60" for seed, count in ((21, 400), (22, 2000), (23, 6000), (24, 9000))]
-    + [f"play {seed} 0 1500" for seed in (31, 32, 33)] + ["play 34 -1 600"]
-    + ["weather 41 0 600000", "weather 42 0 600000", "weather 43 -1 20000"]
+    + [f"light {seed + S + 100 * k} 0 12" for k in MORE for seed in range(1, 9)]          # overworld
+    + [f"light {seed + S + 100 * k} -1 9" for k in MORE for seed in (11, 12)]             # no sky
+    + [f"ticks {seed + S + 100 * k} {count} 60" for k in MORE for seed, count in ((21, 400), (22, 2000), (23, 6000), (24, 9000))]
+    + [f"play {seed + S + 100 * k} 0 1500" for k in MORE for seed in (31, 32, 33)] + [f"play {34 + S} -1 600"]
+    + [f"weather {41 + S} 0 600000", f"weather {42 + S} 0 600000", f"weather {43 + S} -1 20000"]
     + ["sky 0", "sky -1", "sky 1"]
-    + ["trace 51 20000", "trace 52 20000"]
-    + [f"spawn {seed}" for seed in (61, 62, 63)]
-    + ["entities 71 200", "entities 72 200"]
-    + ["nether 81 5", "nether 82 5", "nether 83 6"]          # odd seeds use worker threads
+    + [f"trace {seed + S + 100 * k} 20000" for k in MORE for seed in (51, 52)]
+    + [f"spawn {seed + S + 100 * k}" for k in MORE for seed in (61, 62, 63)]
+    + [f"entities {seed + S + 100 * k} 200" for k in MORE for seed in (71, 72)]
+    + [f"nether {seed + S} {size}" for seed, size in ((81, 5), (82, 5), (83, 6))]          # odd seeds use worker threads
 )
 
 def ours(command):

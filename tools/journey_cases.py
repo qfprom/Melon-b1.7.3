@@ -39,6 +39,8 @@ def sessions():
     yield saved("nether-hunted", 202, "difficulty 2", "time 14000", *HALL, "wear 2 311", "summon Zombie 6 0 6", "summon Skeleton -7 0 6",
                 "summon Pig 5 0 -6", *PORTAL, *INTO, "move f 0", "health 20", "summon PigZombie 2 0 2", "summon Ghast 9 6 9", "tick 90", "health 20", *BACK,
                 "move f 0", "health 20", "tick 100", "quit")
+    # Back in the storm, mobs see a clear sky for one tick, see storm-reload.
+    yield saved("storm-nether", 206, "difficulty 2", "time 3000", *HALL, "tick 30", "rain 9000 1", "tick 120", *PORTAL, *INTO, *BACK, "move f 0", "tick 30", "quit")
     # The place across is often rock, lava or the edge of the roof.
     for n, (x, z) in enumerate(((-267, 12), (900, -700), (-1500, 1500))):
         yield saved(f"nether-far-{n}", 203 + n, "difficulty 1", f"tp {x} 0 {z}", "health 20", *HALL, "health 20", *PORTAL, *INTO, *BACK, "move f 0", "tick 40", "quit")

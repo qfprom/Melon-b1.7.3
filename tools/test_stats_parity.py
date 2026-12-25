@@ -7,12 +7,12 @@ Exit 0 when everything matches. Usage: python tools/test_stats_parity.py
 """
 import json, os, random, shutil, sys, zipfile
 sys.path.insert(0, os.path.dirname(__file__))
-from oracle_lib import JAR, ROOT, run_oracle, run_probe
+from oracle_lib import JAR, ROOT, SCALE, rng, run_oracle, run_probe
 
-rng = random.Random(7)
+rng = rng(7)
 ask = [json.loads(l)[0] for l in run_probe("stats_probe", ["keys"])]
 values = [0, 1, 49, 50, 51, 99, 100, 12345, 49999, 50000, 50001, 600, 601, 36000, 36001, 2**31 - 1, -1, -(2**31), -200000000, -250000001]
-values += [rng.randrange(10 ** rng.randint(1, 9)) for _ in range(1500)]
+values += [rng.randrange(10 ** rng.randint(1, 9)) for _ in range(1500 * SCALE)]
 ask += [f"fmt {stat} {v}" for stat in (1000, 1100, 2000) for v in values]
 COUNTED = [1000, 1004, 1100, 2000, 2010, 2023, 16777217, 16908548]
 GOALS = [5242880 + i for i in range(16)]
@@ -28,7 +28,7 @@ def some(ids):
     return ",".join(f"{i}:{rng.choice([1, 1, rng.randrange(1000), 2**31 - 1])}" for i in picked) or "-"
 
 
-FILES = 60
+FILES = 60 * SCALE
 for i in range(FILES):
     damaged = rng.choice(["-", "-", "-", "0", "1", "01"])
     ask.append(f"records {os.path.join(WORK, str(i))} {some(COUNTED + GOALS)} {some(COUNTED + GOALS)} {some(COUNTED)} {damaged}")

@@ -57,7 +57,7 @@ fn tile_from_record(record: &TileEntityRecord) -> TileEntity {
             TileEntity::MobSpawner(MobSpawner { mob: entity_id.clone(), delay: *delay as i32, ..Default::default() }),
         TileEntityData::NoteBlock { note } => TileEntity::Note { note: *note as u8, powered: false },
         TileEntityData::Piston { block_id, block_data, facing, progress, extending } => TileEntity::Piston(Piston {
-            block: *block_id as u8, meta: *block_data as u8, facing: *facing as u8, extending: *extending, is_base: false,
+            block: *block_id as u8, meta: *block_data as u8, facing: facing.rem_euclid(6) as u8, extending: *extending, is_base: false,
             progress: *progress, last_progress: *progress,
         }),
     }
@@ -358,6 +358,20 @@ mod tests {
     use crate::events::Event;
     use crate::region::RegionCache;
     use crate::game::Game;
+
+    /// Such a piston cannot come from the game, whose tables have six sides as well.
+    #[test]
+    fn a_saved_piston_with_a_strange_side_moves_somewhere() {
+        for facing in [-1, 6, 7, 255, 256] {
+            let mut world = World::with_seed(0);
+            world.put_chunk(Chunk::new(0, 0));
+            world.set_block_raw(5, 64, 5, 36, 0);
+            let data = TileEntityData::Piston { block_id: 1, block_data: 0, facing, progress: 0.0, extending: true };
+            world.set_tile_entity(5, 64, 5, tile_from_record(&TileEntityRecord { x: 5, y: 64, z: 5, data }));
+            (0..4).for_each(|_| world.tick_tile_entities());
+            assert_eq!(world.block_id(5, 64, 5), 1);
+        }
+    }
 
     fn temp(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("melon_live_{}_{name}", std::process::id()));

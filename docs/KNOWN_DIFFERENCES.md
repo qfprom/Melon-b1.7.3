@@ -29,6 +29,7 @@ fixed was moved to the last section, and so was what `swarm/gaps` `3043296` has 
 - Names of slabs with damage above 3 and dye with damage above 15 are safe to ask for. Beta crashes. Not obtainable in play (`crates/client/src/gui/data.rs`).
 - Saves with a furnace whose fuel is no item, or a map larger than 128, load. Beta crashes, so the save harness leaves them out (`tools/oracle/src/SaveOracle.java`).
 - More than 256 values in one entity metadata list end the connection. There are only 32 indexes, and Beta reads until its memory is full (`net/wire.rs`, `META_LIMIT`).
+- A block action of a server, or a saved moving block, may name a side of a piston that does not exist. Melon ignores the action and gives the saved block one of the six sides. Beta reads past the end of its tables and crashes (`block/pistons.rs`, `save/live.rs`).
 - An entity that a server gives the number of the player himself does not appear. In Beta it stands where it came in until the server removes it, for everything else about that number goes to the player (`net/client.rs`).
 - A failure of the game or the graphics card saves the world and gives the reason. Beta shows a crash report window, which we do not have (`crates/client/src/crash.rs`, client-int `298ac91`).
 

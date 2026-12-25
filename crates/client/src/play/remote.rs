@@ -1127,6 +1127,23 @@ mod tests {
     }
 
     #[test]
+    fn pistons_know_six_sides() {
+        let mut t = Table::joined();
+        t.play(vec![Packet::PreChunk { chunk_x: 0, chunk_z: 0, load: true }, map(0, 0, 0, 15, 0)]);
+        for piston in [29, 33] {
+            for (action, side) in (0..=1).flat_map(|a| [6, 7, 14, 255].map(|s| (a, s))) {
+                t.play(vec![
+                    Packet::BlockChange { x: 5, y: 5, z: 5, block_type: piston, block_metadata: 1 },
+                    Packet::BlockAction { x: 5, y: 5, z: 5, a: action, b: side },
+                ]);
+                t.client.step();
+                assert_eq!(t.client.world.block_id(5, 5, 5), piston, "{action} {side}");
+                assert_eq!(t.client.world.tile_entities.all_moving().count(), 0, "{piston} {action} {side}");
+            }
+        }
+    }
+
+    #[test]
     fn beds_and_riders_that_make_no_sense_change_nothing() {
         let mut t = Table::joined();
         let bed = |in_bed| Packet::UseBed { entity_id: OWN, in_bed, x: 0, y: 64, z: 0 };

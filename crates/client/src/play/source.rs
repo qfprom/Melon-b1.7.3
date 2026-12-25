@@ -127,7 +127,13 @@ impl WorldSource for Source<'_> {
     }
 
     fn collision_boxes(&self, [x0, y0, z0, x1, y1, z1]: [f64; 6]) -> Vec<[f64; 6]> {
-        self.world.collision_boxes(&Aabb::new(x0, y0, z0, x1, y1, z1)).iter().map(corners).collect()
+        let area = Aabb::new(x0, y0, z0, x1, y1, z1);
+        let mut boxes = self.world.collision_boxes(&area);
+        // Only a boat is solid by itself.
+        let near = self.world.entities_in_aabb(&area.expand(0.25, 0.25, 0.25));
+        let solid = near.into_iter().filter_map(|id| self.world.entity(id)).filter_map(|e| e.behavior().solid_box(e));
+        boxes.extend(solid.filter(|b| b.intersects(&area)));
+        boxes.iter().map(corners).collect()
     }
 
     fn selection_box(&self, x: i32, y: i32, z: i32) -> [f64; 6] {
@@ -161,6 +167,20 @@ impl Surroundings for Source<'_> {
 mod tests {
     use super::*;
     use melon_core::game::finished_chunk;
+
+    #[test]
+    fn particles_land_on_a_boat() {
+        let mut world = World::with_seed(7);
+        world.put_chunk(finished_chunk(7, -1, 0));
+        let boat = melon_core::entity::objects::boat(-7.5, 110.0, 5.5);
+        let top = boat.aabb.max_y;
+        world.spawn_entity(boat);
+        let climates = Climates::new(7);
+        let w = Source { world: &world, climates: &climates };
+        let mut drop = [-7.6, 111.0, 5.4, -7.4, 111.2, 5.6];
+        let moved = crate::render::collide::slide(&w, &mut drop, [0.0, -5.0, 0.0]);
+        assert_eq!((drop[1], moved[1]), (top, top - 111.0));
+    }
 
     #[test]
     fn rays_pass_fire_and_hit_all_of_a_cactus() {

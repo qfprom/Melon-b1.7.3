@@ -254,6 +254,7 @@ public class GuiOracle {
         mc.k = num("nosession", 0) == 1 ? null : new gr("Player", "-");
         OracleToolkit.put(p.containsKey("clip") ? str("clip", "") : null);
         OracleWz.waiting = null;
+        OracleSocket.last = null;
         grabbed = false;
         set(null, net.minecraft.client.Minecraft.class, "a", net.minecraft.client.Minecraft.class, mc);
         set(null, net.minecraft.client.Minecraft.class, "H", (long) num("demo", 0));
@@ -547,7 +548,11 @@ public class GuiOracle {
                 case "P": quietly(() -> OracleSocket.last.send(HexFormat.of().parseHex(a[1]), false)); break;
                 case "E": quietly(() -> OracleSocket.last.send(new byte[0], true)); break;
                 case "K": call(screen, "a", new Class<?>[] { char.class, I }, (char) Integer.parseInt(a[1]), Integer.parseInt(a[2])); break;
-                case "T": for (int i = 0; i < Integer.parseInt(a[1]); i++) if (screen != null) screen.a(); else mc.v.a(); break;
+                case "T": for (int i = 0; i < Integer.parseInt(a[1]); i++) {
+                    if (OracleSocket.last != null) OracleSocket.last.tick();
+                    if (screen != null) screen.a(); else mc.v.a();
+                }
+                break;
                 case "C": mc.v.a(a.length > 1 ? dec(a[1]) : ""); break;
                 case "J": mc.v.b(dec(a[1])); break;
                 case "A": { OracleSys.millis = Long.parseLong(a[2]); mc.u.a((ny) ep.e.get(Integer.parseInt(a[1]))); break; }

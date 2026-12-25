@@ -381,8 +381,11 @@ class Gen:
                 yield self.line("inventory", p, ["D:%d:%d:1" % s for s in spots[k:k + 100]])
 
     def sweep_timeout(self):
-        """A server that never says a word. Takes a minute, because the client counts real ticks."""
-        yield self.line("join", {"pw": 640, "ph": 480, "world": 0, "net": "ok", "splash": "x"}, ["D:0:0:1", "W", "D:0:0:1", "T:1190", "D:0:0:1", "T:20", "D:0:0:1"])
+        """A server that never says a word is left after 30 seconds, and any byte starts them again.
+        Takes more than a minute, because the client counts real time, with 0.2 seconds more for each event."""
+        p = {"pw": 640, "ph": 480, "world": 0, "net": "ok", "splash": "x"}
+        for wait in (["T:580", "D:0:0:1", "T:30"], ["T:380", "P:00", "T:380"]):
+            yield self.line("join", p, ["D:0:0:1", "W", "D:0:0:1", *wait, "D:0:0:1", "T:20", "D:0:0:1"])
 
 SWEEPS = "names recipes settings progress figure timeout".split()
 SCREENS = ("title worlds create rename confirm multiplayer connecting downloading disconnected options video controls packs pause chat sleep death sign "

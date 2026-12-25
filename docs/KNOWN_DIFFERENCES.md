@@ -130,7 +130,7 @@ All on `swarm/gaps`, but the last one, which is on `swarm/core-fuzz` and others 
 ## 4. Never tested
 
 - **The live client as a whole.** `game_probe` plays through `input.rs`, players play through `crates/client/src/app.rs` and `play/`. `tools/test_live_parity.py` (`30f502c`, on client-int) now plays whole games on that path, with sounds. Its results were not checked for this list.
-- **Pixels.** Scenes, screens and models are compared as recorded draw calls, not as pictures. `tools/visual_parity.py` compares pictures of the real client, drawn off screen, with ours. No commit records a clean run, and nobody has compared the two windows side by side.
+- **Pixels.** Scenes, screens and models are compared as recorded draw calls, not as pictures. `tools/visual_parity.py` compares pictures of the real client, drawn off screen, with ours. On `afabdaf` none of 369 pictures failed: 47 were equal in every pixel, and in none were more than 0.1 % of the pixels clearly off. `tools/test_logo_parity.py` does the same for the logo at the start, where every pixel is equal. Nobody has compared the two windows side by side.
 - **Audio by ear.** Mixes are compared with Beta's OpenAL as numbers, with made-up noise. Nobody has listened to both games.
 - **Joined play against an original server.** There is none here. Beta's client on our server and our client on our server are the only pairs.
 - **Block rules with `World.remote` set.** At core-int `ffa88d3` only `objects_probe` sets it on a real world. This is why nobody saw that redstone ran its own rules on a joined client (fixed in `2907293`). `swarm/gaps` adds cases for mobs (`cc65bcd`) and rain (`d79deb6`).
@@ -202,3 +202,6 @@ stack put into the same slot as the same object, because our stacks are values. 
 | The old server sent chunks from `finished_chunk`, which always loads 3x3 chunks, so borders differed from a real session. Only tests and `worldgen_probe` still use it | `5748ccf` |
 | Rain and thunder of a saved world darkened the sky from the start, in Beta only after the first tick, which spawns mobs by the light of a clear sky (`fd.java`, constructors) | `637b8d6` |
 | The sound of a journey through a portal was not heard in single player | `c02863f` |
+| Clear parts of a texture pack's logo at the start showed the background. Beta draws it before it turns the alpha test on, so they show their colour | `84d1cc4` |
+| Clicks and keys that came in the same tick after one that closed a screen went to the next screen, or were lost. In Beta the old screen reads all of them (`da.java`, `e()`), so a letter after "Done" still goes on the sign | `288365b` |
+| An arrow bounced off another player on a server. Beta's client counts every blow on him as a hit (`xz.java`, `a(sn, int)`) | `d2639c9` |

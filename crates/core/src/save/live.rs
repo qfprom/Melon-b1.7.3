@@ -138,7 +138,6 @@ pub fn chunk_to_record(world: &World, chunk: &Chunk) -> ChunkRecord {
     };
     record.entities = world.chunk_entities(at.0, at.1).filter_map(entity_to_record).collect();
     for (place, kept) in &chunk.kept.entities { record.entities.insert(record.entities.len().min(*place), kept.clone()); }
-    record.entities.sort_by_key(EntityRecord::chunk_section);
     record.tile_entities = world.chunk_tile_entities(at.0, at.1).iter().map(|(at, tile)| tile_to_record(*at, tile)).collect();
     record
 }
@@ -421,6 +420,36 @@ mod tests {
         assert!(world.chunks[&(-1, 2)].modified);
         world.unload_far_chunks(&[(500, 500)], 1, 100);
         assert!(world.has_chunk(-1, 2), "unsaved work must not be dropped");
+        fs::remove_dir_all(saves).unwrap();
+    }
+
+    /// Something moved it over the border after its last turn, so the save has it in the chunk it came from.
+    #[test]
+    fn who_stands_across_the_border_of_his_chunk_is_not_lost() {
+        let saves = temp("border");
+        let (save, _) = WorldSave::open(&saves, "w", "w", 1).unwrap();
+        let mut world = World::with_seed(1);
+        world.store = Some(save.chunks(Dimension::Overworld));
+        let pig = |x: f64, y: f64| {
+            let base = EntityBase { pos: [x, y, 8.0], air: 300, ..Default::default() };
+            let living = LivingRecord { health: 10, ..Default::default() };
+            EntityRecord { base, data: EntityData::Pig { living, saddle: false } }
+        };
+        let mut record = ChunkRecord::empty(0, 0);
+        record.terrain_populated = true;
+        // The first one has also left the height where it was listed.
+        record.entities = vec![pig(16.5, 90.0), pig(8.0, 70.0)];
+        world.number_entities_from(50);
+        world.insert_loaded(chunk_from_record(LoadedChunk { record, needs_sky_light: false, needs_block_light: false }));
+        assert!(!world.has_chunk(1, 0));
+        assert_eq!(world.entities.iter().map(|e| (e.id, e.x)).collect::<Vec<_>>(), [(51, 8.0), (50, 16.5)]);
+
+        // Chunks with entities are saved once the clock has moved.
+        world.time += 1000;
+        assert!(world.save_chunks(true));
+        let saved = WorldStorage::open(&saves, "w", false).unwrap().load_chunk(0, 0, 0).unwrap().unwrap().record;
+        assert_eq!(saved.entities.iter().map(|e| e.base.pos[0]).collect::<Vec<_>>(), [8.0, 16.5]);
+        assert_eq!(world.unload_chunk(0, 0).unwrap().entities.len(), 2);
         fs::remove_dir_all(saves).unwrap();
     }
 

@@ -135,7 +135,7 @@ impl World {
         // Like Beta, drop what has lost its block.
         tile_entities.retain(|((x, y, z), _)| tables::has_tile_entity(self.block_id(*x, *y, *z)));
         self.tile_entities.put_chunk(at.0, at.1, tile_entities);
-        for e in entities { self.spawn_entity(e); }
+        self.add_saved_entities(at.0, at.1, entities);
         self.events.push(Event::ChunkLoaded { cx: at.0, cz: at.1 });
         self.populate_around(at.0, at.1);
     }

@@ -476,7 +476,7 @@ impl Live {
         let (x, y) = match (what, number) {
             ("slot", 0..) => {
                 let place = self.with_game(|p| p.game.as_ref().unwrap().player().and_then(|e| e.player().window.as_ref().map(|w| w.at)));
-                let kind = match place.expect("a window") {
+                let kind = match place? {
                     block::Screen::Inventory => ContainerKind::Inventory,
                     block::Screen::Workbench(_) => ContainerKind::Workbench,
                     block::Screen::Furnace(_) => ContainerKind::Furnace,
@@ -524,6 +524,11 @@ impl Live {
                 }
             }
             "point" if no_screen => {}
+            "if-over" => {
+                if self.app.screen_name() == "GameOver" {
+                    self.run(line, &words[1..]);
+                }
+            }
             "point" => {
                 if let Some((x, y)) = self.point(words[1], n(2)) {
                     self.app.input.move_pointer(x, y);

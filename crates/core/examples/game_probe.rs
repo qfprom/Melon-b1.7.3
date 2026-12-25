@@ -214,7 +214,7 @@ impl Probe {
                 let Some(at) = game.player().and_then(|e| e.player().editing_sign) else { panic!("no sign is being edited") };
                 if let Some(TileEntity::Sign(t)) = game.world.tile_entities.get_mut(&at) { t.lines[i(p[1]) as usize] = p[2].into(); }
             }
-            "close" => {
+            "close" | "done" => {
                 if let Some(e) = me(game) {
                     let sign = e.player_mut().editing_sign.take();
                     if e.living.health <= 0 && (sign.is_some() || e.player().window.is_some()) { self.death_screen = true; }
@@ -255,6 +255,7 @@ impl Probe {
                 e.place(x as f64 + d(p[2]) + 0.5, y as f64 + d(p[3]), z as f64 + d(p[4]) + 0.5, 0.0, 0.0);
                 game.world.spawn_entity(e);
             }
+            "settle" => game.world.forget_scheduled_ticks(),
             "time" => game.world.time = p[1].parse().unwrap(),
             "rain" => {
                 let w = &mut game.world.weather;

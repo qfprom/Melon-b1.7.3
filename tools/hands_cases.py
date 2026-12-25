@@ -6,7 +6,7 @@ from game_cases import lines
 # near him is compared. Nothing else of the world is on trial here.
 SEED = "7 hands"
 # A lit stone hall high above the ground, but below the height limit, and time to land on its floor. Under the floor is bedrock.
-HALL = ("fill -9 44 -9 9 44 9 7", "fill -9 45 -9 9 45 9 1", "tp 0 46 0", "tick 12")
+HALL = ("fill -9 44 -9 9 44 9 7", "fill -9 45 -9 9 45 9 1", "tp 0 46 0", "tick 12", "settle")
 
 
 def windows():
@@ -46,7 +46,7 @@ def hands():
                 "block 0 0 2 58 0", "look 0 20", "select 0", "give 0 1 3 0", "tick 2", "press r", "tick 3", "close", "tick 5")
     # Shears wear on leaves and webs without counting as used; other tools count.
     for n, (item, damage) in enumerate(((359, 0), (359, 238), (267, 250), (278, 1561), (258, 0), (329, 0), (0, 0))):
-        dig = [w for block in (18, 30, 5) for w in (f"block 0 1 1 {block} 0", "tick 7", "press l", "hold l 1", "tick 60", "hold l 0", "tick 2")]
+        dig = [w for block in (18, 30, 5) for w in (f"block 0 1 1 {block} 0", "tick 7", "press l", "hold l 1", "tick 70", "hold l 0", "tick 2")]
         yield lines(f"dig-with-{item}-{damage}", SEED, "difficulty 0", *HALL, "look 0 0", *([f"give 0 {item} 1 {damage}"] if item else []), "tick 2", *dig, "tick 20")
     for n, (item, damage) in enumerate(((359, 0), (359, 238), (329, 0), (351, 1), (351, 15), (267, 250), (277, 1561), (290, 5), (325, 0), (264, 0))):
         meet = [w for mob in ("Sheep", "Pig", "Cow") for button in "rl" for w in (f"summon {mob} 0 0 1", "tick 1", f"press {button}", "tick 12", f"press {button}", "tick 12", "tp 0 0 -1", "tick 1")]

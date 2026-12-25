@@ -496,14 +496,19 @@ impl NetClient {
         });
     }
 
+    /// What a block changes when it turns back is a guess again, and that one counts from this tick on.
     fn expire_predictions(&mut self, world: &mut impl ClientWorld) {
-        self.predictions.retain_mut(|p| {
+        let mut i = 0;
+        while let Some(p) = self.predictions.get_mut(i) {
             p.ticks_left -= 1;
-            if p.ticks_left == 0 {
-                world.set_block(p.at.0, p.at.1, p.at.2, p.before.0, p.before.1);
+            if p.ticks_left > 0 {
+                i += 1;
+                continue;
             }
-            p.ticks_left > 0
-        });
+            let Prediction { at, before, .. } = self.predictions.remove(i);
+            world.set_block(at.0, at.1, at.2, before.0, before.1);
+            self.await_guesses(world);
+        }
     }
 
     // Actions
@@ -827,14 +832,17 @@ impl NetClient {
                 for r in records {
                     let (x, y, z) = r.position();
                     let at = (chunk_x.wrapping_mul(16).wrapping_add(x), y, chunk_z.wrapping_mul(16).wrapping_add(z));
-                    self.confirm(at, at);
+                    // The other way round than for a single block, so what the block makes of itself stays for good.
                     world.set_block(at.0, at.1, at.2, r.block, r.meta);
+                    self.await_guesses(world);
+                    self.confirm(at, at);
                 }
             }
             Packet::BlockChange { x, y, z, block_type, block_metadata } => {
                 let at = (x, y as i32, z);
                 self.confirm(at, at);
                 world.set_block(x, y as i32, z, block_type, block_metadata);
+                self.await_guesses(world);
             }
             Packet::Explosion { x, y, z, ref destroyed, .. } => {
                 // The blocks count as predicted: the server confirms them one by one.

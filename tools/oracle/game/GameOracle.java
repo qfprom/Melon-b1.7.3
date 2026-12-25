@@ -369,7 +369,7 @@ public class GameOracle {
         for (Map.Entry<?, ?> e : ((Map<?, ?>) get(xi.class, mc.I, "a")).entrySet()) totals.put(((vr) e.getKey()).e, e.getValue());
         for (Map.Entry<Integer, Object> e : totals.entrySet()) if (e.getKey() < 1000 || e.getKey() > 1003) s.append(' ').append(e.getKey()).append(':').append(e.getValue());
         out.println(s);
-        for (iz t : p.c.a) if (t != null && t.c == 358 && mc.f.a(iu.class, "map_" + t.i()) instanceof iu m) {
+        for (iz t : p.c.a) if (t != null && t.c == 358 && ((Map<?, ?>) get(hc.class, mc.f.z, "b")).get("map_" + t.i()) instanceof iu m) {
             s = new StringBuilder("  map ").append(t.i()).append(" centre ").append(m.b).append(' ').append(m.c).append(" steps ").append(m.g);
             s.append(" pixels ").append(Integer.toHexString(Arrays.hashCode(m.f))).append(" marks ").append(m.i.size());
             for (Object o : m.i) { ax k = (ax) o; s.append(' ').append(k.a).append(' ').append(k.b).append(' ').append(k.c).append(' ').append(k.d); }

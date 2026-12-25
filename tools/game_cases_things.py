@@ -152,3 +152,6 @@ def things(lines):
     doors += [w for side in (1, -1) for z in (3, 5) for w in (f"block {3 * side} 2 {z} 71 0", f"block {3 * side} 3 {z} 71 8", f"block {2 * side} 2 {z} 76 5")]
     grove = [w for kind in (0, 2, 0, 1, 0, 0, 2, 0) for w in ("fill -5 0 1 5 14 9 0", "tick 1", *doors, "block 0 -1 4 3 0", f"block 0 0 4 6 {kind}", "tick 5", "press r", "tick 5", "press r", "tick 12")]
     yield lines("tree-over-torches", 96, CALM, *HALL, "give 0 351 64 15", "look 0 18", *grove)
+    # Arrows stick to the side of a piston where the head will be. It goes out, and they fall through the gap it leaves.
+    yield lines("arrow-at-piston", 97, CALM, *HALL, "give 0 261 1 0", "give 1 262 64 0", "block 0 0 3 33 4", "tick 5",
+                *(w for n in range(12) for w in (f"tp {-0.3 + n % 4 * 0.06:.2f} 0 0", f"look 0 {15 + n % 5}", "press r", "tick 12", "block 1 0 3 76 5", "tick 15", "block 1 0 3 0 0", "tick 10")))

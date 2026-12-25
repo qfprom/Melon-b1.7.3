@@ -7,6 +7,7 @@
 | [README](../README.md) | What this is, pictures, how to play |
 | [Known differences](KNOWN_DIFFERENCES.md) | Every known way in which it is not Beta 1.7.3 |
 | [Extras](EXTRAS.md) | Our own additions, off by default |
+| [Release notes](releases/v0.1.0-alpha.md) | What to know before you play the first alpha |
 | [Compatibility](COMPATIBILITY.md) | Which worlds, clients and servers work together |
 | [Goal](../GOAL.md) | The mission |
 

@@ -39,7 +39,7 @@ struct VertexOut {
 // between faces that share a plane. So the viewport does it, as in OpenGL: it maps 0..w to the far half of the depth
 // buffer. With perspective the near half ends a tenth of a block from the eye, and there all depths are equal. The card
 // must not cut anything off at 0 then; `fs` does it at the right place. Flat menus use both halves, so they are
-// converted here, and the viewport leaves them alone.
+// converted here, and the viewport leaves them alone. So are loose triangles that the card has to cut, see `runs`.
 fn placed(c: vec4<f32>) -> vec4<f32> {
     let z = select((c.z + c.w) * 0.5, c.z, draw.misc.w > 0.5);
     return vec4<f32>(c.x, -c.y, z, c.w);

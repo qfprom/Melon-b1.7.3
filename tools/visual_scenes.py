@@ -314,7 +314,8 @@ def terrain():
         Scene("water_surface", **land("sea", 3, pitch=25)),
         Scene("cave", **land("cave", yaw=180)),
         Scene("snow", world="winter", at=("top", 6, 30, 10), time=NOON),
-        Scene("snowfall", ["step 4 0.5"], world="winter", at=("top", 0, 30, 5), time=NOON, rain=True, **DARKEN),
+        # The real client rebuilds two distant sections a frame. In four frames it does not finish, and ours does.
+        Scene("snowfall", ["step 4 0.5", "settle 0"], world="winter", at=("top", 0, 30, 5), time=NOON, rain=True, **DARKEN),
         Scene("nether", world="nether", at=("cave", 0, 180, 5)),
         Scene("nether_other_way", world="nether", at=("cave", 0, 60, -5)),
     ]

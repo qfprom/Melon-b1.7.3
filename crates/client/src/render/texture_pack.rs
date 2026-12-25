@@ -34,7 +34,7 @@ impl TexturePack {
     fn read(path: &Path, stamp: Option<(u64, SystemTime)>) -> Self {
         let zip = Archive::open(path);
         let text = zip.as_ref().and_then(|z| z.read("pack.txt")).unwrap_or_default();
-        let text = String::from_utf8_lossy(&text).into_owned();
+        let text = decode_text(&text, CP_THREAD_ACP);
         let mut lines = text.lines().map(|l| l.chars().take(LINE_LENGTH).collect::<String>());
         Self {
             name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -65,6 +65,30 @@ impl TexturePack {
         }
         name
     }
+}
+
+/// The code page of the user's region. Java 8 reads text files in it.
+const CP_THREAD_ACP: u32 = 3;
+
+/// Text of a file without a stated encoding.
+#[cfg(windows)]
+fn decode_text(bytes: &[u8], code_page: u32) -> String {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MultiByteToWideChar(page: u32, flags: u32, text: *const u8, len: i32, out: *mut u16, room: i32) -> i32;
+    }
+    // No code page needs more units than there are bytes.
+    let mut wide = vec![0u16; bytes.len()];
+    let Ok(len) = i32::try_from(bytes.len()) else { return String::new() };
+    // SAFETY: both buffers have the sizes that are given.
+    let len = unsafe { MultiByteToWideChar(code_page, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), len) };
+    String::from_utf16_lossy(&wide[..len as usize])
+}
+
+/// Text of a file without a stated encoding, UTF-8 on these systems.
+#[cfg(not(windows))]
+fn decode_text(bytes: &[u8], _code_page: u32) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// The list behind the texture pack screen.
@@ -140,13 +164,13 @@ impl TexturePacks {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::render::jar::encode_png;
     use std::io::Write;
 
     /// Minimal zip with stored (uncompressed) entries.
-    fn zip(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    pub fn stored_zip(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
         let (mut out, mut dir) = (Vec::new(), Vec::new());
         for (name, data) in files {
             let at = out.len() as u32;
@@ -169,6 +193,16 @@ mod tests {
         Image { width: size, height: size, rgba: px.repeat((size * size) as usize) }
     }
 
+    /// Many packs colour their description, and the sign for it is one byte in the usual code page of Windows.
+    #[cfg(windows)]
+    #[test]
+    fn text_is_read_in_the_code_page_of_the_system() {
+        assert_eq!(decode_text(b"\xa7cRed \x80", 1252), "\u{a7}cRed \u{20ac}");
+        assert_eq!(decode_text("\u{a7}".as_bytes(), 1252), "\u{c2}\u{a7}");
+        assert_eq!(decode_text(b"", CP_THREAD_ACP), "");
+        assert_eq!(decode_text(b"plain", CP_THREAD_ACP), "plain");
+    }
+
     #[test]
     fn pack_overrides_jar_and_falls_back() {
         let root = std::env::temp_dir().join(format!("melon-pack-test-{}", std::process::id()));
@@ -176,7 +210,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let red = encode_png(&flat(16, [255, 0, 0, 255]));
         let text = b"A line that is much longer than the screen can show\nSecond\n".to_vec();
-        std::fs::write(folder.join("Red.ZIP"), zip(&[("terrain.png", red.clone()), ("pack.txt", text), ("pack.png", red)]))
+        std::fs::write(folder.join("Red.ZIP"), stored_zip(&[("terrain.png", red.clone()), ("pack.txt", text), ("pack.png", red)]))
             .unwrap();
         std::fs::write(folder.join("broken.zip"), b"not a zip").unwrap();
         std::fs::write(folder.join("notes.txt"), b"ignored").unwrap();

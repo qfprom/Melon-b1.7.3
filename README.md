@@ -134,10 +134,9 @@ The pictures are from a run before many fixes. 25 of the 368 are identical in ev
 pixels are clearly off, by more than 8 of 255. The other 85 are worse.
 <!-- refresh: the paragraph above. Same source as the row on pictures. 25 + 258 + 85 = 368. -->
 
-Beta has 583 classes that matter here. The last audit read every one of them against the jar: 520 are
-ported, 15 are different on purpose, 48 still have gaps, most of them small, and none is missing. The gaps are being fixed now.
-<!-- docs/SWARM_AUDIT.md at 919edf5 (swarm/ledger). The other 95 of 678 are unused or Java plumbing.
-refresh: the paragraph above, when the ledger is next updated. -->
+Beta has 583 classes that matter here. An audit has read every one of them against the jar: 554 are
+ported, 22 are different on purpose, 7 still have small gaps, and none is missing.
+<!-- docs/SWARM_AUDIT.md at 15c02ef (swarm/ledger), checked at 965d530. The other 95 of 678 are unused or Java plumbing. -->
 
 These checks need the original jar, so they run on our PC and not on GitHub. The badge above only says that the code builds and
 passes its own tests, on Windows and Linux. More: [harness method](docs/HARNESS_METHOD.md), [audit](docs/SWARM_AUDIT.md).

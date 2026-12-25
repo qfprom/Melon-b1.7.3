@@ -76,6 +76,7 @@ knowledge of the original. `tools/test_server_session_parity.py` on server-int c
 - Own choice: a rider who steers further than ten blocks in one packet is kicked, like someone who walks that far. As far as we know the original has no limit.
 - Own choice: a player whose packet makes the program fail is kicked with "Internal server error" and the server goes on.
 - Kept as we know it: each movement packet runs one tick of that player, up to 100 packets per server tick (`crates/server/src/session.rs`).
+- Inferred, never seen: a portal that shuts a workbench empties the grid once on our server (`tick_served` in `core/src/entity/player.rs`), twice in single player as measured. In the client jar the container (`it`) drops the grid once and the second drop is in the screen (`oo`), which a server should not have.
 - Kept as we know it: other players are not told of a death, so the body does not fall over for them (`crates/server/src/server.rs`).
 - Kept as we know it: only the rider is told which vehicle he is in. For others he follows the vehicle by his own position.
 - Own choice: a mob forgets its target when the target's chunk is unloaded. The shared class `ii` keeps hold of a target until it is dead, so a mob of the original should go on towards the place where the target was last. Single player is not concerned: neither game unloads chunks there (`entity/mobs/ai.rs`, `creature`).

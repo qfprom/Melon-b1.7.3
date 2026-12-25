@@ -220,3 +220,16 @@ impl EntityView {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_client_can_make_each_mob_that_the_server_tells_it_of() {
+        for id in (49..=57).chain(90..=95) {
+            let mob = crate::entity::mobs::new_by_network_id(id).expect("a mob");
+            assert_eq!(kind_of(&mob), Some(EntityKind::Mob(id)));
+        }
+    }
+}

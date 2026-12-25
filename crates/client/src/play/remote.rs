@@ -1356,6 +1356,33 @@ mod tests {
     }
 
     #[test]
+    fn the_last_words_arrive() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        t.told();
+        // The client leaves in the middle of a flood that it has not read.
+        let mut flood = t.server.try_clone().unwrap();
+        let mut bytes = Vec::new();
+        (0..60_000).for_each(|_| Packet::Chat { message: "x".repeat(50) }.encode(&mut bytes).unwrap());
+        let writer = std::thread::spawn(move || drop(flood.write_all(&bytes)));
+        std::thread::sleep(Duration::from_millis(200));
+        let Table { mut client, mut server } = t;
+        client.chat("bye");
+        let _ = client.close(&mut |_| {});
+        drop(client);
+        std::thread::sleep(Duration::from_millis(500));
+        let (mut decoder, mut part, mut told) = (StreamDecoder::new(Side::Server), [0; 4096], Vec::new());
+        server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        while let Ok(n @ 1..) = server.read(&mut part) {
+            decoder.feed(&part[..n]);
+            told.extend(std::iter::from_fn(|| decoder.next_packet().unwrap()));
+        }
+        writer.join().unwrap();
+        assert!(told.contains(&Packet::Chat { message: "bye".into() }), "{told:?}");
+        assert_eq!(told.last(), Some(&Packet::Disconnect { reason: "Quitting".into() }));
+    }
+
+    #[test]
     fn beds_and_riders_that_make_no_sense_change_nothing() {
         let mut t = Table::joined();
         let bed = |in_bed| Packet::UseBed { entity_id: OWN, in_bed, x: 0, y: 64, z: 0 };

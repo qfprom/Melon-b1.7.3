@@ -434,6 +434,7 @@ impl NetClient {
     pub fn disconnect(&mut self) {
         if self.stage != Stage::Over {
             self.conn.finish(Packet::Disconnect { reason: "Quitting".into() });
+            self.conn.linger();
             self.stage = Stage::Over;
         }
     }

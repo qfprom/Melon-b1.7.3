@@ -716,14 +716,14 @@ pub fn use_bed(e: &mut Entity, world: &mut World, (mut x, y, mut z): BlockAt) ->
     if meta & 8 == 0 {
         let (dx, dz) = BED_DIRECTIONS[meta as usize & 3];
         (x, z) = (x + dx, z + dz);
-        if world.block_id(x, y, z) != BED { return BedUse::Done; }
+        if world.look(|w| w.block_id(x, y, z)) != BED { return BedUse::Done; }
         meta = world.block_meta(x, y, z);
     }
     if e.player().dimension == -1 {
         world.set_block_id_notify(x, y, z, 0);
         let (dx, dz) = BED_DIRECTIONS[meta as usize & 3];
         (x, z) = (x + dx, z + dz);
-        if world.block_id(x, y, z) == BED { world.set_block_id_notify(x, y, z, 0); }
+        if world.look(|w| w.block_id(x, y, z)) == BED { world.set_block_id_notify(x, y, z, 0); }
         return BedUse::Explodes(Vec3::new((x as f32 + 0.5) as f64, (y as f32 + 0.5) as f64, (z as f32 + 0.5) as f64));
     }
     if meta & 4 != 0 {

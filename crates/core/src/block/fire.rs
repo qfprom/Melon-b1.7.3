@@ -121,7 +121,7 @@ impl Behavior for Fire {
             return;
         }
         let no = [false; 3];
-        let burning = |w: &World, face| catches_fire(w.id_at(p.side(face)));
+        let burning = |w: &mut World, face| w.look(|w| catches_fire(w.id_at(p.side(face))));
         if burning(w, WEST) { smoke(w, 2, |r| [r[0] * 0.1, r[1], r[2]], p, no); }
         if burning(w, EAST) { smoke(w, 2, |r| [r[0] * 0.1, r[1], r[2]], p.side(EAST), [true, false, false]); }
         if burning(w, NORTH) { smoke(w, 2, |r| [r[0], r[1], r[2] * 0.1], p, no); }
@@ -163,20 +163,26 @@ fn portal_beside(w: &World, p: BlockPos, faces: [u8; 2]) -> bool { faces.iter().
 /// Does the portal sheet run along the x axis?
 pub fn portal_along_x(w: &World, p: BlockPos) -> bool { portal_beside(w, p, [WEST, EAST]) }
 
+/// Are the frame and the sheet around this portal block whole?
+fn portal_is_whole(w: &World, p: BlockPos) -> bool {
+    let along_x = portal_along_x(w, p);
+    let (a, b) = if along_x { (WEST, EAST) } else { (NORTH, SOUTH) };
+    let mut bottom = p;
+    while w.id_at(bottom.down()) == PORTAL { bottom = bottom.down(); }
+    let height = 1 + (1..4).take_while(|&up| w.id_at(bottom.offset(0, up, 0)) == PORTAL).count() as i32;
+    let is = |w: &World, f, id| w.id_at(p.side(f)) == id;
+    w.id_at(bottom.down()) == OBSIDIAN
+        && height == 3
+        && w.id_at(bottom.offset(0, height, 0)) == OBSIDIAN
+        // Looked at in any case, because looking makes missing chunks.
+        && !(portal_beside(w, p, [NORTH, SOUTH]) && along_x)
+        && ((is(w, a, OBSIDIAN) && is(w, b, PORTAL)) || (is(w, b, OBSIDIAN) && is(w, a, PORTAL)))
+}
+
 impl Behavior for Portal {
     /// Vanish when the frame or the sheet around this block is no longer whole.
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, _: u8, _: u8) {
-        let along_x = portal_along_x(w, p);
-        let (a, b) = if along_x { (WEST, EAST) } else { (NORTH, SOUTH) };
-        let mut bottom = p;
-        while w.id_at(bottom.down()) == PORTAL { bottom = bottom.down(); }
-        let height = 1 + (1..4).take_while(|&up| w.id_at(bottom.offset(0, up, 0)) == PORTAL).count() as i32;
-        let is = |w: &World, f, id| w.id_at(p.side(f)) == id;
-        let whole = w.id_at(bottom.down()) == OBSIDIAN
-            && height == 3
-            && w.id_at(bottom.offset(0, height, 0)) == OBSIDIAN
-            && !(along_x && portal_beside(w, p, [NORTH, SOUTH]))
-            && ((is(w, a, OBSIDIAN) && is(w, b, PORTAL)) || (is(w, b, OBSIDIAN) && is(w, a, PORTAL)));
+        let whole = w.look(|w| portal_is_whole(w, p));
         if !whole { w.clear(p); }
     }
     fn on_entity_collide(&self, _: &mut World, _: BlockPos, _: u8, e: &mut Entity) {
@@ -192,7 +198,7 @@ impl Behavior for Portal {
             let side = w.rand.next_i32_bound(2) * 2 - 1;
             let mut speed = [0; 3].map(|_| (w.rand.next_f32() as f64 - 0.5) * 0.5);
             // Particles start on one face of the sheet and fly away from it.
-            let (axis, middle) = if portal_along_x(w, p) { (2, p.z) } else { (0, p.x) };
+            let (axis, middle) = if w.look(|w| portal_along_x(w, p)) { (2, p.z) } else { (0, p.x) };
             at[axis] = middle as f64 + 0.5 + 0.25 * side as f64;
             speed[axis] = (w.rand.next_f32() * 2.0 * side as f32) as f64;
             w.spawn_particle("portal", at[0], at[1], at[2], speed[0], speed[1], speed[2]);
@@ -216,7 +222,7 @@ fn prime(w: &mut World, p: BlockPos, fuse: i32) -> (f64, f64, f64) {
 }
 
 fn ignite_if_powered(w: &mut World, p: BlockPos) {
-    if is_powered(w, p) {
+    if w.look(|w| is_powered(w, p)) {
         Tnt.on_broken(w, p, TNT, LIT);
         w.clear(p);
     }

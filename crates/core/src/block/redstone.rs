@@ -250,7 +250,7 @@ fn update_network(world: &mut World, x: i32, y: i32, z: i32) {
 fn relax(world: &mut World, at: Pos, from: Pos, changed: &mut HashOrder) {
     let (x, y, z) = at;
     let old = world.block_meta(x, y, z) as i32;
-    let level = if powered(world, x, y, z, false) {
+    let level = world.look(|world| if powered(world, x, y, z, false) {
         15
     } else {
         let roofed = normal_at(world, x, y + 1, z);
@@ -266,7 +266,7 @@ fn relax(world: &mut World, at: Pos, from: Pos, changed: &mut HashOrder) {
             }
         }
         (best - 1).max(0)
-    };
+    });
     if level == old { return; }
 
     world.editing_blocks = true;
@@ -276,9 +276,9 @@ fn relax(world: &mut World, at: Pos, from: Pos, changed: &mut HashOrder) {
     let mut passed_on = level;
     for (dx, dz) in AROUND {
         let (nx, nz) = (x + dx, z + dz);
-        let step = if normal_at(world, nx, y, nz) { y + 1 } else { y - 1 };
+        let step = if world.look(|w| normal_at(w, nx, y, nz)) { y + 1 } else { y - 1 };
         for ny in [y, step] {
-            let there = wire_level(world, nx, ny, nz);
+            let there = world.look(|w| wire_level(w, nx, ny, nz));
             // Walking to a neighbour can come back and change this wire, so read it again.
             passed_on = (world.block_meta(x, y, z) as i32 - 1).max(0);
             if there.is_some_and(|l| l != passed_on) { relax(world, (nx, ny, nz), at, changed); }
@@ -293,7 +293,7 @@ fn relax(world: &mut World, at: Pos, from: Pos, changed: &mut HashOrder) {
 
 /// If this is a wire, notify the neighbours of it and of the cells around it.
 fn notify_wire(world: &mut World, x: i32, y: i32, z: i32) {
-    if world.block_id(x, y, z) != WIRE { return; }
+    if world.look(|w| w.block_id(x, y, z)) != WIRE { return; }
     for (dx, dy, dz) in [(0, 0, 0), (-1, 0, 0), (1, 0, 0), (0, 0, -1), (0, 0, 1), (0, -1, 0), (0, 1, 0)] {
         world.notify_neighbors(x + dx, y + dy, z + dz, WIRE);
     }
@@ -303,7 +303,7 @@ fn notify_wire(world: &mut World, x: i32, y: i32, z: i32) {
 fn notify_connected_wires(world: &mut World, x: i32, y: i32, z: i32) {
     for (dx, dz) in AROUND { notify_wire(world, x + dx, y, z + dz); }
     for (dx, dz) in AROUND {
-        let step = if normal_at(world, x + dx, y, z + dz) { 1 } else { -1 };
+        let step = if world.look(|w| normal_at(w, x + dx, y, z + dz)) { 1 } else { -1 };
         notify_wire(world, x + dx, y + step, z + dz);
     }
 }
@@ -320,15 +320,6 @@ fn wall_for_face(world: &World, x: i32, y: i32, z: i32, face: u8) -> Option<u8> 
     let hold = match face { 2..=5 => 6 - face, _ => return None };
     let (dx, dz) = WALLS[hold as usize - 1];
     normal_at(world, x + dx, y, z + dz).then_some(hold)
-}
-
-/// Is what this metadata hangs on or stands on still there?
-fn still_held(world: &World, x: i32, y: i32, z: i32, hold: u8, floor: bool) -> bool {
-    match hold {
-        1..=4 => { let (dx, dz) = WALLS[hold as usize - 1]; normal_at(world, x + dx, y, z + dz) }
-        5 | 6 => floor,
-        _ => true,
-    }
 }
 
 pub fn can_place_at(world: &World, x: i32, y: i32, z: i32, id: u8) -> bool {
@@ -427,7 +418,7 @@ pub fn on_placed_face(world: &mut World, x: i32, y: i32, z: i32, id: u8, face: u
             let hold = if face == 1 && normal_at(world, x, y - 1, z) {
                 Some(5 + world.rand.next_i32_bound(2) as u8)
             } else {
-                wall_for_face(world, x, y, z, face)
+                world.look(|w| wall_for_face(w, x, y, z, face))
             };
             match hold {
                 Some(hold) => world.set_meta_notify(x, y, z, hold + (meta & 8)),
@@ -435,7 +426,7 @@ pub fn on_placed_face(world: &mut World, x: i32, y: i32, z: i32, id: u8, face: u
             }
         }
         BUTTON => {
-            let hold = wall_for_face(world, x, y, z, face).or_else(|| first_wall(world, x, y, z)).unwrap_or(1);
+            let hold = world.look(|w| wall_for_face(w, x, y, z, face).or_else(|| first_wall(w, x, y, z))).unwrap_or(1);
             world.set_meta_notify(x, y, z, hold + (meta & 8));
         }
         _ => {}
@@ -450,7 +441,7 @@ pub fn on_placed_by(world: &mut World, x: i32, y: i32, z: i32, id: u8, yaw: f32)
     if !matches!(id, REPEATER_OFF | REPEATER_ON) { return; }
     let meta = ((quarter(yaw) + 2) % 4) as u8;
     world.set_meta_notify(x, y, z, meta);
-    if repeater_input(world, x, y, z, meta) { world.schedule_tick(x, y, z, id, 1); }
+    if world.look(|w| repeater_input(w, x, y, z, meta)) { world.schedule_tick(x, y, z, id, 1); }
 }
 
 pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, from: u8) {
@@ -464,15 +455,21 @@ pub fn on_neighbor_change(world: &mut World, x: i32, y: i32, z: i32, id: u8, fro
             world.schedule_tick(x, y, z, id, tick_rate(id));
         }
         LEVER | BUTTON => {
-            let floor = normal_at(world, x, y - 1, z);
-            if !can_place_at(world, x, y, z, id) || !still_held(world, x, y, z, world.block_meta(x, y, z) & 7, floor) {
-                pop_off(world, x, y, z, id);
-            }
+            let held = world.look(|w| can_place_at(w, x, y, z, id) && {
+                // All four walls are looked at, whichever holds it, because looking makes missing chunks.
+                let walls = WALLS.map(|(dx, dz)| normal_at(w, x + dx, y, z + dz));
+                match w.block_meta(x, y, z) & 7 {
+                    hold @ 1..=4 => walls[hold as usize - 1],
+                    5 | 6 => id == BUTTON || normal_at(w, x, y - 1, z),
+                    _ => true,
+                }
+            });
+            if !held { pop_off(world, x, y, z, id); }
         }
         REPEATER_OFF | REPEATER_ON => {
             if !normal_at(world, x, y - 1, z) { return pop_off(world, x, y, z, id); }
             let meta = world.block_meta(x, y, z);
-            if repeater_input(world, x, y, z, meta) != (id == REPEATER_ON) {
+            if world.look(|w| repeater_input(w, x, y, z, meta)) != (id == REPEATER_ON) {
                 world.schedule_tick(x, y, z, id, repeater_delay(meta));
             }
         }
@@ -485,7 +482,7 @@ pub fn update_tick(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
     match id {
         TORCH_OFF | TORCH_ON => tick_torch(world, x, y, z, id),
         REPEATER_OFF | REPEATER_ON => {
-            let input = repeater_input(world, x, y, z, meta);
+            let input = world.look(|w| repeater_input(w, x, y, z, meta));
             if id == REPEATER_ON && !input {
                 world.set_block_notify(x, y, z, REPEATER_OFF, meta);
             } else if id == REPEATER_OFF {
@@ -556,7 +553,7 @@ fn ore_sparks(world: &mut World, x: i32, y: i32, z: i32) {
         let mut p = cell.map(|v| (v as f32 + world.rand.next_f32()) as f64);
         let mut next = cell;
         next[axis] += dir;
-        if !is_opaque_cube(world.block_id(next[0], next[1], next[2])) {
+        if !is_opaque_cube(world.look(|w| w.block_id(next[0], next[1], next[2]))) {
             p[axis] = if dir > 0 { (cell[axis] + 1) as f64 + OUT } else { cell[axis] as f64 - OUT };
         }
         // Points inside the block are not shown. Beta checks the lower y bound against the world bottom.
@@ -593,7 +590,7 @@ fn torch_input(world: &World, x: i32, y: i32, z: i32) -> bool {
 }
 
 fn tick_torch(world: &mut World, x: i32, y: i32, z: i32, id: u8) {
-    let input = torch_input(world, x, y, z);
+    let input = world.look(|w| torch_input(w, x, y, z));
     let time = world.time;
     BURNOUTS.with(|b| {
         let mut b = b.borrow_mut();

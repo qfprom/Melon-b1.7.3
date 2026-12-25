@@ -469,6 +469,7 @@ impl World {
     fn own_light_value(&self, x: i32, y: i32, z: i32) -> u8 {
         if !in_bounds(x, 0, z) { return 15; }
         if y < 0 { return 0; }
+        self.chunk_read((x >> 4, z >> 4));
         let sky = self.sky_light(x, y, z) as i32 - self.sky_darkening;
         sky.max(self.block_light(x, y, z) as i32) as u8
     }

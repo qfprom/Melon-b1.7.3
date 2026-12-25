@@ -43,6 +43,7 @@ const DIFFICULTY: u8 = 3;
 const RETURNS_PER_TICK: usize = 10;
 const LIGHT_BATCHES_PER_TICK: usize = 20;
 const MAP: i16 = 358;
+const FISHING_ROD: i32 = 346;
 const MOVING_BLOCK: u8 = 36;
 
 /// Statistics that the client counts itself. The server reports the others.
@@ -797,6 +798,10 @@ impl Session for Remote {
     fn use_item(&mut self) -> bool {
         self.ready();
         self.net.use_item();
+        if self.held().is_some_and(|(id, _)| id == FISHING_ROD) {
+            // The rod swings the arm by itself, and in the game each swing is reported.
+            self.net.swing_arm();
+        }
         let used = self.without_healing(using::use_item);
         self.follow();
         used
@@ -1215,6 +1220,22 @@ mod tests {
         t.play(vec![ride(60)]);
         t.play(vec![Packet::DestroyEntity { entity_id: 60 }, to(50.5)]);
         assert_eq!(place(&t), (None, 50.5, 30.5));
+    }
+
+    #[test]
+    fn the_fishing_rod_swings_for_everyone() {
+        let mut t = Table::joined();
+        t.place(8.5, 70.0, 8.5);
+        for (item, swings) in [(346, true), (261, false)] {
+            t.play(vec![Packet::SetSlot { window_id: 0, slot: 36, item: Some(WireItem::new(item, 1, 0)) }]);
+            t.told();
+            t.client.use_item();
+            t.client.step();
+            let told = t.told();
+            let used = told.iter().position(|p| matches!(p, Packet::PlayerBlockPlacement { .. })).unwrap();
+            let swung = matches!(told[used + 1], Packet::Animation { entity_id: OWN, animation: 1 });
+            assert_eq!(swung, swings, "{item}: {told:?}");
+        }
     }
 
     #[test]

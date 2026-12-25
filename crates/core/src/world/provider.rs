@@ -71,6 +71,9 @@ pub trait ChunkStore: Send {
     fn prepare(&mut self, _world: &World, _chunks: &[(i32, i32)]) {}
     /// Time, weather, spawn point and the player.
     fn save_level(&mut self, world: &World) -> Result<()>;
+    /// How large the level says the save is.
+    fn size_on_disk(&self) -> i64 { 0 }
+    fn set_size_on_disk(&mut self, _size: i64) {}
     /// Number of the newest map, -1 before the first.
     fn last_map(&self) -> i16 { -1 }
     fn keep_last_map(&mut self, _id: i16) -> Result<()> { Ok(()) }
@@ -320,7 +323,11 @@ impl World {
         match store.load_map(id) {
             Ok(Some(map)) => { self.maps.maps.insert(id, map); }
             Ok(None) => {}
-            Err(e) => crate::log_warn!("world", "map {id} cannot be read: {e}"),
+            // As in Beta, a damaged file leaves an empty map under its number.
+            Err(e) => {
+                crate::log_warn!("world", "map {id} cannot be read: {e}");
+                self.maps.maps.insert(id, MapData::default());
+            }
         }
     }
 

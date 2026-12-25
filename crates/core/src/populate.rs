@@ -88,6 +88,8 @@ pub trait GenWorld {
     #[allow(clippy::too_many_arguments)]
     fn set_chest_slot(&mut self, x: i32, y: i32, z: i32, slot: i32, item: i16, count: i8, damage: i16);
     fn set_spawner_mob(&mut self, x: i32, y: i32, z: i32, mob: &'static str);
+    /// The random numbers of the world itself.
+    fn world_rand(&mut self) -> &mut JavaRandom;
 
     fn is_air(&mut self, x: i32, y: i32, z: i32) -> bool {
         self.block_id(x, y, z) == 0
@@ -251,7 +253,7 @@ pub fn populate_site<W: GenWorld + ?Sized>(w: &mut W, site: &Site) {
         let z = at.z + r.next_i32_bound(16) + 8;
         let kind = TreeKind::pick(biome, r);
         let y = w.height(x, z);
-        kind.grow(w, r, x, y, z);
+        kind.grow(w, &mut Dice::Land(r), x, y, z);
     }
 
     let dandelions = match biome {
@@ -544,6 +546,23 @@ pub fn clay<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32,
     });
 }
 
+/// Where a tree draws from. In a live world, setting a block can draw from the same numbers as the tree, so those
+/// stay in the world and are drawn there one at a time.
+pub enum Dice<'a> {
+    /// The random numbers that make the land.
+    Land(&'a mut JavaRandom),
+    /// The random numbers of the world the tree grows in.
+    World,
+}
+
+impl Dice<'_> {
+    fn source<'b, W: GenWorld + ?Sized>(&'b mut self, w: &'b mut W) -> &'b mut JavaRandom {
+        match self { Self::Land(r) => r, Self::World => w.world_rand() }
+    }
+    fn roll<W: GenWorld + ?Sized>(&mut self, w: &mut W, bound: i32) -> i32 { self.source(w).next_i32_bound(bound) }
+    pub fn seed<W: GenWorld + ?Sized>(&mut self, w: &mut W) -> i64 { self.source(w).next_long() }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TreeKind {
     Oak,
@@ -571,11 +590,14 @@ impl TreeKind {
     }
 
     /// Tries to grow the tree with its lowest log at (x, y, z).
-    pub fn grow<W: GenWorld + ?Sized>(self, w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
+    pub fn grow<W: GenWorld + ?Sized>(self, w: &mut W, r: &mut Dice, x: i32, y: i32, z: i32) -> bool {
         match self {
             Self::Oak => broadleaf(w, r, 4, 0, x, y, z),
             Self::Birch => broadleaf(w, r, 5, 2, x, y, z),
-            Self::BigOak => big_tree::generate(w, r, x, y, z),
+            Self::BigOak => {
+                let seed = r.seed(w);
+                big_tree::generate(w, seed, x, y, z)
+            }
             Self::Spruce => spruce(w, r, x, y, z),
             Self::Pine => pine(w, r, x, y, z),
         }
@@ -606,11 +628,11 @@ fn prepare_tree<W: GenWorld + ?Sized>(w: &mut W, x: i32, y: i32, z: i32, height:
 }
 
 /// Square leaf layer. `corner` decides whether a corner cell gets a leaf.
-fn leaf_layer<W: GenWorld + ?Sized>(w: &mut W, (x, y, z): (i32, i32, i32), radius: i32, meta: u8, mut corner: impl FnMut() -> bool) {
+fn leaf_layer<W: GenWorld + ?Sized>(w: &mut W, (x, y, z): (i32, i32, i32), radius: i32, meta: u8, mut corner: impl FnMut(&mut W) -> bool) {
     for bx in x - radius..=x + radius {
         for bz in z - radius..=z + radius {
             let is_corner = (bx - x).abs() == radius && (bz - z).abs() == radius;
-            if is_corner && !corner() {
+            if is_corner && !corner(w) {
                 continue;
             }
             if !props::is_opaque_cube(w.block_id(bx, y, bz)) {
@@ -629,8 +651,8 @@ fn trunk<W: GenWorld + ?Sized>(w: &mut W, x: i32, y: i32, z: i32, height: i32, m
 }
 
 /// Oak and birch: they differ only in height and wood type.
-fn broadleaf<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, min_height: i32, wood: u8, x: i32, y: i32, z: i32) -> bool {
-    let height = r.next_i32_bound(3) + min_height;
+fn broadleaf<W: GenWorld + ?Sized>(w: &mut W, r: &mut Dice, min_height: i32, wood: u8, x: i32, y: i32, z: i32) -> bool {
+    let height = r.roll(w, 3) + min_height;
     let clearance = |dy: i32| match dy {
         dy if dy >= height - 1 => 2,
         0 => 0,
@@ -641,23 +663,23 @@ fn broadleaf<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, min_height: i3
     }
     for down in (0..=3).rev() {
         let radius = 1 + down / 2;
-        leaf_layer(w, (x, y + height - down, z), radius, wood, || r.next_i32_bound(2) != 0 && down != 0);
+        leaf_layer(w, (x, y + height - down, z), radius, wood, |w| r.roll(w, 2) != 0 && down != 0);
     }
     trunk(w, x, y, z, height, wood);
     true
 }
 
 /// Tall conifer with leaves only near the top.
-fn pine<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
-    let height = r.next_i32_bound(5) + 7;
-    let bare = height - r.next_i32_bound(2) - 3;
-    let max_radius = 1 + r.next_i32_bound(height - bare + 1);
+fn pine<W: GenWorld + ?Sized>(w: &mut W, r: &mut Dice, x: i32, y: i32, z: i32) -> bool {
+    let height = r.roll(w, 5) + 7;
+    let bare = height - r.roll(w, 2) - 3;
+    let max_radius = 1 + r.roll(w, height - bare + 1);
     if !prepare_tree(w, x, y, z, height, |dy| if dy < bare { 0 } else { max_radius }) {
         return false;
     }
     let mut radius = 0;
     for dy in (bare..=height).rev() {
-        leaf_layer(w, (x, y + dy, z), radius, 1, || radius <= 0);
+        leaf_layer(w, (x, y + dy, z), radius, 1, |_| radius <= 0);
         if radius >= 1 && dy == bare + 1 {
             radius -= 1;
         } else if radius < max_radius {
@@ -669,18 +691,18 @@ fn pine<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: 
 }
 
 /// Conifer with a sawtooth outline down to near the ground.
-fn spruce<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
-    let height = r.next_i32_bound(4) + 6;
-    let bare = 1 + r.next_i32_bound(2);
-    let max_radius = 2 + r.next_i32_bound(2);
+fn spruce<W: GenWorld + ?Sized>(w: &mut W, r: &mut Dice, x: i32, y: i32, z: i32) -> bool {
+    let height = r.roll(w, 4) + 6;
+    let bare = 1 + r.roll(w, 2);
+    let max_radius = 2 + r.roll(w, 2);
     if !prepare_tree(w, x, y, z, height, |dy| if dy < bare { 0 } else { max_radius }) {
         return false;
     }
-    let mut radius = r.next_i32_bound(2);
+    let mut radius = r.roll(w, 2);
     let mut limit = 1;
     let mut restart = 0;
     for down in 0..=height - bare {
-        leaf_layer(w, (x, y + height - down, z), radius, 1, || radius <= 0);
+        leaf_layer(w, (x, y + height - down, z), radius, 1, |_| radius <= 0);
         if radius >= limit {
             radius = restart;
             restart = 1;
@@ -689,7 +711,7 @@ fn spruce<W: GenWorld + ?Sized>(w: &mut W, r: &mut JavaRandom, x: i32, y: i32, z
             radius += 1;
         }
     }
-    let gap = r.next_i32_bound(3);
+    let gap = r.roll(w, 3);
     trunk(w, x, y, z, height - gap, 1);
     true
 }

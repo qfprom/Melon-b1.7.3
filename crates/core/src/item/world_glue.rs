@@ -80,7 +80,10 @@ impl ItemWorld for WorldHands<'_> {
         // A hook that is gone, or was left in another dimension, still has to be wound in.
         let mine = |h: &Entity| matches!(&h.kind, EntityKind::FishingHook(f) if f.projectile.shooter == Some(self.player));
         let here = self.world.entity(hook).is_some_and(mine);
-        let caught = if here { with_entity(self.world, hook, objects::reel_in)? } else { line };
+        let caught = if here { with_entity(self.world, hook, objects::reel_in)? } else {
+            objects::wind_in(self.world, self.player, &line);
+            line.yields
+        };
         if caught.fish { self.add_stat(crate::stats::FISH_CAUGHT, 1); }
         Some(caught.wear as i16)
     }

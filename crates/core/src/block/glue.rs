@@ -6,7 +6,7 @@ use crate::entity::{env, living, objects, player, using, Entity, EntityKind};
 use crate::item::ItemStack;
 use crate::java_random::JavaRandom;
 use crate::physics::Aabb;
-use crate::populate::{GenWorld, TreeKind};
+use crate::populate::{Dice, GenWorld, TreeKind};
 use crate::tile_entity::TileEntity;
 use crate::world::World;
 use crate::BlockPos;
@@ -188,6 +188,7 @@ impl GenWorld for LiveWorld<'_> {
     fn set_spawner_mob(&mut self, x: i32, y: i32, z: i32, mob: &'static str) {
         if let Some(TileEntity::MobSpawner(s)) = self.0.tile_entities.get_mut(&(x, y, z)) { s.mob = mob.into(); }
     }
+    fn world_rand(&mut self) -> &mut JavaRandom { &mut self.0.rand }
 }
 
 /// Grow a tree for a sapling of `kind` (1 spruce, 2 birch, else oak; `big` for the large oak).
@@ -199,15 +200,10 @@ pub fn grow_tree(world: &mut World, p: BlockPos, kind: u8, big: bool) -> bool {
         (_, true) => TreeKind::BigOak,
         _ => TreeKind::Oak,
     };
-    // Setting tree blocks draws nothing, so the generator can be out of the world meanwhile.
-    let mut rand = world.rand.clone();
-    let mut grove = LiveWorld(world);
-    let grown = match tree {
-        TreeKind::BigOak => big_tree::generate_with(&mut grove, &mut rand, p.x, p.y, p.z, big_tree::SAPLING_BALL_HEIGHT),
-        _ => tree.grow(&mut grove, &mut rand, p.x, p.y, p.z),
-    };
-    world.rand = rand;
-    grown
+    let (mut grove, mut dice) = (LiveWorld(world), Dice::World);
+    if tree != TreeKind::BigOak { return tree.grow(&mut grove, &mut dice, p.x, p.y, p.z); }
+    let seed = dice.seed(&mut grove);
+    big_tree::generate_with(&mut grove, seed, p.x, p.y, p.z, big_tree::SAPLING_BALL_HEIGHT)
 }
 
 /// Random numbers Beta takes from a block's own unseeded generator (chest and furnace spills).

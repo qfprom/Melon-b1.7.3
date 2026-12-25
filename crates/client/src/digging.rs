@@ -17,8 +17,8 @@ impl Ground for InSession<'_> {
     fn block_id(&self, (x, y, z): (i32, i32, i32)) -> u8 {
         self.session.block_id(x, y, z)
     }
-    fn dig_speed(&self, (x, y, z): (i32, i32, i32)) -> f32 {
-        self.session.dig_speed(x, y, z)
+    fn dig_speed(&self, id: u8) -> f32 {
+        self.session.dig_speed(id)
     }
     fn report_slot(&mut self) {
         self.session.report_slot();

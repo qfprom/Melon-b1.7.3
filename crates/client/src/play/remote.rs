@@ -554,11 +554,10 @@ impl Remote {
         let inventory = &mut e.player_mut().inventory;
         let (main, armor) = items.split_at(inventory.slots.len());
         for (i, item) in main.iter().enumerate() {
-            let item = item.map(core);
-            if grown.contains(&i) {
-                inventory.pop[i] = 5;
-            } else if inventory.slots[i] != item {
-                inventory.pop[i] = 0;
+            let mut item = item.map(core);
+            let before = inventory.slots[i].filter(|_| inventory.slots[i] == item);
+            if let Some(item) = &mut item {
+                item.pop = if grown.contains(&i) { 5 } else { before.map_or(0, |s| s.pop) };
             }
             inventory.slots[i] = item;
         }
@@ -822,8 +821,8 @@ impl Session for Remote {
     fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
         self.world.block_id(x, y, z)
     }
-    fn dig_speed(&self, x: i32, y: i32, z: i32) -> f32 {
-        hands::dig_speed(&self.world, self.id(), self.block_id(x, y, z))
+    fn dig_speed(&self, block: u8) -> f32 {
+        hands::dig_speed(&self.world, self.id(), block)
     }
     fn report_slot(&mut self) {
         self.ready();
@@ -876,15 +875,7 @@ impl Session for Remote {
     }
     fn window(&self) -> Window {
         let window = self.net.window();
-        let mut slots: Vec<_> = window.slots.iter().map(|s| shown(*s)).collect();
-        if let Some(e) = self.e() {
-            let own = window.kind.own_slots();
-            for (i, stack) in slots.iter_mut().enumerate().skip(own) {
-                if let Some(stack) = stack {
-                    stack.pop = e.player().inventory.pop[(i - own + 9) % 36].into();
-                }
-            }
-        }
+        let slots = window.slots.iter().map(|s| shown(*s)).collect();
         let [cook, burn, burn_max] = self.net.progress().map(i32::from);
         Window { slots, cursor: shown(window.cursor), burn, burn_max, cook, ..Window::default() }
     }

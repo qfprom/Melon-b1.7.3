@@ -364,7 +364,7 @@ impl Click<'_> {
         }
         if stack.count <= 0 { return; }
         if let Some(&slot) = order.iter().find(|&&slot| self.get(slot).is_none()) {
-            self.put(slot, Some(*stack));
+            self.put(slot, Some(ItemStack { pop: 0, ..*stack }));
             stack.count = 0;
         }
     }

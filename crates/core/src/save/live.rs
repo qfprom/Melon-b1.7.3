@@ -330,6 +330,10 @@ impl ChunkStore for DimensionChunks {
         storage.save_level(level, player.as_ref())
     }
 
+    fn size_on_disk(&self) -> i64 { self.save.lock().level.size_on_disk }
+
+    fn set_size_on_disk(&mut self, size: i64) { self.save.lock().level.size_on_disk = size; }
+
     fn last_map(&self) -> i16 { self.maps.last_id("map") }
 
     fn keep_last_map(&mut self, id: i16) -> Result<()> {

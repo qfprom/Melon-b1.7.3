@@ -169,6 +169,9 @@ impl Session for Local {
             self.closed = true;
             self.hands.records.borrow_mut().save();
         }
+        for event in &events {
+            if let Event::ChunkLoaded { cx, cz } = *event { self.game.world.want_chunk_tile_entities(cx, cz); }
+        }
         out.extend(events.into_iter().filter_map(convert));
         out.append(&mut self.hands.out);
     }
@@ -209,8 +212,8 @@ impl Session for Local {
     fn block_id(&self, x: i32, y: i32, z: i32) -> u8 {
         self.game.world.block_id(x, y, z)
     }
-    fn dig_speed(&self, x: i32, y: i32, z: i32) -> f32 {
-        hands::dig_speed(&self.game.world, self.id(), self.block_id(x, y, z))
+    fn dig_speed(&self, block: u8) -> f32 {
+        hands::dig_speed(&self.game.world, self.id(), block)
     }
     fn hit_block(&mut self, x: i32, y: i32, z: i32, face: i32) {
         hands::put_out_fire(&mut self.game.world, (x, y, z), face);

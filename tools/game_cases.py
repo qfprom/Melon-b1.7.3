@@ -27,6 +27,7 @@ Then:
     block <dx> <dy> <dz> <id> <meta>, fill <dx> <dy> <dz> <dx> <dy> <dz> <id>
     summon <mob> <dx> <dy> <dz>, dog <dx> <dy> <dz> <owner>, bolt <dx> <dy> <dz>
     stock <dx> <dy> <dz> <slot> <id> <count> <damage>, a stack in a container
+    bare <dx> <dy> <dz>           take the tile entity of a block away, as in a damaged save
     nether                        go to the Nether, without looking for a portal there
     time <t>, rain <ticks> <thunder 0|1>, difficulty <0..3>
 

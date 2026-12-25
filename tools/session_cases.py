@@ -5,6 +5,7 @@ The commands are those of tools/game_cases.py, and:
     saved <name> <seed>   instead of case: makes the world in a real saves folder
     quit                  save and quit to the title; both world folders are then compared
     open                  open the world again from the title
+    spoil <file>          put something that is no save data into a file of the world, between quit and open
 """
 from game_cases import FULL, HALL, PACE, PORTAL, SPLIT, STEP, THROUGH, WHOLE, shut_workbench
 
@@ -74,6 +75,10 @@ def cases():
     # Close to the middle of the world both places are near each other, and the line stays out.
     yield lines("line-near-origin", 26, "difficulty 0", "to 0 0", *HALL, "give 0 346 1 0", *PORTAL, "fill -1 0 2 2 0 2 1", "look 180 40", "press r", "tick 30",
                 "look 0 0", *THROUGH, *wind_in, "quit")
+
+    # Maps whose files are damaged keep their numbers and start empty. The one in hand is drawn again around 0, 0.
+    yield lines("damaged-maps", 27, "difficulty 0", "to 0 0", *HALL, "give 0 358 1 0", "tick 5", "give 1 358 1 1", "tick 45", "quit",
+                "spoil data/map_0.dat", "spoil data/map_1.dat", "open", "tick 60", "give 2 358 1 7", "tick 20", *QUIT, "tick 20", "quit")
 
     # A new world has a backlog of block ticks at first, so the sand has to wait. Quit while it is in the air, once from a block that fell and once from what the save made of it.
     yield lines("falling-sand", 11, "difficulty 0", *HALL, "tick 130", "block 0 20 2 12 0", "block 1 19 2 13 0", "block -1 12 2 12 0", "tick 12", *QUIT, "tick 3",

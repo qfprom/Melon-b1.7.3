@@ -163,6 +163,7 @@ impl Probe {
             set_fancy_leaves(false);
             return self.enter();
         }
+        if p[0] == "spoil" { return std::fs::write(saves().join("w").join(p[1]), "damaged").unwrap(); }
         if p[0] == "open" {
             unseeded::reset(self.seed.wrapping_mul(31).wrapping_add(self.count));
             return self.enter();
@@ -277,6 +278,7 @@ impl Probe {
                 let at = (x + i(p[1]), y + i(p[2]), z + i(p[3]));
                 game.world.tile_entities.get_mut(&at).and_then(TileEntity::storage_mut).expect("a container").set(i(p[4]) as usize, item(&p[5..]));
             }
+            "bare" => { game.world.remove_tile_entity(x + i(p[1]), y + i(p[2]), z + i(p[3])); }
             "dog" => {
                 let mut e = mobs::new_by_name("Wolf").unwrap();
                 if let EntityKind::Wolf(w) = &mut e.kind { (w.tamed, w.owner) = (true, p[4].into()); }
@@ -479,6 +481,10 @@ fn player(game: &Game, detail: bool) {
     let mut s = format!("  me {} dead {} held {} slots", e.living.health, e.dead as i32, p.inventory.selected);
     for t in p.inventory.slots.iter().chain(&p.inventory.armor) { write!(s, " {}", stack(*t)).unwrap(); }
     write!(s, " cursor {}", stack(p.inventory.held)).unwrap();
+    // The stacks that still squash in the hotbar, by slot. 40 is the cursor.
+    let all = p.inventory.slots.iter().chain(&p.inventory.armor).chain([&p.inventory.held]);
+    let pops: Vec<_> = all.enumerate().filter_map(|(n, t)| t.filter(|t| t.pop > 0).map(|t| format!("{n}:{}", t.pop))).collect();
+    write!(s, " pops {}", pops.join(",")).unwrap();
     s += &match &p.window {
         None => " window -".into(),
         Some(w) if w.at == Screen::Inventory => " window own".into(),

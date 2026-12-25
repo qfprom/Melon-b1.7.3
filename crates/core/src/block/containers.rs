@@ -71,6 +71,7 @@ impl Behavior for Chest {
         beside.len() <= 1 && beside.iter().all(|&s| partner(w, p.side(s)).is_none())
     }
     fn on_activated(&self, w: &mut World, p: BlockPos, _: u8, player: &mut Entity) -> bool {
+        w.want_tile_entity(p.x, p.y, p.z);
         let (half, shut) = w.look(|w| {
             // Beta looks beside the chest only when nothing lies on it.
             if w.solid_cube_at(p.up()) { return (None, true); }
@@ -83,6 +84,7 @@ impl Behavior for Chest {
             Some(s @ (WEST | NORTH)) => Screen::LargeChest(p.side(s), p),
             Some(s) => Screen::LargeChest(p, p.side(s)),
         };
+        if let Screen::LargeChest(a, b) = screen { for p in [a, b] { w.want_tile_entity(p.x, p.y, p.z); } }
         glue::open_screen(w, player, screen);
         true
     }
@@ -101,7 +103,9 @@ impl Behavior for Furnace {
         glue::remove_tile_entity(w, p);
     }
     fn on_activated(&self, w: &mut World, p: BlockPos, _: u8, player: &mut Entity) -> bool {
-        if !w.remote { glue::open_screen(w, player, Screen::Furnace(p)); }
+        if w.remote { return true; }
+        w.want_tile_entity(p.x, p.y, p.z);
+        glue::open_screen(w, player, Screen::Furnace(p));
         true
     }
     fn random_display_tick(&self, w: &mut World, p: BlockPos, id: u8) {
@@ -128,6 +132,7 @@ pub struct Dispenser;
 pub fn dispense(w: &mut World, x: i32, y: i32, z: i32) {
     let p = BlockPos::new(x, y, z);
     let (dx, dz) = match w.meta_at(p) { SOUTH => (0, 1), NORTH => (0, -1), EAST => (1, 0), _ => (-1, 0) };
+    w.want_tile_entity(x, y, z);
     let Some(item) = glue::take_random_item(w, p) else {
         w.play_aux(1001, p.x, p.y, p.z, 0);
         return;
@@ -155,7 +160,9 @@ impl Behavior for Dispenser {
     fn on_placed_by(&self, w: &mut World, p: BlockPos, id: u8, placer: &Entity) { Furnace.on_placed_by(w, p, id, placer) }
     fn on_removed(&self, w: &mut World, p: BlockPos, id: u8) { Furnace.on_removed(w, p, id) }
     fn on_activated(&self, w: &mut World, p: BlockPos, _: u8, player: &mut Entity) -> bool {
-        if !w.remote { glue::open_screen(w, player, Screen::Dispenser(p)); }
+        if w.remote { return true; }
+        w.want_tile_entity(p.x, p.y, p.z);
+        glue::open_screen(w, player, Screen::Dispenser(p));
         true
     }
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, id: u8, from: u8) {
@@ -182,12 +189,14 @@ pub struct Jukebox;
 /// Put a record in. The caller plays it and takes the item away.
 pub fn insert_record(w: &mut World, p: BlockPos, item: i32) {
     if w.remote { return; }
+    w.want_tile_entity(p.x, p.y, p.z);
     glue::set_record(w, p, item);
     w.put_meta(p, 1);
 }
 
 fn eject_record(w: &mut World, p: BlockPos) {
     if w.remote { return; }
+    w.want_tile_entity(p.x, p.y, p.z);
     let item = glue::record(w, p);
     if item == 0 { return; }
     w.play_aux(1005, p.x, p.y, p.z, 0);
@@ -233,6 +242,7 @@ impl Behavior for NoteBlock {
     fn on_neighbor_change(&self, w: &mut World, p: BlockPos, _: u8, from: u8) {
         if !info(from).provides_power { return; }
         let powered = w.look(|w| super::is_strongly_powered(w, p));
+        w.want_tile_entity(p.x, p.y, p.z);
         let (pitch, was) = glue::note(w, p);
         if powered == was { return; }
         if powered { play_note(w, p); }
@@ -241,6 +251,7 @@ impl Behavior for NoteBlock {
     /// Right click tunes the note up by one and plays it.
     fn on_activated(&self, w: &mut World, p: BlockPos, _: u8, _: &mut Entity) -> bool {
         if w.remote { return true; }
+        w.want_tile_entity(p.x, p.y, p.z);
         let (pitch, powered) = glue::note(w, p);
         glue::set_note(w, p, (pitch + 1) % 25, powered);
         w.touch_tile_entity(p.x, p.y, p.z);
@@ -248,7 +259,9 @@ impl Behavior for NoteBlock {
         true
     }
     fn on_clicked(&self, w: &mut World, p: BlockPos, _: u8, _: &mut Entity) {
-        if !w.remote { play_note(w, p); }
+        if w.remote { return; }
+        w.want_tile_entity(p.x, p.y, p.z);
+        play_note(w, p);
     }
     fn on_block_action(&self, w: &mut World, p: BlockPos, _: u8, instrument: i32, pitch: i32) {
         let name = match instrument { 1 => "note.bd", 2 => "note.snare", 3 => "note.hat", 4 => "note.bassattack", _ => "note.harp" };

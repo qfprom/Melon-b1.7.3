@@ -147,3 +147,8 @@ def things(lines):
     # Stacks that were just picked up squash in the hotbar for five ticks, wherever the player puts them meanwhile.
     juggle = [w for n in range(9) for w in ("click 36 0 0", f"click {37 + n % 2} 0 0", "tick 1", f"click {37 + n % 2} {n % 2} 0", "tick 1", "click 36 0 0", "click 38 0 1", "click 9 0 1", "tick 1")]
     yield lines("squashed-stacks", 98, CALM, *HALL, "give 0 4 20 0", "give 1 270 1 5", "look 0 -90", *again(12, "drop", "tick 1"), "select 1", "drop", "inventory", "tick 27", *juggle, "close", "tick 9")
+    # Leaves push out redstone torches. The doors beside them close, which draws from the world between two draws for the tree.
+    doors = ["fill -3 1 3 -2 1 5 1", "fill 2 1 3 3 1 5 1"]
+    doors += [w for side in (1, -1) for z in (3, 5) for w in (f"block {3 * side} 2 {z} 71 0", f"block {3 * side} 3 {z} 71 8", f"block {2 * side} 2 {z} 76 5")]
+    grove = [w for kind in (0, 2, 0, 1, 0, 0, 2, 0) for w in ("fill -5 0 1 5 14 9 0", "tick 1", *doors, "block 0 -1 4 3 0", f"block 0 0 4 6 {kind}", "tick 5", "press r", "tick 5", "press r", "tick 12")]
+    yield lines("tree-over-torches", 96, CALM, *HALL, "give 0 351 64 15", "look 0 18", *grove)

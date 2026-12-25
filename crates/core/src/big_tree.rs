@@ -19,13 +19,13 @@ struct Branch {
     trunk_y: i32,
 }
 
-pub fn generate<W: GenWorld + ?Sized>(world: &mut W, rand: &mut JavaRandom, x: i32, y: i32, z: i32) -> bool {
-    generate_with(world, rand, x, y, z, BALL_HEIGHT)
+pub fn generate<W: GenWorld + ?Sized>(world: &mut W, seed: i64, x: i32, y: i32, z: i32) -> bool {
+    generate_with(world, seed, x, y, z, BALL_HEIGHT)
 }
 
-pub fn generate_with<W: GenWorld + ?Sized>(world: &mut W, rand: &mut JavaRandom, x: i32, y: i32, z: i32, ball: i32) -> bool {
-    // The tree draws one value from the caller and then runs on its own sequence.
-    let mut rand = JavaRandom::new(rand.next_long());
+/// The caller draws the `seed`. The tree then runs on its own sequence.
+pub fn generate_with<W: GenWorld + ?Sized>(world: &mut W, seed: i64, x: i32, y: i32, z: i32, ball: i32) -> bool {
+    let mut rand = JavaRandom::new(seed);
     let base = [x, y, z];
     let mut height = 5 + rand.next_i32_bound(12);
     if !matches!(world.block_id(x, y - 1, z), 2 | 3) {

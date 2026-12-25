@@ -167,6 +167,8 @@ pub fn splash(s: Scaled) -> Layer {
     const LOGO: &str = "/title/mojang.png";
     const SIDE: i32 = 256;
     let mut c = Canvas::new();
+    // Beta turns the alpha test on right after this picture, so clear parts of a logo show their colour.
+    c.alpha_test = false;
     let corner = |x: f64, y: f64, u: f32, v: f32| ([x as f32, y as f32, 0.0], [u, v]);
     let [w, h] = s.visible;
     // The first texel of the picture is the background.

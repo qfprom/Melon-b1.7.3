@@ -39,7 +39,13 @@ public class HiddenDisplay {
     public static boolean isCloseRequested() { return false; }
     /** Nothing looks at the picture between frames, and the back buffer has to survive until it is read. */
     public static void update() { }
-    public static void swapBuffers() { }
+    /** Only the logo at the start comes through here. With -Dcapture.logo=FILE it is kept. */
+    public static void swapBuffers() {
+        String to = System.getProperty("capture.logo");
+        if (to == null) return;
+        try { Capture.save(new java.io.File(to)); }
+        catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+    }
     public static void setTitle(String title) { }
     public static void setParent(java.awt.Canvas parent) { }
     public static void setFullscreen(boolean on) { }

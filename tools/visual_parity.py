@@ -153,12 +153,12 @@ class RealGame:
     """The jar, without its window."""
     name = "jar"
 
-    def __init__(self, home, size, limit):
+    def __init__(self, home, size, limit, settings=()):
         lwjgl = os.path.join(LIBRARIES, "org", "lwjgl", "lwjgl")
         jars = [glob.glob(os.path.join(lwjgl, part, "2.9.4*", "*.jar"))[0] for part in ("lwjgl", "lwjgl_util")]
         # Nothing should go online; the dead proxy makes sure of it.
         offline = [f"-D{p}.{k}" for p in ("http", "https") for k in ("proxyHost=127.0.0.1", "proxyPort=9")]
-        self.p = Process(self.name, ["java", "-Xmx900m", "-Xss4m", "-Djava.awt.headless=true", *offline, "--enable-native-access=ALL-UNNAMED",
+        self.p = Process(self.name, ["java", "-Xmx900m", "-Xss4m", "-Djava.awt.headless=true", *offline, *settings, "--enable-native-access=ALL-UNNAMED",
                                      "-Djava.library.path=" + natives(), "-cp", os.pathsep.join([CLASSES, JAR, *jars]), "CaptureLoader", "Capture",
                                      home, str(size[0]), str(size[1]), str(SEED)], os.path.dirname(home), limit)
         self.about = self.p.line()
